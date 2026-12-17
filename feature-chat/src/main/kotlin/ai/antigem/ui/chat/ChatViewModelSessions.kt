@@ -202,7 +202,7 @@ internal fun ChatViewModel.switchAgyProtocolImpl(expectedId: String?, useAcp: Bo
     return true
 }
 
-/** Select Team before the first send. The configured Paseo daemon owns the actual Agent. */
+/** Select Paseo before the first send. The configured Paseo daemon owns the actual Agent. */
 
 private fun matchPaseoModelId(models: List<ai.antigem.data.agent.paseo.PaseoModel>, modelId: String): String? {
     val trimmed = modelId.trim()
@@ -246,7 +246,7 @@ internal suspend fun ChatViewModel.enterTeamModeForProviderImpl(
             messages.value.isEmpty() && !isCurrentChatActivelyRunning.value &&
             !isLoadingConversation.value && _attachments.value.isEmpty() && !_isUploadingAttachment.value
     }
-    if (!fresh()) return reject("请在未发送消息的新会话中选择 Team。")
+    if (!fresh()) return reject("请在未发送消息的新会话中选择 Paseo。")
     val config = paseoBackend.connectionConfig.value
     val injected = try {
         paseoBackend.prepareTeam(providerId)
@@ -271,7 +271,7 @@ internal suspend fun ChatViewModel.enterTeamModeForProviderImpl(
     return true
 }
 
-/** Leave an unsent Team draft; an existing daemon session is never migrated or stopped here. */
+/** Leave an unsent Paseo draft; an existing daemon session is never migrated or stopped here. */
 
 internal fun ChatViewModel.leaveTeamModeImpl(expectedId: String?, plan: Boolean? = null): Boolean {
     val current = store.currentConversation.value

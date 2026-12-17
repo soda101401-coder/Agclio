@@ -13,6 +13,7 @@
     <string name="workspace_tab_git_open">打开 Git 工作台</string>
     <string name="composer_finish_draft">请先清空或发送当前草稿，再切换运行方式。</string>
     <string name="composer_run_native">原生</string>
+    <string name="composer_panel_connection">连接方式</string>
     <string name="composer_effort_ultra">极致</string>
     <string name="composer_permission_custom">权限 · 自定义</string>
     <string name="composer_permission_syncing">权限 · 待同步</string>

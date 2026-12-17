@@ -160,7 +160,6 @@ internal fun ChatComposerModelControls(
         isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
         else -> currentConv?.agent ?: draftAgent
     }
-    val teamSupported = primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
     val isAgyAcp = currentConv?.acpProvider == "agy" ||
         (currentConv == null && primaryAgent == AgentKind.AGY &&
             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
@@ -190,93 +189,78 @@ internal fun ChatComposerModelControls(
     }
     val enabledAgents by viewModel.enabledAgents.collectAsStateWithLifecycle()
     val nativeLabel = stringResource(R.string.composer_run_native)
-    val teamModeLabel = stringResource(R.string.chat_history_drawer_team)
-    val paseoProvidersList = state.paseoProviders
-    val acpProviderId = currentConv?.acpProvider?.takeIf { it.isNotBlank() }
-    val matchingPaseoAcpProvider = acpProviderId?.let { id ->
-        paseoProvidersList.firstOrNull { it.available && it.id.equals(id, ignoreCase = true) }?.id
+    val paseoLabel = stringResource(R.string.settings_section_paseo_title)
+    val acpProvider = currentConv?.acpProvider
+    val primaryEnabled = primaryAgent != null && primaryAgent in enabledAgents
+    val nativePaseoProvider = primaryAgent?.takeIf {
+        primaryEnabled && (acpProvider == null || ai.antigem.data.agent.acp.AcpPreferences.builtIn(it)?.id == acpProvider)
+    }?.let { ai.antigem.data.agent.paseo.teamProviderId(it) }
+    val matchingPaseoAcpProvider = acpProvider?.let { id ->
+        state.paseoProviders.firstOrNull { it.available && it.id.equals(id, ignoreCase = true) }?.id
     }
-    val hasPaseoAntigravity = paseoProvidersList.any { it.available && it.id == "antigravity" }
-    val fallbackTeamAgent = enabledAgents.firstOrNull {
-        it != AgentKind.AGY && ai.antigem.data.agent.paseo.teamProviderId(it) != null
+    val paseoTarget = nativePaseoProvider ?: matchingPaseoAcpProvider
+    val isLoading by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
+    val isUnsent = state.messages.isEmpty() && !state.isActivelyRunning && !state.isReadOnlyChat && !isLoading
+    val isNativeDraft = isUnsent && !isPaseoChat && currentConv?.isCloud != true &&
+        (currentConv == null || currentConv.title == "New Chat")
+    val canChooseRuntime = if (isPaseoChat) {
+        isUnsent && primaryEnabled && currentConv?.id?.startsWith("paseo-draft:") == true
+    } else {
+        isNativeDraft && paseoTarget != null
     }
-    val isAgyNonCloud = primaryAgent == AgentKind.AGY && currentConv?.isCloud != true
-    val executionModes = buildList {
-        if (isAgyNonCloud && !isPaseoChat) {
-            add(ComposerControlOption("agy-hub", "Hub", !isAgyAcp) {
-                if (canSwitchOwner() && isAgyAcp) {
-                    if (viewModel.switchAgyProtocol(currentConv?.id, useAcp = false)) {
-                        callbacks.onSetModelPopoverOpen(false)
+    val executionModes = if (canChooseRuntime) listOf(
+        ComposerControlOption("native", nativeLabel, !isPaseoChat) {
+            if (isPaseoChat && canSwitchOwner() && viewModel.leaveTeamMode(currentConv?.id)) {
+                callbacks.onSetModelPopoverOpen(false)
+            }
+        },
+        ComposerControlOption("paseo", if (switchingTeam) "$paseoLabel…" else paseoLabel, isPaseoChat) {
+            if (!isPaseoChat && paseoTarget != null && canSwitchOwner()) {
+                switchingTeam = true
+                teamSwitchScope.launch {
+                    try {
+                        val entered = if (nativePaseoProvider != null && primaryAgent != null) {
+                            viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)
+                        } else {
+                            viewModel.enterTeamModeForProvider(currentConv?.id, paseoTarget, selectedModelId)
+                        }
+                        if (entered) callbacks.onSetModelPopoverOpen(false)
+                    } finally {
+                        switchingTeam = false
                     }
                 }
-            })
-            if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                add(ComposerControlOption("agy-acp", "ACP", isAgyAcp) {
-                    if (canSwitchOwner() && !isAgyAcp) {
-                        if (viewModel.switchAgyProtocol(currentConv?.id, useAcp = true)) {
-                            callbacks.onSetModelPopoverOpen(false)
-                        }
-                    }
-                })
             }
-            val agyTeamAgent = if (hasPaseoAntigravity || fallbackTeamAgent == null) AgentKind.AGY else fallbackTeamAgent
-            val agyTeamModel = if (agyTeamAgent == AgentKind.AGY) selectedModelId else ""
-            if (hasPaseoAntigravity || fallbackTeamAgent != null) {
-                add(ComposerControlOption("paseo-team", if (switchingTeam) "$teamModeLabel…" else teamModeLabel, false) {
-                    if (canSwitchOwner()) {
-                        switchingTeam = true
-                        teamSwitchScope.launch {
-                            try {
-                                if (viewModel.enterTeamMode(currentConv?.id, agyTeamAgent, agyTeamModel)) {
-                                    callbacks.onSetModelPopoverOpen(false)
-                                }
-                            } finally {
-                                switchingTeam = false
-                            }
-                        }
-                    }
-                })
-            }
-        } else {
-            val canEnterTeam = isPaseoChat || ((teamSupported || matchingPaseoAcpProvider != null) && currentConv?.isCloud != true)
-            if (canEnterTeam && (!isPaseoChat || primaryAgent != null)) {
-                add(ComposerControlOption("native", nativeLabel, !isPaseoChat) {
-                    if (isPaseoChat && canSwitchOwner() && viewModel.leaveTeamMode(currentConv?.id)) {
-                        callbacks.onSetModelPopoverOpen(false)
-                    }
-                })
-            }
-            if (canEnterTeam) {
-                add(ComposerControlOption("paseo-team", if (switchingTeam) "$teamModeLabel…" else teamModeLabel, isPaseoChat) {
-                    if (canSwitchOwner()) {
-                        switchingTeam = true
-                        teamSwitchScope.launch {
-                            try {
-                                val entered = when {
-                                    matchingPaseoAcpProvider != null && primaryAgent == null ->
-                                        viewModel.enterTeamModeForProvider(currentConv?.id, matchingPaseoAcpProvider, selectedModelId)
-                                    primaryAgent != null ->
-                                        viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)
-                                    else -> false
-                                }
-                                if (entered) {
-                                    callbacks.onSetModelPopoverOpen(false)
-                                }
-                            } finally {
-                                switchingTeam = false
-                            }
-                        }
-                    }
-                })
-            }
-        }
-    }
+        },
+    ) else emptyList()
 
     // Keep selectedModelId out of the popover key so switching reasoning tiers
     // (including AGY Hub model-variant tiers) preserves DsSlidingSelector spring
     // animations instead of tearing down and recreating the popup on every slide.
     val unifiedControlGroups = buildList {
         addAll(sections.controlGroups)
+        if (primaryAgent == AgentKind.AGY && isNativeDraft &&
+            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+            (acpProvider == null || isAgyAcp)
+        ) {
+            add(ComposerOptionGroup(
+                category = AgentControlCategory.OTHER,
+                title = stringResource(R.string.composer_panel_connection),
+                id = "agy-connection",
+                advanced = false,
+                options = listOf(
+                    ComposerControlOption("agy-hub", "Hub", !isAgyAcp) {
+                        if (isAgyAcp && canSwitchOwner() && viewModel.switchAgyProtocol(currentConv?.id, useAcp = false)) {
+                            callbacks.onSetModelPopoverOpen(false)
+                        }
+                    },
+                    ComposerControlOption("agy-acp", "ACP", isAgyAcp) {
+                        if (!isAgyAcp && canSwitchOwner() && viewModel.switchAgyProtocol(currentConv?.id, useAcp = true)) {
+                            callbacks.onSetModelPopoverOpen(false)
+                        }
+                    },
+                ),
+            ))
+        }
         if (isPaseoChat && state.isActivelyRunning) {
             add(
                 ComposerOptionGroup(
