@@ -25,7 +25,7 @@
     <string name="agclio_popup_motion_jelly">Soft jelly</string>
     <string name="agclio_popup_motion_crisp_detail">Original crisp spring without jelly stretch or button collapse rebound.</string>
     <string name="agclio_popup_motion_bouncy_detail">Original expand structure with dual-axis Q-bounce and trigger collapse rebound.</string>
-    <string name="agclio_popup_motion_jelly_detail">Lower-damping soft jelly with a more pronounced button rebound on close.</string>
+    <string name="agclio_popup_motion_jelly_detail">Popups fold into their buttons. Interactive cards stretch with your touch and spring back.</string>
     <string name="agclio_popup_motion_preview_button">Try bounce</string>
     <string name="agclio_popup_motion_preview_item_1">Dual-axis jelly bloom</string>
     <string name="agclio_popup_motion_preview_item_2">Tap to watch button rebound</string>

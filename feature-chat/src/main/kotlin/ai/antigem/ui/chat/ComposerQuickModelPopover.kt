@@ -57,6 +57,8 @@ internal class QuickModelDragState {
     private var viewport: (() -> Rect?)? = null
     var hovered by mutableStateOf<QuickModelEntry?>(null)
         private set
+    var pendingClose by mutableStateOf<QuickModelRelease.Close?>(null)
+        private set
 
     fun registerViewport(screenBounds: () -> Rect?) {
         viewport = screenBounds
@@ -97,7 +99,12 @@ internal class QuickModelDragState {
         else QuickModelRelease.Close(if (committed) pick() else null)
     }
 
+    fun deferClose(release: QuickModelRelease.Close) {
+        pendingClose = release
+    }
+
     fun clear() {
+        pendingClose = null
         pointerHeld = false
         sliding = false
         rows.clear()
@@ -121,9 +128,11 @@ internal fun ComposerQuickModelPopover(
     onSelect: (QuickModelEntry) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var closing by remember { mutableStateOf(false) }
+    var requestedClose by remember { mutableStateOf(false) }
+    val sliderRelease = drag.pendingClose
+    val closing = requestedClose || sliderRelease != null
     var pendingSelection by remember { mutableStateOf<QuickModelEntry?>(null) }
-    BackHandler(enabled = !closing && !drag.pointerHeld) { closing = true }
+    BackHandler(enabled = !closing && !drag.pointerHeld) { requestedClose = true }
     val haptic = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -138,7 +147,7 @@ internal fun ComposerQuickModelPopover(
         if (resolvedHover != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     GestureMenuAutoScroll(
-        active = drag.sliding,
+        active = drag.sliding && !closing,
         scroll = scroll,
         finger = { drag.finger },
         viewport = drag::viewportBounds,
@@ -147,13 +156,13 @@ internal fun ComposerQuickModelPopover(
 
     DsButtonAnchoredPopup(
         anchor = anchor,
-        focusable = !drag.pointerHeld,
-        onDismissRequest = { if (!drag.pointerHeld && !closing) closing = true }
+        focusable = !drag.pointerHeld && sliderRelease == null,
+        onDismissRequest = { if (!drag.pointerHeld && !closing) requestedClose = true }
     ) {
         DsCompactPopoverMotion(
             closing = closing,
             onClosed = {
-                val picked = pendingSelection
+                val picked = if (sliderRelease != null) sliderRelease.picked else pendingSelection
                 pendingSelection = null
                 if (picked != null) onSelect(picked) else onDismiss()
             },
@@ -226,7 +235,7 @@ internal fun ComposerQuickModelPopover(
                                         onClick = {
                                             if (!closing) {
                                                 pendingSelection = entry
-                                                closing = true
+                                                requestedClose = true
                                             }
                                         }
                                     )

@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PopupMotionTest {
+    @Test
+    fun onlyExplicitJellyUsesMorphAndSystemReducedMotionOverridesIt() {
+        for (style in PopupMotionStyle.entries) {
+            assertEquals(style == PopupMotionStyle.JELLY, usesJellyPopupMotion(style, reduced = false))
+            assertEquals(false, usesJellyPopupMotion(style, reduced = true))
+        }
+    }
+
     private fun FiniteAnimationSpec<Float>.motion(start: Float, end: Float) =
         TargetBasedAnimation(this, Float.VectorConverter, start, end)
 

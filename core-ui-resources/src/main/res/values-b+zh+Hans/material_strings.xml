@@ -25,7 +25,7 @@
     <string name="agclio_popup_motion_jelly">超软果冻</string>
     <string name="agclio_popup_motion_crisp_detail">保留原版干脆弹簧，无果冻拉伸与收回回弹。</string>
     <string name="agclio_popup_motion_bouncy_detail">保留原版展开结构，叠加双轴轻果冻展开与按钮收回接力回弹。</string>
-    <string name="agclio_popup_motion_jelly_detail">更低阻尼的果冻伸缩，收起时锚点按钮二次鼓包回弹更明显。</string>
+    <string name="agclio_popup_motion_jelly_detail">弹窗收回到触发按钮；可交互卡片随手拉伸，松手回弹。</string>
     <string name="agclio_popup_motion_preview_button">试弹一下</string>
     <string name="agclio_popup_motion_preview_item_1">感受双轴果冻展开</string>
     <string name="agclio_popup_motion_preview_item_2">点任意项收回看按钮回弹</string>

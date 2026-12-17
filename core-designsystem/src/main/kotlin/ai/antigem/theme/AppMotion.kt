@@ -284,6 +284,13 @@ object AppMotion {
         fun tactileRelease(): SpringSpec<Float> =
             spring(dampingRatio = 0.70f, stiffness = 420f, visibilityThreshold = 0.001f)
 
+        /** Stronger card elasticity is opt-in. The ordinary press and parent-scroll settle are unchanged. */
+        fun jellyCardReleaseX(): SpringSpec<Float> =
+            spring(dampingRatio = 0.60f, stiffness = 400f, visibilityThreshold = 0.001f)
+
+        fun jellyCardReleaseY(): SpringSpec<Float> =
+            spring(dampingRatio = 0.56f, stiffness = 440f, visibilityThreshold = 0.001f)
+
         /** Critically damped zero-overshoot settle when parent scrolling claims the gesture. */
         fun tactileScrollCancel(): SpringSpec<Float> =
             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f, visibilityThreshold = 0.001f)

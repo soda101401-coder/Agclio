@@ -10,6 +10,7 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.displayExecutionPlanTitle
@@ -87,7 +88,9 @@ internal fun ChatComposerExecutionPlanSlot(
         ExecutionPlanCapsule(
             plan = latestPlan,
             expanded = processExpanded,
-            modifier = Modifier.dsReportButtonAnchor { processAnchor = it },
+            modifier = Modifier
+                .dsReportButtonAnchor { processAnchor = it }
+                .dsJellyPopupRebound(processExpanded),
             onClick = {
                 focusManager.clearFocus(force = true)
                 keyboardController?.hide()
@@ -221,7 +224,9 @@ internal fun ChatComposerWorkspaceControl(
                     WorkspaceRuntimeDot(
                         runtimeId = workspaceRuntimeId,
                         interactionSource = workspaceDotInteraction,
-                        modifier = Modifier.dsReportButtonAnchor { dotBounds = it }
+                        modifier = Modifier
+                            .dsReportButtonAnchor { dotBounds = it }
+                            .dsJellyPopupRebound(workspaceExpanded && openedFromDot)
                     ) {
                         openedFromDot = true
                         focusManager.clearFocus(force = true)
@@ -234,6 +239,7 @@ internal fun ChatComposerWorkspaceControl(
                     Modifier
                         .weight(1f, fill = false)
                         .dsReportButtonAnchor { nameBounds = it }
+                        .dsJellyPopupRebound(workspaceExpanded && (!showLocalRuntime || !openedFromDot))
                         .heightIn(min = 32.dp)
                         .clickable(
                             interactionSource = workspaceNameInteraction,

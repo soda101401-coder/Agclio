@@ -4,6 +4,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.usesJellyPopupMotion
 import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -69,6 +70,7 @@ private val LocalButtonPopupOrigin = staticCompositionLocalOf<State<TransformOri
     error("DsAnchoredPopupMotion requires a DsButtonAnchoredPopup host")
 }
 private val LocalOptionalButtonPopupOrigin = compositionLocalOf<State<TransformOrigin?>?> { null }
+private val LocalButtonMorphTarget = compositionLocalOf<State<PopupMorphTarget?>?> { null }
 
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
@@ -230,6 +232,8 @@ fun DsButtonAnchoredPopup(
     val topSafe = WindowInsets.statusBars.getTop(density)
     val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
+    val jelly = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
+    val morphTarget = if (jelly) remember { mutableStateOf<PopupMorphTarget?>(null) } else null
     // One latch per popup, not per moving IME anchor. Measure even while transparent.
     val placed = remember(waitForFirstPlacement) {
         if (waitForFirstPlacement) mutableStateOf(false) else null
@@ -238,7 +242,7 @@ fun DsButtonAnchoredPopup(
     val currentMotionAnchor by rememberUpdatedState(motionAnchor)
     val currentEdge by rememberUpdatedState(edge)
     val currentHorizontalAlignment by rememberUpdatedState(horizontalAlignment)
-    val provider = remember(placed) {
+    val provider = remember(placed, morphTarget) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -257,6 +261,9 @@ fun DsButtonAnchoredPopup(
                     (activeAnchor.top - height + activeEdge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
                 )
                 origin.value = popupAnchorOrigin(currentMotionAnchor, offset, popupContentSize)
+                if (morphTarget != null) {
+                    morphTarget.value = popupMorphTarget(currentMotionAnchor, offset, popupContentSize, activeEdge)
+                }
                 if (width > 0 && height > 0) placed?.value = true
                 return offset
             }
@@ -272,6 +279,7 @@ fun DsButtonAnchoredPopup(
                 CompositionLocalProvider(
                     LocalPopoverShadowInset provides inset,
                     LocalButtonPopupOrigin provides origin,
+                    LocalButtonMorphTarget provides morphTarget,
                     LocalOptionalButtonPopupOrigin provides origin,
                     LocalButtonRevealReady provides (placed?.value ?: true)
                 ) {
@@ -294,6 +302,7 @@ fun DsCompactPopoverMotion(
     val reducedMotion = AgclioDesign.reducedMotion
     val motionStyle = ThemeManager.popupMotionStyle
     val optionalOrigin = LocalOptionalButtonPopupOrigin.current
+    val morphTarget = LocalButtonMorphTarget.current
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val scaleXAnim = remember {
         Animatable(if (reducedMotion) 1f else AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle))
@@ -357,7 +366,14 @@ fun DsCompactPopoverMotion(
             val progress = visibility.value
             alpha = progress
             translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
-            if (!reducedMotion && motionStyle != PopupMotionStyle.CRISP) {
+            val target = morphTarget?.value
+            if (target != null && usesJellyPopupMotion(motionStyle, reducedMotion)) {
+                applyPopupMorph(
+                    target, scaleXAnim.value, scaleYAnim.value,
+                    AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle),
+                    AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle),
+                )
+            } else if (!reducedMotion && motionStyle != PopupMotionStyle.CRISP) {
                 transformOrigin = optionalOrigin?.value ?: TransformOrigin(0.5f, 1f)
                 scaleX = scaleXAnim.value
                 scaleY = scaleYAnim.value
@@ -389,6 +405,7 @@ fun DsAnchoredPopupMotion(
 @Composable
 private fun Modifier.buttonPopupReveal(visibleState: MutableTransitionState<Boolean>): Modifier {
     val origin = LocalButtonPopupOrigin.current
+    val morphTarget = LocalButtonMorphTarget.current
     val reduced = AgclioDesign.reducedMotion
     val motionStyle = ThemeManager.popupMotionStyle
     if (!LocalButtonRevealReady.current && !reduced) return graphicsLayer { alpha = 0f }
@@ -411,8 +428,13 @@ private fun Modifier.buttonPopupReveal(visibleState: MutableTransitionState<Bool
         val pivot = origin.value
         if (pivot != null) transformOrigin = pivot
         alpha = if (pivot == null) 0f else opacity.value
-        scaleX = scaleXState.value
-        scaleY = scaleYState.value
+        val target = morphTarget?.value
+        if (target != null && usesJellyPopupMotion(motionStyle, reduced)) {
+            applyPopupMorph(target, scaleXState.value, scaleYState.value, closedScale, closedScale)
+        } else {
+            scaleX = scaleXState.value
+            scaleY = scaleYState.value
+        }
     }
 }
 
@@ -437,6 +459,8 @@ fun DsAnchoredPopup(
     val reduced = AgclioDesign.reducedMotion
     val motionStyle = ThemeManager.popupMotionStyle
     val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
+    val jelly = usesJellyPopupMotion(motionStyle, reduced)
+    val morphTarget = if (jelly) remember { mutableStateOf<PopupMorphTarget?>(null) } else null
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
     var positionReady by remember { mutableStateOf(false) }
     var mounted by remember { mutableStateOf(false) }
@@ -449,6 +473,7 @@ fun DsAnchoredPopup(
         if (expanded && !mounted) {
             positionReady = false
             origin.value = null
+            morphTarget?.value = null
             val startScale = if (reduced) 1f else AppMotion.Transitions.popoverClosedScale(ThemeManager.popupMotionStyle)
             scaleXAnim.snapTo(startScale)
             scaleYAnim.snapTo(startScale)
@@ -515,7 +540,7 @@ fun DsAnchoredPopup(
     val currentBelowAnchor by rememberUpdatedState(belowAnchor)
     val currentStatusBars by rememberUpdatedState(statusBarsInsets)
     val currentBottomSafe by rememberUpdatedState(bottomSafeInsets)
-    val provider = remember {
+    val provider = remember(morphTarget) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -549,6 +574,9 @@ fun DsAnchoredPopup(
                 val offset = IntOffset(x, y)
                 val pivot = popupAnchorOrigin(anchorBounds, offset, popupContentSize)
                 origin.value = pivot
+                if (morphTarget != null) {
+                    morphTarget.value = popupMorphTarget(anchorBounds, offset, popupContentSize, activeEdge)
+                }
                 if (pivot != null && !positionReady) positionReady = true
                 return offset
             }
@@ -562,10 +590,15 @@ fun DsAnchoredPopup(
             Box(
                 Modifier
                     .graphicsLayer {
-                        scaleX = scaleXAnim.value
-                        scaleY = scaleYAnim.value
+                        val target = morphTarget?.value
                         val pivot = origin.value
-                        if (pivot != null) transformOrigin = pivot
+                        if (target != null) {
+                            applyPopupMorph(target, scaleXAnim.value, scaleYAnim.value, closedScale, closedScale)
+                        } else {
+                            scaleX = scaleXAnim.value
+                            scaleY = scaleYAnim.value
+                            if (pivot != null) transformOrigin = pivot
+                        }
                         alpha = if (pivot == null) 0f else alphaAnim.value
                     }
                     .padding(padding)

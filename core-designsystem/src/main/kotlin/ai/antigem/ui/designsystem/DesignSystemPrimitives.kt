@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.ThemeManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -164,7 +165,8 @@ fun DsGroupedCard(
     val isDark = isAppInDarkTheme()
     val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
     val contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
-    if (!tactile) {
+    val tactilePreset = if (tactile) tactileCardPreset(ThemeManager.popupMotionStyle) else null
+    if (tactilePreset == null) {
         Surface(
             modifier = modifier.fillMaxWidth(),
             shape = groupShape,
@@ -182,7 +184,7 @@ fun DsGroupedCard(
         }
         return
     }
-    val tactileState = rememberDsTactileState(DsTactilePreset.CARD)
+    val tactileState = rememberDsTactileState(tactilePreset)
     Box(
         modifier = modifier
             .fillMaxWidth()

@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -465,8 +466,9 @@ fun DsChoiceSurface(
         else colors.outlineVariant.copy(alpha = if (question) 0.5f else if (dark) 0.55f else 0.25f)
     )
     val cardShadow = if (question || dark || selected) 0.dp else 0.5.dp
-    val tactileEnabled = !question && enabled && !LocalReducedMotion.current
-    if (!tactileEnabled) {
+    val tactilePreset = if (!question && enabled && !LocalReducedMotion.current)
+        tactileCardPreset(ThemeManager.popupMotionStyle) else null
+    if (tactilePreset == null) {
         Surface(
             modifier = modifier.fillMaxWidth(),
             shape = cardShape,
@@ -491,7 +493,7 @@ fun DsChoiceSurface(
         }
         return
     }
-    val tactileState = rememberDsTactileState(DsTactilePreset.CARD)
+    val tactileState = rememberDsTactileState(tactilePreset)
     Box(
         modifier = modifier
             .fillMaxWidth()

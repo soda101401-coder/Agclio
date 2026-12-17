@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
 
@@ -142,6 +143,7 @@ fun ChatInputBar(
     showModelSelector: Boolean = true,
     modelAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
     isAttachmentMenuOpen: Boolean = false,
+    isModelMenuOpen: Boolean = false,
     contextState: ai.antigem.domain.model.ContextWindowState? = null,
     onOpenContextDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -520,6 +522,7 @@ fun ChatInputBar(
                         val quickEnabled = onQuickModelDragStart != null
                         val modelPillModifier = Modifier
                             .dsReportButtonAnchor(onModelAnchorChanged)
+                            .dsJellyPopupRebound(expanded = isModelMenuOpen, closeAlreadyLanded = true)
                             .pressScaleFeedback(pressed = if (quickEnabled) isPressingModel else modelSurfacePressed)
                             .onGloballyPositioned { pillCoords = it }
                             .then(
@@ -721,6 +724,7 @@ fun ChatInputBar(
                                     .size(actionBtnSize)
                                     .pressScaleFeedback(attachInteraction)
                                     .dsReportButtonAnchor(onAttachmentAnchorChanged)
+                                    .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, closeAlreadyLanded = true)
                             ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(

@@ -3,6 +3,7 @@ package ai.antigem.theme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -209,16 +210,25 @@ private class PressScaleFeedbackNode(
 fun Modifier.dsCollapseRebound(
     expanded: Boolean,
     style: PopupMotionStyle = ThemeManager.popupMotionStyle
-): Modifier = this then CollapseReboundElement(expanded, style)
+): Modifier = this then CollapseReboundElement(expanded, style, closeAlreadyLanded = false)
+
+/** A mounted-through-exit menu can signal its trigger only on the actual landing frame. */
+@Composable
+fun Modifier.dsJellyPopupRebound(expanded: Boolean, closeAlreadyLanded: Boolean = false): Modifier {
+    val style = ThemeManager.popupMotionStyle
+    if (!usesJellyPopupMotion(style, LocalReducedMotion.current)) return this
+    return this then CollapseReboundElement(expanded, style, closeAlreadyLanded)
+}
 
 private data class CollapseReboundElement(
     val expanded: Boolean,
-    val style: PopupMotionStyle
+    val style: PopupMotionStyle,
+    val closeAlreadyLanded: Boolean,
 ) : ModifierNodeElement<CollapseReboundNode>() {
-    override fun create() = CollapseReboundNode(expanded, style)
+    override fun create() = CollapseReboundNode(expanded, style, closeAlreadyLanded)
 
     override fun update(node: CollapseReboundNode) {
-        node.update(expanded, style)
+        node.update(expanded, style, closeAlreadyLanded)
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -230,7 +240,8 @@ private data class CollapseReboundElement(
 
 private class CollapseReboundNode(
     private var expanded: Boolean,
-    private var style: PopupMotionStyle
+    private var style: PopupMotionStyle,
+    private var closeAlreadyLanded: Boolean,
 ) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
 
     override val shouldAutoInvalidate: Boolean = false
@@ -246,10 +257,11 @@ private class CollapseReboundNode(
 
     override fun onReset() = onDetach()
 
-    fun update(newExpanded: Boolean, newStyle: PopupMotionStyle) {
+    fun update(newExpanded: Boolean, newStyle: PopupMotionStyle, landed: Boolean) {
         val changed = expanded != newExpanded
         expanded = newExpanded
         style = newStyle
+        closeAlreadyLanded = landed
         if (!isAttached) return
         reboundJob?.cancel()
         if (!changed || currentValueOf(LocalReducedMotion) || style == PopupMotionStyle.CRISP) {
@@ -270,9 +282,11 @@ private class CollapseReboundNode(
                 launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = if (soft) -1.4f else -1f) }
                 launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = if (soft) 1.8f else 1.3f) }
             } else {
-                coroutineScope {
-                    launch { scaleXAnim.animateTo(if (soft) 0.87f else 0.92f, impact) }
-                    launch { scaleYAnim.animateTo(if (soft) 0.81f else 0.89f, impact) }
+                if (!closeAlreadyLanded) {
+                    coroutineScope {
+                        launch { scaleXAnim.animateTo(if (soft) 0.87f else 0.92f, impact) }
+                        launch { scaleYAnim.animateTo(if (soft) 0.81f else 0.89f, impact) }
+                    }
                 }
                 launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = if (soft) 3.2f else 2.4f) }
                 launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = if (soft) 3.8f else 2.9f) }

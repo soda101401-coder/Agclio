@@ -9,6 +9,17 @@ import org.junit.Test
 import kotlin.math.hypot
 
 class DsTactilePhysicsTest {
+    @Test
+    fun onlyExplicitJellyEnablesTheStrongerCardProfile() {
+        assertEquals(null, tactileCardPreset(ai.antigem.theme.PopupMotionStyle.CRISP))
+        assertEquals(DsTactilePreset.CARD, tactileCardPreset(ai.antigem.theme.PopupMotionStyle.BOUNCY))
+        val jelly = tactileCardPreset(ai.antigem.theme.PopupMotionStyle.JELLY)!!
+        assertEquals(DsTactilePreset.JELLY_CARD, jelly)
+        assertEquals(DsTactilePreset.CARD.pressedScale, jelly.pressedScale, 0f)
+        assertTrue(jelly.maxTranslationDp > DsTactilePreset.CARD.maxTranslationDp)
+        assertTrue(jelly.maxTranslationDp < 10f)
+    }
+
 
     @Test
     fun rubberBandIsRadiallyIsotropicAndBounded() {

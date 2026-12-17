@@ -8,6 +8,31 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PopupOriginTest {
+    @Test
+    fun jellyDockingAccountsForTheInsetAndForAnAnchorOutsideTheWindowLayer() {
+        val target = popupMorphTarget(
+            anchor = IntRect(12, 240, 52, 276),
+            offset = IntOffset(0, 20),
+            size = IntSize(220, 200),
+            inset = 10,
+        )!!
+        assertEquals(0.20f, target.closedScaleX, 0.001f)
+        assertEquals(0.20f, target.closedScaleY, 0.001f)
+        val pivotX = target.origin.pivotFractionX * 220
+        val pivotY = target.origin.pivotFractionY * 200
+        assertEquals(32f, pivotX + (110 - pivotX) * target.closedScaleX + target.closedShiftX, 0.001f)
+        val dockedCenterY = 20 + pivotY + (100 - pivotY) * target.closedScaleY + target.closedShiftY
+        assertEquals(202f, dockedCenterY, 0.001f) // Bottom edge touches the Popup window at 220px.
+    }
+
+    @Test
+    fun dockingWaitsForMeasuredContentAndNeverGrowsPastThePopupSize() {
+        assertNull(popupMorphTarget(IntRect(0, 0, 40, 40), IntOffset.Zero, IntSize(20, 20), 10))
+        val target = popupMorphTarget(IntRect(0, 0, 40, 40), IntOffset.Zero, IntSize(30, 30), 5)!!
+        assertEquals(1f, target.closedScaleX, 0f)
+        assertEquals(1f, target.closedScaleY, 0f)
+    }
+
     @Test fun leftWorkspaceAndRightPlanUseClampedWindowPlacement() {
         val panel = IntSize(400, 520)
         val workspace = popupAnchorOrigin(IntRect(20, 800, 180, 844), IntOffset(0, 298), panel)!!

@@ -6,6 +6,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.theme.isJellyPopupMotionEnabled
 import ai.antigem.data.agent.paseo.PaseoChatUsage
 import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.data.agent.paseo.PaseoProvider
@@ -169,6 +170,7 @@ internal fun ChatComposerArea(
     var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
     var quickModelOpen by remember { mutableStateOf(false) }
     val quickDrag = remember { QuickModelDragState() }
+    val animateQuickDragClose = isJellyPopupMotionEnabled()
     val workspaceTransition = remember { MutableTransitionState(false) }
     LaunchedEffect(workspaceExpanded) { workspaceTransition.targetState = workspaceExpanded }
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
@@ -366,11 +368,16 @@ internal fun ChatComposerArea(
             if (quickModelOpen) {
                 when (val release = quickDrag.release(committed)) {
                     QuickModelRelease.KeepOpen -> Unit
-                    is QuickModelRelease.Close -> finishQuickModel(release.picked)
+                    is QuickModelRelease.Close -> if (animateQuickDragClose && modelAnchor != null && composerWidthPx > 0) {
+                        quickDrag.deferClose(release)
+                    } else {
+                        finishQuickModel(release.picked)
+                    }
                 }
             }
         },
         isAttachmentMenuOpen = state.isAttachmentMenuOpen,
+        isModelMenuOpen = state.isModelPopoverOpen || quickModelOpen,
         contextState = if (state.showContextUsage) state.activeContextState else null,
         contextAtTop = state.contextAtComposerTop,
         onOpenContextDetails = { callbacks.onOpenChatTelemetry() },

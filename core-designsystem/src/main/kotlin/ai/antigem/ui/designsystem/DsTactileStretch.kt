@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.MaterialTheme
@@ -89,6 +90,25 @@ enum class DsTactilePreset(
         glowAlphaLight = 0.22f,
         glowRadiusScale = 1.15f,
     ),
+    JELLY_CARD(
+        pressedScale = 0.992f,
+        maxTranslationDp = 7f,
+        dragResistanceDp = 28f,
+        maxStretch = 0.045f,
+        pivotInfluence = 0.14f,
+        contentParallax = 0.65f,
+        glowAlphaDark = 0.12f,
+        glowAlphaLight = 0.22f,
+        glowRadiusScale = 1.15f,
+    );
+
+    internal val isCard: Boolean get() = this == CARD || this == JELLY_CARD
+}
+
+internal fun tactileCardPreset(style: PopupMotionStyle): DsTactilePreset? = when (style) {
+    PopupMotionStyle.CRISP -> null
+    PopupMotionStyle.BOUNCY -> DsTactilePreset.CARD
+    PopupMotionStyle.JELLY -> DsTactilePreset.JELLY_CARD
 }
 
 /**
@@ -244,6 +264,8 @@ class DsTactileState internal constructor(
 ) {
     private val pressInSpec = AppMotion.Springs.tactilePressIn()
     private val releaseSpec = AppMotion.Springs.tactileRelease()
+    private val releaseXSpec = if (preset == DsTactilePreset.JELLY_CARD) AppMotion.Springs.jellyCardReleaseX() else releaseSpec
+    private val releaseYSpec = if (preset == DsTactilePreset.JELLY_CARD) AppMotion.Springs.jellyCardReleaseY() else releaseSpec
     private val scrollCancelSpec = AppMotion.Springs.tactileScrollCancel()
 
     private val pressAnim = Animatable(0f, 0.001f)
@@ -297,7 +319,7 @@ class DsTactileState internal constructor(
             with(pointer) {
                 dsInspectDragGestures(
                     ignoreConsumed = false,
-                    observeConsumedClickRelease = preset == DsTactilePreset.CARD,
+                    observeConsumedClickRelease = preset.isCard,
                     onDragStart = { down ->
                         velocityTracker.resetTracking()
                         velocityTracker.addPosition(down.uptimeMillis, down.position)
@@ -313,7 +335,7 @@ class DsTactileState internal constructor(
                     onDragEnd = { up ->
                         velocityTracker.addPosition(up.uptimeMillis, up.position)
                         val v = velocityTracker.calculateVelocity()
-                        val velocity = if (preset == DsTactilePreset.CARD) {
+                        val velocity = if (preset.isCard) {
                             DsTactilePhysics.cardReleaseVelocity(
                                 up.position - origin, Offset(v.x, v.y), resistancePx, maxTravelPx,
                             )
@@ -352,8 +374,10 @@ class DsTactileState internal constructor(
         offsetXJob?.cancel()
         offsetYJob?.cancel()
         val pJob = animationScope.launch { pressAnim.animateTo(0f, spec) }
-        val xJob = animationScope.launch { offsetXAnim.animateTo(0f, spec, initialVelocity = initialVx) }
-        val yJob = animationScope.launch { offsetYAnim.animateTo(0f, spec, initialVelocity = initialVy) }
+        val xSpec = if (canceled) scrollCancelSpec else releaseXSpec
+        val xJob = animationScope.launch { offsetXAnim.animateTo(0f, xSpec, initialVelocity = initialVx) }
+        val ySpec = if (canceled) scrollCancelSpec else releaseYSpec
+        val yJob = animationScope.launch { offsetYAnim.animateTo(0f, ySpec, initialVelocity = initialVy) }
         pressJob = pJob
         offsetXJob = xJob
         offsetYJob = yJob
