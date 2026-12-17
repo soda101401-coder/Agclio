@@ -367,21 +367,7 @@ internal fun ChatComposerArea(
         AgentRunPhase.WAITING_APPROVAL,
         AgentRunPhase.WAITING_INPUT,
         AgentRunPhase.RATE_LIMITED -> stringResource(R.string.composer_scroll_pill_attention)
-        AgentRunPhase.RETRYING,
-        AgentRunPhase.RECONNECTING -> stringResource(R.string.composer_scroll_pill_retrying)
-        AgentRunPhase.THINKING,
-        AgentRunPhase.WAITING_MODEL,
-        AgentRunPhase.QUEUED -> stringResource(R.string.composer_scroll_pill_thinking)
-        AgentRunPhase.GENERATING -> stringResource(R.string.composer_scroll_pill_generating)
-        AgentRunPhase.COMPACTING -> stringResource(R.string.composer_scroll_pill_compacting)
-        AgentRunPhase.READING,
-        AgentRunPhase.SEARCHING,
-        AgentRunPhase.EDITING,
-        AgentRunPhase.RUNNING_COMMAND,
-        AgentRunPhase.CALLING_MCP,
-        AgentRunPhase.TESTING_BUILDING,
-        AgentRunPhase.DELEGATING -> stringResource(R.string.composer_scroll_pill_executing)
-        else -> stringResource(R.string.composer_scroll_pill_running)
+        else -> null
     }
     val activeSubagentCount = maxOf(
         activeSubagents.count { it.status.isActive },

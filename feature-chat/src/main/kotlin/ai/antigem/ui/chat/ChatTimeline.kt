@@ -16,7 +16,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppIconImage
-import ai.antigem.ui.components.compactLabelResource
 import ai.antigem.ui.agents.AgentSetupPrompt
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.*
@@ -200,8 +199,6 @@ internal fun ChatTimeline(
     val isAtBottom = state.isAtBottom
     val showScrollButton = state.showScrollButton
     val workingSnapshot = state.workingSnapshot
-    val toolSummary = remember(feedItems, workingSnapshot?.phase) { liveToolSummary(feedItems, workingSnapshot?.phase) }
-    val tailWorkingSnapshot = workingSnapshot.takeIf { toolSummary == null }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
 
     fun rejectTool(toolCall: ToolCall, messageId: String) {
@@ -299,7 +296,7 @@ internal fun ChatTimeline(
                             }
                         }
                     } else if (feedItems.isNotEmpty()) {
-                        val bottomIndex = feedItems.size + (if (tailWorkingSnapshot != null) 1 else 0) +
+                        val bottomIndex = feedItems.size + (if (workingSnapshot != null) 1 else 0) +
                             (if ((state.backgroundTaskCount ?: 0) > 0) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         // One layout-time owner for initial open, send, streaming, footer replacement
@@ -437,17 +434,6 @@ internal fun ChatTimeline(
                                         }
                                         is ChatFeedItem.CompletedTools -> {
                                             val isExpanded = feedItem.expanded || feedItem.firstBlockKey in expandedToolRuns
-                                            val running = toolSummary?.takeIf { it.groupKey == feedItem.key }
-                                            val phase = workingSnapshot?.phase?.takeIf { running != null }
-                                            val summary = when {
-                                                running == null || phase == null -> ""
-                                                running.runningCount > 1 -> listOfNotNull(
-                                                    workingSnapshot?.label?.takeIf(String::isNotBlank),
-                                                    stringResource(R.string.agclio_execution_tools_running, running.runningCount),
-                                                ).joinToString(" · ")
-                                                !workingSnapshot?.label.isNullOrBlank() -> workingSnapshot?.label.orEmpty()
-                                                else -> stringResource(phase.compactLabelResource())
-                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -455,15 +441,14 @@ internal fun ChatTimeline(
                                                     .then(dsObjectItemMotion(appearanceOnly = true))
                                             ) {
                                                 ai.antigem.ui.components.TurnExecutionSummaryCard(
-                                                    summaryText = summary,
+                                                    summaryText = "",
                                                     stepCount = feedItem.count,
                                                     categoryCounts = feedItem.categoryCounts,
                                                     thinkingCount = feedItem.thinkingCount,
                                                     noticeCount = feedItem.noticeCount,
                                                     failureCount = feedItem.failureCount,
                                                     expanded = isExpanded,
-                                                    isRunning = running != null,
-                                                    activePhase = phase,
+                                                    isRunning = false,
                                                     onToggle = {
                                                         callbacks.onSetExpandedToolRuns(
                                                             if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
@@ -670,9 +655,9 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (tailWorkingSnapshot != null) {
+                                    if (workingSnapshot != null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
-                                            val workingEnter = userEnterTracker.workingRowEnterSpec(tailWorkingSnapshot.phase)
+                                            val workingEnter = userEnterTracker.workingRowEnterSpec(workingSnapshot.phase)
                                             val workingModifier = if (workingEnter != null) {
                                                 Modifier.dsAgentStatusEnter(
                                                     animate = true,
@@ -684,7 +669,7 @@ internal fun ChatTimeline(
                                                 dsObjectItemMotion(appearanceOnly = true)
                                             }
                                             ai.antigem.ui.components.AgentWorkingSpinner(
-                                                snapshot = tailWorkingSnapshot,
+                                                snapshot = workingSnapshot,
                                                 modifier = workingModifier
                                             )
                                         }

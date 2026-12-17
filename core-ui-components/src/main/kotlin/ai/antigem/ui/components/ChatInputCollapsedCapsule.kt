@@ -70,8 +70,7 @@ internal fun ChatInputCollapsedCapsule(
                 if (pillGlass) Modifier.dsMaterialBackdrop(CircleShape, pillBase, pressedScale = 1.04f)
                 else Modifier.dsSubtleSpecularHighlight(CircleShape, enabled = true)
             )
-        val resolvedLabel = collapsedStatusLabel?.takeIf { it.isNotBlank() }
-            ?: stringResource(R.string.composer_scroll_pill_running)
+        val resolvedLabel = collapsedStatusLabel?.takeIf { pillAttention && it.isNotBlank() }
         val labelColor = if (pillAttention) ai.antigem.theme.AppColors.warning else MaterialTheme.colorScheme.onSurface
         val stopDescription = stringResource(R.string.chat_input_bar_stop)
 
@@ -103,17 +102,13 @@ internal fun ChatInputCollapsedCapsule(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    if (pillRunning) {
+                    if (resolvedLabel != null) {
                         Text(
                             text = resolvedLabel,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = labelColor,
-                            maxLines = 1,
-                            modifier = Modifier.agentLabelShimmer(
-                                active = !pillAttention,
-                                color = labelColor
-                            )
+                            maxLines = 1
                         )
                     } else {
                         Icon(
@@ -126,8 +121,12 @@ internal fun ChatInputCollapsedCapsule(
                             text = stringResource(R.string.composer_scroll_pill_reply),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            color = labelColor,
+                            maxLines = 1,
+                            modifier = Modifier.agentLabelShimmer(
+                                active = pillRunning && !pillAttention,
+                                color = labelColor
+                            )
                         )
                     }
                     if (!collapsedStatusMeta.isNullOrBlank()) {

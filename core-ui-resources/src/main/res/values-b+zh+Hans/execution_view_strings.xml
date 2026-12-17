@@ -36,5 +36,4 @@
     <string name="agclio_execution_state_terminated">已终止</string>
     <string name="agclio_execution_state_canceled">已取消</string>
     <string name="agclio_execution_state_unknown">未知</string>
-    <string name="agclio_execution_tools_running">%1$d 项工具运行中</string>
 </resources>

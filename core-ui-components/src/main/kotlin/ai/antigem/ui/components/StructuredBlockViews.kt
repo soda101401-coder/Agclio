@@ -10,7 +10,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -364,9 +363,7 @@ fun TurnExecutionSummaryCard(
     // Full-width flush inset strip: borderless low-contrast tint aligned with prose column,
     // unfolding vertically in place with zero width jump.
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .dsSubtleSpecularHighlight(stripShape, enabled = true),
+        modifier = modifier.fillMaxWidth(),
         shape = stripShape,
         color = stripColor,
         contentColor = scheme.onSurface,

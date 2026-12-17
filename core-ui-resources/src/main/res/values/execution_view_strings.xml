@@ -36,5 +36,4 @@
     <string name="agclio_execution_state_terminated">Terminated</string>
     <string name="agclio_execution_state_canceled">Canceled</string>
     <string name="agclio_execution_state_unknown">Unknown</string>
-    <string name="agclio_execution_tools_running">%1$d tools running</string>
 </resources>

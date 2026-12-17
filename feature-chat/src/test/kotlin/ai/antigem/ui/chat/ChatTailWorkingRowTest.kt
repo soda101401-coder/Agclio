@@ -3,8 +3,13 @@ package ai.antigem.ui.chat
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.ChatDisplayMode
+import ai.antigem.domain.model.ChatDisplayPolicy
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -87,6 +92,32 @@ class ChatTailWorkingRowTest {
         assertEquals(null, chatTailWorkingSnapshot(messages, running.copy(phase = AgentRunPhase.WAITING_APPROVAL), true, feed, false))
         assertEquals(null, chatTailWorkingSnapshot(messages, running, true, feed, true))
         assertEquals(null, chatTailWorkingSnapshot(messages, running, true, emptyList(), false))
+    }
+
+    @Test fun liveToolRecordsKeepTheSameTailStatusUntilTheRunEnds() {
+        val user = message("user")
+        val run = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.RUNNING_COMMAND)
+        val first = ToolCall(id = "A", toolType = ToolType.BASH, status = "RUNNING")
+        val second = first.copy(id = "B")
+        val tools = listOf(first, second).map { tool ->
+            StructuredBlock.ToolExecution(
+                id = tool.id, toolCallId = tool.id, nativeEventId = tool.id, toolCall = tool
+            )
+        }
+        val userRow = ChatFeedItem.User(user)
+        val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD)
+        for (count in 1..2) {
+            val reply = message("reply", MessageRole.ASSISTANT).copy(
+                content = "", isStreaming = true, structuredBlocks = tools.take(count)
+            )
+            val feed = applyDisplayPolicyAndFolding(listOf(userRow) + ChatFeedCache.getOrParse(reply), policy, expandedKeys = emptySet())
+            assertEquals(count, feed.filterIsInstance<ChatFeedItem.CompletedTools>().single().records.size)
+            assertEquals(run, chatTailWorkingSnapshot(listOf(user, reply), run, true, feed, false))
+            val reconnecting = run.copy(phase = AgentRunPhase.RECONNECTING)
+            assertEquals(reconnecting, chatTailWorkingSnapshot(listOf(user, reply), reconnecting, true, feed, false))
+            val completed = run.copy(phase = AgentRunPhase.COMPLETED)
+            assertEquals(null, chatTailWorkingSnapshot(listOf(user, reply), completed, true, feed, false))
+        }
     }
 
     @Test fun workingRowHidesDuplicateThinkingWhenLiveThinkingRowIsVisible() {
