@@ -7,8 +7,8 @@ use std::{
 };
 
 pub const TOOL_TARGET: &str = "linux-arm64";
-#[path = "dsh_preview.rs"]
-pub(super) mod dsh_preview;
+#[path = "dsh_package.rs"]
+pub(super) mod dsh_package;
 pub const ARM64_MUSL_CLI_TARGET: &str = "linux-arm64-musl";
 pub const X64_CLI_TARGET: &str = "linux-x64";
 
@@ -328,7 +328,7 @@ pub(super) fn dsh_target_compatible(target: &str, query: &CliReleaseQuery) -> bo
 
 pub(super) fn inspect_dsh_release(directory: &Path) -> Option<PathBuf> {
     checked_marker(directory).ok()?;
-    dsh_preview::valid_release(directory)?;
+    dsh_package::require_supported(directory, None).ok()?;
     let entry = PathBuf::from("bin/dsh");
     let binary = directory.join(&entry);
     if binary.canonicalize().ok().as_ref() != Some(&binary) {
@@ -415,11 +415,6 @@ impl Store {
                 let directory = target_dir.join(version);
                 if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) { return None; }
                 if tool == "dsh" {
-                    // A cached trial is not a default fallback, even with no active official package.
-                    if version == dsh_preview::VERSION &&
-                        (query.version.as_deref() != Some(dsh_preview::VERSION) || target != TOOL_TARGET) {
-                        return None;
-                    }
                     let entry = inspect_dsh_release(&directory)?;
                     return Some(CliRelease { directory, entry, version: version.to_owned(), requires_glibc: false });
                 }
@@ -524,9 +519,6 @@ impl Store {
     }
 
     pub fn activate(&self, key: &Key) -> io::Result<()> {
-        if key.name == "dsh" && key.version == dsh_preview::VERSION {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "DSH preview cannot be a global default"));
-        }
         let release = self.release_dir(key)?;
         release_entry(&release, &key.name, &key.version)?;
         let parent = release

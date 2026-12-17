@@ -295,8 +295,7 @@ object SharedTools {
         env: EnvironmentTarget,
         packageDir: File,
         version: String? = null,
-        activate: Boolean = true,
-    ): String = captureDshPackageToStoreImpl(context, env, packageDir, version, activate)
+    ): String = captureDshPackageToStoreImpl(context, env, packageDir, version)
 
     /** Capture an already-installed compatible CLI from an existing environment into
      * the App Software Repository so other compatible environments can import it offline. */

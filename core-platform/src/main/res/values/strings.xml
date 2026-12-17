@@ -60,4 +60,5 @@
     <string name="notification_rootfs_repairing_packages">Repairing %1$d incomplete package(s)...</string>
     <string name="notification_rootfs_completing">Completing Linux Environment</string>
     <string name="notification_rootfs_installing_packages">Installing %1$s</string>
+    <string name="dsh_reinstall_official">The DSH test package is retired. Reinstall DSH in Components and tools.</string>
 </resources>

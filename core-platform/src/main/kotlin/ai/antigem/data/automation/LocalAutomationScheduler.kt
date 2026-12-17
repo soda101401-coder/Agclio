@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.security.MessageDigest
 import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.RuntimeExecutionOwner
@@ -439,9 +440,17 @@ object LocalAutomationScheduler {
         }
         currentCoroutineContext().ensureActive()
         val started = System.nanoTime()
+        val env = AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile)
+        val args = buildAutomationArgv(task.engine, task.prompt)
+        // Scheduled dsh -p bypasses both the managed web daemon and ACP.
+        val argv = if (task.engine == AutomationEngine.DSH) {
+            val binary = RuntimeEnvironments.resolveManagedCli(runtime, "dsh")
+                ?: runtime.resolveExecutable("dsh", task.workingDir, env)
+            DshLocalRuntime.requireSupportedBinary(runtime, binary)
+            listOf(binary) + args.drop(1)
+        } else args
         val request = RuntimeLaunchRequest(
-            buildAutomationArgv(task.engine, task.prompt), task.workingDir,
-            AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile),
+            argv, task.workingDir, env,
             redirectErrorStream = true, owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)
         )
         val job = currentCoroutineContext()[Job]

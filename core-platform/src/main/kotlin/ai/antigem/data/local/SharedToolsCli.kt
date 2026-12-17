@@ -193,6 +193,9 @@ private fun SharedTools.locateEnvironmentCli(context: Context, env: EnvironmentT
 internal fun SharedTools.inspectEnvironmentCliImpl(context: Context, env: EnvironmentTarget, toolId: String): EnvToolStatus {
     val entry = locateEnvironmentCli(context, env, toolId)
         ?: return EnvToolStatus(env.id, toolId, false, null, null, false, false)
+    if (toolId == "dsh" && isRetiredDshPackage(entry.file)) {
+        return EnvToolStatus(env.id, toolId, true, entry.path, entry.version, false, entry.managed)
+    }
     val elf = runCatching { RuntimeElf.read(entry.file) }.getOrNull()
     val packageComplete = !entry.standalone || (elf != null && completeCodexPackage(checkNotNull(entry.file.parentFile?.parentFile), elf))
     val compatible = packageComplete && (elf == null ||
@@ -447,13 +450,12 @@ internal suspend fun SharedTools.captureDshPackageToStoreImpl(
     env: EnvironmentTarget,
     packageDir: File,
     version: String?,
-    activate: Boolean,
 ): String = withContext(Dispatchers.IO) {
     val app = context.applicationContext
     val request = JSONObject()
         .put("source", packageDir.canonicalPath)
         .put("target", dshStoreTarget(env))
-        .put("activate", activate)
+        .put("activate", true)
     if (!version.isNullOrBlank()) {
         request.put("version", version)
     }

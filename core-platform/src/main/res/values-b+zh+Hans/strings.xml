@@ -60,4 +60,5 @@
     <string name="notification_rootfs_repairing_packages">正在修复 %1$d 个不完整的软件包…</string>
     <string name="notification_rootfs_completing">正在完成 Linux 环境安装</string>
     <string name="notification_rootfs_installing_packages">正在安装 %1$s</string>
+    <string name="dsh_reinstall_official">DSH 测试版已停用，请在“组件与工具”中重新安装 DSH。</string>
 </resources>

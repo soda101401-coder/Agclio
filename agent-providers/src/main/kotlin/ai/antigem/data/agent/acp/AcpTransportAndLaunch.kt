@@ -3,6 +3,7 @@ package ai.antigem.data.agent.acp
 import ai.antigem.core.resources.R
 import android.app.Application
 import android.util.Base64
+import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.RuntimeEnvironments
@@ -456,6 +457,9 @@ internal suspend fun AcpChatBackend.launch(runtime: RuntimeEnvironment, provider
             firstCmd
         } else {
             selected.resolveExecutable(firstCmd, selected.homePath, config.environment)
+        }
+        if (executable.substringAfterLast('/') == "dsh") {
+            DshLocalRuntime.requireSupportedBinary(selected, executable)
         }
         listOf(executable) + config.command.drop(1)
     }

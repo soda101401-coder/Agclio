@@ -289,16 +289,6 @@ internal fun CliRepositoryImportSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (isDsh && DshLocalRuntime.supportsExdevPreview(context, runtime)) {
-                DshExdevPreviewControls(
-                    runtime = runtime,
-                    packaged = cliInventories["dsh"]?.releases?.any { it.version == DshLocalRuntime.DSH_EXDEV_PREVIEW_VERSION } == true,
-                    selected = installed?.version == DshLocalRuntime.DSH_EXDEV_PREVIEW_VERSION,
-                    hasOfficial = installed?.managedImport == true && installed.compatible,
-                    blocked = running || isChecking || importBusy,
-                    onChanged = { refreshTick++ },
-                )
-            }
         }
     }
 
