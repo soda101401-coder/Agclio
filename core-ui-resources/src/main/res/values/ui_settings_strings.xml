@@ -269,6 +269,7 @@
     <string name="settings_dialog_encryption_password_optional">"Encryption Password (Optional)"</string>
     <string name="settings_dialog_start_backup">"Start backup"</string>
     <string name="settings_dialog_backup_archive_path">"Backup Archive Path"</string>
+    <string name="agclio_ui_backup_archive_read_failed">Could not read the selected backup. Choose the file again.</string>
     <string name="settings_dialog_choose_file">"Choose File"</string>
     <string name="settings_dialog_archive_password_if_encrypted">"Archive Password (if encrypted)"</string>
     <string name="settings_dialog_start_restore">"Start restore"</string>

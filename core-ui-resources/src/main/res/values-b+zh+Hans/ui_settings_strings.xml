@@ -269,6 +269,7 @@
     <string name="settings_dialog_encryption_password_optional">"加密密码（可选）"</string>
     <string name="settings_dialog_start_backup">"开始备份"</string>
     <string name="settings_dialog_backup_archive_path">"备份存档路径"</string>
+    <string name="agclio_ui_backup_archive_read_failed">无法读取所选备份，请重新选择文件。</string>
     <string name="settings_dialog_choose_file">"选择文件"</string>
     <string name="settings_dialog_archive_password_if_encrypted">"存档密码（如果已加密）"</string>
     <string name="settings_dialog_start_restore">"开始恢复"</string>

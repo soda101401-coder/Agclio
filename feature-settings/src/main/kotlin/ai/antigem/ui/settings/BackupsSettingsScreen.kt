@@ -12,6 +12,7 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.theme.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -40,6 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,19 +85,28 @@ internal fun BackupsSettingsScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            scope.launch(Dispatchers.IO) {
+            scope.launch {
                 try {
-                    val destFile = File(context.cacheDir, "restore_payload_${System.currentTimeMillis()}.zip")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        destFile.outputStream().use { output ->
-                            input.copyTo(output)
+                    val path = withContext(Dispatchers.IO) {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: throw IOException("No stream for the selected backup archive")
+                        input.use {
+                            val destFile = File(context.cacheDir, "restore_payload_${System.currentTimeMillis()}.zip")
+                            destFile.outputStream().use { output -> input.copyTo(output) }
+                            destFile.absolutePath
                         }
                     }
-                    withContext(Dispatchers.Main) {
-                        restoreFilePath = destFile.absolutePath
+                    if (showRestoreChatsDialog) restoreFilePath = path
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.e("BackupsSubScreen", "Failed copying selected backup file", failure)
+                    if (showRestoreChatsDialog) {
+                        AppToastHelper.showToast(
+                            context.getString(R.string.agclio_ui_backup_archive_read_failed),
+                            ChatToastType.ERROR
+                        )
                     }
-                } catch (e: Exception) {
-                    Log.e("BackupsSubScreen", "Failed copying selected backup file", e)
                 }
             }
         }
