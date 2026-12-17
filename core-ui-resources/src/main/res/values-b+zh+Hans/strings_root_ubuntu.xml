@@ -1,8 +1,10 @@
 <resources>
-    <string name="root_ubuntu_label">Root Ubuntu</string>
+    <string name="root_ubuntu_onboarding_title">Root Ubuntu</string>
     <string name="root_ubuntu_explanation">仅限已 Root 的设备。启动时，Root 管理器可能会要求你授权。</string>
     <string name="root_ubuntu_start">启动 Ubuntu</string>
     <string name="root_ubuntu_busy">正在准备 Ubuntu…</string>
     <string name="root_ubuntu_unavailable">无法启动 Ubuntu。请检查 Root 授权后重试。</string>
     <string name="root_ubuntu_not_confirmed">无法确认上一次 Ubuntu 会话的状态，未启动新终端。</string>
+    <string name="root_ubuntu_onboarding_rooted_only">仅限已 Root 设备</string>
+    <string name="root_ubuntu_onboarding_description">打开本机终端，不切换当前 Linux 环境。</string>
 </resources>

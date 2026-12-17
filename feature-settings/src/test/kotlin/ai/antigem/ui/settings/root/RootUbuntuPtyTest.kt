@@ -1,20 +1,11 @@
-package ai.antigcn.rootchroot
+package ai.antigem.ui.settings.root
 
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
-class RootUbuntuAdmissionTest {
-    @Test fun onlyExactSameProfileSignedCallerMayOpen() {
-        assertTrue(authenticLaunch("ai.antigcn", 10301, 10301, 10302, true, true))
-        assertFalse(authenticLaunch("ai.antigcn", -1, -1, 10302, true, true))
-        assertFalse(authenticLaunch("com.other", 10301, 10301, 10302, true, true))
-        assertFalse(authenticLaunch("ai.antigcn", 10302, 10302, 10302, true, true))
-        assertFalse(authenticLaunch("ai.antigcn", 10301, 10301, 10302, false, true))
-        assertFalse(authenticLaunch("ai.antigcn", 10301, 10301, 10302, true, false))
-    }
-
+class RootUbuntuPtyTest {
     @Test fun receiptsRequireExactTypedFieldsAndValidOwnerIdentity() {
         val boot = UUID.randomUUID()
         val line = "AGCLIO_ROOT_V1 READY $boot 2048 702 88"

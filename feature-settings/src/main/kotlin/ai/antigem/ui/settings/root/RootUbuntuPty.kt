@@ -1,4 +1,4 @@
-package ai.antigcn.rootchroot
+package ai.antigem.ui.settings.root
 
 import ai.antigem.data.local.ExternalPtyEvent
 import ai.antigem.data.local.ExternalPtyTransport
@@ -23,19 +23,23 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
 import javax.net.ssl.HttpsURLConnection
 
-/** Owned by the separate same-signature companion, never registered as an Agent runtime. */
+/** Only used by the in-app Root Ubuntu screen, never registered as an Agent runtime. */
 internal class RootUbuntuInstaller(private val context: Context) {
     private enum class Operation(val arg: String) { STATUS("status"), INSTALL("install"), OPEN("open") }
 
     /** Only from the user's foreground Start button. Never used by discovery. */
     suspend fun prepare(): Int = withContext(Dispatchers.IO) {
         val probe = spawn(Operation.STATUS)
-        probe.outputStream.close()
-        val installed = runInterruptible { probe.waitFor() }
+        val installed = try {
+            probe.outputStream.close()
+            runInterruptible { probe.waitFor() }
+        } finally {
+            if (probe.isAlive) probe.destroy()
+        }
         if (installed == 78) install() else installed
     }
 
-    /** Called only by the companion's explicit local install action. Native code checks the exact digest. */
+    /** Called only by the user's explicit local Root Ubuntu action. Native code checks the exact digest. */
     suspend fun install(): Int = withContext(Dispatchers.IO) {
         val archive = URI.create(
             "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz"
@@ -57,11 +61,10 @@ internal class RootUbuntuInstaller(private val context: Context) {
         }
     }
 
-    /** Called only by the companion's explicit local terminal action; the Root manager can deny it. */
+    /** Called only by the user's explicit local Root Ubuntu action; the Root manager can deny it. */
     fun open(scope: CoroutineScope): RootUbuntuPty = RootUbuntuPty(spawn(Operation.OPEN), scope)
 
     private fun spawn(operation: Operation): Process {
-        check(context.packageName == "ai.antigcn.rootchroot")
         val installDir = File(context.applicationInfo.nativeLibraryDir).canonicalFile
         val helper = File(installDir, "libagclio_root_ubuntu.so")
         check(helper.canonicalFile == helper && helper.isFile && helper.canExecute())
@@ -164,9 +167,6 @@ internal class RootUbuntuPty(private val process: Process, scope: CoroutineScope
     suspend fun awaitReady(): NativeRootReceipt? = withTimeoutOrNull(30_000) { startup.await() }
         ?.takeIf { process.isAlive }
 
-    fun stillOwns(receipt: NativeRootReceipt): Boolean =
-        process.isAlive && startup.getCompletedOrNull() == receipt
-
     fun provedClean(receipt: NativeRootReceipt): Boolean =
         !process.isAlive && cleaned.getCompletedOrNull() == receipt
 
@@ -222,6 +222,10 @@ internal class RootUbuntuPty(private val process: Process, scope: CoroutineScope
 
     suspend fun closeInput() = inputLock.withLock {
         runInterruptible(Dispatchers.IO) { synchronized(input) { runCatching { input.close() }; Unit } }
+    }
+
+    fun disconnect() {
+        process.destroy()
     }
 
     suspend fun stop(expected: NativeRootReceipt): Boolean {

@@ -1,8 +1,10 @@
 <resources>
-    <string name="root_ubuntu_label">Root Ubuntu</string>
+    <string name="root_ubuntu_onboarding_title">Root Ubuntu</string>
     <string name="root_ubuntu_explanation">Start Ubuntu on an already-rooted phone. Your Root manager may ask for permission.</string>
     <string name="root_ubuntu_start">Start Ubuntu</string>
     <string name="root_ubuntu_busy">Preparing Ubuntu…</string>
     <string name="root_ubuntu_unavailable">Ubuntu could not start. Check Root authorization and try again.</string>
     <string name="root_ubuntu_not_confirmed">The previous Ubuntu session could not be verified. No new terminal was started.</string>
+    <string name="root_ubuntu_onboarding_rooted_only">Rooted devices only</string>
+    <string name="root_ubuntu_onboarding_description">Opens a local terminal on an already-rooted device without changing the selected Linux environment.</string>
 </resources>

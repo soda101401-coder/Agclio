@@ -6,7 +6,7 @@ import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxInstallPhase
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.local.RootChrootCompanion
+import ai.antigem.ui.settings.root.RootUbuntuActivity
 import ai.antigem.data.local.RuntimeEnvironmentHealth
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
@@ -117,7 +117,6 @@ fun FullScreenLocalToolsInstaller(
         }
     }
 
-    var rootCompanionUnavailable by rememberSaveable { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showHardware by remember { mutableStateOf(false) }
 
@@ -289,14 +288,11 @@ fun FullScreenLocalToolsInstaller(
                     icon = DsRoundedIcons.Terminal,
                     title = stringResource(R.string.root_ubuntu_onboarding_title),
                     tag = stringResource(R.string.root_ubuntu_onboarding_rooted_only),
-                    description = stringResource(
-                        if (rootCompanionUnavailable) R.string.root_ubuntu_onboarding_unavailable
-                        else R.string.root_ubuntu_onboarding_description
-                    ),
+                    description = stringResource(R.string.root_ubuntu_onboarding_description),
                     selected = false,
                     selectable = false,
                     onClick = {
-                        rootCompanionUnavailable = !RootChrootCompanion.openSetupFromSettings(context)
+                        RootUbuntuActivity.open(context)
                     }
                 )
             }

@@ -69,7 +69,7 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 - 本机 AGY ACP 仅在原生握手声明 HTTP MCP 后转发本适配器配置的 HTTP 服务及已授权的 App 内置能力；不继承通用 ACP 的配置，不变更原生审批。AGY 1.5.27 起在声明嵌入能力时，可随当前对话发送显式选中的 PDF/视频；仍按原运行环境解析文件，超限时保留原有附件引用行为。
 - APP 负责环境、CLI 安装库存、用户操作与展示；通过公共桥接及 Agent 原生协议调用执行能力。Rust 负责底层执行与必要的连接管理；原生 CLI 负责自身业务及状态。
-- 当前支持独立 Linux 和远程环境；本机提供 Burrow、Crest、PRoot。自动模式保留已有执行器归属和硬链接格式；无归属且格式中性的环境依次预检 Burrow、Crest、PRoot。旧内置 Termux 仅作为可选终端使用：导入固定原版 ZIP 后通过 Rust TERMUX_PTY 打开，旧身份只用于识别历史，不作为 Agent 执行环境。Root chroot 仍未开放。环境管理位于 `core-platform`，受管 daemon 按 `runtimeId` 隔离。
+- 当前支持独立 Linux 和远程环境；本机提供 Burrow、Crest、PRoot。自动模式保留已有执行器归属和硬链接格式；无归属且格式中性的环境依次预检 Burrow、Crest、PRoot。旧内置 Termux 仅作为可选终端使用：导入固定原版 ZIP 后通过 Rust TERMUX_PTY 打开，旧身份只用于识别历史，不作为 Agent 执行环境。Root Ubuntu 仅为已 Root 设备上的独立本机终端，详见 [Root Ubuntu](root-ubuntu.md)，不注册为 Agent 执行器。环境管理位于 `core-platform`，受管 daemon 按 `runtimeId` 隔离。
 - APP 在独立 Linux 中启动 OpenCode 服务或探测其版本时，仅对该进程关闭 Bun 单文件程序的模块预读和源码页回收提示，避免匿名装载器将内嵌源码页清零。不更换 CLI 包、不改变执行器策略，下载完整性验证及服务就绪检查保持原样。
 - 两处执行器选择器订阅同一偏好变更。切换先按正常清理回执核验；经用户确认后，才可停止目标环境的受管会话，并在同一组独占锁下归档经 Rust 验证已停用且绑定该环境的历史记录、转换模拟硬链接、发布偏好。记录缺失、归属不符或锁定失败时不冒充清理成功。
 - Crest 的受限 `openat2` 在内核直接解析和逐级解析时均保留目录范围。末项指向当前 rootfs 私有硬链接存储时，校验普通文件、inode 与计数标记后通过固定的描述符打开。

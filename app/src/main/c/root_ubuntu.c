@@ -23,9 +23,9 @@
 #include <termios.h>
 #include <unistd.h>
 
-/* A signed companion supplies this fixed executable and requests existing Root
+/* The installed APK supplies this fixed executable and requests existing Root
  * authorization only on a user's action. This program never accepts a path,
- * executable, environment, UID or mount from that companion or the guest. */
+ * executable, environment, UID or mount from the app or the guest. */
 #define ROOT_PARENT "/data/adb"
 #define ROOT_VOLUME "agclio-root-ubuntu"
 #define SYSTEM_TOOL "/system/bin/toybox"

@@ -45,6 +45,7 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.data.local.LinuxInstallStatus
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.ui.components.LinuxDistroBrandLogo
+import ai.antigem.ui.settings.root.RootUbuntuActivity
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +133,13 @@ internal fun IndependentLinuxSettings(
         }
     }
     FixedTermuxTerminalSettings(cardBg, onOpenTerminal)
-    RootCompanionSettings(cardBg)
+    DsSettingsGroup(1, containerColor = cardBg) {
+        DsSettingsRow(
+            title = stringResource(R.string.root_ubuntu_onboarding_title),
+            subtitle = stringResource(R.string.root_ubuntu_onboarding_rooted_only),
+            onClick = { RootUbuntuActivity.open(context) },
+        )
+    }
     detail?.let { (distro, installRequested) ->
         SettingsSubPage(title = distro.title, onBack = { detail = null }) {
             IndependentLinuxDetail(cardBg, onOpenTerminal, distro, installRequested)

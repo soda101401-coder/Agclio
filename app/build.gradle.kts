@@ -1,5 +1,9 @@
 import groovy.json.JsonSlurper
 import java.io.File
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
 
 val versionFile = rootProject.file("version.json")
 val parsedVersion = if (versionFile.exists()) {
@@ -131,6 +135,7 @@ val disableR8ForTesting = providers.gradleProperty("agclioDisableR8").orNull == 
 val apkSuffix = if (chrootProp == "true") "-chroot" else ""
 android {
     namespace = "ai.antigem"
+    ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "ai.antigcn"
         minSdk = 35
@@ -353,7 +358,27 @@ val packagedAssets = tasks.register<PackagedAssetsTask>("packageSharedGeneratedA
     }
 }
 
+abstract class CompileRootUbuntuDriver : DefaultTask() {
+    @get:InputFile abstract val driverSource: RegularFileProperty
+    @get:InputFile abstract val compiler: RegularFileProperty
+    @get:OutputDirectory abstract val driverJni: DirectoryProperty
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @TaskAction fun compile() {
+        val output = driverJni.file("arm64-v8a/libagclio_root_ubuntu.so").get().asFile
+        output.parentFile.mkdirs()
+        execOperations.exec {
+            executable(compiler.get().asFile)
+            args("-std=c17", "-Wall", "-Wextra", "-Werror", "-O2", "-fPIE", "-pie",
+                "-Wl,-z,max-page-size=16384", driverSource.get().asFile, "-o", output)
+        }
+    }
+}
+
 androidComponents {
+    val arm64Clang = sdkComponents.ndkDirectory.map {
+        it.file("toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang")
+    }
     // AGP 9.5 realizes Compose Preview for release as well as debug.
     beforeVariants(selector().withBuildType("release")) { variant ->
         variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
@@ -363,6 +388,13 @@ androidComponents {
     }
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(packagedAssets, PackagedAssetsTask::assetDirectory)
+        val target = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val driver = tasks.register<CompileRootUbuntuDriver>("compile${target}RootUbuntuDriver") {
+            driverSource.set(layout.projectDirectory.file("src/main/c/root_ubuntu.c"))
+            compiler.set(arm64Clang)
+            driverJni.set(layout.buildDirectory.dir("generated/rootUbuntuJni/${variant.name}"))
+        }
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(driver, CompileRootUbuntuDriver::driverJni)
 
 
         // Debug/preview builds install alongside the signed release.

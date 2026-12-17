@@ -30,10 +30,7 @@
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <uses-permission android:name="ai.antigcn.rootchroot.permission.LIFECYCLE" />
-
     <queries>
-        <package android:name="ai.antigcn.rootchroot" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
@@ -76,6 +73,12 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <activity
+            android:name="ai.antigem.ui.settings.root.RootUbuntuActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
 
         <!-- Crash screen: its own process, so it has fresh memory (works after an out-of-memory crash too) -->
         <activity
