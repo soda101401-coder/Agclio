@@ -327,58 +327,6 @@ private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
     else -> false
 }
 
-private val EDIT_LINE_RANGE_SUFFIX = Regex("""\s*\((?:lines\s+\d+(?:-\d+)?|multi-replace)\)\s*$""", RegexOption.IGNORE_CASE)
-private val INLINE_DIFF_SUMMARY_REGEX = Regex("""\(\+(\d+)/-(\d+)\s+lines?\)""", RegexOption.IGNORE_CASE)
-
-private fun toolEditDiffEntry(tool: ToolCall): ai.antigem.domain.model.FileDiffEntry? {
-    if (tool.toolType != ToolType.EDIT_FILE) return null
-    val state = ExecutionState.fromLegacyStatus(tool.status)
-    if (state == ExecutionState.REJECTED || state == ExecutionState.CANCELED) return null
-    val rawPath = tool.filePaths.firstOrNull { it.isNotBlank() }?.trim()
-        ?: tool.command.replace(EDIT_LINE_RANGE_SUFFIX, "").trim().takeIf {
-            it.isNotBlank() &&
-                !it.equals(tool.name, ignoreCase = true) &&
-                !it.contains('\n') &&
-                (it.contains('/') || it.contains('.'))
-        }
-        ?: return null
-    val changeType = when (tool.name.lowercase()) {
-        "write_file", "write_to_file", "create_file" -> "add"
-        else -> "modify"
-    }
-    val preview = tool.output.trimEnd()
-    var added = 0
-    var removed = 0
-    var hasUnified = false
-    if (preview.isNotBlank()) {
-        preview.lineSequence().forEach { line ->
-            when {
-                line.startsWith("+++") || line.startsWith("---") -> Unit
-                line.startsWith("+") -> { added++; hasUnified = true }
-                line.startsWith("-") -> { removed++; hasUnified = true }
-            }
-        }
-    }
-    val inlineSummary = if (!hasUnified && preview.isNotBlank()) INLINE_DIFF_SUMMARY_REGEX.find(preview) else null
-    val resolvedAdded = when {
-        hasUnified -> added
-        inlineSummary != null -> inlineSummary.groupValues[1].toIntOrNull()
-        else -> null
-    }
-    val resolvedRemoved = when {
-        hasUnified -> removed
-        inlineSummary != null -> inlineSummary.groupValues[2].toIntOrNull()
-        else -> null
-    }
-    return ai.antigem.domain.model.FileDiffEntry(
-        path = rawPath,
-        changeType = changeType,
-        addedLines = resolvedAdded,
-        removedLines = resolvedRemoved,
-        diffPreview = if (hasUnified) preview else ""
-    )
-}
-
 /** Merges [StructuredBlock.FileDiff] blocks (and edit-file tool calls when no native diff covers them)
  * within the same user turn. Keeps a merged record at the turn's execution position (for the capsule's
  * DIFF tab, both during and after execution), and when [emitCompletedTurnSummary] is true and the turn
@@ -412,8 +360,8 @@ internal fun mergeTurnFileDiffsInFeed(
             }
             end++
         }
-        val toolDiffEntries = editToolItems.mapNotNull { (item, tool) ->
-            toolEditDiffEntry(tool)?.let { entry -> Triple(item, tool, entry) }
+        val toolDiffEntries = editToolItems.flatMap { (item, tool) ->
+            editToolDiffEntries(tool).map { entry -> Triple(item, tool, entry) }
         }
         if (diffIndices.isEmpty() && toolDiffEntries.isEmpty()) {
             for (i in index until end) out.add(items[i])

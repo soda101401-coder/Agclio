@@ -11,6 +11,8 @@ import ai.antigem.domain.model.ToolType
 import ai.antigem.ui.components.MarkdownBlock
 import ai.antigem.ui.components.ToolCallDetailMode
 import ai.antigem.ui.components.ToolCallExpansionCache
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -615,6 +617,51 @@ class ChatDisplayPolicyTest {
         assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
         val bottomSummary = result.filterIsInstance<ChatFeedItem.TurnDiffSummary>().single()
         assertEquals(listOf("/repo/FileA.kt", "/repo/FileB.kt"), bottomSummary.block.entries.map { it.path })
+    }
+
+    @Test
+    fun applyPatchToolCallSumsEachFileIntoTheSharedSummary() {
+        val patch = """
+            *** Begin Patch
+            *** Add File: /repo/New.kt
+            +first
+            +second
+            *** Update File: /repo/Main.kt
+            @@
+            -old
+            +new
+            *** End Patch
+        """.trimIndent()
+        val args = buildJsonObject { put("input", patch) }.toString()
+        val edit = ChatFeedItem.AssistantBlock(
+            messageId = "a1",
+            blockIndex = 0,
+            isFirst = true,
+            isLast = false,
+            block = MarkdownBlock.AgentTool(
+                ToolCall(
+                    id = "p1",
+                    name = "apply_patch",
+                    toolType = ToolType.EDIT_FILE,
+                    command = args,
+                    output = "Success. Updated the following files:\nM /repo/Main.kt",
+                    status = "SUCCESS",
+                    inputRaw = args
+                )
+            )
+        )
+        val answer = tool(3).copy(messageId = "a1", block = MarkdownBlock.Paragraph("Done"))
+        val footer = ChatFeedItem.AssistantFooter(ChatMessage(id = "a1", conversationId = "c", role = MessageRole.ASSISTANT, content = "Done"))
+        val result = display(listOf(ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Update files")), edit, answer, footer), ChatDisplayMode.STANDARD)
+        val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        val capsuleDiff = group.records.filterIsInstance<ChatFeedItem.Structured>()
+            .mapNotNull { it.block as? StructuredBlock.FileDiff }.single()
+        assertEquals(listOf("/repo/New.kt", "/repo/Main.kt"), capsuleDiff.entries.map { it.path })
+        val bottomSummary = result.filterIsInstance<ChatFeedItem.TurnDiffSummary>().single()
+        assertEquals(listOf("/repo/New.kt", "/repo/Main.kt"), bottomSummary.block.entries.map { it.path })
+        assertEquals(3, bottomSummary.block.entries.sumOf { it.addedLines ?: 0 })
+        assertEquals(1, bottomSummary.block.entries.sumOf { it.removedLines ?: 0 })
     }
 
     @Test

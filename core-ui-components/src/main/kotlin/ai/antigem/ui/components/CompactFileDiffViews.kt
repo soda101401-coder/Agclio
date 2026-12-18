@@ -538,7 +538,7 @@ private fun resolveDiffCounts(entry: FileDiffEntry): Pair<Int, Int> {
     var removed = 0
     entry.diffPreview.lineSequence().forEach { line ->
         when {
-            line.startsWith("+++") || line.startsWith("---") -> Unit
+            line.startsWith("+++ ") || line.startsWith("--- ") -> Unit
             line.startsWith("+") -> added++
             line.startsWith("-") -> removed++
         }

@@ -411,7 +411,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             val codeContent = argsMap["CodeContent"] ?: argsMap["Content"] ?: ""
             val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
             command = if (fileName.isNotBlank()) fileName else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
-            output = if (!diff.isNullOrBlank()) diff else codeContent
+            output = if (!diff.isNullOrBlank()) diff else addedFileDiff(codeContent)
         }
         "replace_file_content", "edit_file", "code_action", "codeaction" -> {
             val rawPath = (argsMap["TargetFile"]
@@ -900,3 +900,6 @@ private fun formatUnifiedDiffLines(lines: List<UnifiedDiffLine>?): String? {
         }
     }
 }
+
+private fun addedFileDiff(content: String): String =
+    if (content.isEmpty()) "" else content.lineSequence().joinToString("\n") { "+$it" }
