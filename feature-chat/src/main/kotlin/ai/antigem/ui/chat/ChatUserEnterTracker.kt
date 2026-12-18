@@ -56,8 +56,15 @@ internal class ChatUserEnterTracker {
         }
         lastFeedRef = feedItems
 
-        val currentUsers = feedItems.filterIsInstance<ChatFeedItem.User>()
-        val currentThinking = feedItems.filterIsInstance<ChatFeedItem.AssistantThinking>()
+        val currentUsers = ArrayList<ChatFeedItem.User>()
+        val currentThinking = ArrayList<ChatFeedItem.AssistantThinking>()
+        for (item in feedItems) {
+            when (item) {
+                is ChatFeedItem.User -> currentUsers.add(item)
+                is ChatFeedItem.AssistantThinking -> currentThinking.add(item)
+                else -> Unit
+            }
+        }
 
         if (lastConversationKey != conversationKey) {
             val promotedFromEmptyDraft = lastConversationKey != null &&
