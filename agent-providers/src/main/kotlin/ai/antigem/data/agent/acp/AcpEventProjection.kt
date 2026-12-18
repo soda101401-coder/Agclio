@@ -52,7 +52,12 @@ internal fun projectAcpToolMetadata(tool: ToolCall, previous: ToolCall?, event: 
     val name = event.text("name")?.takeIf(String::isNotBlank) ?: tool.name
     val locations = event["locations"] as? JsonArray
     val rows = locations?.filterIsInstance<JsonObject>()
-    val input = event.obj("rawInput")
+    val rawInput = event["rawInput"]?.takeUnless { it == JsonNull }
+    // A partial update can repeat locations without the arguments that supplied their lines.
+    val input = rawInput as? JsonObject ?: if (rawInput == null && !previous?.fileLineNumbers.isNullOrEmpty() &&
+        rows?.any { it.line("line") == null } == true) {
+        previous.inputRaw?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+    } else null
     val inputPath = when {
         providerId == "agy" && name in setOf("read_file", "edit_file") -> input?.text("Path")?.takeIf(String::isNotBlank)
         providerId == "opencode" && name == "read" -> input?.text("path")?.takeIf(String::isNotBlank)
@@ -77,14 +82,15 @@ internal fun projectAcpToolMetadata(tool: ToolCall, previous: ToolCall?, event: 
     val inputLocation = paths.singleOrNull()?.takeIf { inputPath != null &&
         (it == inputPath || (!inputPath.startsWith('/') && it.endsWith("/${inputPath.removePrefix("./")}"))) }
     val fallback = if (inputLocation != null && inputLine != null) mapOf(inputLocation to inputLine)
-        else previous?.fileLineNumbers.orEmpty().filterKeys { it in paths && (locations == null || inputPath != null) }
-    val summary = if (providerId == "agy") input?.text("toolSummary")?.takeIf(String::isNotBlank) else null
+        else previous?.fileLineNumbers.orEmpty().filterKeys { it in paths && (locations == null || rawInput != null && inputPath != null) }
+    val summary = if (providerId == "agy") (rawInput as? JsonObject)?.text("toolSummary")?.takeIf(String::isNotBlank) else null
     val title = event.text("title")?.takeIf { it.isNotBlank() && (providerId != "opencode" || it != name) }
     val actionTitle = summary ?: title?.takeUnless {
         providerId == "agy" && previous?.actionTitle != null && it == tool.command
     } ?: previous?.actionTitle
     return tool.copy(
         name = name,
+        inputRaw = rawInput?.toString() ?: previous?.inputRaw ?: tool.inputRaw,
         actionTitle = actionTitle,
         filePaths = paths,
         fileLineNumbers = fallback + lines

@@ -842,7 +842,6 @@ internal fun AcpChatBackend.reduceMessage(message: ChatMessage, event: JsonObjec
                 command = command ?: input?.toString() ?: old?.command ?: title,
                 status = status, output = output,
                 exitCode = (raw?.get("exitCode") as? JsonPrimitive)?.content?.toIntOrNull() ?: old?.exitCode,
-                inputRaw = input?.toString() ?: old?.inputRaw,
                 interactionType = "acp"), old, event, providerId)
             if (old == tool) message else message.copy(toolCalls = if (old == null) message.toolCalls + tool
                 else message.toolCalls.map { if (it.id == id) tool else it })
