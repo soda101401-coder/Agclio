@@ -320,13 +320,13 @@ private fun ProjectCheckpointsScopedScreen(
                 }
 
                 if (managing) {
-                    SectionLabel("项目")
+                    SectionLabel(stringResource(R.string.project_checkpoints_screen_projects_heading))
                     val list = projects
                     when {
                         projectsError != null -> Unit
                         list == null -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading), Modifier.padding(vertical = 12.dp))
-                        list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.History, title = "暂无项目检查点",
-                            subtitle = if (s == null) "检查点设置尚未确认。"
+                        list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.project_checkpoints_screen_no_project_checkpoints),
+                            subtitle = if (s == null) stringResource(R.string.project_checkpoints_screen_settings_unconfirmed)
                                 else if (mode == CheckpointSettings.MODE_OFF) stringResource(R.string.project_checkpoints_screen_turn_checkpoints_on_above_then_start_a)
                                 else stringResource(R.string.project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear),
                             kind = DsEmptyStateKind.INLINE)

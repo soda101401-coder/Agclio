@@ -20,6 +20,9 @@
     <string name="checkpoint_restore_sheet_undo_restore">"Undo restore"</string>
     <string name="checkpoint_restore_sheet_undo_brings_the_files_back_the_chat">"Undo brings the files back; the chat part can't be undone."</string>
     <string name="project_checkpoints_screen_checkpoints_work_in_git_projects_only_a">"Checkpoints work in git projects only (a folder with git init done). Nested repositories inside a project are saved too."</string>
+    <string name="project_checkpoints_screen_projects_heading">"Projects"</string>
+    <string name="project_checkpoints_screen_no_project_checkpoints">"No project checkpoints"</string>
+    <string name="project_checkpoints_screen_settings_unconfirmed">"Checkpoint settings have not been confirmed."</string>
     <string name="project_checkpoints_screen_loading">"Loading…"</string>
     <string name="project_checkpoints_screen_turn_checkpoints_on_above_then_start_a">"Turn checkpoints on above, then start a chat in a project."</string>
     <string name="project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear">"No project has checkpoints yet. They appear here after the first message in a project."</string>

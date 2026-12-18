@@ -20,6 +20,9 @@
     <string name="checkpoint_restore_sheet_undo_restore">"撤销恢复"</string>
     <string name="checkpoint_restore_sheet_undo_brings_the_files_back_the_chat">"撤销将文件恢复；聊天部分无法撤销。"</string>
     <string name="project_checkpoints_screen_checkpoints_work_in_git_projects_only_a">"检查点仅在 git 项目中工作（已完成 git init 的文件夹）。项目内的嵌套仓库也会被保存。"</string>
+    <string name="project_checkpoints_screen_projects_heading">"项目"</string>
+    <string name="project_checkpoints_screen_no_project_checkpoints">"暂无项目检查点"</string>
+    <string name="project_checkpoints_screen_settings_unconfirmed">"检查点设置尚未确认。"</string>
     <string name="project_checkpoints_screen_loading">"加载中…"</string>
     <string name="project_checkpoints_screen_turn_checkpoints_on_above_then_start_a">"打开上面的检查点，然后在项目中开始聊天。"</string>
     <string name="project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear">"还没有项目有检查点。它们出现在项目中第一条消息之后。"</string>
