@@ -53,7 +53,7 @@ internal fun AcpElicitationPanel(
         if (!submitted && onAnswer(action, null)) submitted = true
     }
     AgentRequestFrame(
-        title = "外部网页授权",
+        title = stringResource(R.string.agclio_chat_eli_browser_title),
         subtitle = attribution.takeIf { it.isNotBlank() },
         modifier = Modifier
             .fillMaxWidth()
@@ -64,15 +64,15 @@ internal fun AcpElicitationPanel(
         headerTrailing = {
             DsIconButton(
                 icon = DsRoundedIcons.Close,
-                label = "取消",
+                label = stringResource(R.string.accounts_ui_cancel),
                 onClick = { answer("cancel") },
                 enabled = !submitted
             )
         },
         actions = {
             DsActionPair(
-                secondaryLabel = "拒绝",
-                primaryLabel = "同意并打开",
+                secondaryLabel = stringResource(R.string.agclio_chat_approval_decline),
+                primaryLabel = stringResource(R.string.agclio_chat_eli_allow_open),
                 onSecondary = { answer("decline") },
                 onPrimary = { answer("accept") },
                 primaryEnabled = !submitted,
@@ -132,14 +132,14 @@ internal fun AcpElicitationPanel(
                         modifier = Modifier.size(AgclioDesign.iconSizes.sm)
                     )
                     Text(
-                        text = "请仔细核对域名及连接安全性。",
+                        text = stringResource(R.string.agclio_chat_eli_check_domain),
                         color = dsStatusContentColor(DsStatusTone.DANGER),
                         style = AgclioDesign.typography.rowSubtitle
                     )
                 }
             }
             Text(
-                text = "授权在外部浏览器完成，打开网页不代表授权成功。",
+                text = stringResource(R.string.agclio_chat_eli_browser_note),
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -199,7 +199,7 @@ internal fun NativeElicitationFormPanel(
             {
                 DsIconButton(
                     icon = DsRoundedIcons.Close,
-                    label = "取消",
+                    label = stringResource(R.string.accounts_ui_cancel),
                     onClick = { answer("cancel") },
                     enabled = !submitted
                 )
@@ -207,8 +207,8 @@ internal fun NativeElicitationFormPanel(
         } else null,
         actions = {
             DsActionPair(
-                secondaryLabel = if (nativeCancelOnly) "取消" else "拒绝",
-                primaryLabel = "提交",
+                secondaryLabel = if (nativeCancelOnly) stringResource(R.string.accounts_ui_cancel) else stringResource(R.string.agclio_chat_approval_decline),
+                primaryLabel = stringResource(R.string.agent_question_panel_submit),
                 onSecondary = { answer(if (nativeCancelOnly) "cancel" else "decline") },
                 onPrimary = { answer("accept") },
                 primaryEnabled = valid && !submitted,
@@ -253,7 +253,7 @@ internal fun NativeElicitationFormPanel(
                                 }
                                 if (canClear) {
                                     DsButton(
-                                        text = "不填写",
+                                        text = stringResource(R.string.agclio_chat_eli_leave_blank),
                                         enabled = !submitted,
                                         kind = DsButtonKind.TEXT,
                                         size = DsButtonSize.COMPACT,
@@ -283,7 +283,7 @@ internal fun NativeElicitationFormPanel(
                                 }.getOrDefault(false)
                             ) {
                                 DsButton(
-                                    text = "打开链接",
+                                    text = stringResource(R.string.agclio_chat_eli_open_link),
                                     enabled = !submitted,
                                     kind = DsButtonKind.SECONDARY,
                                     size = DsButtonSize.COMPACT,
@@ -293,7 +293,7 @@ internal fun NativeElicitationFormPanel(
                             val checked = values[field.id] == JsonPrimitive(true)
                             DsInsetBlock(modifier = Modifier.fillMaxWidth(), radius = AgclioDesign.radii.md) {
                                 ElicitationChoiceRow(
-                                    label = "已完成外部操作",
+                                    label = stringResource(R.string.agclio_chat_eli_external_done),
                                     description = null,
                                     selected = checked,
                                     multi = true,
@@ -392,7 +392,7 @@ internal fun NativeElicitationFormPanel(
                                     DsTextField(
                                         value = raw,
                                         enabled = !submitted,
-                                        placeholder = field.placeholder ?: "自定义",
+                                        placeholder = field.placeholder ?: stringResource(R.string.agclio_ui_custom),
                                         modifier = Modifier.weight(1f),
                                         onValueChange = { next ->
                                             if (multiple) textStates[field.id] = next
@@ -402,7 +402,7 @@ internal fun NativeElicitationFormPanel(
                                     )
                                     if (multiple) {
                                         DsButton(
-                                            text = "添加",
+                                            text = stringResource(R.string.browser_screen_add),
                                             enabled = !submitted && raw.isNotBlank(),
                                             kind = DsButtonKind.SECONDARY,
                                             size = DsButtonSize.COMPACT,
@@ -422,7 +422,7 @@ internal fun NativeElicitationFormPanel(
                                 listOf(true, false).forEach { choice ->
                                     val selected = values[field.id] == JsonPrimitive(choice)
                                     ElicitationChoiceRow(
-                                        label = if (choice) "是" else "否",
+                                        label = stringResource(if (choice) R.string.agclio_chat_eli_yes else R.string.agclio_chat_eli_no),
                                         description = null,
                                         selected = selected,
                                         multi = false,
@@ -456,7 +456,7 @@ internal fun NativeElicitationFormPanel(
                 }
             }
             Text(
-                text = "请勿在表单中填写密码、密钥或其他登录凭据。",
+                text = stringResource(R.string.agclio_chat_eli_no_credentials),
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

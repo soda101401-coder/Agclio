@@ -33,4 +33,14 @@
     <string name="agclio_chat_codex_mcp_request_title">Codex MCP request</string>
     <string name="agclio_chat_codex_mcp_request_unsupported">This request requires a native form or external interaction not supported yet.</string>
     <string name="agclio_chat_approval_decline">Decline</string>
+    <string name="agclio_chat_eli_browser_title">External website authorization</string>
+    <string name="agclio_chat_eli_allow_open">Allow and open</string>
+    <string name="agclio_chat_eli_check_domain">Check the domain and make sure the connection is secure.</string>
+    <string name="agclio_chat_eli_browser_note">Complete authorization in your browser. Opening the page does not grant authorization.</string>
+    <string name="agclio_chat_eli_leave_blank">Leave blank</string>
+    <string name="agclio_chat_eli_open_link">Open link</string>
+    <string name="agclio_chat_eli_external_done">External step complete</string>
+    <string name="agclio_chat_eli_yes">Yes</string>
+    <string name="agclio_chat_eli_no">No</string>
+    <string name="agclio_chat_eli_no_credentials">Do not enter passwords, keys, or other sign-in credentials in this form.</string>
 </resources>

@@ -33,4 +33,14 @@
     <string name="agclio_chat_codex_mcp_request_title">Codex MCP 请求</string>
     <string name="agclio_chat_codex_mcp_request_unsupported">此请求需要尚未接入的原生表单或外部交互。</string>
     <string name="agclio_chat_approval_decline">拒绝</string>
+    <string name="agclio_chat_eli_browser_title">外部网页授权</string>
+    <string name="agclio_chat_eli_allow_open">同意并打开</string>
+    <string name="agclio_chat_eli_check_domain">请仔细核对域名及连接安全性。</string>
+    <string name="agclio_chat_eli_browser_note">授权在外部浏览器完成，打开网页不代表授权成功。</string>
+    <string name="agclio_chat_eli_leave_blank">不填写</string>
+    <string name="agclio_chat_eli_open_link">打开链接</string>
+    <string name="agclio_chat_eli_external_done">已完成外部操作</string>
+    <string name="agclio_chat_eli_yes">是</string>
+    <string name="agclio_chat_eli_no">否</string>
+    <string name="agclio_chat_eli_no_credentials">请勿在表单中填写密码、密钥或其他登录凭据。</string>
 </resources>
