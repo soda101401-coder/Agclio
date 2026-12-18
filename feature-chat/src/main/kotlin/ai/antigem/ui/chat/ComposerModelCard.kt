@@ -217,8 +217,7 @@ internal fun ComposerModelCardPopover(
                             }
                         }
                         DsHairlineDivider(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
 
@@ -246,8 +245,7 @@ internal fun ComposerModelCardPopover(
                     if (unifiedControls.isNotEmpty()) {
                         UnifiedControlsList(unifiedControls)
                         DsHairlineDivider(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
 
@@ -271,7 +269,11 @@ internal fun ComposerModelCardPopover(
                         val modelSubtitle = currentModel.id
                             .substringAfter('/')
                             .substringAfter(':')
-                            .takeIf { it.isNotBlank() && !it.equals(modelTitle, ignoreCase = true) }
+                            .takeIf {
+                                it.isNotBlank() &&
+                                    !it.equals(modelTitle, ignoreCase = true) &&
+                                    !isInternalPlaceholderModelId(it)
+                            }
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(1.dp)
@@ -314,8 +316,7 @@ internal fun ComposerModelCardPopover(
 
                     if (extraActions.isNotEmpty()) {
                         DsHairlineDivider(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                         extraActions.forEach { (actionLabel, onAction) ->
                             Row(
@@ -352,7 +353,7 @@ private fun unifiedCardTitle(group: ComposerOptionGroup, keepDistinctTitle: Bool
     val title = group.title.trim()
     if (group.acp || group.type == AgentControlType.READ_ONLY) return title
     if (keepDistinctTitle && title.isNotBlank()) return title
-    if (title.contains("·") || title.contains("下一轮") || title.startsWith("Next turn", ignoreCase = true) || title.contains("待同步")) return title
+    if (title.contains("自定义") || title.contains("待同步") || title.contains("Custom", ignoreCase = true) || title.contains("Syncing", ignoreCase = true)) return title
     return when (group.category) {
         AgentControlCategory.MODE -> stringResource(R.string.composer_panel_mode)
         AgentControlCategory.REASONING -> stringResource(R.string.composer_panel_reasoning)
@@ -422,10 +423,6 @@ private fun ControlBlock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = secondaryColor)
-            if (hasSelection && (title == stringResource(R.string.composer_next_permissions) ||
-                    title == stringResource(R.string.codex_control_next_turn_speed))) {
-                Text(stringResource(R.string.composer_applies_on_send), style = MaterialTheme.typography.labelSmall, color = secondaryColor)
-            }
         }
         ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
         hintText?.let { hint ->
@@ -593,11 +590,17 @@ private fun composerPanelSecondaryTextColor(): Color {
     return lerp(colors.onSurfaceVariant, colors.onSurface, if (ai.antigem.theme.isAppInDarkTheme()) 0.62f else 0.64f)
 }
 
+private fun isInternalPlaceholderModelId(id: String): Boolean =
+    id.startsWith("MODEL_PLACEHOLDER_", ignoreCase = true) ||
+        id.startsWith("PLACEHOLDER_", ignoreCase = true)
+
 private fun compactPermissionLabel(label: String): String = when (label) {
     "手动确认" -> "手动"
     "自动执行" -> "自动"
     "默认权限" -> "默认"
     "计划模式" -> "计划"
+    "工作区可写" -> "工作区"
+    "完整访问", "完全访问", "完整" -> "完全"
     else -> label
 }
 
@@ -714,7 +717,7 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
     val measurer = rememberTextMeasurer()
     val rows = sections.map { (title, windows) ->
         title to windows.map { window ->
-            ComposerQuotaRow(window.copy(label = localizedQuotaWindowLabel(window.label)), quotaPercentText(window.remaining, window.oneDecimal),
+            ComposerQuotaRow(window.copy(label = localizedQuotaWindowLabel(window.label)), quotaPercentText(window.remaining, oneDecimal = false),
                 formatCleanCountdown(window.resetIso, window.countdown))
         }
     }

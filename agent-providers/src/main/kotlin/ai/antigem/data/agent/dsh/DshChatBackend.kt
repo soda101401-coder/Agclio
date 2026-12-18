@@ -467,7 +467,8 @@ class DshChatBackend(
                                 "low" -> "低"
                                 "medium" -> "中"
                                 "high" -> "高"
-                                "xhigh", "max" -> "极高"
+                                "xhigh" -> "超高"
+                                "max" -> "最大"
                                 else -> effort.replaceFirstChar { it.uppercase() }
                             }
                         )

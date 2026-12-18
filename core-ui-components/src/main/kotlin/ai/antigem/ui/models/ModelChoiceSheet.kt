@@ -364,8 +364,8 @@ fun ModelChoiceMessage(message: String, error: Boolean = false) {
 
 @Composable
 fun localizedQuotaWindowLabel(label: String): String = when (label.trim()) {
-    "5 小时", "5 hours" -> stringResource(R.string.agclio_chat_quota_5h)
-    "7 天", "7 days" -> stringResource(R.string.agclio_chat_quota_7d)
+    "5 小时", "5 hours", "5h", "5H" -> stringResource(R.string.agclio_chat_quota_5h)
+    "7 天", "7 days", "7d", "7D" -> stringResource(R.string.agclio_chat_quota_7d)
     else -> label
 }
 

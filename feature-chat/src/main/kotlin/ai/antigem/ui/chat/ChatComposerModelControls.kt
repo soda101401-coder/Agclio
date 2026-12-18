@@ -247,29 +247,6 @@ internal fun ChatComposerModelControls(
     val foldSteps = ai.antigem.ui.components.LocalChatDisplayMode.current != ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val unifiedControlGroups = buildList {
         addAll(sections.controlGroups)
-        if (primaryAgent == AgentKind.AGY && isNativeDraft &&
-            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
-            (acpProvider == null || isAgyAcp)
-        ) {
-            add(ComposerOptionGroup(
-                category = AgentControlCategory.OTHER,
-                title = stringResource(R.string.composer_panel_connection),
-                id = "agy-connection",
-                advanced = false,
-                options = listOf(
-                    ComposerControlOption("agy-hub", "Hub", !isAgyAcp) {
-                        if (isAgyAcp && canSwitchOwner() && viewModel.switchAgyProtocol(currentConv?.id, useAcp = false)) {
-                            callbacks.onSetModelPopoverOpen(false)
-                        }
-                    },
-                    ComposerControlOption("agy-acp", "ACP", isAgyAcp) {
-                        if (!isAgyAcp && canSwitchOwner() && viewModel.switchAgyProtocol(currentConv?.id, useAcp = true)) {
-                            callbacks.onSetModelPopoverOpen(false)
-                        }
-                    },
-                ),
-            ))
-        }
         if (isPaseoChat && state.isActivelyRunning) {
             add(
                 ComposerOptionGroup(
