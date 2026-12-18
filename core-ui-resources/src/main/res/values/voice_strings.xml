@@ -105,9 +105,9 @@
     <string name="voice_error">Voice session error</string>
     <string name="voice_mode_blocked">Resolve pending files or references and wait for the current task to finish.</string>
 
-    <!-- Voice Settings: shared local offline STT server (sherpa-onnx) -->
-    <string name="voice_local_srv_section">Shared Local Offline STT</string>
-    <string name="voice_local_srv_title">SenseVoice (sherpa-onnx)</string>
+    <!-- Voice Settings: shared local offline STT & TTS server (sherpa-onnx) -->
+    <string name="voice_local_srv_section">Shared Local Offline Voice</string>
+    <string name="voice_local_srv_title">SenseVoice STT (sherpa-onnx)</string>
     <string name="voice_local_srv_checking">Checking local voice service…</string>
     <string name="voice_local_srv_not_installed">Not installed · downloads engine and 239 MB model</string>
     <string name="voice_local_srv_not_installed_reuse_dsh">Not installed · reuses DSH engine, downloads 239 MB model</string>
@@ -121,11 +121,22 @@
     <string name="voice_local_srv_start">Start</string>
     <string name="voice_local_srv_stop">Stop</string>
     <string name="voice_local_srv_use">Use</string>
-    <string name="voice_local_srv_mirror">Use hf-mirror.com</string>
-    <string name="voice_local_srv_mirror_desc">Download SenseVoice weights via mirror</string>
+    <string name="voice_local_srv_mirror">Use download mirror</string>
+    <string name="voice_local_srv_mirror_desc">Download offline voice weights via mirror</string>
     <string name="voice_local_srv_remove_model">Remove offline model</string>
     <string name="voice_local_srv_remove_model_desc">Free about 239 MB (keeps engine)</string>
     <string name="voice_local_srv_remove_title">Remove SenseVoice model?</string>
     <string name="voice_local_srv_remove_message">This stops the local voice server and deletes the downloaded SenseVoice int8 weights.</string>
-    <string name="voice_local_srv_footer">Runs in your local Linux runtime and exposes an OpenAI-compatible /v1/audio/transcriptions endpoint shared by all agents and chat dictation.</string>
+    <string name="voice_local_tts_title">Kokoro v1.1 TTS (Chinese &amp; English)</string>
+    <string name="voice_local_tts_not_installed">Not installed · downloads engine and 147 MB model</string>
+    <string name="voice_local_tts_not_installed_reuse">Not installed · reuses engine, downloads 147 MB model</string>
+    <string name="voice_local_tts_ready">Ready · 24kHz offline speech synthesis</string>
+    <string name="voice_local_tts_active">Active · 24kHz offline speech synthesis</string>
+    <string name="voice_local_tts_install">Install &amp; Use</string>
+    <string name="voice_local_tts_use">Use for TTS</string>
+    <string name="voice_local_tts_remove_model">Remove Kokoro TTS model</string>
+    <string name="voice_local_tts_remove_model_desc">Free about 147 MB (keeps engine)</string>
+    <string name="voice_local_tts_remove_title">Remove Kokoro TTS model?</string>
+    <string name="voice_local_tts_remove_message">This stops the local voice server and deletes the downloaded Kokoro v1.1 int8 weights.</string>
+    <string name="voice_local_srv_footer">Runs in your local Linux runtime and exposes OpenAI-compatible /v1/audio/transcriptions and /v1/audio/speech endpoints shared by all agents, dictation, and read-aloud.</string>
 </resources>

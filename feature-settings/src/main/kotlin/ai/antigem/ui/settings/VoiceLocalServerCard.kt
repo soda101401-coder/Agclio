@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.SttProviderKind
+import ai.antigem.core.voice.TtsProviderKind
 import ai.antigem.core.voice.VoicePreferences
 import ai.antigem.core.voice.VoiceSettings
 import ai.antigem.data.local.LocalVoiceServerManager
@@ -41,14 +42,17 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
     val state by LocalVoiceServerManager.state.collectAsStateWithLifecycle()
     val runtimeId = state.runtimeId
     var useMirror by rememberSaveable { mutableStateOf(false) }
-    var deleteRuntimeId by remember { mutableStateOf<String?>(null) }
+    var deleteSttRuntimeId by remember { mutableStateOf<String?>(null) }
+    var deleteTtsRuntimeId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         LocalVoiceServerManager.check(context)
     }
 
-    val isActiveEndpoint = settings.dictationProvider == SttProviderKind.OPENAI_COMPATIBLE &&
+    val isActiveSttEndpoint = settings.dictationProvider == SttProviderKind.OPENAI_COMPATIBLE &&
         settings.dictationBaseUrl.trimEnd('/') == LocalVoiceServerManager.DEFAULT_ENDPOINT.trimEnd('/')
+    val isActiveTtsEndpoint = settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE &&
+        settings.ttsBaseUrl.trimEnd('/') == LocalVoiceServerManager.DEFAULT_ENDPOINT.trimEnd('/')
 
     fun applyAsDictation() {
         if (runtimeId == null || !LocalVoiceServerManager.isSelected(context, runtimeId)) return
@@ -64,31 +68,68 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
         }
     }
 
-    val subtitle = when (state.phase) {
-        LocalVoiceServerPhase.IDLE, LocalVoiceServerPhase.CHECKING ->
+    fun applyAsTts() {
+        if (runtimeId == null || !LocalVoiceServerManager.isSelected(context, runtimeId)) return
+        VoicePreferences.update(context) {
+            it.copy(
+                ttsProvider = TtsProviderKind.OPENAI_COMPATIBLE,
+                ttsBaseUrl = LocalVoiceServerManager.DEFAULT_ENDPOINT,
+                ttsModel = LocalVoiceServerManager.TTS_MODEL_ID
+            )
+        }
+    }
+
+    val isBusy = state.phase == LocalVoiceServerPhase.INSTALLING || state.phase == LocalVoiceServerPhase.STARTING
+
+    val sttSubtitle = when {
+        state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING ->
             stringResource(R.string.voice_local_srv_checking)
-        LocalVoiceServerPhase.NOT_INSTALLED ->
-            if (state.reusedDshEngine) stringResource(R.string.voice_local_srv_not_installed_reuse_dsh)
-            else stringResource(R.string.voice_local_srv_not_installed)
-        LocalVoiceServerPhase.INSTALLING ->
+        state.phase == LocalVoiceServerPhase.INSTALLING ->
             if (state.progress != null) stringResource(R.string.voice_local_srv_downloading, state.detail, state.progress!!)
             else state.detail.ifBlank { stringResource(R.string.voice_local_srv_installing) }
-        LocalVoiceServerPhase.STOPPED -> stringResource(R.string.voice_local_srv_stopped)
-        LocalVoiceServerPhase.STARTING -> stringResource(R.string.voice_local_srv_starting)
-        LocalVoiceServerPhase.RUNNING ->
+        state.phase == LocalVoiceServerPhase.STARTING ->
+            stringResource(R.string.voice_local_srv_starting)
+        state.phase == LocalVoiceServerPhase.ERROR ->
+            state.detail.ifBlank { stringResource(R.string.voice_error) }
+        !state.hasModel ->
+            if (state.reusedDshEngine) stringResource(R.string.voice_local_srv_not_installed_reuse_dsh)
+            else stringResource(R.string.voice_local_srv_not_installed)
+        state.phase == LocalVoiceServerPhase.STOPPED ->
+            stringResource(R.string.voice_local_srv_stopped)
+        state.phase == LocalVoiceServerPhase.RUNNING ->
             if (state.reusedDshEngine) stringResource(R.string.voice_local_srv_running_reuse_dsh, state.endpoint)
             else stringResource(R.string.voice_local_srv_running, state.endpoint)
-        LocalVoiceServerPhase.ERROR -> state.detail.ifBlank { stringResource(R.string.voice_error) }
+        else -> stringResource(R.string.voice_local_srv_not_installed)
+    }
+
+    val ttsSubtitle = when {
+        state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING ->
+            stringResource(R.string.voice_local_srv_checking)
+        state.phase == LocalVoiceServerPhase.INSTALLING ->
+            if (state.progress != null) stringResource(R.string.voice_local_srv_downloading, state.detail, state.progress!!)
+            else state.detail.ifBlank { stringResource(R.string.voice_local_srv_installing) }
+        state.phase == LocalVoiceServerPhase.STARTING ->
+            stringResource(R.string.voice_local_srv_starting)
+        !state.hasTtsModel ->
+            if (state.reusedDshEngine || state.hasEngine) stringResource(R.string.voice_local_tts_not_installed_reuse)
+            else stringResource(R.string.voice_local_tts_not_installed)
+        state.phase == LocalVoiceServerPhase.STOPPED ->
+            stringResource(R.string.voice_local_srv_stopped)
+        state.phase == LocalVoiceServerPhase.RUNNING ->
+            if (isActiveTtsEndpoint) stringResource(R.string.voice_local_tts_active)
+            else stringResource(R.string.voice_local_tts_ready)
+        else -> stringResource(R.string.voice_local_tts_not_installed)
     }
 
     val rows = buildList<@Composable () -> Unit> {
         add {
             DsSettingsRow(
                 title = stringResource(R.string.voice_local_srv_title),
-                subtitle = subtitle,
+                subtitle = sttSubtitle,
                 trailing = {
-                    when (state.phase) {
-                        LocalVoiceServerPhase.NOT_INSTALLED, LocalVoiceServerPhase.ERROR -> {
+                    when {
+                        isBusy || state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING -> Unit
+                        !state.hasModel -> {
                             DsButton(
                                 text = stringResource(R.string.voice_local_srv_install),
                                 onClick = {
@@ -102,7 +143,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 size = DsButtonSize.COMPACT
                             )
                         }
-                        LocalVoiceServerPhase.STOPPED -> {
+                        state.phase == LocalVoiceServerPhase.STOPPED || state.phase == LocalVoiceServerPhase.ERROR -> {
                             DsButton(
                                 text = stringResource(R.string.voice_local_srv_start),
                                 onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.start(context, it) } } },
@@ -110,9 +151,9 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 size = DsButtonSize.COMPACT
                             )
                         }
-                        LocalVoiceServerPhase.RUNNING -> {
+                        state.phase == LocalVoiceServerPhase.RUNNING -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!isActiveEndpoint) {
+                                if (!isActiveSttEndpoint) {
                                     DsButton(
                                         text = stringResource(R.string.voice_local_srv_use),
                                         onClick = ::applyAsDictation,
@@ -128,12 +169,70 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 )
                             }
                         }
-                        else -> Unit
                     }
                 }
             )
         }
-        if (state.phase == LocalVoiceServerPhase.NOT_INSTALLED || state.phase == LocalVoiceServerPhase.ERROR) {
+        add {
+            DsSettingsRow(
+                title = stringResource(R.string.voice_local_tts_title),
+                subtitle = ttsSubtitle,
+                trailing = {
+                    when {
+                        isBusy || state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING -> Unit
+                        !state.hasTtsModel -> {
+                            DsButton(
+                                text = stringResource(R.string.voice_local_tts_install),
+                                onClick = {
+                                    scope.launch {
+                                        if (runtimeId != null && LocalVoiceServerManager.installAndStartTts(context, useMirror, runtimeId).isSuccess) {
+                                            applyAsTts()
+                                        }
+                                    }
+                                },
+                                kind = DsButtonKind.PRIMARY,
+                                size = DsButtonSize.COMPACT
+                            )
+                        }
+                        state.phase == LocalVoiceServerPhase.STOPPED || state.phase == LocalVoiceServerPhase.ERROR -> {
+                            DsButton(
+                                text = stringResource(R.string.voice_local_srv_start),
+                                onClick = {
+                                    scope.launch {
+                                        if (runtimeId != null && LocalVoiceServerManager.start(context, runtimeId).isSuccess) {
+                                            applyAsTts()
+                                        }
+                                    }
+                                },
+                                kind = DsButtonKind.SECONDARY,
+                                size = DsButtonSize.COMPACT
+                            )
+                        }
+                        state.phase == LocalVoiceServerPhase.RUNNING -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!isActiveTtsEndpoint) {
+                                    DsButton(
+                                        text = stringResource(R.string.voice_local_tts_use),
+                                        onClick = ::applyAsTts,
+                                        kind = DsButtonKind.PRIMARY,
+                                        size = DsButtonSize.COMPACT
+                                    )
+                                }
+                                if (!state.hasModel) {
+                                    DsButton(
+                                        text = stringResource(R.string.voice_local_srv_stop),
+                                        onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.stop(context, it) } } },
+                                        kind = DsButtonKind.SECONDARY,
+                                        size = DsButtonSize.COMPACT
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        if (!state.hasModel || !state.hasTtsModel) {
             add {
                 DsSettingsRow(
                     title = stringResource(R.string.voice_local_srv_mirror),
@@ -144,12 +243,21 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                 )
             }
         }
-        if (state.hasModel && state.phase != LocalVoiceServerPhase.INSTALLING && state.phase != LocalVoiceServerPhase.STARTING) {
+        if (state.hasModel && !isBusy) {
             add {
                 DsSettingsRow(
                     title = stringResource(R.string.voice_local_srv_remove_model),
                     subtitle = stringResource(R.string.voice_local_srv_remove_model_desc),
-                    onClick = { deleteRuntimeId = runtimeId }
+                    onClick = { deleteSttRuntimeId = runtimeId }
+                )
+            }
+        }
+        if (state.hasTtsModel && !isBusy) {
+            add {
+                DsSettingsRow(
+                    title = stringResource(R.string.voice_local_tts_remove_model),
+                    subtitle = stringResource(R.string.voice_local_tts_remove_model_desc),
+                    onClick = { deleteTtsRuntimeId = runtimeId }
                 )
             }
         }
@@ -161,7 +269,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
         DsSectionFooter(text = stringResource(R.string.voice_local_srv_footer))
     }
 
-    deleteRuntimeId?.let { targetRuntimeId ->
+    deleteSttRuntimeId?.let { targetRuntimeId ->
         DsConfirmDialog(
             title = stringResource(R.string.voice_local_srv_remove_title),
             message = stringResource(R.string.voice_local_srv_remove_message),
@@ -169,10 +277,25 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
             dismissLabel = stringResource(R.string.voice_settings_model_cancel),
             destructive = true,
             onConfirm = {
-                deleteRuntimeId = null
+                deleteSttRuntimeId = null
                 scope.launch { LocalVoiceServerManager.uninstallModel(context, targetRuntimeId) }
             },
-            onDismiss = { deleteRuntimeId = null }
+            onDismiss = { deleteSttRuntimeId = null }
+        )
+    }
+
+    deleteTtsRuntimeId?.let { targetRuntimeId ->
+        DsConfirmDialog(
+            title = stringResource(R.string.voice_local_tts_remove_title),
+            message = stringResource(R.string.voice_local_tts_remove_message),
+            confirmLabel = stringResource(R.string.voice_settings_model_delete),
+            dismissLabel = stringResource(R.string.voice_settings_model_cancel),
+            destructive = true,
+            onConfirm = {
+                deleteTtsRuntimeId = null
+                scope.launch { LocalVoiceServerManager.uninstallTtsModel(context, targetRuntimeId) }
+            },
+            onDismiss = { deleteTtsRuntimeId = null }
         )
     }
 }

@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 /**
@@ -21,6 +22,12 @@ import java.util.concurrent.TimeUnit
 class OpenAiAudioClient(
     private val httpClient: OkHttpClient = defaultHttpClient()
 ) {
+    private val loopbackHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .proxy(Proxy.NO_PROXY)
+            .build()
+    }
+
     @Serializable
     private data class SpeechRequestPayload(
         val model: String,
@@ -34,6 +41,9 @@ class OpenAiAudioClient(
     private data class TranscriptionResponsePayload(
         val text: String = ""
     )
+
+    private fun clientFor(endpointUrl: String): OkHttpClient =
+        if (isLoopbackUrl(endpointUrl)) loopbackHttpClient else httpClient
 
     suspend fun transcribe(
         baseUrl: String,
@@ -76,7 +86,7 @@ class OpenAiAudioClient(
                 .post(multipart)
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            clientFor(endpoint).newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     throw IOException("Transcription failed (${response.code})")
@@ -116,7 +126,7 @@ class OpenAiAudioClient(
                 .post(payloadJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            clientFor(endpoint).newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw IOException("Speech synthesis failed (${response.code})")
                 }
@@ -159,11 +169,27 @@ class OpenAiAudioClient(
             encodeDefaults = true
         }
 
+        fun isLoopbackHost(host: String): Boolean {
+            val normalized = host.trim().lowercase().removePrefix("[").removeSuffix("]")
+            return normalized == "127.0.0.1" || normalized == "localhost" || normalized == "::1"
+        }
+
+        fun isLoopbackUrl(url: String): Boolean {
+            val parsed = url.trim().toHttpUrlOrNull() ?: return false
+            return isLoopbackHost(parsed.host)
+        }
+
         fun normalizeBaseUrl(baseUrl: String): String =
             baseUrl.trim().trimEnd('/').also { value ->
                 val url = value.toHttpUrlOrNull()
-                require(url != null && url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
-                    url.query == null && url.fragment == null) { "Enter a valid HTTPS endpoint without credentials." }
+                val allowedScheme = url != null && (url.isHttps || isLoopbackHost(url.host))
+                require(
+                    allowedScheme &&
+                        url!!.username.isEmpty() &&
+                        url.password.isEmpty() &&
+                        url.query == null &&
+                        url.fragment == null
+                ) { "Enter a valid HTTPS endpoint (or local loopback HTTP endpoint) without credentials." }
             }
 
         fun buildSpeechRequestJson(

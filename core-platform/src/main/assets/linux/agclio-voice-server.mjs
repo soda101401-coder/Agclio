@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Agclio local offline STT server (OpenAI-compatible /v1/audio/transcriptions).
+ * Agclio local offline STT & TTS server.
+ * Exposes OpenAI-compatible /v1/audio/transcriptions (SenseVoice int8)
+ * and /v1/audio/speech (Kokoro Multi-Lang v1.1 int8, 24kHz PCM16 / WAV).
  * Reuses sherpa-onnx-node installed by DSH when available, or a standalone install under
  * /root/.agclio/voice/node_modules/sherpa-onnx-node.
  */
@@ -13,11 +15,53 @@ import { createRequire } from 'node:module';
 const PORT = Number(process.env.AGCLIO_VOICE_PORT || 18765);
 const HOST = '127.0.0.1';
 const VOICE_DIR = process.env.AGCLIO_VOICE_DIR || '/root/.agclio/voice';
-const MODEL_DIR = path.join(VOICE_DIR, 'models', 'sensevoice-small-int8');
-const MODEL_FILE = path.join(MODEL_DIR, 'model.int8.onnx');
-const TOKENS_FILE = path.join(MODEL_DIR, 'tokens.txt');
+
+const STT_MODEL_ID = 'sensevoice-small-int8';
+const STT_MODEL_DIR = path.join(VOICE_DIR, 'models', STT_MODEL_ID);
+const STT_MODEL_FILE = path.join(STT_MODEL_DIR, 'model.int8.onnx');
+const STT_TOKENS_FILE = path.join(STT_MODEL_DIR, 'tokens.txt');
+
+const TTS_MODEL_ID = 'kokoro-int8-multi-lang-v1_1';
+const TTS_MODEL_DIR = path.join(VOICE_DIR, 'models', TTS_MODEL_ID);
+const TTS_MODEL_FILE = path.join(TTS_MODEL_DIR, 'model.int8.onnx');
+const TTS_VOICES_FILE = path.join(TTS_MODEL_DIR, 'voices.bin');
+const TTS_TOKENS_FILE = path.join(TTS_MODEL_DIR, 'tokens.txt');
+const TTS_DATA_DIR = path.join(TTS_MODEL_DIR, 'espeak-ng-data');
+const TTS_DICT_DIR = path.join(TTS_MODEL_DIR, 'dict');
+const TTS_LEXICON_EN = path.join(TTS_MODEL_DIR, 'lexicon-us-en.txt');
+const TTS_LEXICON_ZH = path.join(TTS_MODEL_DIR, 'lexicon-zh.txt');
+
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
-const MODEL_ID = 'sensevoice-small-int8';
+const TARGET_TTS_SAMPLE_RATE = 24000;
+
+function hasSttModelInstalled() {
+  try {
+    return (
+      fs.existsSync(STT_MODEL_FILE) &&
+      fs.statSync(STT_MODEL_FILE).size > 1_000_000 &&
+      fs.existsSync(STT_TOKENS_FILE) &&
+      fs.statSync(STT_TOKENS_FILE).size > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasTtsModelInstalled() {
+  try {
+    return (
+      fs.existsSync(TTS_MODEL_FILE) &&
+      fs.statSync(TTS_MODEL_FILE).size > 10_000_000 &&
+      fs.existsSync(TTS_VOICES_FILE) &&
+      fs.statSync(TTS_VOICES_FILE).size > 0 &&
+      fs.existsSync(TTS_TOKENS_FILE) &&
+      fs.statSync(TTS_TOKENS_FILE).size > 0 &&
+      fs.existsSync(TTS_DATA_DIR)
+    );
+  } catch {
+    return false;
+  }
+}
 
 function findSherpaPath() {
   const candidates = [
@@ -48,14 +92,17 @@ function loadSherpa() {
 
 if (process.argv.includes('--check')) {
   const enginePath = findSherpaPath();
-  const hasModel = fs.existsSync(MODEL_FILE) && fs.statSync(MODEL_FILE).size > 1_000_000 &&
-    fs.existsSync(TOKENS_FILE) && fs.statSync(TOKENS_FILE).size > 0;
+  const hasSttModel = hasSttModelInstalled();
+  const hasTtsModel = hasTtsModelInstalled();
   console.log(JSON.stringify({
     hasEngine: Boolean(enginePath),
     enginePath: enginePath || '',
     reusedDsh: Boolean(enginePath && enginePath.includes('@deepseek-ai/dsh')),
-    hasModel,
-    modelDir: MODEL_DIR,
+    hasModel: hasSttModel,
+    hasSttModel,
+    hasTtsModel,
+    modelDir: STT_MODEL_DIR,
+    ttsModelDir: TTS_MODEL_DIR,
     port: PORT,
   }));
   process.exit(0);
@@ -154,36 +201,193 @@ function sendJson(res, status, payload) {
   res.end(raw);
 }
 
+function resampleLinear(samples, srcRate, dstRate) {
+  if (!samples || samples.length === 0 || srcRate === dstRate || srcRate <= 0) {
+    return samples;
+  }
+  const ratio = srcRate / dstRate;
+  const outLength = Math.max(1, Math.round(samples.length / ratio));
+  const out = new Float32Array(outLength);
+  for (let i = 0; i < outLength; i++) {
+    const srcPos = i * ratio;
+    const idx = Math.floor(srcPos);
+    const frac = srcPos - idx;
+    const s0 = idx < samples.length ? samples[idx] : 0;
+    const s1 = idx + 1 < samples.length ? samples[idx + 1] : s0;
+    out[i] = s0 + (s1 - s0) * frac;
+  }
+  return out;
+}
+
+function floatToPcm16Buffer(samples) {
+  const len = samples ? samples.length : 0;
+  const buf = Buffer.allocUnsafe(len * 2);
+  for (let i = 0; i < len; i++) {
+    const raw = samples[i];
+    const safe = Number.isFinite(raw) ? Math.max(-1, Math.min(1, raw)) : 0;
+    buf.writeInt16LE(Math.round(safe * 32767), i * 2);
+  }
+  return buf;
+}
+
+function encodeWavFromPcm16(pcmBuf, sampleRate) {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcmBuf.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcmBuf.length, 40);
+  return Buffer.concat([header, pcmBuf]);
+}
+
+function resolveKokoroSpeakerId(voice, text, numSpeakers) {
+  const maxSid = Math.max(0, (numSpeakers || 103) - 1);
+  const v = String(voice || '').trim().toLowerCase();
+  const numericMatch = /^(?:sid:)?(\d+)$/.exec(v);
+  if (numericMatch) {
+    return Math.max(0, Math.min(maxSid, Number(numericMatch[1])));
+  }
+  const hasCjk = /[\u4e00-\u9fff]/.test(text);
+  let sid;
+  if (hasCjk) {
+    switch (v) {
+      case 'cedar':
+      case 'verse':
+      case 'ash':
+      case 'echo':
+      case 'onyx':
+        sid = 90; // Chinese male
+        break;
+      case 'sage':
+      case 'ballad':
+        sid = 45; // Chinese female (soft)
+        break;
+      default:
+        sid = 50; // Chinese female (clear)
+        break;
+    }
+  } else {
+    switch (v) {
+      case 'cedar':
+      case 'verse':
+      case 'ash':
+      case 'echo':
+      case 'onyx':
+        sid = 11; // English male
+        break;
+      case 'coral':
+      case 'shimmer':
+        sid = 3; // English female
+        break;
+      case 'sage':
+      case 'ballad':
+        sid = 5; // English female
+        break;
+      default:
+        sid = 0; // English female
+        break;
+    }
+  }
+  return Math.max(0, Math.min(maxSid, sid));
+}
+
+function normalizeTtsText(input) {
+  const trimmed = String(input || '').trim();
+  if (!trimmed) return '';
+  // Guard very short punctuation-free inputs against edge-case empty/NaN synthesis
+  if (trimmed.length <= 2 && !/[。！？.!?,，、；;]/.test(trimmed)) {
+    return /[\u4e00-\u9fff]/.test(trimmed) ? `${trimmed}。` : `${trimmed}.`;
+  }
+  return trimmed;
+}
+
 const { mod: sherpa, enginePath, reusedDsh } = loadSherpa();
-if (!fs.existsSync(MODEL_FILE) || !fs.existsSync(TOKENS_FILE)) {
-  console.error('SenseVoice model files missing under', MODEL_DIR);
+if (!hasSttModelInstalled() && !hasTtsModelInstalled()) {
+  console.error('No STT or TTS model files found under', path.join(VOICE_DIR, 'models'));
   process.exit(2);
 }
 
 const numThreads = Math.max(1, Math.min(4, (os.cpus() && os.cpus().length) || 2));
-const recognizer = new sherpa.OfflineRecognizer({
-  featConfig: { sampleRate: 16000, featureDim: 80 },
-  modelConfig: {
-    senseVoice: {
-      model: MODEL_FILE,
-      language: 'auto',
-      useItn: 1,
+let recognizerInstance = null;
+let ttsInstance = null;
+
+function getRecognizer() {
+  if (recognizerInstance) return recognizerInstance;
+  if (!hasSttModelInstalled()) {
+    throw new Error('SenseVoice STT model is not installed.');
+  }
+  recognizerInstance = new sherpa.OfflineRecognizer({
+    featConfig: { sampleRate: 16000, featureDim: 80 },
+    modelConfig: {
+      senseVoice: {
+        model: STT_MODEL_FILE,
+        language: 'auto',
+        useItn: 1,
+      },
+      tokens: STT_TOKENS_FILE,
+      numThreads,
+      provider: 'cpu',
+      debug: 0,
     },
-    tokens: TOKENS_FILE,
-    numThreads,
-    provider: 'cpu',
-    debug: 0,
-  },
-});
+  });
+  return recognizerInstance;
+}
+
+function getTts() {
+  if (ttsInstance) return ttsInstance;
+  if (!hasTtsModelInstalled()) {
+    throw new Error('Kokoro TTS model is not installed.');
+  }
+  if (typeof sherpa.OfflineTts !== 'function') {
+    throw new Error('Installed sherpa-onnx-node does not expose OfflineTts.');
+  }
+  const lexicons = [TTS_LEXICON_EN, TTS_LEXICON_ZH].filter((f) => fs.existsSync(f));
+  const kokoroConfig = {
+    model: TTS_MODEL_FILE,
+    voices: TTS_VOICES_FILE,
+    tokens: TTS_TOKENS_FILE,
+    dataDir: TTS_DATA_DIR,
+  };
+  if (fs.existsSync(TTS_DICT_DIR)) {
+    kokoroConfig.dictDir = TTS_DICT_DIR;
+  }
+  if (lexicons.length > 0) {
+    kokoroConfig.lexicon = lexicons.join(',');
+  }
+  ttsInstance = new sherpa.OfflineTts({
+    model: {
+      kokoro: kokoroConfig,
+      numThreads,
+      debug: 0,
+      provider: 'cpu',
+    },
+    maxNumSentences: 1,
+  });
+  return ttsInstance;
+}
 
 const server = http.createServer(async (req, res) => {
   try {
     const urlPath = (req.url || '/').split('?')[0];
     if (req.method === 'GET' && urlPath === '/health') {
+      const hasSttModel = hasSttModelInstalled();
+      const hasTtsModel = hasTtsModelInstalled();
       return sendJson(res, 200, {
         ok: true,
         instance: process.env.AGCLIO_VOICE_INSTANCE || '',
-        model: MODEL_ID,
+        model: STT_MODEL_ID,
+        ttsModel: TTS_MODEL_ID,
+        hasModel: hasSttModel,
+        hasSttModel,
+        hasTtsModel,
         engine: 'sherpa-onnx',
         engineVersion: sherpa.version || '',
         enginePath,
@@ -191,16 +395,61 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (req.method === 'POST' && (urlPath === '/v1/audio/transcriptions' || urlPath === '/audio/transcriptions')) {
+      if (!hasSttModelInstalled()) {
+        return sendJson(res, 503, { error: { message: 'SenseVoice STT model is not installed.' } });
+      }
       const body = await readBody(req);
       const { file } = extractMultipartFile(body, req.headers['content-type']);
       if (!file || file.length < 44) return sendJson(res, 400, { error: { message: 'Missing WAV file' } });
       const { sampleRate, samples } = parseWav(file);
+      const recognizer = getRecognizer();
       const stream = recognizer.createStream();
       stream.acceptWaveform({ sampleRate, samples });
       recognizer.decode(stream);
       const result = recognizer.getResult(stream);
       const text = (result && result.text ? String(result.text) : '').trim();
       return sendJson(res, 200, { text });
+    }
+    if (req.method === 'POST' && (urlPath === '/v1/audio/speech' || urlPath === '/audio/speech')) {
+      if (!hasTtsModelInstalled()) {
+        return sendJson(res, 503, { error: { message: 'Kokoro TTS model is not installed.' } });
+      }
+      const rawBody = await readBody(req);
+      let payload;
+      try {
+        payload = JSON.parse(rawBody.toString('utf8'));
+      } catch {
+        return sendJson(res, 400, { error: { message: 'Invalid JSON body' } });
+      }
+      const text = normalizeTtsText(payload && payload.input);
+      if (!text) {
+        return sendJson(res, 400, { error: { message: 'Missing input text' } });
+      }
+      const rawSpeed = Number(payload && payload.speed);
+      const speed = Number.isFinite(rawSpeed) ? Math.max(0.5, Math.min(2.0, rawSpeed)) : 1.0;
+      const responseFormat = String((payload && payload.response_format) || 'pcm').trim().toLowerCase();
+
+      const tts = getTts();
+      const sid = resolveKokoroSpeakerId(payload && payload.voice, text, tts.numSpeakers || 103);
+      const audio = tts.generate({ text, sid, speed });
+      const rawSamples = audio && audio.samples ? audio.samples : new Float32Array(0);
+      const srcRate = (audio && audio.sampleRate) || TARGET_TTS_SAMPLE_RATE;
+      const samples24k = resampleLinear(rawSamples, srcRate, TARGET_TTS_SAMPLE_RATE);
+      const pcmBuf = floatToPcm16Buffer(samples24k);
+
+      if (responseFormat === 'wav') {
+        const wavBuf = encodeWavFromPcm16(pcmBuf, TARGET_TTS_SAMPLE_RATE);
+        res.writeHead(200, {
+          'Content-Type': 'audio/wav',
+          'Content-Length': wavBuf.length,
+        });
+        return res.end(wavBuf);
+      }
+      res.writeHead(200, {
+        'Content-Type': 'audio/pcm',
+        'Content-Length': pcmBuf.length,
+      });
+      return res.end(pcmBuf);
     }
     sendJson(res, 404, { error: { message: 'Not found' } });
   } catch (err) {
@@ -210,7 +459,7 @@ const server = http.createServer(async (req, res) => {
 
 fs.mkdirSync(VOICE_DIR, { recursive: true });
 server.listen(PORT, HOST, () => {
-  console.log(`agclio-voice-server listening on http://${HOST}:${PORT} (${MODEL_ID})`);
+  console.log(`agclio-voice-server listening on http://${HOST}:${PORT}`);
 });
 
 function shutdown() {

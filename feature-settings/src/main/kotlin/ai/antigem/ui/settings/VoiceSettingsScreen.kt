@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.core.voice.OpenAiAudioClient
 import ai.antigem.core.voice.SttProviderKind
 import ai.antigem.core.voice.TtsProviderKind
 import ai.antigem.core.voice.VoiceCredentialSlot
@@ -622,7 +623,7 @@ private fun voiceEndpointSummary(
     configuredLabel: String,
     notConfiguredLabel: String
 ): String {
-    if (!hasApiKey) return notConfiguredLabel
+    if (!hasApiKey && !OpenAiAudioClient.isLoopbackUrl(baseUrl)) return notConfiguredLabel
     val host = baseUrl.trim()
         .removePrefix("https://")
         .removePrefix("http://")

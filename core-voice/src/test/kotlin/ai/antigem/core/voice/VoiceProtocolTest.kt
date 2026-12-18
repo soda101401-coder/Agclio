@@ -241,4 +241,22 @@ class VoiceProtocolTest {
         assertTrue(AgyVoiceClient.isLoopbackHost("::1"))
         assertFalse(AgyVoiceClient.isLoopbackHost("hub.example.com"))
     }
+
+    @Test
+    fun openAiAudioClientAllowsLoopbackHttpAndRejectsRemoteHttp() {
+        assertEquals(
+            "http://127.0.0.1:18765/v1",
+            OpenAiAudioClient.normalizeBaseUrl("http://127.0.0.1:18765/v1/")
+        )
+        assertEquals(
+            "http://localhost:18765/v1",
+            OpenAiAudioClient.normalizeBaseUrl("http://localhost:18765/v1")
+        )
+        assertTrue(OpenAiAudioClient.isLoopbackUrl("http://127.0.0.1:18765/v1"))
+        assertFalse(OpenAiAudioClient.isLoopbackUrl("https://api.openai.com/v1"))
+        val remoteHttpRejected = runCatching {
+            OpenAiAudioClient.normalizeBaseUrl("http://api.openai.com/v1")
+        }.isFailure
+        assertTrue(remoteHttpRejected)
+    }
 }
