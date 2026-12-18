@@ -48,7 +48,7 @@ fun DsSettingsSubPage(
     bottomPadding: Dp = AgclioDesign.spacing.xxl,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
+    DsSpacedColumn(
         modifier = modifier
             .fillMaxSize()
             .bouncyVerticalScroll(scrollState)
@@ -59,7 +59,7 @@ fun DsSettingsSubPage(
                 start = horizontalPadding,
                 end = horizontalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(sectionSpacing),
+        verticalSpacing = sectionSpacing,
         content = content
     )
 }
