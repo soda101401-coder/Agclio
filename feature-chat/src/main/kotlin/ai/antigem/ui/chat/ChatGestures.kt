@@ -326,7 +326,11 @@ internal fun MessageAnchorScrubber(
     val latestJump by rememberUpdatedState(onJump)
     val displayedAnchors = dragAnchors.takeIf { dragging && it.isNotEmpty() } ?: anchors
     val current by remember(anchors, listState) {
-        computedStateOf { anchors.indexOfLast { it.index <= listState.firstVisibleItemIndex }.coerceAtLeast(0) }
+        computedStateOf {
+            // Anchor indexes are unique and ordered by the feed; a miss selects the preceding anchor.
+            val match = anchors.binarySearchBy(listState.firstVisibleItemIndex) { it.index }
+            if (match >= 0) match else (-match - 2).coerceAtLeast(0)
+        }
     }
     val scrollPosition by remember(anchors, listState) {
         derivedStateOf {
