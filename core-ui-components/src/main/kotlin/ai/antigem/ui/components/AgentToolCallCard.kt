@@ -18,14 +18,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Functions
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -201,11 +193,18 @@ fun AgentToolCallCard(
                     .padding(horizontal = AgclioDesign.spacing.sm, vertical = if (attention) AgclioDesign.spacing.xxs else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val statusIcon = executionStateIcon(visualState)
-                Box(Modifier.size(AgclioDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
-                    if (statusIcon != null) {
-                        Icon(statusIcon, contentDescription = null, tint = statusColor)
-                    }
+                val actionIcon = toolActionIcon(toolCall.toolType, isSystemNotice = isSystemNotice)
+                val leadingIcon = when (visualState) {
+                    ExecutionState.RUNNING, ExecutionState.SUCCESS -> actionIcon
+                    else -> executionStateIcon(visualState) ?: actionIcon
+                }
+                Box(Modifier.size(AgclioDesign.sizes.agentExecutionIcon), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))

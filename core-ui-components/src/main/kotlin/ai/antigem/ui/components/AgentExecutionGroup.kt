@@ -7,6 +7,7 @@ import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.ChatContentColors
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.ToolType
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
@@ -87,6 +88,28 @@ internal fun executionStateIcon(state: ExecutionState): androidx.compose.ui.grap
     ExecutionState.QUEUED, ExecutionState.RUNNING,
     ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT -> DsRoundedIcons.Clock
     ExecutionState.UNKNOWN -> null
+}
+
+/** Semantic action glyph for tool execution rows; preserved across running and completed states. */
+internal fun toolActionIcon(
+    toolType: ToolType,
+    isSystemNotice: Boolean = false
+): androidx.compose.ui.graphics.vector.ImageVector = if (isSystemNotice) {
+    DsRoundedIcons.Notifications
+} else when (toolType) {
+    ToolType.BASH -> DsRoundedIcons.Terminal
+    ToolType.VIEW_FILE -> DsRoundedIcons.File
+    ToolType.EDIT_FILE -> DsRoundedIcons.Edit
+    ToolType.LIST_DIR -> DsRoundedIcons.FolderOpen
+    ToolType.GREP_SEARCH, ToolType.FIND -> DsRoundedIcons.Search
+    ToolType.SEARCH_WEB -> DsRoundedIcons.Globe
+    ToolType.READ_URL -> DsRoundedIcons.Link
+    ToolType.GENERATE_IMAGE -> DsRoundedIcons.Image
+    ToolType.MCP -> DsRoundedIcons.Mcp
+    ToolType.ASK_CHOICE -> DsRoundedIcons.Help
+    ToolType.MATH -> DsRoundedIcons.Code
+    ToolType.SYSTEM_NOTIFICATION -> DsRoundedIcons.Notifications
+    ToolType.UNKNOWN -> DsRoundedIcons.Wrench
 }
 
 /** Shared compact execution surface; active work has a stronger neutral surface. */
@@ -256,6 +279,14 @@ fun AgentThinkingDisclosure(
         onToggle = onToggle,
         modifier = modifier,
         summary = summary,
+        leading = {
+            Icon(
+                imageVector = DsRoundedIcons.Reasoning,
+                contentDescription = null,
+                tint = foreground,
+                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+            )
+        },
         compact = true,
         headerContentColor = foreground,
         inlineRow = !standalone,
