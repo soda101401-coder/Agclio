@@ -435,7 +435,7 @@ fun SettingsDialog(
 
                         SettingsSection.DATA_SECURITY -> DataAndSecurityMenuScreen(
                             isLocalToolsInstalled = remember(context) { RuntimeEnvironments.observeInstalled(context) }
-                                .collectAsState(initial = RuntimeEnvironments.current(context).isInstalled).value,
+                                .collectAsState(initial = remember(context) { RuntimeEnvironments.current(context).isInstalled }).value,
                             cardBg = cardBg,
                             onNavigate = { currentSection = it }
                         )
