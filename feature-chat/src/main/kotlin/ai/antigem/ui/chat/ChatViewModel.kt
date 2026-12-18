@@ -384,26 +384,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         observeNativeComposerBalanceImpl(backend)
     internal fun isFocusedNativeOptionsBackend(backend: AgentChatOptionsBackend, conversationId: String?): Boolean =
         isFocusedNativeOptionsBackendImpl(backend, conversationId)
-    internal data class NativeComposerBinding(
-        val backend: AgentChatOptionsBackend,
-        val conversationId: String?,
-        val modelId: String,
-        val scope: Any,
-    )
-    internal data class NativeComposerKey(val binding: NativeComposerBinding, val optionId: String)
+    internal val _composerControlMutations = MutableStateFlow<Map<ComposerControlKey, ai.antigem.data.agent.AgentControlMutation>>(emptyMap())
+    internal val composerControlMutations = _composerControlMutations.asStateFlow()
+    internal val visibleControlSurfaces = mutableMapOf<ComposerControlSurface, Int>()
 
-    internal val _confirmedComposerChoices = MutableStateFlow<Map<NativeComposerKey, ConfirmedComposerChoice>>(emptyMap())
-    internal val confirmedComposerChoices = _confirmedComposerChoices.asStateFlow()
-    internal val visibleComposerBindings = mutableSetOf<NativeComposerBinding>()
-
-    internal fun attachConfirmedComposer(binding: NativeComposerBinding) = attachConfirmedComposerImpl(binding)
-    internal fun detachConfirmedComposer(binding: NativeComposerBinding) = detachConfirmedComposerImpl(binding)
-    internal fun nativeComposerBinding(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String): NativeComposerBinding? =
-        nativeComposerBindingImpl(backend, conversationId, modelId)
-    internal fun selectConfirmedComposerChoice(binding: NativeComposerBinding, option: ai.antigem.data.agent.AgentControl, choice: String) =
-        selectConfirmedComposerChoiceImpl(binding, option, choice)
-    internal fun observeConfirmedComposerChoices(binding: NativeComposerBinding, options: List<ai.antigem.data.agent.AgentControl>) =
-        observeConfirmedComposerChoicesImpl(binding, options)
     internal suspend fun refreshNativeComposerQuota(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) =
         refreshNativeComposerQuotaImpl(backend, conversationId, modelId)
     val isLoadingConversation = routed(AgentChatBackend::isLoadingConversation, acpFallback = true, paseoFallback = false, acp = { it.busy && it.transcript.messages.isEmpty() }, started = SharingStarted.WhileSubscribed(5_000))

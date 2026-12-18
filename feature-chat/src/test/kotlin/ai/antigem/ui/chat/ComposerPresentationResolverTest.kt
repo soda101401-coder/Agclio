@@ -1,5 +1,14 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.AgentChatControlBackend
+import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.data.agent.AgentControlMutation
+import ai.antigem.data.agent.AgentControlTransition
+import ai.antigem.data.agent.AgentControlWriteState
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlChoice
@@ -25,7 +34,8 @@ class ComposerPresentationResolverTest {
             confirmedWrite = true,
             placement = AgentControlPlacement.QUICK,
         )
-        val pending = ConfirmedComposerChoice(target = "auto", inFlight = "auto")
+        val target = AgentControlBinding("owner", permission.scope, "chat", "native", "/work", "model")
+        val pending = AgentControlMutation.begin(AgentControlRequest(target, permission.id, "auto", permission.semantic))
         val groups = projectComposerControlGroups(
             controls = listOf(permission),
             localize = { it },
@@ -97,5 +107,50 @@ class ComposerPresentationResolverTest {
         assertFalse(groups[0].advanced)
         assertTrue(groups[1].advanced)
         assertEquals("medium", groups[0].options.single { it.selected }.id)
+    }
+
+    @Test fun stagedAndRejectedChoicesDoNotReplaceTheObservedValue() {
+        val control = AgentControl("speed", "Speed", "standard",
+            listOf(AgentControlChoice("standard", "Standard"), AgentControlChoice("fast", "Fast")), category = "speed")
+        val staged = control.copy(transition = AgentControlTransition("fast", AgentControlWriteState.PreparedForNextTurn))
+        val group = projectComposerControlGroups(listOf(staged), { it }, onSelect = { _, _ -> }).single()
+        assertEquals("standard", group.options.single { it.selected }.id)
+        assertEquals("fast", group.options.single { it.requested && it.prepared }.id)
+        assertFalse(group.options.any { it.confirming })
+        val binding = AgentControlBinding("owner", control.scope, "a", "native", "/work/a", "model")
+        val request = AgentControlRequest(binding, control.id, "fast", control.semantic)
+        val rejected = AgentControlMutation.begin(request).complete(request, AgentControlWriteState.Rejected())
+        val rejectedGroup = projectComposerControlGroups(listOf(control), { it }, pendingOf = { rejected },
+            onSelect = { _, _ -> }).single()
+        assertEquals("standard", rejectedGroup.options.single { it.selected }.id)
+        assertTrue(rejectedGroup.transition?.state is AgentControlWriteState.Rejected)
+    }
+
+    @Test fun anUnregisteredNativeOptionUsesTheSameViewerWriterAndReadback() {
+        val future = AgentControl("vendor/future-option", "Platform project mode", "base",
+            listOf(AgentControlChoice("base", "Base"), AgentControlChoice("native-extended", "Extended")), category = "new-native-category")
+        val server = object : AgentChatControlBackend {
+            var latest = future
+            override fun controls(conversationId: String) = AgentChatControls(conversationId, AgentConnection.READY,
+                modelId = "m", options = listOf(latest))
+            override fun connect(conversationId: String) = Unit
+            override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>) = false
+            override fun selectModel(conversationId: String, modelId: String) = Unit
+            override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
+                assertEquals("vendor/future-option", optionId)
+                latest = latest.copy(selectedId = choiceId)
+            }
+            override fun answerApproval(conversationId: String, requestId: String, choiceId: String?) = Unit
+        }
+        val binding = AgentControlBinding(server, future.scope, "a", "native", "/work/a", "m")
+        val first = projectComposerControlGroups(server.controls("a").options, { it }) { option, choice ->
+            server.selectOption(AgentControlRequest(binding, option.id, choice, option.semantic))
+        }.single()
+        assertEquals(AgentControlCategory.OTHER, first.category)
+        assertTrue(first.advanced)
+        assertEquals("base", first.options.single { it.selected }.id)
+        first.options.single { it.id == "native-extended" }.onSelect()
+        val after = projectComposerControlGroups(server.controls("a").options, { it }, onSelect = { _, _ -> }).single()
+        assertEquals("native-extended", after.options.single { it.selected }.id)
     }
 }

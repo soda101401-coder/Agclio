@@ -4,10 +4,7 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlType
-import ai.antigem.data.agent.canRenderSwitch
-import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.runtime.key
-import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsJoinedActionPair
@@ -34,8 +31,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.LaunchedEffect
 
 import androidx.compose.foundation.background
@@ -63,7 +58,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +68,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntRect
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsCompactPopoverMotion
@@ -82,16 +75,12 @@ import ai.antigem.domain.model.QuotaWindowUi
 import ai.antigem.domain.model.AiModel
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.ModelBrandLogo
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.models.formatCleanCountdown
 import ai.antigem.ui.models.localizedQuotaWindowLabel
 import ai.antigem.domain.model.quotaPercentText
@@ -376,6 +365,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                     options = group.options,
                     compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
                     type = group.type,
+                    status = composerControlStatus(group.transition, group.options),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -384,195 +374,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
 }
 
 @Composable
-private fun ControlBlock(
-    title: String,
-    options: List<ComposerControlOption>,
-    compactPermissionLabels: Boolean = false,
-    type: AgentControlType = AgentControlType.SELECT,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val optionIds = remember(options) { options.map { it.id } }
-    if (type == AgentControlType.READ_ONLY) {
-        Text(title, modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium, color = composerPanelSecondaryTextColor())
-        return
-    }
-    val booleanChoice = type.canRenderSwitch(options.firstOrNull { it.selected }?.id, optionIds)
-    if (booleanChoice) {
-        Row(
-            modifier.padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-            ControlSelector(options, Modifier, booleanToggle = true)
-        }
-        return
-    }
-    val hasSelection = options.any { it.selected }
-    val hintText = when {
-        !hasSelection && title == stringResource(R.string.composer_permission_custom) -> stringResource(R.string.composer_hint_custom)
-        !hasSelection && title == stringResource(R.string.composer_permission_syncing) -> stringResource(R.string.composer_hint_pending)
-        !hasSelection && options.isNotEmpty() -> stringResource(R.string.composer_hint_unmatched)
-        else -> null
-    }
-    Column(modifier = modifier) {
-        val secondaryColor = composerPanelSecondaryTextColor()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = secondaryColor)
-            if (options.any { it.confirming }) {
-                Text(stringResource(R.string.composer_confirming), style = MaterialTheme.typography.labelSmall, color = secondaryColor)
-            }
-        }
-        ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
-        hintText?.let { hint ->
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryColor.copy(alpha = 0.90f),
-                modifier = Modifier.padding(start = 2.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun controlLabelStyle() =
-    MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-
-@Composable
-internal fun ControlSelector(
-    options: List<ComposerControlOption>,
-    modifier: Modifier,
-    compactPermissionLabels: Boolean = false,
-    booleanToggle: Boolean = false,
-) {
-    if (options.isEmpty()) return
-    val selectedId = options.firstOrNull { it.selected }?.id
-    val optionIds = remember(options) { options.map { it.id } }
-    val confirmedWrite = options.any { it.confirmedWrite }
-    val confirmingLabel = stringResource(R.string.composer_confirming)
-    val requestedId = options.firstOrNull { it.confirming && it.requested }?.id
-    val latestOptions by rememberUpdatedState(options)
-    val latestSelectedId by rememberUpdatedState(selectedId)
-    val latestRequestedId by rememberUpdatedState(requestedId)
-    val latestConfirmedWrite by rememberUpdatedState(confirmedWrite)
-    fun select(id: String) {
-        val currentId = if (latestConfirmedWrite) latestRequestedId ?: latestSelectedId else latestSelectedId
-        if (id == currentId) return
-        val option = latestOptions.firstOrNull { it.id == id } ?: return
-        option.onSelect()
-    }
-    if (booleanToggle) {
-        DsSwitch(checked = selectedId == "true", enabled = true,
-            onCheckedChange = { select(it.toString()) })
-        return
-    }
-    val labels = remember(options, compactPermissionLabels) {
-        val shortLabels = options.map { option ->
-            if (compactPermissionLabels) compactPermissionLabel(option.label) else option.label
-        }
-        // If abbreviated labels collide, preserve their original, distinguishable labels.
-        if (shortLabels.distinct().size == shortLabels.size) shortLabels else options.map { it.label }
-    }
-    val segmentOptions = remember(options, labels) {
-        options.mapIndexed { index, option ->
-            DsSegmentOption<String?>(value = option.id, label = labels[index], contentDescription = option.label)
-        }
-    }
-    val textStyle = controlLabelStyle()
-    val touch = AgclioDesign.sizes.touchTarget
-    val textMeasurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    BoxWithConstraints(modifier) {
-        val inset = DsSlidingSelectorSize.Compact.inset
-        val spacing = 1.dp
-        val textWidths = remember(labels, textStyle, density, textMeasurer) {
-            labels.map { label ->
-                textMeasurer.measure(
-                    text = AnnotatedString(label), style = textStyle, maxLines = 1, softWrap = false
-                ).size.width
-            }
-        }
-        // Allocate in pixels so measured labels, rounded padding and segment widths fit exactly.
-        val layoutMetrics = remember(textWidths, constraints.maxWidth, density, optionIds, touch) {
-            val available = with(density) {
-                (constraints.maxWidth - 2 * inset.roundToPx() -
-                    spacing.roundToPx() * (optionIds.size - 1)).coerceAtLeast(0)
-            }
-            val minPadding = with(density) { 5.dp.roundToPx() * 2 }
-            val minTouch = with(density) { touch.roundToPx() }
-            val minWidths = textWidths.map { maxOf(it + minPadding, minTouch) }
-            val scroll = minWidths.sum() > available
-            val equalWidth = !scroll && (minWidths.maxOrNull() ?: 0) <= available / optionIds.size
-            val widths = if (scroll) {
-                // Small-screen / large-font fallback: preserve full text and a single row.
-                val scrollPadding = with(density) { 8.dp.roundToPx() * 2 }
-                textWidths.map { maxOf(it + scrollPadding, minTouch) }
-            } else {
-                val baseWidths = if (equalWidth) List(optionIds.size) { 0 } else minWidths
-                val remaining = available - baseWidths.sum()
-                baseWidths.mapIndexed { index, base ->
-                    base + remaining / optionIds.size + if (index < remaining % optionIds.size) 1 else 0
-                }
-            }
-            Triple(scroll, widths, optionIds.zip(widths).toMap())
-        }
-        val (scroll, widths, widthsById) = layoutMetrics
-        val scrollState = rememberScrollState()
-        val viewport = constraints.maxWidth
-        LaunchedEffect(scroll, selectedId, widths, viewport) {
-            val index = options.indexOfFirst { it.id == selectedId }
-            if (scroll && index >= 0) {
-                val gap = with(density) { spacing.roundToPx() }
-                val left = with(density) { inset.roundToPx() } + widths.take(index).sum() + index * gap
-                val right = left + widths[index]
-                val target = when {
-                    left < scrollState.value -> left
-                    right > scrollState.value + viewport -> right - viewport
-                    else -> scrollState.value
-                }
-                scrollState.animateScrollTo(target.coerceIn(0, scrollState.maxValue))
-            }
-        }
-        DsSlidingSelector(
-            options = segmentOptions,
-            selected = selectedId,
-            allowReselect = confirmedWrite && requestedId != null && requestedId != selectedId,
-            onSelect = { id -> id?.let(::select) },
-            modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
-                .semantics { if (options.any { it.confirming }) stateDescription = confirmingLabel },
-            style = DsSlidingSelectorStyle.HighContrast,
-            equalWidth = false,
-            unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
-            size = DsSlidingSelectorSize.Compact,
-            minTouchHeight = touch,
-            // If labels overflow, swiping must reveal offscreen choices rather than select a different permission.
-            dragToSelect = !scroll,
-            itemSpacing = spacing,
-            itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Compact.verticalPadding),
-            textStyle = textStyle
-        ) { option, _, contentColor ->
-            Box(
-                modifier = Modifier.width(with(density) { widthsById.getValue(requireNotNull(option.value)).toDp() }),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = option.label,
-                    style = textStyle,
-                    color = contentColor,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun composerPanelSecondaryTextColor(): Color {
+internal fun composerPanelSecondaryTextColor(): Color {
     val colors = MaterialTheme.colorScheme
     return lerp(colors.onSurfaceVariant, colors.onSurface, if (ai.antigem.theme.isAppInDarkTheme()) 0.62f else 0.64f)
 }
@@ -580,16 +382,6 @@ private fun composerPanelSecondaryTextColor(): Color {
 private fun isInternalPlaceholderModelId(id: String): Boolean =
     id.startsWith("MODEL_PLACEHOLDER_", ignoreCase = true) ||
         id.startsWith("PLACEHOLDER_", ignoreCase = true)
-
-private fun compactPermissionLabel(label: String): String = when (label) {
-    "手动确认" -> "手动"
-    "自动执行" -> "自动"
-    "默认权限" -> "默认"
-    "计划模式" -> "计划"
-    "工作区可写" -> "工作区"
-    "完整访问", "完全访问", "完整" -> "完全"
-    else -> label
-}
 
 @Composable
 private fun ComposerBalanceRow(

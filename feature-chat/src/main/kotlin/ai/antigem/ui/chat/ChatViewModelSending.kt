@@ -195,14 +195,7 @@ internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResul
     }
     // A pending native security change must never send with the previous permission.
     val sendBackend = nativeChatOptionsBackend(store.currentConversation.value, newChatAgent.value)
-    val pendingSecurity = _confirmedComposerChoices.value.filter { (key, value) ->
-        key.binding.backend === sendBackend && value.inFlight != null && value.securityScope != null
-    }
-    if (pendingSecurity.isNotEmpty() && pendingSecurity.any { (key, value) ->
-            key.binding.conversationId == origin.conversationId ||
-                (value.securityScope != ai.antigem.data.agent.AgentControlScope.SESSION &&
-                    key.binding.scope == sendBackend?.confirmedChatOptionsScope())
-        }) {
+    if (hasPendingControlSecurity(sendBackend, origin.conversationId)) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_permission))
         return SendMessageResult.REJECTED
     }
@@ -452,13 +445,7 @@ internal fun ChatViewModel.sendNow(
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
                 }
-                val securityPending = _confirmedComposerChoices.value.any { (key, value) ->
-                    key.binding.backend === sendBackend && value.inFlight != null && value.securityScope != null &&
-                        (key.binding.conversationId == origin.conversationId ||
-                            (value.securityScope != ai.antigem.data.agent.AgentControlScope.SESSION &&
-                                key.binding.scope == sendBackend?.confirmedChatOptionsScope()))
-                }
-                if (securityPending) {
+                if (hasPendingControlSecurity(sendBackend, origin.conversationId)) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
                 }
@@ -509,13 +496,7 @@ internal fun ChatViewModel.sendNow(
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
                 }
-                val securityPending = _confirmedComposerChoices.value.any { (key, value) ->
-                    key.binding.backend === sendBackend && value.inFlight != null && value.securityScope != null &&
-                        (key.binding.conversationId == origin.conversationId ||
-                            (value.securityScope != ai.antigem.data.agent.AgentControlScope.SESSION &&
-                                key.binding.scope == sendBackend?.confirmedChatOptionsScope()))
-                }
-                if (securityPending) {
+                if (hasPendingControlSecurity(sendBackend, origin.conversationId)) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
                 }

@@ -66,6 +66,8 @@ data class AgentControl(
     },
     /** Presentation preference only: retain the full native catalog and current/pending choices. */
     val quickChoiceIds: Set<String>? = null,
+    /** A request/native pending state; never a substitute for [selectedId]. */
+    val transition: AgentControlTransition? = null,
 ) {
     val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category)
     val isChatControl: Boolean get() = placement != AgentControlPlacement.SETTINGS &&
@@ -74,7 +76,7 @@ data class AgentControl(
     fun composerChoices(vararg pendingIds: String?): List<AgentControlChoice> {
         val preferred = quickChoiceIds ?: return choices
         if (placement != AgentControlPlacement.QUICK) return choices
-        return choices.filter { it.id in preferred || it.id == selectedId || it.id in pendingIds }
+        return choices.filter { it.id in preferred || it.id == selectedId || it.id == transition?.targetId || it.id in pendingIds }
             .ifEmpty { choices }
     }
 }
@@ -166,9 +168,32 @@ data class AgentChatControls(
  * Reuses the same AgentControl records as negotiated ACP controls. */
 interface AgentChatOptionsBackend {
     fun observeChatOptions(modelId: String): kotlinx.coroutines.flow.Flow<List<AgentControl>>
+
+    /** Capture the current owner without connecting, refreshing, or starting the native CLI. */
+    fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? = null
+
+    fun selectChatOption(request: AgentControlRequest) {
+        val binding = request.binding
+        if (binding.owner !== this && binding.owner != confirmedChatOptionsScope()) return
+        selectChatOption(binding.conversationId, binding.modelId, request.optionId, request.choiceId)
+    }
+
     fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String)
     /** Stable native owner of a confirmed write; null when there is no valid binding. */
     fun confirmedChatOptionsScope(): Any? = null
+    fun selectConfirmedChatOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+        val binding = request.binding
+        if (binding.owner != confirmedChatOptionsScope()) {
+            onComplete(AgentControlWriteState.Rejected())
+            return
+        }
+        // Older implementations don't distinguish read-back from staging. Observe their
+        // control projection rather than pretending that a Boolean is a next-turn receipt.
+        selectConfirmedChatOption(binding.conversationId, binding.modelId, request.optionId, request.choiceId) { accepted ->
+            onComplete(if (accepted) AgentControlWriteState.Accepted else AgentControlWriteState.Rejected())
+        }
+    }
+
     /** Confirmed controls report success after native read-back or validation and commitment of a next-turn override. */
     fun selectConfirmedChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String,
                                   onComplete: (Boolean) -> Unit) { onComplete(false) }
@@ -177,11 +202,40 @@ interface AgentChatOptionsBackend {
 /** Chat controls negotiated by a backend for a specific conversation. */
 interface AgentChatControlBackend {
     fun controls(conversationId: String): AgentChatControls?
+
+    /** Capture the current owner without connecting, refreshing, or starting the native CLI. */
+    fun controlBinding(conversationId: String, option: AgentControl): AgentControlBinding? = null
+
     fun connect(conversationId: String)
     fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean
     fun quotas(conversationId: String): kotlinx.coroutines.flow.Flow<AgentQuotaStatus?> = kotlinx.coroutines.flow.flowOf(null)
     fun refreshQuotas(conversationId: String) = Unit
     fun selectModel(conversationId: String, modelId: String)
+    /** Typed request already resolved to this routed backend by the caller. */
+    fun selectOption(request: AgentControlRequest) = selectOption(request) {}
+
+    fun selectOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+        val binding = request.binding
+        val conversationId = binding.conversationId
+        val current = conversationId?.let(::controls)
+        val option = current?.options?.firstOrNull { it.id == request.optionId }
+        if (conversationId == null || current == null || current.conversationId != conversationId ||
+            current.connection != AgentConnection.READY || option == null || option.scope != binding.scope || option.type == AgentControlType.READ_ONLY ||
+            option.choices.none { it.id == request.choiceId } ||
+            (binding.modelId.isNotBlank() && current.modelId.isNotBlank() && current.modelId != binding.modelId)
+        ) {
+            onComplete(AgentControlWriteState.Rejected())
+            return
+        }
+        val native = controlBinding(conversationId, option)
+        if (if (native == null) binding.owner !== this else native != binding) {
+            onComplete(AgentControlWriteState.Rejected())
+            return
+        }
+        selectOption(conversationId, request.optionId, request.choiceId)
+        onComplete(AgentControlWriteState.AwaitingNative)
+    }
+
     fun selectOption(conversationId: String, optionId: String, choiceId: String)
     fun answerApproval(conversationId: String, requestId: String, choiceId: String?)
 }

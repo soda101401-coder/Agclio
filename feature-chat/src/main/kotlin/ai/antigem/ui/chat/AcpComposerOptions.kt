@@ -133,6 +133,7 @@ internal fun acpSessionSettingsControlText(context: Context, control: AgentContr
 }
 
 /** Share the same native reads and writes; each surface chooses its own display labels. */
+@Composable
 internal fun projectAcpSessionControlGroups(
     context: Context,
     viewModel: ChatViewModel,
@@ -142,16 +143,11 @@ internal fun projectAcpSessionControlGroups(
     localize: (AgentControl) -> AgentControl = { acpControlText(context, it) },
 ): List<ComposerOptionGroup> {
     val id = controls.conversationId
-    return projectComposerControlGroups(controls.options, localize, acpSessionKey = "$id:$nativeSession") { option, choice ->
-        val current = viewModel.acpBackend.sessions.value[id]?.transcript
-        val latest = viewModel.acpBackend.controls(id)
-        if (nativeSession != null && nativeSession == current?.conversation?.sessionId &&
-            current?.provider?.id == provider && latest != null && latest.modelId == controls.modelId &&
-            latest.options == controls.options
-        ) {
-            viewModel.selectChatOption(option.id, choice, id)
-        }
-    }
+    val actual = viewModel.acpBackend.sessions.value[id]?.transcript ?: return emptyList()
+    val surface = viewModel.routedControlSurface(controls)
+    if (nativeSession.isNullOrBlank() || actual.conversation.sessionId != nativeSession ||
+        actual.provider.id != provider || surface == null) return emptyList()
+    return liveComposerControlGroups(viewModel, surface, controls.options, "$id:$nativeSession", localize)
 }
 
 @Composable
@@ -224,11 +220,16 @@ private fun AcpSessionSettingsGroup(group: ComposerOptionGroup, enabled: Boolean
                     modifier = Modifier.semantics { selected = option.selected },
                     trailing = if (option.selected) { { DsSelectionCheck() } } else null,
                     enabled = enabled,
-                    onClick = option.onSelect.takeUnless { option.selected || group.type == AgentControlType.READ_ONLY },
+                    onClick = option.onSelect.takeUnless {
+                        group.type == AgentControlType.READ_ONLY || option.selected &&
+                            group.options.none { it.id != option.id && it.requested && (it.confirming || it.prepared) }
+                    },
                 )
             }
         }
-        if (current == null) DsSectionFooter(text = stringResource(R.string.acp_composer_unconfirmed))
+        val status = composerControlStatus(group.transition, group.options)
+        if (status != null) DsSectionFooter(text = status)
+        else if (current == null) DsSectionFooter(text = stringResource(R.string.acp_composer_unconfirmed))
         current?.description?.takeIf { it.isNotBlank() }?.let { DsSectionFooter(text = it) }
     }
 }

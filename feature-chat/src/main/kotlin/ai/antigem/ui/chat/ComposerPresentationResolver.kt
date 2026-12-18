@@ -1,6 +1,9 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentControlMutation
+import ai.antigem.data.agent.AgentControlTransition
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControl
@@ -130,6 +133,7 @@ internal data class ComposerControlOption(
     val requested: Boolean = false,
     val confirmedWrite: Boolean = false,
     val confirming: Boolean = false,
+    val prepared: Boolean = false,
     val description: String = "",
     val onSelect: () -> Unit = {},
 )
@@ -149,6 +153,7 @@ internal data class ComposerOptionGroup(
     val id: String = title,
     val type: AgentControlType = AgentControlType.SELECT,
     val sessionKey: String? = null,
+    val transition: AgentControlTransition? = null,
 ) {
     val acp: Boolean get() = sessionKey != null
 }
@@ -161,23 +166,25 @@ internal fun projectComposerControlGroups(
     controls: List<AgentControl>,
     localize: (AgentControl) -> AgentControl,
     acpSessionKey: String? = null,
-    pendingOf: (AgentControl) -> ConfirmedComposerChoice? = { null },
+    pendingOf: (AgentControl) -> AgentControlMutation? = { null },
     onSelect: (AgentControl, String) -> Unit,
 ): List<ComposerOptionGroup> = controls.filter { it.isChatControl }.map { raw ->
     val display = localize(raw)
     val pending = pendingOf(raw)
+    val transition = pending?.transition?.takeUnless { it.state == AgentControlWriteState.Accepted } ?: raw.transition
     ComposerOptionGroup(
         category = raw.semantic,
         sessionKey = acpSessionKey,
         title = display.label,
-        options = display.composerChoices(pending?.target, pending?.inFlight).map { choice ->
+        options = display.composerChoices(transition?.targetId, pending?.inFlight?.choiceId).map { choice ->
             ComposerControlOption(
                 id = choice.id,
                 label = choice.displayLabel,
                 selected = choice.id == raw.selectedId,
-                requested = pending?.target == choice.id,
+                requested = transition?.targetId == choice.id,
                 confirmedWrite = raw.confirmedWrite,
-                confirming = pending?.inFlight != null,
+                confirming = transition?.state == AgentControlWriteState.AwaitingNative,
+                prepared = transition?.state == AgentControlWriteState.PreparedForNextTurn,
                 description = choice.description.ifBlank { display.description },
                 onSelect = { onSelect(raw, choice.id) },
             )
@@ -185,13 +192,14 @@ internal fun projectComposerControlGroups(
         advanced = raw.placement == AgentControlPlacement.MORE,
         id = raw.id,
         type = raw.type,
+        transition = transition,
     )
 }
 
 internal fun projectComposerControlGroups(
     context: Context,
     controls: List<AgentControl>,
-    pendingOf: (AgentControl) -> ConfirmedComposerChoice? = { null },
+    pendingOf: (AgentControl) -> AgentControlMutation? = { null },
     onSelect: (AgentControl, String) -> Unit,
 ): List<ComposerOptionGroup> = projectComposerControlGroups(
     controls = controls,

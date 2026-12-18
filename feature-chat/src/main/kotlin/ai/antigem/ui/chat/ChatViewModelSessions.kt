@@ -495,11 +495,11 @@ internal fun ChatViewModel.reconnectChatControlsImpl() {
 internal fun ChatViewModel.selectChatOptionImpl(optionId: String, choiceId: String, expectedConversationId: String?) {
     val current = store.currentConversation.value
         ?.takeIf { expectedConversationId == null || it.id == expectedConversationId } ?: return
-    val backend = backendRegistry.controlBackend(current) ?: return
-    val controls = backend.controls(current.id) ?: return
-    if (controls.connection != ai.antigem.data.agent.AgentConnection.READY ||
-        controls.options.none { it.id == optionId && it.choices.any { choice -> choice.id == choiceId } }) return
-    backend.selectOption(current.id, optionId, choiceId)
+    val controls = backendRegistry.controlBackend(current)?.controls(current.id) ?: return
+    val surface = routedControlSurface(controls) ?: return
+    val option = controls.options.firstOrNull { it.id == optionId } ?: return
+    val binding = captureControlBinding(surface, option) ?: return
+    selectComposerControl(surface, option, choiceId, binding)
 }
 
 

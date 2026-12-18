@@ -22,6 +22,9 @@
     <string name="composer_hint_unmatched">No matching preset. Project or host rules may apply.</string>
     <string name="composer_applies_on_send">Applies on send</string>
     <string name="composer_confirming">Confirming settings</string>
+    <string name="composer_control_next_value">Next turn: %1$s</string>
+    <string name="composer_control_rejected">The agent did not accept that setting.</string>
+    <string name="composer_control_unconfirmed">The agent has not confirmed this setting. You can try again.</string>
     <string name="composer_agent_not_connected">Agent not connected. Try again shortly.</string>
     <string name="composer_next_permissions">Next turn permissions</string>
     <string name="composer_codex_scope">Choose permissions again for this chat and workspace in Codex settings.</string>

@@ -21,7 +21,6 @@ import ai.antigem.domain.model.QuotaWindowUi
 import ai.antigem.ui.components.ChatToastType
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -344,14 +343,11 @@ private fun routedComposerSections(
     }
     val context = LocalContext.current
     val provider = state.currentConv?.acpProvider?.takeUnless { state.isPaseoChat }
-    val sessionId = state.currentConv?.sessionId
-    val controlGroups = remember(controls.options, controls.conversationId, controls.modelId, provider,
-        sessionId, context, LocalConfiguration.current.locales, viewModel) {
-        if (provider == null) {
-            projectComposerControlGroups(context, controls.options) { option, choice ->
-                viewModel.selectChatOption(option.id, choice, controls.conversationId)
-            }
-        } else {
+    val surface = viewModel.routedControlSurface(controls)
+    val controlGroups = when {
+        surface == null -> emptyList()
+        provider == null -> liveComposerControlGroups(viewModel, surface, controls.options)
+        else -> {
             val id = controls.conversationId
             val nativeSession = viewModel.acpBackend.sessions.value[id]?.transcript?.conversation?.sessionId
             projectAcpSessionControlGroups(context, viewModel, controls, provider, nativeSession)
@@ -376,7 +372,6 @@ private fun nativeComposerSections(
         if (showQuota) viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId)
     }
     return key(backend, conversationId) {
-        val context = LocalContext.current
         val modelIdFlow = remember { MutableStateFlow(selectedModelId) }
         SideEffect {
             if (modelIdFlow.value != selectedModelId) modelIdFlow.value = selectedModelId
@@ -393,43 +388,8 @@ private fun nativeComposerSections(
             val balanceFlow = remember(viewModel, backend) { viewModel.observeNativeComposerBalance(backend) }
             balanceFlow.collectAsStateWithLifecycle(initialValue = null).value
         } else null
-        val pending by viewModel.confirmedComposerChoices.collectAsStateWithLifecycle()
-        val binding = viewModel.nativeComposerBinding(backend, conversationId, selectedModelId)
-        DisposableEffect(binding) {
-            if (binding != null) viewModel.attachConfirmedComposer(binding)
-            onDispose { if (binding != null) viewModel.detachConfirmedComposer(binding) }
-        }
-        LaunchedEffect(binding, options, pending) {
-            if (binding != null) viewModel.observeConfirmedComposerChoices(binding, options)
-        }
-        // Keep a measured row during a genuinely in-flight write unless a replacement now owns it.
-        val lastOptions = remember(binding) { linkedMapOf<String, AgentControl>() }
-        SideEffect {
-            options.forEach { lastOptions[it.id] = it }
-        }
-        val liveOptions = options.associateBy { it.id }
-        val waiting = lastOptions.values.filter { option ->
-            option.id !in liveOptions && options.none { it.semantic == option.semantic } && binding != null &&
-                pending[ChatViewModel.NativeComposerKey(binding, option.id)]?.inFlight != null
-        }
-        val displayOptions = if (waiting.isEmpty()) options else {
-            val retained = waiting.associateBy { it.id }
-            lastOptions.keys.mapNotNull { liveOptions[it] ?: retained[it] } +
-                options.filter { it.id !in lastOptions }
-        }
-        val controlGroups = remember(displayOptions, pending, binding, context, LocalConfiguration.current.locales, viewModel, backend, conversationId, selectedModelId) {
-            projectComposerControlGroups(
-                context = context,
-                controls = displayOptions,
-                pendingOf = { option -> binding?.let { pending[ChatViewModel.NativeComposerKey(it, option.id)] } },
-            ) { option, choice ->
-                if (option.confirmedWrite) {
-                    if (binding != null) viewModel.selectConfirmedComposerChoice(binding, option, choice)
-                } else if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId)) {
-                    backend.selectChatOption(conversationId, selectedModelId, option.id, choice)
-                }
-            }
-        }
+        val surface = viewModel.nativeControlSurface(backend, conversationId, selectedModelId)
+        val controlGroups = if (surface != null) liveComposerControlGroups(viewModel, surface, options) else emptyList()
         ComposerCardSections(quotaWindows = windows, accountBalance = accountBalance, controlGroups = controlGroups)
     }
 }

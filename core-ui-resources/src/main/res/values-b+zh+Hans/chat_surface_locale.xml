@@ -22,6 +22,9 @@
     <string name="composer_hint_unmatched">当前未匹配预设档位，可能受项目或宿主策略限制</string>
     <string name="composer_applies_on_send">发送时生效</string>
     <string name="composer_confirming">正在确认设置</string>
+    <string name="composer_control_next_value">下一轮：%1$s</string>
+    <string name="composer_control_rejected">智能体未接受此设置。</string>
+    <string name="composer_control_unconfirmed">智能体尚未确认此设置，可重试。</string>
     <string name="composer_agent_not_connected">Agent 尚未连接，请稍后重试。</string>
     <string name="composer_next_permissions">下一轮权限</string>
     <string name="composer_codex_scope">原生权限配置需要在当前会话和工作区重新选择。请打开 Codex 权限设置。</string>
