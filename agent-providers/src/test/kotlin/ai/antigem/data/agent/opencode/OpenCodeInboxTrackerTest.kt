@@ -38,4 +38,14 @@ class OpenCodeInboxTrackerTest {
         assertTrue(tracker.cancel("item"))
         assertFalse(tracker.isSupplement("item"))
     }
+
+    @Test fun pendingSupplementsExcludeDeliveredAndNormalSteers() {
+        val tracker = OpenCodeInboxTracker()
+        tracker.observe("normal", "steer")
+        tracker.observe("item", "queue")
+        tracker.observe("item", "steer", explicitChange = true)
+        assertEquals(setOf("item"), tracker.pendingSupplements())
+        tracker.delivered("item")
+        assertTrue(tracker.pendingSupplements().isEmpty())
+    }
 }

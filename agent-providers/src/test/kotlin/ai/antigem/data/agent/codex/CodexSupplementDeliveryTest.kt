@@ -46,4 +46,15 @@ class CodexSupplementDeliveryTest {
         assertTrue(transcript.reconcileRequeuedSupplements(setOf("request")))
         assertTrue(transcript.toChatMessages("chat", emptySet(), null).isEmpty())
     }
+
+    @Test
+    fun stopDropsLocalSupplementsButKeepsAnOpeningPrompt() {
+        val transcript = CodexTranscript("chat")
+        transcript.addLocalPrompt("request", "more", emptyList(), startsTurn = false)
+        assertTrue(transcript.dropPendingSupplements())
+        assertTrue(transcript.toChatMessages("chat", emptySet(), null).isEmpty())
+        transcript.addLocalPrompt("initial", "hello", emptyList(), startsTurn = true)
+        assertFalse(transcript.dropPendingSupplements())
+        assertEquals(1, transcript.toChatMessages("chat", emptySet(), null).size)
+    }
 }

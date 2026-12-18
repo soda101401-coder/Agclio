@@ -513,6 +513,10 @@ internal suspend fun OpenCodeChatBackend.interruptImpl(id: String): Result<Unit>
                     emitNow()
                 }
             }
+            if (attachedId == id) {
+                transcript.dropPendingSupplements()
+                emitNow()
+            }
         } else {
             result.getOrThrow()
         }

@@ -227,7 +227,13 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
             val msg = Msg(id, "user", System.currentTimeMillis())
             // Preserve a live user row through a stale history read until storage contains the same id.
             msg.local = true
-            msg.text = item.o("payload").str("text").orEmpty()
+            val (display, restored) = ai.antigem.data.files.AttachedFiles.restoreMessage(
+                attachmentContext, sessionId, "opencode", id,
+                item.o("payload").str("text").orEmpty(), emptyList(), inlineTextInPrompt = true
+            )
+            val (clean, files) = ai.antigem.data.files.AttachedFiles.extract(display, id)
+            msg.text = clean
+            msg.images = restored + files
             messages[id] = msg
         }
         "session.inbox.delivery.changed" -> {

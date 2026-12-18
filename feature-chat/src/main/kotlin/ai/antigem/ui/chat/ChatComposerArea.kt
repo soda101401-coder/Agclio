@@ -510,7 +510,7 @@ internal fun ChatComposerArea(
         isStreaming = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
         onSendMessage = { text ->
-            if (hasBackendControls && isActivelyRunning && (activeControls?.canSteer != true || attachments.isNotEmpty())) {
+            if (hasBackendControls && isActivelyRunning && activeControls?.canSteer != true) {
                 AppToastHelper.showToast(
                     if (attachments.isNotEmpty()) context.getString(R.string.composer_busy_attachments)
                     else context.getString(R.string.composer_busy_reply),

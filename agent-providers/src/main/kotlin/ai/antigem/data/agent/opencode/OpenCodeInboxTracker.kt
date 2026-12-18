@@ -47,4 +47,7 @@ internal class OpenCodeInboxTracker {
 
     fun isDelivered(id: String) = id in completed
     fun isSupplement(id: String) = id in steered
+
+    /** Steered instructions that never reached a native user message. */
+    fun pendingSupplements(): Set<String> = steered - completed
 }

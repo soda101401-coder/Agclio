@@ -97,24 +97,7 @@ internal fun CodexTranscript.userMessage(conversationId: String, item: Item, t: 
     // files sent by path are listed in the message's hidden text: shown as cards
     val text = parts.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() }
     // images show as previews: a localImage is a file on the bridge machine, an image a data URL
-    val images = parts.mapIndexedNotNull { i, p ->
-        when (p.str("type")) {
-            "localImage" -> p.str("path")?.takeIf { it.isNotBlank() }?.let { path ->
-                ai.antigem.domain.model.ChatAttachment(
-                    id = "${item.id}_img_$i", name = path.substringAfterLast('/'), path = path, isImage = true,
-                    url = ai.antigem.data.files.FileExplorerApi.rawUrl(path),
-                    mimeType = ai.antigem.data.files.AttachedFiles.mimeOf(path)
-                )
-            }
-            "image" -> p.str("url")?.takeIf { it.startsWith("data:") && it.contains(";base64,") }?.let { url ->
-                ai.antigem.domain.model.ChatAttachment(
-                    id = "${item.id}_img_$i", name = "image", path = "", isImage = true,
-                    mimeType = url.substringAfter("data:").substringBefore(';'), base64 = url.substringAfter(";base64,")
-                )
-            }
-            else -> null
-        }
-    }
+    val images = codexImageAttachments(item.id, parts)
     val names = parts.mapNotNull { p ->
         when (p.str("type")) {
             "localAudio" -> p.str("path")?.substringAfterLast('/')
@@ -133,6 +116,27 @@ internal fun CodexTranscript.userMessage(conversationId: String, item: Item, t: 
         checkpointKey = t.id, nativeTurnId = t.id, nativeEventId = item.id,
         renderClientId = item.json.str("clientId")?.takeIf(String::isNotBlank))
 }
+
+/** Images embedded in Codex prompt input, reused for queued follow-up previews. */
+internal fun codexImageAttachments(prefix: String, parts: List<JsonObject>): List<ai.antigem.domain.model.ChatAttachment> =
+    parts.mapIndexedNotNull { i, p ->
+        when (p.str("type")) {
+            "localImage" -> p.str("path")?.takeIf { it.isNotBlank() }?.let { path ->
+                ai.antigem.domain.model.ChatAttachment(
+                    id = "${prefix}_img_$i", name = path.substringAfterLast('/'), path = path, isImage = true,
+                    url = ai.antigem.data.files.FileExplorerApi.rawUrl(path),
+                    mimeType = ai.antigem.data.files.AttachedFiles.mimeOf(path)
+                )
+            }
+            "image" -> p.str("url")?.takeIf { it.startsWith("data:") && it.contains(";base64,") }?.let { url ->
+                ai.antigem.domain.model.ChatAttachment(
+                    id = "${prefix}_img_$i", name = "image", path = "", isImage = true,
+                    mimeType = url.substringAfter("data:").substringBefore(';'), base64 = url.substringAfter(";base64,")
+                )
+            }
+            else -> null
+        }
+    }
 
 /** Some replies repeat the terminal answer verbatim at the end of the preceding item.
  * Remove only that exact overlap in the display projection, never a distinct partial answer. */

@@ -228,6 +228,16 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
         if (messages[id]?.local == true) messages.remove(id)
     }
 
+    /** A stop drops local-only steered instructions that never received a native receipt. */
+    fun dropPendingSupplements() {
+        val pending = inboxTracker.pendingSupplements()
+        if (pending.isEmpty()) return
+        pending.forEach { id ->
+            if (messages[id]?.role == "user") messages.remove(id)
+            inboxTracker.cancel(id)
+        }
+    }
+
     /** The prompt the assistant message [assistantId] answers (the user message right before its turn). */
     fun promptBefore(assistantId: String): Msg? {
         var lastUser: Msg? = null

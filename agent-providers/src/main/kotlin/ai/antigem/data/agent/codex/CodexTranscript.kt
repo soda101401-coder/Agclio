@@ -192,17 +192,22 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
     fun hasLocalSupplement(clientId: String) = localPrompts[clientId]?.supplementDelivery != null
 
     fun updateLocalSupplement(clientId: String, delivery: SupplementDelivery, text: String? = null,
-        attachmentNames: List<String>? = null) {
+        attachmentNames: List<String>? = null, images: List<ai.antigem.domain.model.ChatAttachment>? = null) {
         val current = localPrompts[clientId]?.takeIf { it.supplementDelivery != null } ?: return
         localPrompts[clientId] = current.copy(
             supplementDelivery = delivery, text = text ?: current.text,
-            attachmentNames = attachmentNames ?: current.attachmentNames
+            attachmentNames = attachmentNames ?: current.attachmentNames,
+            images = images ?: current.images
         )
     }
 
     fun removeLocalSupplement(clientId: String) {
         if (hasLocalSupplement(clientId)) localPrompts.remove(clientId)
     }
+
+    /** A stop/rewind settles local-only supplements that never received a native user message. */
+    fun dropPendingSupplements(): Boolean =
+        localPrompts.entries.removeAll { it.value.supplementDelivery != null }
 
     fun reconcileRequeuedSupplements(queuedClientIds: Set<String>): Boolean =
         localPrompts.entries.removeAll { (key, value) ->

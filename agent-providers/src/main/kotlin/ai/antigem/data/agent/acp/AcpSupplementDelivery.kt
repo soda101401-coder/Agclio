@@ -32,3 +32,12 @@ internal fun AcpChatBackend.Transcript.resolveSupplement(
             unconfirmedSupplementIds - id else unconfirmedSupplementIds,
     )
 }
+
+/** A stop/rewind cancels every local-only instruction that has not received a native receipt. */
+internal fun AcpChatBackend.Transcript.dropPendingSupplements(): AcpChatBackend.Transcript {
+    if (unconfirmedSupplementIds.isEmpty()) return this
+    return copy(
+        messages = messages.filterNot { it.isSupplement && it.id in unconfirmedSupplementIds },
+        unconfirmedSupplementIds = emptySet(),
+    )
+}

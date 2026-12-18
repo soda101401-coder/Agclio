@@ -37,4 +37,11 @@ class AcpSupplementDeliveryTest {
         assertEquals(SupplementDelivery.UNCONFIRMED, reloaded.restoredMessages().first().supplementDelivery)
         assertEquals(2, reloaded.restoredMessages().size)
     }
+
+    @Test fun stopDropsOnlyUnconfirmedSupplementRows() {
+        val pending = transcript.stageSupplement(user("a")).stageSupplement(user("b")).resolveSupplement("b", null)
+        val stopped = pending.dropPendingSupplements()
+        assertEquals(listOf("b", "reply"), stopped.messages.map { it.id })
+        assertTrue(stopped.unconfirmedSupplementIds.isEmpty())
+    }
 }

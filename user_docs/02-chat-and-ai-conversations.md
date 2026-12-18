@@ -159,6 +159,7 @@ When Claude Code enters planning mode:
 If you type and send a message while the agent is busy working:
 - Your message is placed in the **Queued Messages Card** at the bottom of the feed.
 - The agent will automatically consume and address your message as soon as the current step finishes.
+- Attachments stay with the message when it is queued or promoted to an in-progress instruction. A stopping or undo action clears an instruction that never reached the agent, so it does not remain in a waiting state.
 
 ---
 

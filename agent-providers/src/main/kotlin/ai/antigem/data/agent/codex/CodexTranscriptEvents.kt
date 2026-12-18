@@ -487,6 +487,7 @@ internal fun CodexTranscript.settleAllImpl() {
         t.turnUsage?.let { tu -> t.turnUsage = tu.copy(isLive = false) }
         finishStreaming(t, false)
     }
+    dropPendingSupplements()
 }
 
 private fun finishStreaming(t: Turn, running: Boolean) {

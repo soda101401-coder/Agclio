@@ -719,8 +719,12 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         onNotSent: (String) -> Unit = {},
     ): Boolean = sendImpl(id, text, attachments, onNotSent)
 
-    fun steer(id: String, text: String, onNotSent: (String) -> Unit = {}): Boolean =
-        steerImpl(id, text, onNotSent)
+    fun steer(
+        id: String,
+        text: String,
+        onNotSent: (String) -> Unit = {},
+        attachments: List<ChatAttachment> = emptyList(),
+    ): Boolean = steerImpl(id, text, onNotSent, attachments)
 
     fun supportsDirectAttachment(id: String?, mime: String): Boolean = supportsDirectAttachmentImpl(id, mime)
 

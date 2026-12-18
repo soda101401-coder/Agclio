@@ -816,6 +816,7 @@ internal fun CodexChatBackend.stopStreamingImpl() {
     val id = conv.id
     backendScope.launch(worker) {
         interrupt(id).onFailure { _toasts.tryEmit("无法停止：${it.message}") }
+            .onSuccess { if (id == attachedId && transcript.dropPendingSupplements()) emitNow() }
     }
 }
 

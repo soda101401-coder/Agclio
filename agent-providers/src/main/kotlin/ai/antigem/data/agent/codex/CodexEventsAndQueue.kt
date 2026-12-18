@@ -370,7 +370,8 @@ internal fun CodexChatBackend.sendQueuedNowImpl(id: String) {
             text = nativeParts.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() },
             attachmentNames = nativeParts.filter { it.str("type") != "text" }.map { part ->
                 part.str("path")?.substringAfterLast('/') ?: part.str("name") ?: "attachment"
-            }
+            },
+            images = codexImageAttachments("queue_$clientId", nativeParts)
         )
         emitNow()
         var settled = false

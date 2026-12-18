@@ -87,8 +87,8 @@ internal fun AcpChatBackend.sendPromptWithReceiptImpl(conversationId: String, co
     if (executor?.cancel?.isActive == true) return false
     if (firstPrompt != null && (session.busy || !firstPrompt.ownsConnection())) return false
     if (session.busy) {
-        if (!session.canSteer || attachments.isNotEmpty() || executor?.steering?.isActive == true) return false
-        return steer(conversationId, content, onNotSent)
+        if (!session.canSteer || executor?.steering?.isActive == true) return false
+        return steer(conversationId, content, onNotSent, attachments)
     } else {
         if (executor?.turn?.isActive == true || executor?.steering?.isActive == true) return false
         return sendImpl(conversationId, content, attachments, onNotSent, firstPrompt = firstPrompt,
@@ -170,31 +170,9 @@ internal fun AcpChatBackend.sendImpl(
     val wireText = if (compactClient == null && current.provider.id == "agy") agyWirePrompt(id, text) else text
     val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
     val allowEmbeddedBlobs = allowsAgyEmbeddedBlobs(id, client)
-    val prepared = withContext(Dispatchers.IO) {
-        attachments.map { prepareAttachment(runtime, it, client.capabilities, allowEmbeddedBlobs) }
-    }
-    val embedded = if (client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
-        withContext(Dispatchers.IO) {
-            var remaining = 1024 * 1024
-            var remainingBlob = MAX_EMBEDDED_BLOB_BYTES
-            // Reserve the existing inline budget for pathless inputs first; referenced files
-            // can still be read by the CLI if the remaining embedded budget is exhausted.
-            val blocks = MutableList<JsonObject?>(prepared.size) { null }
-            for (index in prepared.indices.sortedBy { prepared[it].path.isNotBlank() }) {
-                val block = nativeTextResource(runtime, prepared[index], remaining)
-                if (block != null) {
-                    remaining -= block.second
-                    blocks[index] = block.first
-                } else if (allowEmbeddedBlobs) {
-                    nativeBlobResource(runtime, prepared[index], remainingBlob)?.let { (resource, size) ->
-                        blocks[index] = resource
-                        remainingBlob -= size
-                    }
-                }
-            }
-            blocks
-        }
-    } else List(prepared.size) { null }
+    val preparedInput = preparePromptAttachments(id, client, runtime, attachments)
+    val prepared = preparedInput.prepared
+    val embedded = preparedInput.embedded
     require(text.isNotBlank() || prepared.isNotEmpty()) { "请输入消息或选择受支持的附件" }
     // Keep slash commands byte-for-byte native. The transcript still stores the user's own text.
     val accountKey = current.accountIdentity?.let {
@@ -261,38 +239,7 @@ internal fun AcpChatBackend.sendImpl(
             })
         }
         if (promptWithMemory.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", promptWithMemory) })
-        val promptCapabilities = client.capabilities.obj("promptCapabilities")
-        for ((index, attachment) in prepared.withIndex()) {
-            val mime = attachment.mimeType
-            val type = when {
-                (attachment.isImage || attachment.mimeType?.startsWith("image/") == true) && promptCapabilities?.get("image") == JsonPrimitive(true) -> "image"
-                (attachment.isAudio || attachment.mimeType?.startsWith("audio/") == true) && promptCapabilities?.get("audio") == JsonPrimitive(true) -> "audio"
-                else -> null
-            }
-            if (type != null && mime != null && !attachment.base64.isNullOrBlank()) {
-                add(buildJsonObject {
-                    put("type", type)
-                    put("mimeType", mime)
-                    put("data", attachment.base64)
-                })
-            } else if (embedded[index] != null) {
-                add(checkNotNull(embedded[index]))
-            } else if (attachment.path.isNotBlank()) {
-                val wirePath = RuntimeEnvironments.projectPathForRuntime(app, runtime, attachment.path)
-                // ACP v1 resource links are baseline prompt content.
-                if (wirePath.startsWith("/") && !wirePath.startsWith("/@agclio-guest/")) {
-                    add(openCodeAcpFileResource(wirePath, attachment.name,
-                        if (attachment.isImage) ai.antigem.data.files.AttachedFiles.mimeOf(attachment.path) else mime))
-                } else {
-                    add(buildJsonObject {
-                        put("type", "text")
-                        put("text", "附件：${attachment.name} ($wirePath)")
-                    })
-                }
-            } else {
-                error("无法读取附件：${attachment.name}")
-            }
-        }
+        addPromptAttachmentBlocks(this, client, runtime, prepared, embedded)
     }
     require(blocks.isNotEmpty()) { "请输入消息或选择受支持的附件" }
     check(embedded.none { it?.obj("resource")?.get("blob") != null } || allowsAgyEmbeddedBlobs(id, client)) {
@@ -529,17 +476,23 @@ internal fun AcpChatBackend.sendImpl(
     }
 }
 
-internal fun AcpChatBackend.steerImpl(id: String, text: String, onNotSent: (String) -> Unit = {}): Boolean {
+internal fun AcpChatBackend.steerImpl(
+    id: String,
+    text: String,
+    onNotSent: (String) -> Unit = {},
+    attachments: List<ChatAttachment> = emptyList(),
+): Boolean {
     executionUnavailable(id)?.let { message -> change(id) { it.copy(error = message) }; return false }
     val executor = executors[id] ?: return false
     val client = executor.client?.takeIf { it.isOpen } ?: return false
     val session = stateOrNull(id) ?: return false
-    if (!session.canSteer || text.isBlank() || executor.steering?.isActive == true ||
+    if (!session.canSteer || (text.isBlank() && attachments.isEmpty()) || executor.steering?.isActive == true ||
         executor.cancel?.isActive == true || session.elicitations.isNotEmpty() ||
         (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty())) return false
     val turn = executor.turn
     val chain = executor.nativePromptChain
     val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text,
+        attachments = attachments.map { if (it.path.isBlank()) it else it.copy(base64 = null) },
         isSupplement = true, supplementDelivery = SupplementDelivery.SENDING)
     fun resolve(delivery: SupplementDelivery?, rollback: Boolean = false) {
         change(id, persist = true) { it.copy(transcript = it.transcript.resolveSupplement(user.id, delivery, rollback)) }
@@ -551,7 +504,19 @@ internal fun AcpChatBackend.steerImpl(id: String, text: String, onNotSent: (Stri
         change(id) { it.copy(canSteer = false, transcript = it.transcript.stageSupplement(user)) }
         try {
             val wireText = if (session.transcript.provider.id == "agy") agyWirePrompt(id, text) else text
-            val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", wireText) }) }
+            val runtime = if (attachments.isEmpty()) null else runtimeForSession(id)
+            val prepared = if (attachments.isEmpty()) null else {
+                preparePromptAttachments(id, client, runtime ?: error("此 ACP 会话的原运行环境不可用。"), attachments)
+            }
+            val content = buildJsonArray {
+                if (wireText.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", wireText) })
+                if (prepared != null && runtime != null) {
+                    addPromptAttachmentBlocks(this, client, runtime, prepared.prepared, prepared.embedded)
+                    check(prepared.embedded.none { it?.obj("resource")?.get("blob") != null } ||
+                        allowsAgyEmbeddedBlobs(id, client)) { app.getString(R.string.chat_send_changed) }
+                }
+            }
+            check(content.isNotEmpty()) { "请输入消息或选择受支持的附件" }
             if (session.transcript.provider.id != "agy") checkAccount(id, refreshAgy = true)
             if (session.transcript.provider.id == "agy" || !session.transcript.provider.usesManagedAgyAccount) {
                 refreshAgentAccount(id, executor, client)
@@ -729,11 +694,18 @@ internal fun AcpChatBackend.cancelImpl(id: String, stillOwned: (() -> Boolean)? 
     val nativeAgy = current.transcript.provider.id == "agy"
     val root = current.transcript.conversation.sessionId
     // AGY may still have native background work after a prompt response.
-    if (turn == null && (!nativeAgy || !current.connected || root.isBlank() || executor.client?.isOpen != true)) return
+    if (turn == null && (!nativeAgy || !current.connected || root.isBlank() || executor.client?.isOpen != true)) {
+        if (current.transcript.unconfirmedSupplementIds.isNotEmpty()) {
+            change(id, persist = true) { it.copy(transcript = it.transcript.dropPendingSupplements()) }
+        }
+        return
+    }
     if (executor.cancel?.isActive == true) return
     val cancellation = scope.launch(start = CoroutineStart.LAZY) {
         if (stillOwned?.invoke() == false) return@launch
-        change(id) { it.copy(canSteer = false) }
+        change(id, persist = true) {
+            it.copy(canSteer = false, transcript = it.transcript.dropPendingSupplements())
+        }
         executor.steering?.cancel()
         cancelApprovals(id, root.takeIf { nativeAgy && it.isNotBlank() })
         val client = executor.client
