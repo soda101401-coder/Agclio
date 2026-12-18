@@ -132,9 +132,7 @@ object AppStorageCleaner {
         )
 
         val redundantTools = scanRedundantTools(context)
-        val agentHistories = inspectAgentHistories(context)
-        val olderThan30d = scanHistoryOlderThanBytes(context, days = 30, now = now)
-        val olderThan90d = scanHistoryOlderThanBytes(context, days = 90, now = now)
+        val history = inspectAgentHistories(context, now)
 
         return FullStorageReport(
             linuxRuntimesBytes = linuxRuntimesBytes,
@@ -146,9 +144,9 @@ object AppStorageCleaner {
             orphanFilesCount = baseBreakdown.orphanFilesCount,
             orphanFilesBytes = baseBreakdown.orphanFilesBytes,
             redundantTools = redundantTools,
-            agentHistories = agentHistories,
-            historyOlderThan30DaysBytes = olderThan30d,
-            historyOlderThan90DaysBytes = olderThan90d,
+            agentHistories = history.agents,
+            historyOlderThan30DaysBytes = history.olderThan30DaysBytes,
+            historyOlderThan90DaysBytes = history.olderThan90DaysBytes,
         )
     }
 
@@ -508,20 +506,28 @@ object AppStorageCleaner {
         }
     }
 
-    private fun inspectAgentHistories(context: Context): List<AgentHistorySummary> {
-        return AgentHistoryTarget.entries.map { target ->
+    private data class HistoryInspection(
+        val agents: List<AgentHistorySummary>,
+        val olderThan30DaysBytes: Long,
+        val olderThan90DaysBytes: Long,
+    )
+
+    private fun inspectAgentHistories(context: Context, now: Long): HistoryInspection {
+        val cutoff30 = now - 30L * DAY_MS
+        val cutoff90 = now - 90L * DAY_MS
+        var olderThan30DaysBytes = 0L
+        var olderThan90DaysBytes = 0L
+        val agents = AgentHistoryTarget.entries.map { target ->
             var bytes = 0L
             var count = 0
             whitelistedHistoryPaths(context, target).forEach { path ->
-                if (!path.exists() || isSymlink(path)) return@forEach
-                if (path.isFile) {
-                    bytes += path.length()
+                walkRegularFiles(path) { file ->
+                    val size = file.length()
+                    val modified = file.lastModified()
+                    bytes += size
                     count += 1
-                } else {
-                    walkRegularFiles(path) { file ->
-                        bytes += file.length()
-                        count += 1
-                    }
+                    if (modified in 1L until cutoff30) olderThan30DaysBytes += size
+                    if (modified in 1L until cutoff90) olderThan90DaysBytes += size
                 }
             }
             val desc = when (target) {
@@ -535,24 +541,7 @@ object AppStorageCleaner {
                 description = desc,
             )
         }
-    }
-
-    private fun scanHistoryOlderThanBytes(context: Context, days: Int, now: Long): Long {
-        val cutoff = now - days.toLong() * DAY_MS
-        var total = 0L
-        AgentHistoryTarget.entries.forEach { target ->
-            whitelistedHistoryPaths(context, target).forEach { path ->
-                if (!path.exists() || isSymlink(path)) return@forEach
-                if (path.isFile) {
-                    if (path.lastModified() in 1L until cutoff) total += path.length()
-                } else {
-                    walkRegularFiles(path) { file ->
-                        if (file.lastModified() in 1L until cutoff) total += file.length()
-                    }
-                }
-            }
-        }
-        return total
+        return HistoryInspection(agents, olderThan30DaysBytes, olderThan90DaysBytes)
     }
 
     /**
