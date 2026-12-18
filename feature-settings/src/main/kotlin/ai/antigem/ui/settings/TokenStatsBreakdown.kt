@@ -205,7 +205,7 @@ internal fun TokenBreakdownItemRow(
                         DetailCell(
                             modifier = Modifier.weight(1f),
                             label = stringResource(R.string.token_stats_detail_cost),
-                            value = if (row.costUsd > 0.004) String.format(Locale.US, "$%.2f", row.costUsd) else "—",
+                            value = TokenUsageStatsStore.formatCostUsd(row.costUsd) ?: "—",
                         )
                     }
                 }

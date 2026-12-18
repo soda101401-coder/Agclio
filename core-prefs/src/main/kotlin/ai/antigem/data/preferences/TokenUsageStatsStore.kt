@@ -611,6 +611,7 @@ object TokenUsageStatsStore {
         period: TokenStatsPeriod,
         offset: Int,
         today: LocalDate = LocalDate.now(),
+        pricing: ModelPricingSnapshot = PublicModelPricingCatalog.snapshot.value,
     ): TokenPeriodSlice {
         val safeOffset = offset.coerceAtLeast(0)
         val startDate: LocalDate
@@ -659,8 +660,14 @@ object TokenUsageStatsStore {
             }
             if (slotIndex < 0) continue
 
-            slotAcc[slotIndex].add(b)
-            totalAcc.add(b)
+            val effectiveCostUsd = if (b.costUsd > 0.0) {
+                b.costUsd
+            } else {
+                pricing.estimateBucketCostUsd(b) ?: 0.0
+            }
+
+            slotAcc[slotIndex].add(b, effectiveCostUsd)
+            totalAcc.add(b, effectiveCostUsd)
 
             val modelKey = b.modelId.trim().ifBlank { "unknown" }
             byModel.getOrPut(modelKey) {
@@ -670,7 +677,7 @@ object TokenUsageStatsStore {
                     engineId = b.engineId,
                     modelId = modelKey,
                 )
-            }.add(b)
+            }.add(b, effectiveCostUsd)
 
             val engineKey = b.engineId.trim().ifBlank { "unknown" }
             byEngine.getOrPut(engineKey) {
@@ -680,7 +687,7 @@ object TokenUsageStatsStore {
                     engineId = engineKey,
                     modelId = null,
                 )
-            }.add(b)
+            }.add(b, effectiveCostUsd)
         }
 
         return TokenPeriodSlice(
@@ -710,6 +717,16 @@ object TokenUsageStatsStore {
     fun formatCompactTokensString(tokens: Long): String {
         val (num, unit) = formatCompactTokens(tokens)
         return "$num $unit"
+    }
+
+    /** Formats a positive USD cost for breakdown detail cells, returning `null` when zero/unknown. */
+    fun formatCostUsd(costUsd: Double): String? {
+        if (!costUsd.isFinite() || costUsd <= 0.0) return null
+        return when {
+            costUsd >= 0.01 -> String.format(Locale.US, "$%.2f", costUsd)
+            costUsd >= 0.0001 -> String.format(Locale.US, "$%.4f", costUsd)
+            else -> "<$0.0001"
+        }
     }
 
     fun formatModelDisplayName(modelId: String): String {
@@ -742,14 +759,14 @@ object TokenUsageStatsStore {
         var requests = 0
         var cost = 0.0
 
-        fun add(b: TokenUsageBucket) {
+        fun add(b: TokenUsageBucket, effectiveCostUsd: Double) {
             input += b.inputTokens
             output += b.outputTokens
             reasoning += b.reasoningTokens
             cacheRead += b.cacheReadTokens
             cacheWrite += b.cacheWriteTokens
             requests += b.requestCount
-            cost += b.costUsd
+            cost += effectiveCostUsd
         }
 
         fun toSlotSummary() = TokenSlotSummary(
@@ -778,14 +795,14 @@ object TokenUsageStatsStore {
         var requests = 0
         var cost = 0.0
 
-        fun add(b: TokenUsageBucket) {
+        fun add(b: TokenUsageBucket, effectiveCostUsd: Double) {
             input += b.inputTokens
             output += b.outputTokens
             reasoning += b.reasoningTokens
             cacheRead += b.cacheReadTokens
             cacheWrite += b.cacheWriteTokens
             requests += b.requestCount
-            cost += b.costUsd
+            cost += effectiveCostUsd
         }
 
         fun toRow() = TokenBreakdownRow(

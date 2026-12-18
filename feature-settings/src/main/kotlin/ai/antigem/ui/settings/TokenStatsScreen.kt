@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.preferences.PublicModelPricingCatalog
 import ai.antigem.data.preferences.TokenSlotSummary
 import ai.antigem.data.preferences.TokenStatsPeriod
 import ai.antigem.data.preferences.TokenUsageStatsStore
@@ -40,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -69,9 +71,16 @@ private val DataBlueLight = Color(0xFF4166E8)
 @Composable
 internal fun TokenStatsScreen() {
     val context = LocalContext.current
-    remember(context) { TokenUsageStatsStore.init(context) }
+    remember(context) {
+        TokenUsageStatsStore.init(context)
+        PublicModelPricingCatalog.init(context)
+    }
+    LaunchedEffect(Unit) {
+        PublicModelPricingCatalog.refreshIfStale()
+    }
 
     val ledger by TokenUsageStatsStore.ledger.collectAsState()
+    val pricing by PublicModelPricingCatalog.snapshot.collectAsState()
     val collectionStart by TokenUsageStatsStore.collectionStart.collectAsState()
     val isDark = isAppInDarkTheme()
     val dataPrimary = if (isDark) DataBlueDark else DataBlueLight
@@ -88,12 +97,13 @@ internal fun TokenStatsScreen() {
     var showClearDialog by remember { mutableStateOf(false) }
 
     val today = remember { LocalDate.now() }
-    val slice = remember(ledger.buckets, period, offset, today) {
+    val slice = remember(ledger.buckets, period, offset, today, pricing) {
         TokenUsageStatsStore.aggregatePeriod(
             buckets = ledger.buckets,
             period = period,
             offset = offset,
             today = today,
+            pricing = pricing,
         )
     }
 
