@@ -15,11 +15,13 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
-import ai.antigem.ui.designsystem.dsHighContrastFill
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.dsMaterialCardColor
+import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsObjectItemMotion
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.LocalIndication
@@ -153,18 +155,22 @@ internal fun ChatHistoryV5NewChatButton(
 ) {
     val newChatInteraction = remember { MutableInteractionSource() }
     val newChatGlass = dsMaterialHasBackdrop()
+    val isDark = isAppInDarkTheme()
     val newChatMaterial = if (newChatGlass) {
-        Modifier.dsMaterialBackdrop(CircleShape, card)
+        Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
     } else {
-        Modifier.pressScaleFeedback(newChatInteraction)
+        Modifier
+            .pressScaleFeedback(newChatInteraction)
+            .dsSubtleSpecularHighlight(CircleShape, enabled = true)
     }
     Box(
         modifier = modifier
-            .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
+            .heightIn(min = 48.dp)
             .dsDockCollapseLowerLayer(progress = dockProgress, slideDistanceDp = 64.dp)
+            .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
             .then(newChatMaterial)
             .clip(CircleShape)
-            .background(if (newChatGlass) Color.Transparent else dsHighContrastFill())
+            .background(if (newChatGlass) Color.Transparent else dsMaterialCardColor(card))
             .clickable(
                 interactionSource = newChatInteraction,
                 indication = LocalIndication.current,
@@ -174,7 +180,7 @@ internal fun ChatHistoryV5NewChatButton(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides if (newChatGlass) colors.onSurface else dsOnHighContrastFill(),
+            LocalContentColor provides colors.primary,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp),

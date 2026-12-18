@@ -154,6 +154,9 @@ fun ChatHistoryDrawer(
     var searchFocused by remember { mutableStateOf(false) }
     var workbenchOpen by remember { mutableStateOf(false) }
     var quickChatsExpanded by remember { mutableStateOf(false) }
+    var showProjectsTab by remember(groupByWorkspace) { mutableStateOf(groupByWorkspace) }
+    var expandedWorkspaceKeys by remember { mutableStateOf(setOf<String>()) }
+    var otherDirsExpanded by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -231,7 +234,7 @@ fun ChatHistoryDrawer(
         }
     }
     val currentPage = rememberHistoryDrawerPage(
-        visibleConversations, agentFilter, searchQuery, pinnedIds, groupByWorkspace,
+        visibleConversations, agentFilter, searchQuery, pinnedIds, showProjectsTab,
         drawerVisible, showArchived, teamsOnly, currentConversationId
     )
     var expandedParentIds by remember { mutableStateOf(setOf<String>()) }
@@ -428,13 +431,7 @@ fun ChatHistoryDrawer(
 
                     DsClearMaterialBackdrop {
                         Box(modifier = drawerSourceModifier) {
-                            DsOverscrollActionContainer(
-                                edge = DsOverscrollActionEdge.Top,
-                                enabled = !workbenchOpen && !searchActive && topBarVisible && !teamsOnly,
-                                idleLabel = stringResource(R.string.chat_history_drawer_pull_workbench_hint),
-                                armedLabel = stringResource(R.string.chat_history_drawer_pull_workbench_armed),
-                                icon = DsRoundedIcons.FolderOpen,
-                                onTrigger = { workbenchOpen = true },
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
@@ -442,51 +439,6 @@ fun ChatHistoryDrawer(
                                             detailProgress.backgroundScale(detailBack.foregroundTravel)
                                         scaleX = scale
                                         scaleY = scale
-                                    }
-                                    .pointerInput(edgeGuardPx, engineSwipeThresholdPx) {
-                                        var tracking = false
-                                        var totalDx = 0f
-                                        detectHorizontalDragGestures(
-                                            onDragStart = { offset ->
-                                                tracking = latestCanSwipeEngines &&
-                                                    offset.x >= edgeGuardPx &&
-                                                    offset.x <= size.width - edgeGuardPx
-                                                totalDx = 0f
-                                            },
-                                            onHorizontalDrag = { change, dragAmount ->
-                                                if (!tracking) return@detectHorizontalDragGestures
-                                                val list = latestFilterAgents
-                                                val idx = list.indexOf(latestAgentFilter).coerceAtLeast(0)
-                                                val nextDelta = totalDx + dragAmount
-                                                // Let ModalDrawerSheet handle closing swipe when already at boundary.
-                                                val goingRightPastEnd = nextDelta < 0f && idx >= list.lastIndex
-                                                val goingLeftPastStart = nextDelta > 0f && idx <= 0
-                                                if (goingRightPastEnd || goingLeftPastStart) return@detectHorizontalDragGestures
-                                                change.consume()
-                                                totalDx = nextDelta
-                                            },
-                                            onDragCancel = {
-                                                tracking = false
-                                                totalDx = 0f
-                                            },
-                                            onDragEnd = {
-                                                if (tracking && abs(totalDx) >= engineSwipeThresholdPx) {
-                                                    val list = latestFilterAgents
-                                                    val idx = list.indexOf(latestAgentFilter).coerceAtLeast(0)
-                                                    val target = if (totalDx < 0f) {
-                                                        (idx + 1).coerceAtMost(list.lastIndex)
-                                                    } else {
-                                                        (idx - 1).coerceAtLeast(0)
-                                                    }
-                                                    if (target != idx) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        selectAgent(list[target])
-                                                    }
-                                                }
-                                                tracking = false
-                                                totalDx = 0f
-                                            }
-                                        )
                                     }
                             ) {
                                 AnimatedContent(
@@ -505,7 +457,7 @@ fun ChatHistoryDrawer(
                                 ) { activeAgent ->
                                     val page = run {
                                         rememberHistoryDrawerPage(
-                                            visibleConversations, activeAgent, searchQuery, pinnedIds, groupByWorkspace,
+                                            visibleConversations, activeAgent, searchQuery, pinnedIds, showProjectsTab,
                                             drawerVisible, showArchived, teamsOnly, currentConversationId
                                         )
                                     }
@@ -614,11 +566,21 @@ fun ChatHistoryDrawer(
                                             )
                                         }
 
-                                        if (filterAgents.size > 1 && !teamsOnly) {
-                                            item("v5-engine-dots") {
-                                                ChatHistoryV5EngineDots(
-                                                    count = filterAgents.size,
-                                                    selectedIndex = selectedAgentIndex,
+                                        if (!teamsOnly) {
+                                            item("v6-mode-bar") {
+                                                ChatHistoryV5ModeBar(
+                                                    showProjects = showProjectsTab,
+                                                    showArchived = showArchived,
+                                                    card = card,
+                                                    colors = colors,
+                                                    onSelectProjects = { isProj ->
+                                                        showProjectsTab = isProj
+                                                    },
+                                                    onToggleArchived = {
+                                                        workspaceHistory = null
+                                                        teamsOnly = false
+                                                        onToggleShowArchived(!showArchived)
+                                                    },
                                                 )
                                             }
                                         }
@@ -679,21 +641,35 @@ fun ChatHistoryDrawer(
                                                 }
                                             }
 
-                                            if (!groupByWorkspace) {
+                                            if (!showProjectsTab) {
                                                 val visibleTree = buildVisibleChatTree(
                                                     page.topLevelChats, page.subagentsByParent, visibleExpandedParents
                                                 )
-                                                itemsIndexed(visibleTree, key = { _, item -> item.conv.id }) { index, item ->
-                                                    Column(dsObjectItemMotion().fillMaxWidth()) {
-                                                        if (index > 0) {
-                                                            DsInsetDivider(startIndent = 36.dp)
+                                                item("v6-recent-chats-card") {
+                                                    DsGroupedCard(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(bottom = 16.dp),
+                                                    ) {
+                                                        visibleTree.forEachIndexed { index, item ->
+                                                            if (index > 0) {
+                                                                DsInsetDivider(startIndent = 44.dp)
+                                                            }
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                                            ) {
+                                                                historyRow(item, activeAgent == null)
+                                                            }
                                                         }
-                                                        historyRow(item, activeAgent == null)
                                                     }
                                                 }
                                             } else {
-                                                // Tier 2: The ONLY primary elevated white DsGroupedCard (Workspaces).
-                                                if (page.workspaceEntries.isNotEmpty()) {
+                                                val (systemWorkspaces, formalWorkspaces) = page.workspaceEntries.partition { (key, _) ->
+                                                    isSystemOrTempWorkspaceKey(key)
+                                                }
+                                                if (formalWorkspaces.isNotEmpty()) {
                                                     item("v5-workspaces-card") {
                                                         val wsTitle = if (activeAgent == null) {
                                                             stringResource(R.string.chat_history_drawer_workspaces)
@@ -701,7 +677,7 @@ fun ChatHistoryDrawer(
                                                             "${activeAgent.label} · ${stringResource(R.string.chat_history_drawer_workspaces)}"
                                                         }
                                                         ChatHistoryV5WorkspaceCard(
-                                                            workspaces = page.workspaceEntries,
+                                                            workspaces = formalWorkspaces,
                                                             acpProviders = acpProviders,
                                                             groupLabels = page.groupLabels,
                                                             runningConversationIds = runningIds,
@@ -713,6 +689,51 @@ fun ChatHistoryDrawer(
                                                                 workspaceHistory = groupKey to label
                                                             },
                                                             onShowWorkspaceDetails = { workspaceDetails = it },
+                                                            mutedFolders = false,
+                                                            expandedWorkspaceKeys = expandedWorkspaceKeys,
+                                                            onToggleWorkspaceExpand = { key ->
+                                                                expandedWorkspaceKeys = if (key in expandedWorkspaceKeys) {
+                                                                    expandedWorkspaceKeys - key
+                                                                } else {
+                                                                    expandedWorkspaceKeys + key
+                                                                }
+                                                            },
+                                                            subagentsByParent = page.subagentsByParent,
+                                                            visibleExpandedParents = visibleExpandedParents,
+                                                            historyRow = historyRow,
+                                                        )
+                                                    }
+                                                }
+                                                if (systemWorkspaces.isNotEmpty()) {
+                                                    item("v6-system-workspaces-card") {
+                                                        ChatHistoryV5WorkspaceCard(
+                                                            workspaces = systemWorkspaces,
+                                                            acpProviders = acpProviders,
+                                                            groupLabels = page.groupLabels,
+                                                            runningConversationIds = runningIds,
+                                                            showAgentContext = activeAgent == null,
+                                                            sectionTitle = stringResource(R.string.chat_history_drawer_other_dirs),
+                                                            colors = colors,
+                                                            onOpenWorkspace = { groupKey, label ->
+                                                                workbenchOpen = false
+                                                                workspaceHistory = groupKey to label
+                                                            },
+                                                            onShowWorkspaceDetails = { workspaceDetails = it },
+                                                            mutedFolders = true,
+                                                            sectionCollapsible = true,
+                                                            sectionExpanded = otherDirsExpanded,
+                                                            onToggleSectionExpanded = { otherDirsExpanded = !otherDirsExpanded },
+                                                            expandedWorkspaceKeys = expandedWorkspaceKeys,
+                                                            onToggleWorkspaceExpand = { key ->
+                                                                expandedWorkspaceKeys = if (key in expandedWorkspaceKeys) {
+                                                                    expandedWorkspaceKeys - key
+                                                                } else {
+                                                                    expandedWorkspaceKeys + key
+                                                                }
+                                                            },
+                                                            subagentsByParent = page.subagentsByParent,
+                                                            visibleExpandedParents = visibleExpandedParents,
+                                                            historyRow = historyRow,
                                                         )
                                                     }
                                                 }
@@ -758,7 +779,7 @@ fun ChatHistoryDrawer(
 
                             // Level-2 Workspace Detail Page (M11 RECEDE_CARD + predictive back).
                             val activeDetail = renderedWorkspaceHistory
-                            if (activeDetail != null && groupByWorkspace && !teamsOnly) {
+                            if (activeDetail != null && showProjectsTab && !teamsOnly) {
                                 ChatHistoryV5WorkspaceDetailPage(
                                     activeDetail = activeDetail,
                                     detailChats = currentPage.grouped[activeDetail.first].orEmpty(),
@@ -812,7 +833,7 @@ fun ChatHistoryDrawer(
                     val topTitle = when {
                         teamsOnly -> selectedTeam?.root?.title ?: stringResource(R.string.chat_history_drawer_team)
                         showArchived -> stringResource(R.string.chat_history_drawer_archived_title)
-                        else -> agentFilter?.label ?: stringResource(R.string.settings_all_agents)
+                        else -> agentFilter?.label ?: stringResource(R.string.chat_history_drawer_all_models)
                     }
                     DsOverlayVisibility(
                         visible = topBarVisible,
@@ -838,7 +859,7 @@ fun ChatHistoryDrawer(
                             isOpen = drawerVisible,
                             title = topTitle,
                             workbenchOpen = workbenchOpen,
-                            showWorkbenchHint = !teamsOnly,
+                            showWorkbenchHint = false,
                             showBackLeading = teamsOnly || showArchived,
                             searchActive = searchActive,
                             searchQuery = searchQuery,

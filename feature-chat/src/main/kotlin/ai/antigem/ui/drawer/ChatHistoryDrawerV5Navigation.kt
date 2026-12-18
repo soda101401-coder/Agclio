@@ -83,7 +83,7 @@ internal fun ChatHistoryV5BottomEnginePill(
     onSelectAgent: (HistoryDrawerAgentFilter?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val allLabel = stringResource(R.string.settings_all_agents)
+    val allLabel = stringResource(R.string.chat_history_drawer_all_models)
     val currentLabel = selectedAgent?.label ?: allLabel
     val colors = MaterialTheme.colorScheme
     val glass = dsMaterialHasBackdrop()
@@ -106,7 +106,7 @@ internal fun ChatHistoryV5BottomEnginePill(
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
-                .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
+                .heightIn(min = 48.dp)
                 .graphicsLayer { translationX = if (reducedMotion) 0f else dragOffset.value }
                 .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
                 .then(
@@ -183,7 +183,7 @@ internal fun ChatHistoryV5BottomEnginePill(
                 if (filterAgents.size > 1) {
                     Icon(
                         imageVector = DsRoundedIcons.Down,
-                        contentDescription = stringResource(R.string.chat_history_drawer_switch_engine),
+                        contentDescription = stringResource(R.string.chat_history_drawer_switch_model),
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(14.dp),
                     )
@@ -323,36 +323,7 @@ internal fun ChatHistoryV5WorkspaceDetailHeader(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            WorkspaceDetailQuickPill(
-                icon = DsRoundedIcons.Terminal,
-                label = stringResource(R.string.settings_section_terminal_title),
-                card = card,
-                colors = colors,
-                onClick = onTerminal,
-            )
-            onFiles?.let { openFiles ->
-                WorkspaceDetailQuickPill(
-                    icon = DsRoundedIcons.Folder,
-                    label = stringResource(R.string.chat_history_drawer_files),
-                    card = card,
-                    colors = colors,
-                    onClick = openFiles,
-                )
-            }
-            WorkspaceDetailQuickPill(
-                icon = DsRoundedIcons.Edit,
-                label = stringResource(R.string.chat_history_drawer_new_chat_short),
-                card = card,
-                colors = colors,
-                onClick = onNewChat,
-            )
-        }
+
     }
 }
 

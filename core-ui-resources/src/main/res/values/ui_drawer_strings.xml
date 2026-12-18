@@ -75,4 +75,9 @@
     <string name="chat_history_drawer_switch_engine">Switch engine</string>
     <string name="chat_history_drawer_workspace_count">%1$d</string>
     <string name="chat_history_drawer_quick_chat_count">%1$d</string>
+    <string name="chat_history_drawer_tab_recent">Recent</string>
+    <string name="chat_history_drawer_tab_projects">Projects</string>
+    <string name="chat_history_drawer_other_dirs">Other directories</string>
+    <string name="chat_history_drawer_all_models">All models</string>
+    <string name="chat_history_drawer_switch_model">Switch model</string>
 </resources>

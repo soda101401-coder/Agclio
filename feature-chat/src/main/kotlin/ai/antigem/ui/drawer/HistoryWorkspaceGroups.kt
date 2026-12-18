@@ -31,6 +31,19 @@ internal fun historyWorkspaceDescription(key: String, conv: Conversation): Strin
         else listOf(path.takeIf { it.isNotBlank() }, key).filterNotNull().joinToString(" · ")
 }
 
+/** Secondary system/scratch directories (e.g. `/root`, `/tmp`) collapse into a muted bottom section. */
+internal fun isSystemOrTempWorkspaceKey(key: String): Boolean {
+    if (!key.startsWith("path:")) return false
+    val p = key.removePrefix("path:").trimEnd('/')
+    return p.isEmpty() ||
+        p == "/" ||
+        p == "/root" || p.startsWith("/root/") ||
+        p == "/tmp" || p.startsWith("/tmp/") ||
+        p == "/var/tmp" || p.startsWith("/var/tmp/") ||
+        p == "/proc" || p.startsWith("/proc/") ||
+        p == "/sys" || p.startsWith("/sys/")
+}
+
 /** Pinned chats remain a separate section; workspaces and their root chats are newest first. */
 internal fun historyOrderedGroups(
     chats: List<Conversation>, pinnedIds: Set<String>

@@ -21,6 +21,9 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSemanticSelectedFill
+import ai.antigem.ui.designsystem.dsSemanticSelectedIndicatorColor
+import ai.antigem.ui.designsystem.dsSemanticSelectedTitleColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -53,7 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -128,6 +133,9 @@ internal fun ChatHistoryItemRow(
         isScheduledOrBackground -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> null
     }
+    val selectedFill = dsSemanticSelectedFill()
+    val selectedIndicatorColor = dsSemanticSelectedIndicatorColor()
+    val selectedTitleColor = dsSemanticSelectedTitleColor()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -141,9 +149,26 @@ internal fun ChatHistoryItemRow(
             .padding(start = startPadding)
             .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(
-                if (isSelected || menuExpanded) dsSoftSelectedFill()
-                else Color.Transparent
+                when {
+                    isSelected -> selectedFill
+                    menuExpanded -> dsSoftSelectedFill()
+                    else -> Color.Transparent
+                }
             )
+            .drawBehind {
+                if (isSelected) {
+                    val barW = 3.dp.toPx()
+                    val insetY = 8.dp.toPx().coerceAtMost(size.height * 0.25f)
+                    val barH = (size.height - insetY * 2f).coerceAtLeast(0f)
+                    val barX = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - barW
+                    drawRoundRect(
+                        color = selectedIndicatorColor,
+                        topLeft = Offset(barX, insetY),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(barW, barW)
+                    )
+                }
+            }
             .combinedClickable(
                 onClick = { onSelectConversation(conv.id) },
                 onLongClickLabel = if (conv.readOnly) null else stringResource(R.string.chat_history_drawer_options),
@@ -214,6 +239,7 @@ internal fun ChatHistoryItemRow(
             text = displayName,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
+            color = if (isSelected) selectedTitleColor else MaterialTheme.colorScheme.onSurface,
             fontWeight = when {
                 isSelected -> FontWeight.SemiBold
                 conv.hasUnread || conv.awaitingApproval -> FontWeight.Medium

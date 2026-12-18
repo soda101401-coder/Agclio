@@ -418,3 +418,89 @@ internal fun ChatHistoryV5EngineDots(
         }
     }
 }
+
+/** Clean segmented switch between Recent Threads and Projects + Archive toggle pill. */
+@Composable
+internal fun ChatHistoryV5ModeBar(
+    showProjects: Boolean,
+    showArchived: Boolean,
+    card: Color,
+    colors: ColorScheme,
+    onSelectProjects: (Boolean) -> Unit,
+    onToggleArchived: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val trackFill = colors.surfaceContainerHigh
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(36.dp)
+                .clip(CircleShape)
+                .background(trackFill)
+                .padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(
+                false to stringResource(R.string.chat_history_drawer_tab_recent),
+                true to stringResource(R.string.chat_history_drawer_tab_projects),
+            ).forEach { (isProjects, label) ->
+                val active = showProjects == isProjects
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .clip(CircleShape)
+                        .background(if (active) card else Color.Transparent)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Tab,
+                            onClick = { onSelectProjects(isProjects) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) colors.onSurface else colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        val archiveInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .height(36.dp)
+                .pressScaleFeedback(archiveInteraction, pressedScale = 0.96f)
+                .clip(CircleShape)
+                .background(if (showArchived) dsSoftSelectedFill() else card)
+                .clickable(
+                    interactionSource = archiveInteraction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onToggleArchived,
+                )
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.chat_history_drawer_archive_short),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (showArchived) colors.primary else colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
+}

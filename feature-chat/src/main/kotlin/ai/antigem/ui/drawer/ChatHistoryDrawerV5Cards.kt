@@ -18,6 +18,8 @@ import ai.antigem.ui.components.agentLabelShimmer
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFolderIcon
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -301,18 +303,28 @@ internal fun ChatHistoryV5WorkspaceCard(
     onOpenWorkspace: (groupKey: String, label: String) -> Unit,
     onShowWorkspaceDetails: (Triple<String, String, String?>) -> Unit,
     modifier: Modifier = Modifier,
+    mutedFolders: Boolean = false,
+    sectionCollapsible: Boolean = false,
+    sectionExpanded: Boolean = true,
+    onToggleSectionExpanded: (() -> Unit)? = null,
+    expandedWorkspaceKeys: Set<String> = emptySet(),
+    onToggleWorkspaceExpand: ((String) -> Unit)? = null,
+    subagentsByParent: Map<String, List<Conversation>> = emptyMap(),
+    visibleExpandedParents: Set<String> = emptySet(),
+    historyRow: (@Composable (VisibleChatTreeItem, Boolean) -> Unit)? = null,
 ) {
     if (workspaces.isEmpty()) return
-    val isDark = isAppInDarkTheme()
-    val squircleBg = if (isDark) {
-        colors.surfaceContainerHighest.copy(alpha = 0.72f)
-    } else {
-        colors.primary.copy(alpha = 0.08f)
-    }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (sectionCollapsible && onToggleSectionExpanded != null) {
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClick = onToggleSectionExpanded)
+                    } else Modifier
+                )
                 .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -322,99 +334,143 @@ internal fun ChatHistoryV5WorkspaceCard(
                 style = AgclioDesign.typography.sectionTitle,
                 color = colors.onSurfaceVariant,
             )
-            Text(
-                text = stringResource(R.string.chat_history_drawer_workspace_count, workspaces.size),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant.copy(alpha = 0.75f),
-            )
-        }
-        DsGroupedCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 20.dp),
-        ) {
-            workspaces.forEachIndexed { index, (groupKey, chats) ->
-                if (index > 0) {
-                    DsInsetDivider(startIndent = 60.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_history_drawer_workspace_count, workspaces.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+                )
+                if (sectionCollapsible) {
+                    Icon(
+                        imageVector = if (sectionExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
-                val first = chats.first()
-                val label = groupLabels[groupKey] ?: historyWorkspaceLabel(groupKey, first)
-                val description = historyWorkspaceDescription(groupKey, first)
-                val localPath = groupKey.removePrefix("path:").takeIf { groupKey.startsWith("path:") && it.isNotBlank() }
-                val isLive = chats.any { it.id in runningConversationIds }
-                val interaction = remember { MutableInteractionSource() }
-                val agentLabel = if (showAgentContext) {
-                    historyV5WorkspaceAgentLabel(chats, acpProviders)
-                } else null
-                val subtitle = listOfNotNull(agentLabel, description.takeIf { it.isNotBlank() && it != label })
-                    .joinToString(" · ")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pressScaleFeedback(interaction, pressedScale = 0.99f)
-                        .combinedClickable(
-                            interactionSource = interaction,
-                            indication = LocalIndication.current,
-                            onClick = { onOpenWorkspace(groupKey, label) },
-                            onLongClick = { onShowWorkspaceDetails(Triple(label, description, localPath)) },
-                        )
-                        .heightIn(min = 56.dp)
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(squircleBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Folder,
-                            contentDescription = null,
-                            tint = if (isDark) colors.onSurfaceVariant else colors.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
+            }
+        }
+        DsExpandableContent(
+            expanded = !sectionCollapsible || sectionExpanded,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            DsGroupedCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+            ) {
+                workspaces.forEachIndexed { index, (groupKey, chats) ->
+                    if (index > 0) {
+                        DsInsetDivider(startIndent = 56.dp)
                     }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    val first = chats.first()
+                    val label = groupLabels[groupKey] ?: historyWorkspaceLabel(groupKey, first)
+                    val description = historyWorkspaceDescription(groupKey, first)
+                    val localPath = groupKey.removePrefix("path:").takeIf { groupKey.startsWith("path:") && it.isNotBlank() }
+                    val isLive = chats.any { it.id in runningConversationIds }
+                    val isInlineAccordion = onToggleWorkspaceExpand != null && historyRow != null
+                    val isExpanded = isInlineAccordion && groupKey in expandedWorkspaceKeys
+                    val interaction = remember { MutableInteractionSource() }
+                    val agentLabel = if (showAgentContext) {
+                        historyV5WorkspaceAgentLabel(chats, acpProviders)
+                    } else null
+                    val subtitle = listOfNotNull(agentLabel, description.takeIf { it.isNotBlank() && it != label })
+                        .joinToString(" · ")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressScaleFeedback(interaction, pressedScale = 0.99f)
+                            .combinedClickable(
+                                interactionSource = interaction,
+                                indication = LocalIndication.current,
+                                onClick = {
+                                    if (isInlineAccordion) onToggleWorkspaceExpand?.invoke(groupKey)
+                                    else onOpenWorkspace(groupKey, label)
+                                },
+                                onLongClick = { onShowWorkspaceDetails(Triple(label, description, localPath)) },
+                            )
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = label,
-                            style = AgclioDesign.typography.rowTitle,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.agentLabelShimmer(active = isLive, color = colors.onSurface),
-                        )
-                        if (subtitle.isNotBlank()) {
+                        Box(
+                            modifier = Modifier.size(30.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            DsFolderIcon(size = 28.dp, muted = mutedFolders)
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
                             Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
+                                text = label,
+                                style = AgclioDesign.typography.rowTitle,
+                                fontWeight = if (mutedFolders) FontWeight.Medium else FontWeight.SemiBold,
+                                color = if (mutedFolders) colors.onSurfaceVariant else colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.agentLabelShimmer(active = isLive, color = colors.onSurface),
+                            )
+                            if (subtitle.isNotBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = chats.size.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                            )
+                            Icon(
+                                imageVector = if (isExpanded) DsRoundedIcons.Down else DsRoundedIcons.Right,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = chats.size.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant.copy(alpha = 0.8f),
-                        )
-                        Icon(
-                            imageVector = DsRoundedIcons.Right,
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.size(16.dp),
-                        )
+                    if (isInlineAccordion && historyRow != null) {
+                        DsExpandableContent(
+                            expanded = isExpanded,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            val tree = remember(chats, subagentsByParent, visibleExpandedParents) {
+                                buildVisibleChatTree(chats, subagentsByParent, visibleExpandedParents)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 4.dp),
+                            ) {
+                                DsInsetDivider(startIndent = 14.dp)
+                                tree.forEachIndexed { rowIdx, item ->
+                                    if (rowIdx > 0) {
+                                        DsInsetDivider(startIndent = 48.dp)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                                    ) {
+                                        historyRow(item, showAgentContext)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
