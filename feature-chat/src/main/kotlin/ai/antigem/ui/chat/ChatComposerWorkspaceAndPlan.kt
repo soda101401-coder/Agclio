@@ -121,7 +121,8 @@ internal fun ChatComposerExecutionPlanSlot(
                             .heightIn(max = 360.dp),
                         contentPadding = PaddingValues(12.dp),
                         cornerRadius = AgclioDesign.radii.popover,
-                        backdrop = true
+                        backdrop = true,
+                        opaque = true
                     ) {
                         UnifiedExecutionStatusBody(
                             convId = convId,

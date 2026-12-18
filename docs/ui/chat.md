@@ -24,7 +24,7 @@
 
 - **单一入口，禁止叠放**：当前会话的计划与子任务运行态在输入框上方只允许存在一个入口——要么走底栏右侧 `ChatComposerExecutionPlanSlot`，要么走悬浮状态卡 `ChatComposerAttachedStatusCard`。严禁在其上方再叠放旧版 `ClaudeSubagentsControl` 胶囊或其他独立子任务条；有真实原生计划或子任务数据时才显示，不把普通工具步骤当任务清单，Codex 原生目标留原入口。
 - **语义色与共享状态指示，禁用实心黑点/呼吸点**：禁止使用 `primary` / `onSurface` 实心黑点或任何呼吸点动画；运行中、等待审批/输入、完成、失败与中性态统一取自 `chatContentColors()` 语义色，并复用共享状态图标、`DsActivityIndicator`、`Modifier.agentLabelShimmer` / `Modifier.agentIconShimmer` 扫光，以及尾部实时状态行专属的四角星 `AgentWorkingSpark`。
-- **统一液态玻璃容器与镜面描边**：悬浮状态卡（`ChatComposerAttachedStatusCard`）与底栏状态胶囊须对齐 `DsMaterial` 液态玻璃表面（`dsMaterialBackdrop`，无背板回退 `dsSubtleSpecularHighlight`）及统一镜面描边 `dsFloatingControlBorder()`，等待关注态仅在描边与图标使用警告语义色。
+- **可读的实底与镜面高光**：计划与子任务的展开面板、悬浮状态卡使用不透明的主题抬升底色，可保留镜面高光。底栏状态胶囊继续沿用 `DsMaterial` 液态玻璃表面；等待关注态仅在描边与图标使用警告语义色。
 - **向上展开时底栏切换汇总标题**：悬浮状态卡向上展开后，底部触发条必须切换为精简汇总标题（如计划/子任务总览与计数），禁止继续复读展开列表第一行的步骤或子任务详情。
 
 ## 聊天手势导航

@@ -31,9 +31,6 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
-import ai.antigem.ui.designsystem.dsMaterialCardColor
-import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -531,15 +528,7 @@ internal fun ChatComposerAttachedStatusCard(
         }
 
         val cardShape = RoundedCornerShape(AgclioDesign.radii.lg)
-        val baseSurface = dsElevatedFloatingSurfaceColor()
-        val isGlass = dsMaterialHasBackdrop()
-        val cardColor = if (isGlass) {
-            Color.Transparent
-        } else {
-            val minAlpha = if (isDark) 0.93f else 0.96f
-            val tinted = dsMaterialCardColor(baseSurface)
-            tinted.copy(alpha = tinted.alpha.coerceAtLeast(minAlpha))
-        }
+        val cardColor = dsElevatedFloatingSurfaceColor().copy(alpha = 1f)
         val cardBorder = if (badgeState == UnifiedStatusBadge.WAITING) {
             BorderStroke(AgclioDesign.borders.hairline, AppColors.warning.copy(alpha = 0.44f))
         } else {
@@ -550,10 +539,7 @@ internal fun ChatComposerAttachedStatusCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .dsFloatingControlElevation(shape = cardShape, isDark = isDark)
-                .then(
-                    if (isGlass) Modifier.dsMaterialBackdrop(cardShape, baseSurface, pressedScale = 1f, observePress = false)
-                    else Modifier.dsSubtleSpecularHighlight(cardShape)
-                ),
+                .dsSubtleSpecularHighlight(cardShape),
             shape = cardShape,
             color = cardColor,
             contentColor = scheme.onSurface,

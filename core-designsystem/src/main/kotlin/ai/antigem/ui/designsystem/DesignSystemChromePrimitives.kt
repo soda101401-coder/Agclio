@@ -663,7 +663,10 @@ private fun Modifier.dsSoftPopoverShadow(
     }
 }
 
-/** 锚定悬浮菜单容器（24dp 圆角 + 独立表面 + 轻量阴影）。 */
+/**
+ * 锚定悬浮菜单容器（24dp 圆角 + 独立表面 + 轻量阴影）。
+ * [opaque] 保证实底；[backdrop] 只控制镜面高光，不采样背板。
+ */
 @Composable
 fun DsFloatingPopover(
     modifier: Modifier = Modifier,
@@ -673,6 +676,7 @@ fun DsFloatingPopover(
     shadowElevation: Dp? = null,
     backdrop: Boolean = false,
     animateSizeChanges: Boolean = false,
+    opaque: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
@@ -682,7 +686,7 @@ fun DsFloatingPopover(
     // Popovers and floating menus stay on crisp elevated surfaces (no cross-window Haze/Backdrop
     // sampling) so text underneath never bleeds through and liquid/frosted glass stays scoped to
     // buttons and floating capsules.
-    val materialColor = if (fixedDark) {
+    val materialColor = if (fixedDark || opaque) {
         base.copy(alpha = 1f)
     } else {
         val minReadableAlpha = if (isDark) 0.92f else 0.96f
