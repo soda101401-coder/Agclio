@@ -116,6 +116,7 @@
     <string name="ide_screen_save_profile">"保存个人资料"</string>
     <string name="image_asset_viewer_could_not_preview_image_asset">"无法预览图像资源"</string>
     <string name="image_asset_viewer_toggle_background">"切换背景"</string>
+    <string name="image_asset_viewer_vector_svg">"SVG 矢量图"</string>
     <string name="image_asset_viewer_view_svg_xml_source">"查看 SVG XML 源代码"</string>
     <string name="new_project_dialog_create_new_project">"创建新项目"</string>
     <string name="new_project_dialog_project_name_e_g_my_awesome_app">"项目名称（例如 my-awesome-app）"</string>

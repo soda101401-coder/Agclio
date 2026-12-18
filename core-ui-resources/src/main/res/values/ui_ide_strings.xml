@@ -116,6 +116,7 @@
     <string name="ide_screen_save_profile">"Save Profile"</string>
     <string name="image_asset_viewer_could_not_preview_image_asset">"Could not preview image asset"</string>
     <string name="image_asset_viewer_toggle_background">"Toggle Background"</string>
+    <string name="image_asset_viewer_vector_svg">"Vector SVG"</string>
     <string name="image_asset_viewer_view_svg_xml_source">"View SVG XML Source"</string>
     <string name="new_project_dialog_create_new_project">"Create New Project"</string>
     <string name="new_project_dialog_project_name_e_g_my_awesome_app">"Project Name (e.g. my-awesome-app)"</string>

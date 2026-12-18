@@ -256,7 +256,8 @@ fun ImageAssetViewer(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val dimText = imageDimensions?.let { "${it.first} × ${it.second} px" } ?: if (isSvg) "Vector SVG" else ""
+                        val dimText = imageDimensions?.let { "${it.first} × ${it.second} px" }
+                            ?: if (isSvg) stringResource(R.string.image_asset_viewer_vector_svg) else ""
                         val sizeText = fileSizeText?.let { " • $it" } ?: ""
                         val zoomText = " • ${(scale * 100).toInt()}%"
                         Text(
@@ -301,7 +302,7 @@ fun ImageAssetViewer(
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.Refresh,
-                        label = "1:1",
+                        label = stringResource(R.string.full_screen_image_dialog_reset_zoom),
                         onClick = {
                             scale = 1f
                             offsetX = 0f
