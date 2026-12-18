@@ -171,7 +171,6 @@ fun DsPresetChip(
     val tactileState = rememberDsTactileState(DsTactilePreset.BUTTON)
     Box(
         modifier = modifier
-            .semantics { this.selected = selected }
             .zIndex(if (tactileEnabled && tactileState.isActive) 1f else 0f)
             .dsTactilePointer(tactileState, enabled = tactileEnabled),
         contentAlignment = Alignment.Center,
@@ -193,6 +192,7 @@ fun DsPresetChip(
             Row(
                 modifier = Modifier
                     .clip(chipShape)
+                    .semantics { this.selected = selected }
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
