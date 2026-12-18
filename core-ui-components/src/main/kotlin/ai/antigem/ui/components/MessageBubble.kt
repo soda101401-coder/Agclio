@@ -264,7 +264,7 @@ internal fun MessageActionIcon(
     onClick: () -> Unit
 ) {
     DsIconButton(icon = icon, label = label, onClick = onClick,
-        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f), iconSize = DsRoundedIcons.messageSize,
+        tint = MaterialTheme.colorScheme.onSurface, iconSize = DsRoundedIcons.messageSize,
         modifier = Modifier.size(32.dp))
 }
 
@@ -375,24 +375,18 @@ fun AssistantMessageFooter(
         }
 
         if (usage == null && viewPayload != null) {
-            DsIconButton(
+            MessageActionIcon(
                 icon = DsRoundedIcons.Code,
                 label = stringResource(R.string.message_bubble_view_raw_request_payload),
-                onClick = viewPayload,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                iconSize = DsRoundedIcons.messageSize,
-                modifier = Modifier.size(32.dp)
+                onClick = viewPayload
             )
         }
 
         if (onShowArtifacts != null && artifactsCount > 0) {
-            DsIconButton(
+            MessageActionIcon(
                 icon = DsRoundedIcons.Runtime,
                 label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
-                onClick = onShowArtifacts,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                iconSize = DsRoundedIcons.messageSize,
-                modifier = Modifier.size(32.dp)
+                onClick = onShowArtifacts
             )
         }
         if (message.nativeReportedTokens != null || usage != null || message.replyDurationMs != null) {
