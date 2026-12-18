@@ -19,7 +19,7 @@
     <string name="token_stats_cache_hit_none">No cache hits yet</string>
     <string name="token_stats_billed_input_title">Billed input</string>
     <string name="token_stats_billed_input_hint">Fresh input + cache write</string>
-    <string name="token_stats_cost_and_requests">Est. ≈ $%1$.2f · %2$d reqs</string>
+    <string name="token_stats_cost_and_requests">Est. ≈ %1$s · %2$d reqs</string>
     <string name="token_stats_requests_only">%1$d requests</string>
     <string name="token_stats_group_model">Model</string>
     <string name="token_stats_group_engine">Engine</string>

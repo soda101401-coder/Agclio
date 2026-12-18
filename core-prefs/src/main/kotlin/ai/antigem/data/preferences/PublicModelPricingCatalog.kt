@@ -27,6 +27,30 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 
+/** Display currency for equivalent API cost in Token Stats. */
+enum class CostDisplayCurrency(val symbol: String, val code: String) {
+    USD("$", "USD"),
+    CNY("¥", "CNY"),
+    ;
+
+    companion object {
+        fun fromCode(code: String?): CostDisplayCurrency =
+            if (code.equals("CNY", ignoreCase = true)) CNY else USD
+    }
+}
+
+/** Daily-synced USD -> CNY reference exchange rate snapshot. */
+data class FxRateSnapshot(
+    val usdToCny: Double = DEFAULT_USD_TO_CNY,
+    val updatedAtMs: Long = 0L,
+    val rateDate: String = "",
+    val source: String = "default",
+) {
+    companion object {
+        const val DEFAULT_USD_TO_CNY = 7.25
+    }
+}
+
 /**
  * Per-1M-token USD pricing rates for a single model.
  * Null optional rates fall back during cost estimation:
@@ -337,13 +361,22 @@ object PublicModelPricingCatalog {
     private const val KEY_LAST_FETCH_MS = "last_fetch_ms"
     private const val KEY_ETAG = "etag"
     private const val KEY_SOURCE = "source"
+    private const val KEY_FX_USD_TO_CNY = "fx_usd_to_cny"
+    private const val KEY_FX_LAST_FETCH_MS = "fx_last_fetch_ms"
+    private const val KEY_FX_DATE = "fx_date"
+    private const val KEY_FX_SOURCE = "fx_source"
+    private const val KEY_DISPLAY_CURRENCY = "display_currency"
     private const val CACHE_FILE_NAME = "public_model_pricing_v1.json"
 
     private const val SOURCE_MODELS_DEV = "models.dev"
     private const val SOURCE_LITELLM = "litellm"
+    private const val SOURCE_FRANKFURTER = "frankfurter"
+    private const val SOURCE_OPEN_ER_API = "open.er-api"
     private const val URL_MODELS_DEV = "https://models.dev/api.json"
     private const val URL_LITELLM =
         "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+    private const val URL_FX_FRANKFURTER = "https://api.frankfurter.app/latest?from=USD&to=CNY"
+    private const val URL_FX_OPEN_ER_API = "https://open.er-api.com/v6/latest/USD"
 
     private const val REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1000L
     private const val CONNECT_TIMEOUT_MS = 10_000
@@ -380,7 +413,20 @@ object PublicModelPricingCatalog {
     private val _snapshot = MutableStateFlow(ModelPricingSnapshot())
     val snapshot: StateFlow<ModelPricingSnapshot> = _snapshot.asStateFlow()
 
-    /** Idempotent initialization; loads any locally cached pricing table off the main thread. */
+    private val _fxRate = MutableStateFlow(FxRateSnapshot())
+    val fxRate: StateFlow<FxRateSnapshot> = _fxRate.asStateFlow()
+
+    private val _displayCurrency = MutableStateFlow(CostDisplayCurrency.USD)
+    val displayCurrency: StateFlow<CostDisplayCurrency> = _displayCurrency.asStateFlow()
+
+    /** Persists the user's preferred Token Stats display currency (`USD` or `CNY`). */
+    fun setDisplayCurrency(currency: CostDisplayCurrency) {
+        if (_displayCurrency.value == currency) return
+        _displayCurrency.value = currency
+        metaPrefs?.edit()?.putString(KEY_DISPLAY_CURRENCY, currency.code)?.apply()
+    }
+
+    /** Idempotent initialization; loads persisted currency/FX immediately and pricing cache off-thread. */
     fun init(context: Context) {
         if (!initialized.compareAndSet(false, true)) return
         val app = context.applicationContext
@@ -388,6 +434,10 @@ object PublicModelPricingCatalog {
         val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         cacheFile = file
         metaPrefs = prefs
+
+        _displayCurrency.value = CostDisplayCurrency.fromCode(prefs.getString(KEY_DISPLAY_CURRENCY, null))
+        readCachedFxRate(prefs)?.let { _fxRate.value = it }
+
         ioScope.launch {
             val cached = readCachedSnapshot(file, prefs)
             if (cached != null && !cached.isEmpty) {
@@ -397,58 +447,26 @@ object PublicModelPricingCatalog {
     }
 
     /**
-     * Triggers an asynchronous background refresh if the local cache is missing or older than 24h.
-     * Safe to call from Compose `LaunchedEffect`; fails silently when offline.
+     * Triggers an asynchronous background refresh if either the pricing table or the daily
+     * USD->CNY exchange rate is missing or older than 24h. Safe to call from `LaunchedEffect`.
      */
     fun refreshIfStale(force: Boolean = false, nowMs: Long = System.currentTimeMillis()) {
         val prefs = metaPrefs ?: return
         val file = cacheFile ?: return
-        val lastFetch = prefs.getLong(KEY_LAST_FETCH_MS, 0L)
-        val hasData = !_snapshot.value.isEmpty
-        if (!force && hasData && nowMs - lastFetch < REFRESH_INTERVAL_MS) return
+        val lastPricingFetch = prefs.getLong(KEY_LAST_FETCH_MS, 0L)
+        val lastFxFetch = prefs.getLong(KEY_FX_LAST_FETCH_MS, 0L)
+        val pricingStale = force || _snapshot.value.isEmpty || (nowMs - lastPricingFetch >= REFRESH_INTERVAL_MS)
+        val fxStale = force || lastFxFetch == 0L || (nowMs - lastFxFetch >= REFRESH_INTERVAL_MS)
+        if (!pricingStale && !fxStale) return
         if (!refreshing.compareAndSet(false, true)) return
 
         ioScope.launch {
             try {
-                // Ensure disk cache is loaded before deciding whether 304 is valid
-                if (_snapshot.value.isEmpty) {
-                    readCachedSnapshot(file, prefs)?.takeIf { !it.isEmpty }?.let {
-                        _snapshot.value = it
-                        if (!force && nowMs - lastFetch < REFRESH_INTERVAL_MS) return@launch
-                    }
+                if (pricingStale) {
+                    refreshPricingCatalog(file, prefs, force, lastPricingFetch, nowMs)
                 }
-
-                val savedEtag = if (prefs.getString(KEY_SOURCE, null) == SOURCE_MODELS_DEV) {
-                    prefs.getString(KEY_ETAG, null)
-                } else {
-                    null
-                }
-
-                // 1. Primary: models.dev/api.json (with ETag conditional request)
-                val primary = fetchUrl(URL_MODELS_DEV, ifNoneMatch = savedEtag)
-                when {
-                    primary.notModified && !_snapshot.value.isEmpty -> {
-                        prefs.edit().putLong(KEY_LAST_FETCH_MS, nowMs).apply()
-                        return@launch
-                    }
-                    primary.body != null -> {
-                        val parsed = parseModelsDevJson(primary.body, updatedAtMs = nowMs)
-                        if (!parsed.isEmpty) {
-                            _snapshot.value = parsed
-                            writeCachedSnapshot(file, prefs, parsed, primary.etag)
-                            return@launch
-                        }
-                    }
-                }
-
-                // 2. Fallback: LiteLLM model_prices_and_context_window.json
-                val fallback = fetchUrl(URL_LITELLM, ifNoneMatch = null)
-                if (fallback.body != null) {
-                    val parsed = parseLiteLLMJson(fallback.body, updatedAtMs = nowMs)
-                    if (!parsed.isEmpty) {
-                        _snapshot.value = parsed
-                        writeCachedSnapshot(file, prefs, parsed, fallback.etag)
-                    }
+                if (fxStale) {
+                    refreshUsdToCnyRate(prefs, nowMs)
                 }
             } catch (_: Throwable) {
                 // Fail silently on offline/transient network failures; keep cached snapshot.
@@ -456,6 +474,129 @@ object PublicModelPricingCatalog {
                 refreshing.set(false)
             }
         }
+    }
+
+    private fun refreshPricingCatalog(
+        file: AtomicFile,
+        prefs: SharedPreferences,
+        force: Boolean,
+        lastFetch: Long,
+        nowMs: Long,
+    ) {
+        // Ensure disk cache is loaded before deciding whether 304 is valid
+        if (_snapshot.value.isEmpty) {
+            readCachedSnapshot(file, prefs)?.takeIf { !it.isEmpty }?.let {
+                _snapshot.value = it
+                if (!force && nowMs - lastFetch < REFRESH_INTERVAL_MS) return
+            }
+        }
+
+        val savedEtag = if (prefs.getString(KEY_SOURCE, null) == SOURCE_MODELS_DEV) {
+            prefs.getString(KEY_ETAG, null)
+        } else {
+            null
+        }
+
+        // 1. Primary: models.dev/api.json (with ETag conditional request)
+        val primary = runCatching { fetchUrl(URL_MODELS_DEV, ifNoneMatch = savedEtag) }.getOrNull()
+        if (primary != null) {
+            when {
+                primary.notModified && !_snapshot.value.isEmpty -> {
+                    prefs.edit().putLong(KEY_LAST_FETCH_MS, nowMs).apply()
+                    return
+                }
+                primary.body != null -> {
+                    val parsed = parseModelsDevJson(primary.body, updatedAtMs = nowMs)
+                    if (!parsed.isEmpty) {
+                        _snapshot.value = parsed
+                        writeCachedSnapshot(file, prefs, parsed, primary.etag)
+                        return
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: LiteLLM model_prices_and_context_window.json
+        val fallback = runCatching { fetchUrl(URL_LITELLM, ifNoneMatch = null) }.getOrNull()
+        if (fallback?.body != null) {
+            val parsed = parseLiteLLMJson(fallback.body, updatedAtMs = nowMs)
+            if (!parsed.isEmpty) {
+                _snapshot.value = parsed
+                writeCachedSnapshot(file, prefs, parsed, fallback.etag)
+            }
+        }
+    }
+
+    private fun refreshUsdToCnyRate(prefs: SharedPreferences, nowMs: Long) {
+        // 1. Primary: Frankfurter (ECB daily reference rates, zero API key)
+        val primary = runCatching { fetchUrl(URL_FX_FRANKFURTER, ifNoneMatch = null) }.getOrNull()
+        val primaryParsed = primary?.body?.let { parseFrankfurterUsdToCny(it) }
+        if (primaryParsed != null) {
+            val next = FxRateSnapshot(
+                usdToCny = primaryParsed.first,
+                updatedAtMs = nowMs,
+                rateDate = primaryParsed.second,
+                source = SOURCE_FRANKFURTER,
+            )
+            _fxRate.value = next
+            writeCachedFxRate(prefs, next)
+            return
+        }
+
+        // 2. Fallback: open.er-api.com (daily updated, zero API key)
+        val fallback = runCatching { fetchUrl(URL_FX_OPEN_ER_API, ifNoneMatch = null) }.getOrNull()
+        val fallbackParsed = fallback?.body?.let { parseOpenErApiUsdToCny(it) }
+        if (fallbackParsed != null) {
+            val next = FxRateSnapshot(
+                usdToCny = fallbackParsed.first,
+                updatedAtMs = nowMs,
+                rateDate = fallbackParsed.second,
+                source = SOURCE_OPEN_ER_API,
+            )
+            _fxRate.value = next
+            writeCachedFxRate(prefs, next)
+        }
+    }
+
+    /** Parses Frankfurter response `{"base":"USD","date":"YYYY-MM-DD","rates":{"CNY":7.24}}`. */
+    fun parseFrankfurterUsdToCny(rawJson: String): Pair<Double, String>? {
+        val root = runCatching { jsonParser.parseToJsonElement(rawJson).jsonObject }.getOrNull() ?: return null
+        val rates = root["rates"] as? JsonObject ?: return null
+        val cny = rates.optNonNegativeDouble("CNY")?.takeIf { it in 1.0..20.0 } ?: return null
+        val date = (root["date"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return cny to date
+    }
+
+    /** Parses open.er-api.com response `{"result":"success","rates":{"CNY":7.24,...}}`. */
+    fun parseOpenErApiUsdToCny(rawJson: String): Pair<Double, String>? {
+        val root = runCatching { jsonParser.parseToJsonElement(rawJson).jsonObject }.getOrNull() ?: return null
+        val result = (root["result"] as? JsonPrimitive)?.contentOrNull
+        if (result != null && !result.equals("success", ignoreCase = true)) return null
+        val rates = root["rates"] as? JsonObject ?: return null
+        val cny = rates.optNonNegativeDouble("CNY")?.takeIf { it in 1.0..20.0 } ?: return null
+        val date = (root["time_last_update_utc"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return cny to date
+    }
+
+    private fun readCachedFxRate(prefs: SharedPreferences): FxRateSnapshot? {
+        val rawRate = prefs.getString(KEY_FX_USD_TO_CNY, null)?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in 1.0..20.0 }
+            ?: return null
+        return FxRateSnapshot(
+            usdToCny = rawRate,
+            updatedAtMs = prefs.getLong(KEY_FX_LAST_FETCH_MS, 0L),
+            rateDate = prefs.getString(KEY_FX_DATE, null).orEmpty(),
+            source = prefs.getString(KEY_FX_SOURCE, null).orEmpty(),
+        )
+    }
+
+    private fun writeCachedFxRate(prefs: SharedPreferences, fx: FxRateSnapshot) {
+        prefs.edit()
+            .putString(KEY_FX_USD_TO_CNY, fx.usdToCny.toString())
+            .putLong(KEY_FX_LAST_FETCH_MS, fx.updatedAtMs)
+            .putString(KEY_FX_DATE, fx.rateDate)
+            .putString(KEY_FX_SOURCE, fx.source)
+            .apply()
     }
 
     /** Parses `https://models.dev/api.json` (USD per 1M tokens) into a [ModelPricingSnapshot]. */

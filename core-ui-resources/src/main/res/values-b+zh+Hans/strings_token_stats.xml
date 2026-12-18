@@ -19,7 +19,7 @@
     <string name="token_stats_cache_hit_none">暂无缓存命中</string>
     <string name="token_stats_billed_input_title">计费输入</string>
     <string name="token_stats_billed_input_hint">新输入 + 缓存写入</string>
-    <string name="token_stats_cost_and_requests">估算 ≈ $%1$.2f · %2$d 次请求</string>
+    <string name="token_stats_cost_and_requests">估算 ≈ %1$s · %2$d 次请求</string>
     <string name="token_stats_requests_only">%1$d 次请求</string>
     <string name="token_stats_group_model">模型</string>
     <string name="token_stats_group_engine">引擎</string>

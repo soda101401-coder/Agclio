@@ -719,15 +719,29 @@ object TokenUsageStatsStore {
         return "$num $unit"
     }
 
-    /** Formats a positive USD cost for breakdown detail cells, returning `null` when zero/unknown. */
-    fun formatCostUsd(costUsd: Double): String? {
+    /** Formats a positive USD cost in either USD or CNY, returning `null` when zero/unknown. */
+    fun formatCost(
+        costUsd: Double,
+        currency: CostDisplayCurrency = CostDisplayCurrency.USD,
+        usdToCnyRate: Double = FxRateSnapshot.DEFAULT_USD_TO_CNY,
+    ): String? {
         if (!costUsd.isFinite() || costUsd <= 0.0) return null
+        val safeRate = if (usdToCnyRate.isFinite() && usdToCnyRate > 0.0) {
+            usdToCnyRate
+        } else {
+            FxRateSnapshot.DEFAULT_USD_TO_CNY
+        }
+        val amount = if (currency == CostDisplayCurrency.CNY) costUsd * safeRate else costUsd
+        val sym = currency.symbol
         return when {
-            costUsd >= 0.01 -> String.format(Locale.US, "$%.2f", costUsd)
-            costUsd >= 0.0001 -> String.format(Locale.US, "$%.4f", costUsd)
-            else -> "<$0.0001"
+            amount >= 0.01 -> String.format(Locale.US, "%s%.2f", sym, amount)
+            amount >= 0.0001 -> String.format(Locale.US, "%s%.4f", sym, amount)
+            else -> "<${sym}0.0001"
         }
     }
+
+    /** Formats a positive USD cost for breakdown detail cells, returning `null` when zero/unknown. */
+    fun formatCostUsd(costUsd: Double): String? = formatCost(costUsd, CostDisplayCurrency.USD)
 
     fun formatModelDisplayName(modelId: String): String {
         val trimmed = modelId.trim()

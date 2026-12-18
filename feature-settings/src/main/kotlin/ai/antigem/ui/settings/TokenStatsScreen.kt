@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.preferences.CostDisplayCurrency
 import ai.antigem.data.preferences.PublicModelPricingCatalog
 import ai.antigem.data.preferences.TokenSlotSummary
 import ai.antigem.data.preferences.TokenStatsPeriod
@@ -81,6 +82,8 @@ internal fun TokenStatsScreen() {
 
     val ledger by TokenUsageStatsStore.ledger.collectAsState()
     val pricing by PublicModelPricingCatalog.snapshot.collectAsState()
+    val fxRate by PublicModelPricingCatalog.fxRate.collectAsState()
+    val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsState()
     val collectionStart by TokenUsageStatsStore.collectionStart.collectAsState()
     val isDark = isAppInDarkTheme()
     val dataPrimary = if (isDark) DataBlueDark else DataBlueLight
@@ -206,23 +209,40 @@ internal fun TokenStatsScreen() {
                     )
                 }
 
-                PeriodStepper(
-                    canStepNext = offset > 0,
-                    insetBg = insetBg,
-                    borderColor = borderColor,
-                    onPrev = {
-                        offset += 1
-                        selectedSlot = null
-                        expandedRowId = null
-                    },
-                    onNext = {
-                        if (offset > 0) {
-                            offset -= 1
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DsSlidingSelector(
+                        options = listOf(
+                            DsSegmentOption(CostDisplayCurrency.USD, CostDisplayCurrency.USD.symbol),
+                            DsSegmentOption(CostDisplayCurrency.CNY, CostDisplayCurrency.CNY.symbol),
+                        ),
+                        selected = displayCurrency,
+                        onSelect = PublicModelPricingCatalog::setDisplayCurrency,
+                        style = DsSlidingSelectorStyle.Soft,
+                        size = DsSlidingSelectorSize.Compact,
+                        containerColor = insetBg,
+                        border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
+                    )
+                    PeriodStepper(
+                        canStepNext = offset > 0,
+                        insetBg = insetBg,
+                        borderColor = borderColor,
+                        onPrev = {
+                            offset += 1
                             selectedSlot = null
                             expandedRowId = null
-                        }
-                    },
-                )
+                        },
+                        onNext = {
+                            if (offset > 0) {
+                                offset -= 1
+                                selectedSlot = null
+                                expandedRowId = null
+                            }
+                        },
+                    )
+                }
             }
 
             Spacer(Modifier.height(6.dp))
@@ -280,10 +300,17 @@ internal fun TokenStatsScreen() {
                     }
 
                     // Cost & request count neutral capsule
-                    val badgeText = if (activeSummary.costUsd > 0.004) {
+                    val formattedHeroCost = remember(activeSummary.costUsd, displayCurrency, fxRate.usdToCny) {
+                        TokenUsageStatsStore.formatCost(
+                            costUsd = activeSummary.costUsd,
+                            currency = displayCurrency,
+                            usdToCnyRate = fxRate.usdToCny,
+                        )
+                    }
+                    val badgeText = if (formattedHeroCost != null) {
                         stringResource(
                             R.string.token_stats_cost_and_requests,
-                            activeSummary.costUsd,
+                            formattedHeroCost,
                             activeSummary.requestCount,
                         )
                     } else {
@@ -427,6 +454,8 @@ internal fun TokenStatsScreen() {
                                 fallbackBarColor = dataPrimary,
                                 successColor = dataSuccess,
                                 insetBg = insetBg,
+                                displayCurrency = displayCurrency,
+                                usdToCnyRate = fxRate.usdToCny,
                                 onToggle = {
                                     expandedRowId = if (expandedRowId == row.id) null else row.id
                                 },

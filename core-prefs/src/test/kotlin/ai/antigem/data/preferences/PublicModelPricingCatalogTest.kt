@@ -213,4 +213,26 @@ class PublicModelPricingCatalogTest {
         assertEquals("$0.0012", TokenUsageStatsStore.formatCostUsd(0.0012))
         assertEquals("$12.38", TokenUsageStatsStore.formatCostUsd(12.375))
     }
+
+    @Test
+    fun parsesDailyUsdToCnyRatesAndFormatsBothCurrencies() {
+        val frankfurter = """{"amount":1.0,"base":"USD","date":"2026-12-18","rates":{"CNY":7.245}}"""
+        val parsedPrimary = PublicModelPricingCatalog.parseFrankfurterUsdToCny(frankfurter)
+        assertNotNull(parsedPrimary)
+        assertEquals(7.245, parsedPrimary!!.first, 1e-6)
+        assertEquals("2026-12-18", parsedPrimary.second)
+
+        val openEr = """{"result":"success","time_last_update_utc":"Fri, 18 Dec 2026 00:00:01 +0000","rates":{"CNY":7.26}}"""
+        val parsedFallback = PublicModelPricingCatalog.parseOpenErApiUsdToCny(openEr)
+        assertNotNull(parsedFallback)
+        assertEquals(7.26, parsedFallback!!.first, 1e-6)
+
+        val failedEr = """{"result":"error","rates":{"CNY":7.26}}"""
+        assertNull(PublicModelPricingCatalog.parseOpenErApiUsdToCny(failedEr))
+
+        assertEquals("$10.00", TokenUsageStatsStore.formatCost(10.0, CostDisplayCurrency.USD, 7.25))
+        assertEquals("¥72.50", TokenUsageStatsStore.formatCost(10.0, CostDisplayCurrency.CNY, 7.25))
+        assertEquals("¥0.0073", TokenUsageStatsStore.formatCost(0.001, CostDisplayCurrency.CNY, 7.25))
+        assertNull(TokenUsageStatsStore.formatCost(0.0, CostDisplayCurrency.CNY, 7.25))
+    }
 }

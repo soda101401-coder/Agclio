@@ -1,6 +1,8 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.preferences.CostDisplayCurrency
+import ai.antigem.data.preferences.FxRateSnapshot
 import ai.antigem.data.preferences.TokenBreakdownRow
 import ai.antigem.data.preferences.TokenPeriodSlice
 import ai.antigem.data.preferences.TokenStatsPeriod
@@ -63,6 +65,8 @@ internal fun TokenBreakdownItemRow(
     fallbackBarColor: Color,
     successColor: Color,
     insetBg: Color,
+    displayCurrency: CostDisplayCurrency = CostDisplayCurrency.USD,
+    usdToCnyRate: Double = FxRateSnapshot.DEFAULT_USD_TO_CNY,
     onToggle: () -> Unit,
 ) {
     val barColor = resolveBrandBarColor(
@@ -205,7 +209,7 @@ internal fun TokenBreakdownItemRow(
                         DetailCell(
                             modifier = Modifier.weight(1f),
                             label = stringResource(R.string.token_stats_detail_cost),
-                            value = TokenUsageStatsStore.formatCostUsd(row.costUsd) ?: "—",
+                            value = TokenUsageStatsStore.formatCost(row.costUsd, displayCurrency, usdToCnyRate) ?: "—",
                         )
                     }
                 }
