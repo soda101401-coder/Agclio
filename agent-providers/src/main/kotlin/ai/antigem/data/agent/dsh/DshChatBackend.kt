@@ -421,12 +421,15 @@ class DshChatBackend(
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
         combine(
-            combine(modelCatalog, reasoningEffort, currentConversation) { catalog, effort, chat -> Triple(catalog, effort, chat == null) },
+            combine(modelCatalog, service.preferences.reasoningEffort, currentConversation, service._sessionControls) { catalog, draftEffort, chat, projection ->
+                val live = chat?.let { projection?.displayedModel(it.id, catalog.defaultSelection) }
+                Triple(catalog, if (chat == null) draftEffort else live?.reasoningEffort.orEmpty(), chat == null || live?.compositeId == modelId)
+            },
             combine(permissionPresets, activePermissionPreset, currentConversation) { presets, active, chat ->
                 Triple(presets, active, chat == null)
             },
             combine(agentPresets, activeAgentPreset, service.agentPresetLock, currentConversation) { presets, active, lock, chat ->
-                dshAgentPresetControl(presets, active, lock?.forSession(chat?.id))
+                dshAgentPresetControl(presets, active, lock?.forSession(chat?.id), draft = chat == null)
             },
             combine(currentConversation, connected, slashCommands, service._sessionControls) { chat, online, commands, projection ->
                 if (chat?.sessionId.isNullOrBlank() || chat?.readOnly == true || !online ||
@@ -438,7 +441,6 @@ class DshChatBackend(
                         id = "plan_mode",
                         label = "Mode",
                         selectedId = plan?.let { if (it.target) "plan" else "execute" },
-                        nativeSnapshotOnly = true,
                         choices = listOf(
                             AgentControlChoice("execute", "Execute", description = if (plan?.target == false) pending else ""),
                             AgentControlChoice("plan", "Plan", description = if (plan?.target == true) pending else ""),
@@ -447,7 +449,7 @@ class DshChatBackend(
                     )
                 }
             }
-        ) { (catalog, selectedEffort, draftModel), (permPresets, activePerm, draft), presetControl, planControl ->
+        ) { (catalog, selectedEffort, confirmedModel), (permPresets, activePerm, draft), presetControl, planControl ->
             val controls = ArrayList<AgentControl>(4)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             val spec = if (modelId.isBlank()) {
@@ -460,13 +462,11 @@ class DshChatBackend(
             }
             val efforts = spec?.reasoningEfforts.orEmpty()
             if (efforts.size > 1) {
-                val active = selectedEffort.takeIf { it in efforts }
-                    ?: spec?.defaultReasoningEffort?.takeIf { it in efforts }
-                    ?: if (draftModel) efforts.firstOrNull() else null
+                val active = if (confirmedModel) selectedEffort.takeIf { it in efforts }
+                    ?: spec?.defaultReasoningEffort?.takeIf { it in efforts } else null
                 controls += AgentControl(
                     id = "reasoning",
                     label = "推理",
-                    nativeSnapshotOnly = !draftModel,
                     selectedId = active,
                     choices = efforts.map { effort ->
                         AgentControlChoice(
@@ -498,7 +498,6 @@ class DshChatBackend(
                 controls += AgentControl(
                     id = "permission_preset",
                     label = app.getString(label),
-                    nativeSnapshotOnly = !draft,
                     selectedId = active,
                     choices = permPresets.map { preset ->
                         AgentControlChoice(
@@ -535,11 +534,10 @@ class DshChatBackend(
                 scope.launch { service.changeComposerPlanMode(id, planning) }
             }
             "reasoning" -> scope.launch {
-                if (modelId.contains(':')) {
-                    service.selectModel(modelId, reasoningEffort = choiceId, conversationId = conversationId)
-                } else {
-                    service.setReasoningEffort(choiceId, conversationId)
+                val expected = modelId.ifBlank {
+                    if (conversationId.isNullOrBlank()) modelCatalog.value.defaultSelection?.compositeId.orEmpty() else ""
                 }
+                service.setReasoningEffort(choiceId, conversationId, expectedModel = expected)
             }
             "permission_preset" -> scope.launch {
                 service.setPermissionPreset(choiceId, conversationId).onFailure { err ->

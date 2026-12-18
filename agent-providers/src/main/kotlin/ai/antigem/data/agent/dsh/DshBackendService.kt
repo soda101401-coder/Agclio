@@ -143,17 +143,11 @@ class DshBackendService(
     internal val _sessionControls = MutableStateFlow<DshSessionControlState?>(null)
     internal val _selectedModelId = MutableStateFlow(preferences.selectedModel.value)
     val selectedModelId: StateFlow<String> = combine(_selectedModelId, _currentConversation, _sessionControls, modelCatalog) { draft, chat, control, catalog ->
-        val session = control?.takeIf { it.sessionId == chat?.id && it.modelKnown }
-        if (session == null) draft else (session.model ?: catalog.defaultSelection)?.compositeId.orEmpty()
+        if (chat == null) draft else control?.displayedModel(chat.id, catalog.defaultSelection)?.compositeId.orEmpty()
     }.stateIn(scope, SharingStarted.Eagerly, _selectedModelId.value)
 
     val reasoningEffort: StateFlow<String> = combine(preferences.reasoningEffort, _currentConversation, _sessionControls, modelCatalog) { draft, chat, control, catalog ->
-        val session = control?.takeIf { it.sessionId == chat?.id && it.modelKnown }
-        when {
-            session == null -> draft
-            session.model != null -> session.model.reasoningEffort.orEmpty()
-            else -> catalog.defaultSelection?.reasoningEffort.orEmpty()
-        }
+        if (chat == null) draft else control?.displayedModel(chat.id, catalog.defaultSelection)?.reasoningEffort.orEmpty()
     }.stateIn(scope, SharingStarted.Eagerly, preferences.reasoningEffort.value)
 
     internal val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -479,7 +473,8 @@ class DshBackendService(
     suspend fun stopStreaming() = stopStreamingImpl()
     suspend fun selectModel(compositeModelId: String, reasoningEffort: String? = null, conversationId: String? = currentConversation.value?.id): Result<Unit> =
         selectModelImpl(compositeModelId, reasoningEffort, conversationId)
-    suspend fun setReasoningEffort(effort: String, conversationId: String?): Result<Unit> = setReasoningEffortImpl(effort, conversationId)
+    suspend fun setReasoningEffort(effort: String, conversationId: String?, expectedModel: String): Result<Unit> =
+        setReasoningEffortImpl(effort, conversationId, expectedModel)
     suspend fun respondApproval(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = respondApprovalImpl(eventId, allow, reason)
     suspend fun approveAndSwitchPermissionPreset(
         eventId: String,

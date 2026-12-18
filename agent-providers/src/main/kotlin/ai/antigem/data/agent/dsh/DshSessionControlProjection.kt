@@ -13,7 +13,10 @@ internal data class DshPlanMode(val active: Boolean, val pending: Boolean = fals
 
 internal data class DshSessionControlState(
     val sessionId: String, val plan: DshPlanMode?, val model: DshModelSelection?, val modelKnown: Boolean,
-)
+) {
+    fun displayedModel(owner: String, default: DshModelSelection?): DshModelSelection? =
+        if (sessionId == owner && modelKnown) model ?: default else null
+}
 
 /** One projection per followed session. An exact Host baseline supersedes legacy follow events. */
 internal class DshSessionControlProjection {
@@ -37,6 +40,13 @@ internal class DshSessionControlProjection {
     fun acceptLegacyPresetAcknowledgement(selected: String): Boolean {
         if (nativeSeq != null) return false
         agentPreset = selected
+        return true
+    }
+
+    fun acceptLegacyModelAcknowledgement(selected: DshModelSelection): Boolean {
+        if (nativeSeq != null) return false
+        modelKnown = true
+        model = selected
         return true
     }
 
@@ -131,4 +141,13 @@ internal suspend fun <T, R> executeDshBound(
 ): R {
     check(current() == target) { "SESSION_CHANGED" }
     return execute(target)
+}
+
+
+/** Explicit model selection may replace the model. A reasoning adjustment is bound to what the user saw. */
+internal fun dshModelForWrite(model: String, expectedModel: String?, current: String?): String? {
+    if (expectedModel == null) return model
+    if (expectedModel.isBlank() && current == "") return null
+    check(current != null && current == expectedModel) { "当前模型已变化或尚未同步，请重新选择推理档位。" }
+    return current
 }

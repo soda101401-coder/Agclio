@@ -85,6 +85,26 @@ class DshSessionControlProjectionTest {
         assertEquals("minimal", p.agentPreset)
     }
 
+    @Test fun reasoningCanOnlyTargetTheModelItWasShownFor() {
+        assertEquals("p:B", dshModelForWrite("p:B", null, "p:A"))
+        assertEquals("p:B", dshModelForWrite("p:B", "p:B", "p:B"))
+        assertThrows(IllegalStateException::class.java) { dshModelForWrite("p:A", "p:A", "p:B") }
+        assertThrows(IllegalStateException::class.java) { dshModelForWrite("p:A", "p:A", null) }
+        assertNull(dshModelForWrite("", "", ""))
+    }
+
+    @Test fun liveSelectionNeverUsesAnUnrelatedDraftOrDefaultWithoutConfirmation() {
+        val default = DshModelSelection("p", "default", "medium")
+        assertNull(DshSessionControlState("s", null, null, false).displayedModel("s", default))
+        assertNull(DshSessionControlState("a", null, default, true).displayedModel("b", default))
+        assertEquals(default, DshSessionControlState("s", null, null, true).displayedModel("s", default))
+        val p = DshSessionControlProjection()
+        assertTrue(p.acceptLegacyModelAcknowledgement(default))
+        assertTrue(p.acceptBaseline(obj("""{"kind":"sequenced","asOfSeq":3,"values":{"modelSelection":{"next":{"provider":"p","model":"native"}}}}""")))
+        assertFalse(p.acceptLegacyModelAcknowledgement(default))
+        assertEquals("p:native", p.model?.compositeId)
+    }
+
     @Test fun slashClassificationPreservesNativePlanAndPermissionText() {
         listOf("/plan", "/plan off", "/plan full prompt", "  /plan\nmore", "/permission read-only").forEach {
             assertTrue(isDshSessionControlCommand(it))

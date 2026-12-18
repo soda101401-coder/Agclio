@@ -609,57 +609,6 @@ internal suspend fun DshBackendService.stopStreamingImpl() {
     refreshRunState(sessionId)
 }
 
-internal suspend fun DshBackendService.selectModelImpl(
-    compositeModelId: String, reasoningEffort: String?, conversationId: String?,
-): Result<Unit> {
-    val requested = _currentConversation.value
-    if (requested?.id.orEmpty() != conversationId.orEmpty()) return Result.failure(IllegalStateException("SESSION_CHANGED"))
-    val target = dshSessionTarget(requested?.id)
-    if (!requested?.id.isNullOrBlank() && target == null) {
-        return Result.failure(IllegalStateException("DSH session is unavailable"))
-    }
-    return runCatching {
-        val parts = compositeModelId.split(':', limit = 2)
-        require(parts.size == 2) { "模型 ID 格式应为 provider:model" }
-        val (provider, model) = parts
-        sessionControlMutex.withLock {
-            check(_currentConversation.value?.id == requested?.id) { "SESSION_CHANGED" }
-            val effort = resolveValidatedReasoningEffort(
-                compositeModelId, reasoningEffort ?: this.reasoningEffort.value.ifBlank { null }, notifyOnAdjust = true,
-            )
-            val selected = if (target != null) {
-                check(dshSessionTarget(target.id) == target) { "SESSION_CHANGED" }
-                // Both entry points send the same request. Legacy Hosts may omit fields;
-                // current Hosts project their exact selection independently.
-                target.client.selectModel(target.nativeId, provider, model, effort).also {
-                    check(dshSessionTarget(target.id) == target) { "SESSION_CHANGED" }
-                }
-            } else DshModelSelection(provider, model, effort)
-            preferences.setSelectedModel(selected.compositeId)
-            preferences.setReasoningEffort(selected.reasoningEffort.orEmpty())
-            _selectedModelId.value = selected.compositeId
-        }
-    }.onFailure { err ->
-        if (err is CancellationException) throw err
-        if (_currentConversation.value?.id == requested?.id) {
-            _toasts.tryEmit("切换模型或推理档位失败：${err.message ?: "未知错误"}")
-        }
-    }
-}
-
-internal suspend fun DshBackendService.setReasoningEffortImpl(effort: String, conversationId: String?): Result<Unit> {
-    if (_currentConversation.value?.id.orEmpty() != conversationId.orEmpty()) return Result.failure(IllegalStateException("SESSION_CHANGED"))
-    val activeModel = selectedModelId.value.takeIf { it.contains(':') }
-    if (activeModel == null) {
-        if (!_currentConversation.value?.id.isNullOrBlank()) {
-            return Result.failure(IllegalStateException("DSH session model is unconfirmed"))
-        }
-        preferences.setReasoningEffort(effort)
-        return Result.success(Unit)
-    }
-    return selectModel(activeModel, reasoningEffort = effort, conversationId = conversationId)
-}
-
 internal suspend fun DshBackendService.respondApprovalImpl(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = withRpc { client ->
     client.respondApproval(
         eventId = eventId,

@@ -432,8 +432,9 @@ internal suspend fun DshRpcClient.selectModelImpl(
 internal suspend fun DshRpcClient.selectConfirmedModel(
     sessionId: String,
     provider: String,
-    model: String
-): DshModelSelection = decodeDshSelectedModel(requestDshModelSelection(sessionId, provider, model, null))
+    model: String,
+    reasoningEffort: String? = null,
+): DshModelSelection = decodeDshSelectedModel(requestDshModelSelection(sessionId, provider, model, reasoningEffort))
 
 private suspend fun DshRpcClient.requestDshModelSelection(
     sessionId: String,

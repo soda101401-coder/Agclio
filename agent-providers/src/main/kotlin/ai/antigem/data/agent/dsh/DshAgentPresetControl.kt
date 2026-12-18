@@ -26,7 +26,8 @@ internal fun dshAgentPresetLock(sessionId: String, values: JsonObject?): DshAgen
 internal fun dshAgentPresetControl(
     presets: List<DshAgentPreset>,
     active: String,
-    lock: DshAgentPresetLock?
+    lock: DshAgentPresetLock?,
+    draft: Boolean,
 ): AgentControl? {
     if (lock != null) {
         val name = presets.firstOrNull { it.id == lock.presetId }?.let(::agentPresetLabel) ?: lock.presetId
@@ -40,7 +41,7 @@ internal fun dshAgentPresetControl(
     return AgentControl(
         id = "agent_preset", label = "预设", placement = AgentControlPlacement.QUICK,
         selectedId = active.takeIf { id -> presets.any { it.id == id } }
-            ?: presets.firstOrNull { it.isDefault }?.id,
+            ?: presets.firstOrNull { draft && it.isDefault }?.id,
         choices = presets.map { AgentControlChoice(it.id, agentPresetLabel(it), it.description.orEmpty()) }
     )
 }
