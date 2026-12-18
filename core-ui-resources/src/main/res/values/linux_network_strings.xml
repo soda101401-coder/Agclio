@@ -23,4 +23,11 @@
     <string name="linux_dns_change_hint">Change the application-managed resolver. This does not guarantee that running programs reload DNS.</string>
     <string name="linux_dns_manual_input">One to three numeric IPv4/IPv6 addresses, separated by commas</string>
     <string name="linux_dns_probe_boundary">System DNS, Guest resolution and HTTPS are separate checks. Results reflect the observed network only. The OpenAI and Google checks only test whether the sign-in servers respond. They do not verify sign-in.</string>
+    <string name="linux_dns_server_list">DNS servers</string>
+    <string name="linux_dns_probe_guest">Guest DNS</string>
+    <string name="linux_dns_probe_no_data">No address returned</string>
+    <string name="linux_dns_probe_tool_missing">Required tool unavailable</string>
+    <string name="linux_dns_probe_skipped">Skipped</string>
+    <string name="linux_dns_probe_stale">Result no longer current</string>
+    <string name="linux_dns_probe_timeout">Timed out</string>
 </resources>

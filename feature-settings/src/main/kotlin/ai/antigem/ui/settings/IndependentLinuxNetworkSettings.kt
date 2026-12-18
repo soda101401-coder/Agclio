@@ -83,7 +83,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                 SettingsKeyValueItem(selected.title, "$networkLabel · $transportLabel"),
                 SettingsKeyValueItem("DNS", "${s.mode.name} · ${s.configuration.name}", monospace = true),
                 SettingsKeyValueItem(s.resolver.name, net.privateDns.name, monospace = true),
-                SettingsKeyValueItem("Servers", s.servers.joinToString(", ").ifBlank { "—" }, monospace = true)
+                SettingsKeyValueItem(stringResource(R.string.linux_dns_server_list), s.servers.joinToString(", ").ifBlank { "—" }, monospace = true)
             ),
             color = cardBg
         )
@@ -213,7 +213,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     report?.let { (backend, value) ->
         val checks = listOf("Android A" to value.systemA, "Android AAAA" to value.systemAAAA,
-            "Guest DNS" to value.guestDns, "HTTPS" to value.https,
+            stringResource(R.string.linux_dns_probe_guest) to value.guestDns, "HTTPS" to value.https,
             "OpenAI OAuth" to value.openAiAuth, "Google OAuth" to value.googleAuth)
         SettingsSection(
             title = "${selected.title} · $backend · ${value.configuration.name}",
@@ -222,7 +222,16 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             SettingsKeyValueCard(
                 rows = checks.map { (name, observation) ->
                     val detail = observation.detail.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                    SettingsKeyValueItem(name, observation.status.name + detail, monospace = true)
+                    val status = stringResource(when (observation.status) {
+                        LinuxNetworkCheck.PASSED -> R.string.linux_tool_probe_passed
+                        LinuxNetworkCheck.FAILED -> R.string.linux_tool_probe_failed
+                        LinuxNetworkCheck.NO_DATA -> R.string.linux_dns_probe_no_data
+                        LinuxNetworkCheck.MISSING -> R.string.linux_dns_probe_tool_missing
+                        LinuxNetworkCheck.SKIPPED -> R.string.linux_dns_probe_skipped
+                        LinuxNetworkCheck.STALE -> R.string.linux_dns_probe_stale
+                        LinuxNetworkCheck.TIMEOUT -> R.string.linux_dns_probe_timeout
+                    })
+                    SettingsKeyValueItem(name, status + detail, monospace = true)
                 },
                 color = cardBg
             )
