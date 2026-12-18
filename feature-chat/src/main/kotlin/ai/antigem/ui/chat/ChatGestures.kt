@@ -292,12 +292,26 @@ internal fun recentRowAt(point: Offset?, viewport: Rect, scrollPx: Int, rowPx: F
 
 private data class MessageAnchor(val key: String, val index: Int, val rawText: String)
 
-private val anchorWhitespace = Regex("\\s+")
+internal fun messageAnchorPreview(rawText: String): String {
+    val limit = 180
+    val first = rawText.indexOfFirst { !it.isWhitespace() }
+    if (first < 0) return ""
+    val last = rawText.indexOfLast { !it.isWhitespace() }
+    return buildString(minOf(limit, last - first + 1)) {
+        var inWhitespace = false
+        for (index in first..last) {
+            val ch = rawText[index]
+            // Keep Regex("\\s+") semantics: only ASCII whitespace is collapsed inside the preview.
+            val whitespace = ch == ' ' || ch in '\t'..'\r'
+            if (!whitespace || !inWhitespace) append(if (whitespace) ' ' else ch)
+            if (length == limit) break
+            inWhitespace = whitespace
+        }
+    }
+}
 
 @Composable
-private fun MessageAnchor.previewText(): String = remember(rawText) {
-    rawText.trim().replace(anchorWhitespace, " ").take(180)
-}
+private fun MessageAnchor.previewText(): String = remember(rawText) { messageAnchorPreview(rawText) }
 
 @Composable
 internal fun MessageAnchorScrubber(
