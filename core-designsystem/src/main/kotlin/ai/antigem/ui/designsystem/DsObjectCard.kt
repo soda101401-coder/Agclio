@@ -1,5 +1,6 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -42,7 +46,7 @@ fun DsObjectCard(
     leading: (@Composable () -> Unit)? = null,
     checked: Boolean? = null,
     onCheckedChange: ((Boolean) -> Unit)? = null,
-    menuLabel: String = "更多操作",
+    menuLabel: String = stringResource(R.string.agclio_shared_tool_ui_more_actions, title),
     menu: (@Composable ColumnScope.() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
@@ -93,6 +97,7 @@ fun DsObjectCard(
                 if (checked != null) {
                     DsSwitch(
                         checked = checked,
+                        modifier = Modifier.semantics { contentDescription = title },
                         onCheckedChange = { on -> onCheckedChange?.invoke(on) },
                         enabled = onCheckedChange != null,
                     )
