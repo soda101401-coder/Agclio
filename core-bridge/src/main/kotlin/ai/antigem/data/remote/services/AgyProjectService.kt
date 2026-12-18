@@ -120,50 +120,59 @@ class AgyProjectService {
         withAgyHubAccount(hubUrl) { it.DeleteMediaArtifact().execute(req); Unit }
     }
 
+    private fun parseGlobalUserSettings(userSettings: JetboxState_UserSettings): GlobalUserSettings {
+        val autoExec = userSettings.auto_execution_policy.name
+        val fileAccess = userSettings.non_workspace_file_access_policy.name.takeUnless {
+            it == "AGENT_SETTING_POLICY_UNSPECIFIED"
+        } ?: if (userSettings.allow_agent_access_non_workspace_files) {
+            "AGENT_SETTING_POLICY_ALLOW"
+        } else {
+            "AGENT_SETTING_POLICY_ASK"
+        }
+        val artifactReview = userSettings.artifact_review_mode.name
+        val sandbox = userSettings.enable_terminal_sandbox
+        val grants = userSettings.global_permission_grants
+        return GlobalUserSettings(
+            autoExecutionPolicy = autoExec,
+            nonWorkspaceFileAccessPolicy = fileAccess,
+            artifactReviewMode = artifactReview,
+            enableTerminalSandbox = sandbox,
+            globalPermissionGrants = GlobalPermissionGrants(
+                allow = grants?.allow ?: emptyList(),
+                deny = grants?.deny ?: emptyList(),
+                ask = grants?.ask ?: emptyList()
+            )
+        )
+    }
+
     /**
-     * Fetches live daemon user settings snapshot by subscribing to JetboxSubscribeToState
-     * and reading the very first frame pushed by the daemon.
+     * Fetches live daemon user settings snapshot by subscribing to JetboxSubscribeToState.
+     * When [waitUntil] is provided, waits up to [timeoutMs] for an asynchronously published
+     * frame matching [waitUntil] instead of returning a stale pre-write frame.
      */
-    suspend fun fetchGlobalUserSettings(hubUrl: String = AuthPreferences.currentHubUrl): Result<GlobalUserSettings> =
+    suspend fun fetchGlobalUserSettings(
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        waitUntil: ((GlobalUserSettings) -> Boolean)? = null,
+        timeoutMs: Long = 5000L
+    ): Result<GlobalUserSettings> =
         withContext(Dispatchers.IO) {
             try {
-                val update = withTimeoutOrNull(5000L) {
+                var latest: GlobalUserSettings? = null
+                val matched = withTimeoutOrNull(timeoutMs) {
                     boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }
-                        .firstOrNull { it.user_config?.user_settings != null || it.state?.user_settings != null }
-                } ?: return@withContext Result.failure(Exception("JetboxSubscribeToState timeout"))
-
-                val userSettings = update.user_config?.user_settings ?: update.state?.user_settings
-                    ?: return@withContext Result.failure(IllegalStateException("AGY Hub 未返回用户设置"))
-
-                val autoExec = userSettings.auto_execution_policy.name
-                val fileAccess = userSettings.non_workspace_file_access_policy.name.takeUnless {
-                    it == "AGENT_SETTING_POLICY_UNSPECIFIED"
-                } ?: if (userSettings.allow_agent_access_non_workspace_files) {
-                    "AGENT_SETTING_POLICY_ALLOW"
-                } else {
-                    "AGENT_SETTING_POLICY_ASK"
+                        .firstOrNull { frame ->
+                            val raw = frame.user_config?.user_settings ?: frame.state?.user_settings
+                                ?: return@firstOrNull false
+                            val parsed = parseGlobalUserSettings(raw)
+                            latest = parsed
+                            waitUntil == null || waitUntil(parsed)
+                        }
                 }
-                val artifactReview = userSettings.artifact_review_mode.name
-                val sandbox = userSettings.enable_terminal_sandbox
-
-                val grants = userSettings.global_permission_grants
-                val allowList = grants?.allow ?: emptyList()
-                val denyList = grants?.deny ?: emptyList()
-                val askList = grants?.ask ?: emptyList()
-
-                Result.success(
-                    GlobalUserSettings(
-                        autoExecutionPolicy = autoExec,
-                        nonWorkspaceFileAccessPolicy = fileAccess,
-                        artifactReviewMode = artifactReview,
-                        enableTerminalSandbox = sandbox,
-                        globalPermissionGrants = GlobalPermissionGrants(
-                            allow = allowList,
-                            deny = denyList,
-                            ask = askList
-                        )
-                    )
-                )
+                val result = matched?.let { frame ->
+                    (frame.user_config?.user_settings ?: frame.state?.user_settings)?.let(::parseGlobalUserSettings)
+                } ?: latest
+                    ?: return@withContext Result.failure(Exception("JetboxSubscribeToState timeout"))
+                Result.success(result)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -173,7 +182,7 @@ class AgyProjectService {
         }
 
     /**
-     * Updates daemon user settings via JetboxWriteState
+     * Updates daemon user settings via JetboxWriteState.
      */
     suspend fun writeGlobalUserSettings(
         autoExecutionPolicy: String? = null,
@@ -186,7 +195,8 @@ class AgyProjectService {
         settingsWriteMutex.withLock {
             try {
                 val update = withTimeoutOrNull(5000L) {
-                    boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }.firstOrNull { it.user_config?.user_settings != null || it.state?.user_settings != null }
+                    boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }
+                        .firstOrNull { it.user_config?.user_settings != null || it.state?.user_settings != null }
                 } ?: error("AGY Hub 未返回用户设置")
                 val current = update.user_config?.user_settings ?: update.state?.user_settings
                     ?: error("AGY Hub 未返回用户设置")
@@ -215,21 +225,56 @@ class AgyProjectService {
                 } else {
                     current.permission_preset
                 }
+                // Clear secure_mode_enabled when explicitly disabling terminal sandbox;
+                // otherwise AGY Hub enforces terminal sandbox isolation under secure mode.
+                val resolvedSecureMode = if (enableTerminalSandbox == false) false else current.secure_mode_enabled
                 val updated = current.copy(
                     auto_execution_policy = resolvedAutoExec,
                     artifact_review_mode = review ?: current.artifact_review_mode,
                     non_workspace_file_access_policy = fileAccess ?: current.non_workspace_file_access_policy,
                     allow_agent_access_non_workspace_files = fileAccess?.let { it == AgentSettingPolicy.AGENT_SETTING_POLICY_ALLOW }
                         ?: current.allow_agent_access_non_workspace_files,
+                    secure_mode_enabled = resolvedSecureMode,
                     enable_terminal_sandbox = enableTerminalSandbox ?: current.enable_terminal_sandbox,
                     permission_preset = resolvedPreset,
                     global_permission_grants = grants ?: current.global_permission_grants
                 )
-                val req = JetboxWriteStateRequest(
+                val primaryReq = JetboxWriteStateRequest(
                     state = update.state?.copy(user_settings = updated),
                     user_config = (update.user_config ?: UserConfig()).copy(user_settings = updated)
                 )
-                withAgyHubAccount(hubUrl) { it.JetboxWriteState().execute(req); Unit }
+                val primaryRes = withAgyHubAccount(hubUrl) { it.JetboxWriteState().execute(primaryReq); Unit }
+                if (primaryRes.isFailure) return@withLock primaryRes
+
+                // Compatibility fallback for AGY Hub builds that ignore sandbox=false when
+                // state or AGENT_PERMISSION_PRESET_NONE is included in JetboxWriteStateRequest.
+                if (enableTerminalSandbox == false) {
+                    val isSandboxDisabled: (GlobalUserSettings) -> Boolean = {
+                        !it.enableTerminalSandbox &&
+                            it.autoExecutionPolicy != CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX.name
+                    }
+                    val observed = fetchGlobalUserSettings(
+                        hubUrl = hubUrl,
+                        waitUntil = isSandboxDisabled,
+                        timeoutMs = 1200L
+                    ).getOrNull()
+                    if (observed == null || !isSandboxDisabled(observed)) {
+                        Log.w(
+                            TAG,
+                            "Primary JetboxWriteState did not disable sandbox (observed=$observed, " +
+                                "prevSecureMode=${current.secure_mode_enabled}, prevPreset=${current.permission_preset}); " +
+                                "retrying user_config-only write"
+                        )
+                        val fallbackSettings = updated.copy(
+                            permission_preset = AgentPermissionPreset.AGENT_PERMISSION_PRESET_UNSPECIFIED
+                        )
+                        val fallbackReq = JetboxWriteStateRequest(
+                            user_config = (update.user_config ?: UserConfig()).copy(user_settings = fallbackSettings)
+                        )
+                        return@withLock withAgyHubAccount(hubUrl) { it.JetboxWriteState().execute(fallbackReq); Unit }
+                    }
+                }
+                primaryRes
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

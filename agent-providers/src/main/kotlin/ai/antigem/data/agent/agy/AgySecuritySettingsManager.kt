@@ -322,16 +322,24 @@ class AgySecuritySettingsManager(
                     _conversationError.value = msg
                     return@launch
                 }
-                val confirmed = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                val matchesExpected: (AgyHubClient.GlobalUserSettings) -> Boolean = { candidate ->
+                    (review == null || candidate.artifactReviewMode == review) &&
+                        (autoExec == null || candidate.autoExecutionPolicy == autoExec) &&
+                        (fileAccess == null || candidate.nonWorkspaceFileAccessPolicy == fileAccess) &&
+                        (sandbox == null || candidate.confirmsTerminalSandbox(sandbox))
+                }
+                val confirmed = agyHubClient.fetchGlobalUserSettings(
+                    hubUrl = hubUrl,
+                    waitUntil = matchesExpected,
+                    timeoutMs = 1500L
+                )
                 if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 settingsHub = hubUrl
                 _globalSettingsError.value = confirmed.exceptionOrNull()?.message
-                confirmed.getOrNull()?.let {
+                val observedSettings = confirmed.getOrNull()
+                observedSettings?.let {
                     _globalSecuritySettings.value = it
-                    applied = (review == null || it.artifactReviewMode == review) &&
-                        (autoExec == null || it.autoExecutionPolicy == autoExec) &&
-                        (fileAccess == null || it.nonWorkspaceFileAccessPolicy == fileAccess) &&
-                        (sandbox == null || it.confirmsTerminalSandbox(sandbox))
+                    applied = matchesExpected(it)
                 }
                 if (applied && sandbox != null && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
                     ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
@@ -339,9 +347,34 @@ class AgySecuritySettingsManager(
                         ai.antigem.data.local.LocalCliSandboxAgent.AGY,
                         sandbox
                     )
+                    if (!sandbox) {
+                        val localProjects = _projectsList.value.filter {
+                            it.localExecution && (it.sandboxMode == true || it.autoExecutionPolicy == SANDBOX_POLICY)
+                        }
+                        if (localProjects.isNotEmpty()) {
+                            for (project in localProjects) {
+                                if (runCatching { pinned.verify() }.isFailure) break
+                                agyHubClient.updateProjectSettings(
+                                    projectId = project.id,
+                                    projectName = project.name,
+                                    sandboxMode = false,
+                                    autoExecutionPolicy = REVIEW_POLICY.takeIf { project.autoExecutionPolicy == SANDBOX_POLICY },
+                                    hubUrl = hubUrl
+                                )
+                            }
+                            agyHubClient.fetchAllProjects(hubUrl).getOrNull()?.let { refreshed ->
+                                if (AuthPreferences.currentHubUrl == hubUrl && runCatching { pinned.verify() }.isSuccess) {
+                                    _projectsList.value = refreshed
+                                }
+                            }
+                        }
+                    }
                 }
                 if (!applied) {
-                    val msg = confirmed.exceptionOrNull()?.message ?: "AGY Hub 未应用该设置（可能被当前预设或服务端策略锁定）"
+                    val detail = observedSettings?.let {
+                        "（Hub 返回：sandbox=${it.enableTerminalSandbox}, policy=${it.autoExecutionPolicy}）"
+                    } ?: "（可能被当前预设或服务端策略锁定）"
+                    val msg = confirmed.exceptionOrNull()?.message ?: "AGY Hub 未应用该设置$detail"
                     _globalSettingsError.value = msg
                     _conversationError.value = msg
                 }

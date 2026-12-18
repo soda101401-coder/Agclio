@@ -329,9 +329,11 @@ class AgyHubClient {
         projectService.deleteMediaArtifact(uri, hubUrl)
 
     suspend fun fetchGlobalUserSettings(
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        waitUntil: ((GlobalUserSettings) -> Boolean)? = null,
+        timeoutMs: Long = 5000L
     ): Result<GlobalUserSettings> =
-        projectService.fetchGlobalUserSettings(hubUrl)
+        projectService.fetchGlobalUserSettings(hubUrl, waitUntil, timeoutMs)
 
     suspend fun writeGlobalUserSettings(
         autoExecutionPolicy: String? = null,
