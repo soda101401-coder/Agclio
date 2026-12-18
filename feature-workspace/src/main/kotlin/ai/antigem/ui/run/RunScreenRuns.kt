@@ -277,9 +277,11 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
     val latestUnseen = runs.lastOrNull { it.status != RunStatus.RUNNING && RunPanel.key(it) !in seen }
     val target = runs.lastOrNull { it.status == RunStatus.RUNNING } ?: latestUnseen ?: runs.lastOrNull()
     val failed = running == 0 && runs.any { it.status == RunStatus.FAILED && RunPanel.key(it) !in seen }
+    val stopped = target?.status == RunStatus.STOPPED
     val ring = when {
         running > 0 -> DsRoundedIcons.foreground()
         failed -> AppColors.danger
+        stopped -> statusColor(RunStatus.STOPPED)
         else -> AppColors.success
     }
 
@@ -328,6 +330,7 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                             Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs), tint = ring, modifier = Modifier.size(22.dp))
                         }
                         failed -> Icon(DsRoundedIcons.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.danger, modifier = Modifier.size(26.dp))
+                        stopped -> StatusDot(RunStatus.STOPPED, Modifier.size(26.dp))
                         else -> Icon(DsRoundedIcons.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.success, modifier = Modifier.size(26.dp))
                     }
                 }
