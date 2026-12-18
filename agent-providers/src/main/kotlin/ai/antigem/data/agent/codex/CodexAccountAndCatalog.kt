@@ -448,15 +448,8 @@ internal fun CodexChatBackend.refreshModelsImpl() {
     }
 }
 
-/** A new draft may apply its configured default; history inherits unreported native settings. */
-internal fun CodexChatBackend.syncEfforts(useDraftDefault: Boolean = isCodexDraftId(currentConversation.value?.id)) {
-    val model = _selectedModelId.value
-    val list = modelEfforts[model].orEmpty()
-    _efforts.value = list
-    if (model in modelEfforts) {
-        _effort.value = effectiveCodexEffort(_effort.value, prefs.effort.value, modelDefaultEffort[model],
-            list, useDraftDefault).orEmpty()
-    }
+internal fun CodexChatBackend.syncEfforts() {
+    _efforts.value = modelEfforts[_selectedModelId.value].orEmpty()
 }
 
 internal suspend fun CodexChatBackend.refreshThreadsPeriodically() {

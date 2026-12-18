@@ -49,12 +49,12 @@ internal fun CodexChatBackend.observeQuickSpeed(model: String) = combine(
     val ids = choices.map { it.id }
     val defaultId = options.firstOrNull { it.catalogDefault }?.id
     combine(configured, nativeServiceTierChoice, sessionControls) { config, choice, sessions ->
-        val override = choice?.takeIf { it.conversationId == id && it.modelId == model }?.tierId
+        val override = choice?.takeIf { it.modelId == model && it.scope.matches(id, owner, target.third, target.second) }?.tierId
         val inherited = if (isDraft) config else sessions[CodexSessionControlsKey(id, owner)]?.tier
         val inheritedId = codexQuickTier(inherited, defaultId, ids)
         val follow = AgentControlChoice(CODEX_FOLLOW_TIER, application.getString(R.string.agclio_native_chat_codex_follow_session))
         AgentControl("speed", application.getString(R.string.codex_control_next_turn_speed),
-            override?.takeIf { it in ids } ?: inheritedId ?: CODEX_FOLLOW_TIER,
-            if (inheritedId == null) listOf(follow) + choices else choices, category = "speed")
+            inheritedId, listOf(follow) + choices, category = "speed",
+            transition = codexPreparedTransition(override?.takeIf { it in ids }))
     }
 }

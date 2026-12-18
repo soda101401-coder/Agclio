@@ -9,9 +9,24 @@ import kotlinx.serialization.json.JsonObject
 
 internal data class CodexSessionControlsKey(val thread: String, val owner: String)
 internal data class CodexSessionControls(val plan: Boolean?, val tier: JsonElement?, val effort: String? = null)
-internal class CodexPlanChoice(val thread: String, val owner: String?, val plan: Boolean) {
-    fun forSession(id: String, activeOwner: String?): Boolean? =
-        plan.takeIf { thread == id && (owner == null || owner == activeOwner) }
+internal data class CodexPreparedScope(
+    val thread: String,
+    val owner: String?,
+    val workspace: String,
+    val cwd: String?,
+) {
+    fun matches(id: String, activeOwner: String?, activeWorkspace: String, activeCwd: String?): Boolean =
+        thread == id && workspace == activeWorkspace && cwd == activeCwd &&
+            (owner == activeOwner || (owner == null && isCodexDraftId(thread)))
+}
+
+internal class CodexPlanChoice(val scope: CodexPreparedScope, val plan: Boolean) {
+    fun forSession(id: String, activeOwner: String?, workspace: String, cwd: String?): Boolean? =
+        plan.takeIf { scope.matches(id, activeOwner, workspace, cwd) }
+}
+
+internal class CodexEffortChoice(val scope: CodexPreparedScope, val model: String, val effort: String) {
+    fun matchesModel(activeModel: String): Boolean = model == activeModel || (model.isBlank() && isCodexDraftId(scope.thread))
 }
 
 internal fun JsonObject?.codexNativePlan(): Boolean? = when (o("collaborationMode").str("mode")) {
@@ -42,7 +57,9 @@ internal fun CodexChatBackend.sessionControlsKey(threadId: String): CodexSession
 }
 
 internal fun CodexChatBackend.stagedCodexPlan(threadId: String): Boolean? =
-    _planMode.value?.forSession(threadId, sessionControlsKey(threadId)?.owner)
+    currentConversation.value?.takeIf { it.id == threadId }?.let { conv ->
+        _planMode.value?.forSession(threadId, sessionControlsKey(threadId)?.owner, conv.workspaceUri, conv.workingDirectory)
+    }
 
 internal fun CodexChatBackend.currentCodexPlan(threadId: String): Boolean? =
     stagedCodexPlan(threadId) ?: observedCodexPlan(threadId)

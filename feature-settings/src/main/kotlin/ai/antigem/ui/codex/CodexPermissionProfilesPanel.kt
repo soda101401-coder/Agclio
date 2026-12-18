@@ -130,14 +130,19 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                     )
                 } else {
                     val profile = allowedProfiles[index - 1]
-                    val isSelected = selected == profile.id && !needsReview
+                    val isSelected = actual?.profileId == profile.id
                     val isPendingConfirm = selected == profile.id && needsReview
+                    val isStaged = selected == profile.id && !needsReview && !isSelected
                     DsSettingsRow(
                         title = res.codexNativeProfileLabel(profile.id),
                         subtitle = res.codexNativeProfileDescription(profile.id, profile.description),
                         showChevron = false,
                         enabled = !busy && profile.allowed,
-                        trailingText = if (isPendingConfirm) res.getString(R.string.codex_preset_pending) else null,
+                        trailingText = when {
+                            isPendingConfirm -> res.getString(R.string.codex_preset_pending)
+                            isStaged -> res.getString(R.string.composer_applies_on_send)
+                            else -> null
+                        },
                         trailing = if (isSelected) { { DsSelectionCheck() } } else null,
                         onClick = { pending = profile }
                     )

@@ -41,9 +41,8 @@ internal fun CodexChatBackend.startNewChatImpl() {
     val draftCatalog = _availableModels.value.takeIf { modelCatalogOwner == (defaultAccountScope() to null) }.orEmpty()
     _selectedModelId.value = prefs.model.value.takeIf { p -> draftCatalog.any { it.id == p } }
         ?: draftCatalog.firstOrNull { it.isDefault }?.id.orEmpty()
-    _effort.value = prefs.effort.value
-        .takeIf { _selectedModelId.value.isNotBlank() && !isCodexPersistentEffort(it) }.orEmpty()
-    syncEfforts(useDraftDefault = true)
+    preparedEffort.value = null
+    syncEfforts()
     val workspace = ai.antigem.data.agent.nativeDraftWorkspace(application, client.runtimeIdForThread(id))
     val draftConv = Conversation(
         id = id, title = "New Chat", modelId = _selectedModelId.value, sessionId = id,
@@ -185,7 +184,7 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
     store.currentConversation.value = conv.copy(firstPromptHandoff = focused?.firstPromptHandoff)
     restorePermissionChoice(conv)
     if (focused == null || _selectedModelId.value != conv.modelId) {
-        _effort.value = observedCodexControls(id)?.effort.orEmpty()
+        preparedEffort.value = null
     }
     _selectedModelId.value = conv.modelId
     syncEfforts()
@@ -233,7 +232,6 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
 
 /** Loads the chat's turns (without loading the thread in Codex: reading needs no subscription). On [worker]. */
 internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean = false, completedTurnId: String? = null): CodexHistoryReload {
-    val effortRevisionAtStart = effortSelectionRevision.get()
     val modelRevisionAtStart = modelSelectionRevision.get()
     val nativeRevisionAtStart = nativeControlsRevision
     val reloadStartedAt = System.nanoTime()
@@ -285,12 +283,6 @@ internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean
         val last = turns.firstNotNullOfOrNull { t -> t.str("id")?.let { meta?.get(it) }?.takeIf { it.model != null } }
         if (modelSelectionRevision.get() == modelRevisionAtStart && modelRevisionAtStart == submittedControls.first) {
             (read.str("model") ?: readResponse.str("model") ?: last?.model)?.takeIf { it.isNotBlank() }?.let { _selectedModelId.value = it }
-        }
-        // A thread read can finish after the user has chosen the effort for the next turn.
-        if (modelSelectionRevision.get() == submittedControls.first &&
-            effortSelectionRevision.get() == effortRevisionAtStart && effortRevisionAtStart == submittedControls.second) {
-            val reported = mergeCodexSessionControls(observedCodexControls(id), settings)
-            _effort.value = reported?.effort.orEmpty()
         }
         _efforts.value = modelEfforts[_selectedModelId.value].orEmpty()
     }
@@ -350,20 +342,18 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
     val expectedHost = AuthPreferences.currentBridgeHttpUrl
     if (planPrompt != null && !selectCodexMode(conv.id, "plan")) return false
     val selectedModel = _selectedModelId.value
-    val requestedEffort = _effort.value
+    val requestedEffort = scopedCodexEffort(conv.id, selectedModel)
     val preferredEffort = prefs.effort.value
     val useDraftDefaults = isCodexDraftId(conv.id)
-    val selectedEffort = effectiveCodexEffort(requestedEffort, preferredEffort,
-        modelDefaultEffort[selectedModel], modelEfforts[selectedModel].orEmpty(), useDraftDefaults).orEmpty()
     val selectedPlanMode = stagedCodexPlan(conv.id)
+    val stagedEffort = codexPreparedEffort(conv.id, selectedModel, requestedEffort, preferredEffort)
+    val selectedEffort = (stagedEffort ?: observedCodexControls(conv.id)?.effort?.takeIf { selectedPlanMode != null }).orEmpty()
     if (selectedPlanMode == true && focusedCodexModePresets()?.none { it.codexModeId() == "plan" } == true) {
         _toasts.tryEmit(application.getString(R.string.codex_mode_unavailable))
         return false
     }
     val selectedControls = controlRevisions()
-    val selectedTier = _nativeServiceTierChoice.value?.takeIf {
-        it.conversationId == conv.id && it.modelId == selectedModel
-    }
+    val selectedTier = scopedCodexServiceTier(conv.id, selectedModel)
     if (replayInput == null) store.attachments.value = emptyList()
     val text = planPrompt ?: content.trim()
     val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
@@ -559,7 +549,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             threadId = tid
             turnModel = codexStartedModel(selectedModel, started)
             if (turnModel != selectedModel || selectedEffort.isBlank()) {
-                turnEffort = effectiveCodexEffort(requestedEffort.ifBlank { started.str("reasoningEffort").orEmpty() },
+                turnEffort = effectiveCodexEffort(requestedEffort ?: started.str("reasoningEffort").orEmpty(),
                     preferredEffort, modelDefaultEffort[turnModel], modelEfforts[turnModel].orEmpty(), useDraftDefaults).orEmpty()
             }
             client.rememberThreadBinding(tid, binding)
@@ -611,7 +601,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         }, binding = binding)
         if (r.isSuccess && sameService()) onAccepted(threadId)
         if (r.isSuccess && requestedTier != null)
-            _nativeServiceTierChoice.compareAndSet(requestedTier, null)
+            consumeCodexServiceTier(requestedTier)
         if (r.isFailure) {
             val error = r.exceptionOrNull()
             if ((error is CodexRpcException && error.outcomeUnknown) || error is java.io.IOException) {

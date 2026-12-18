@@ -7,6 +7,9 @@ import android.app.Application
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.agent.NativeConversationCatalog
@@ -104,7 +107,11 @@ class CodexChatBackend(
     internal val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
     data class NativeServiceTier(val id: String, val name: String, val description: String, val catalogDefault: Boolean = false)
-    class NativeServiceTierChoice(val conversationId: String, val modelId: String, val tierId: String)
+    class NativeServiceTierChoice internal constructor(
+        internal val scope: CodexPreparedScope, val modelId: String, val tierId: String, internal val operation: Any = Any(),
+    ) {
+        val conversationId: String get() = scope.thread
+    }
     internal val _nativeServiceTiers = MutableStateFlow<Map<String, List<NativeServiceTier>>>(emptyMap())
     val nativeServiceTiers: StateFlow<Map<String, List<NativeServiceTier>>> = _nativeServiceTiers.asStateFlow()
     internal val _nativeServiceTierChoice = MutableStateFlow<NativeServiceTierChoice?>(null)
@@ -121,7 +128,7 @@ class CodexChatBackend(
     internal val _efforts = MutableStateFlow<List<String>>(emptyList())
     /** Reasoning efforts the selected model supports. */
     val efforts: StateFlow<List<String>> = _efforts.asStateFlow()
-    internal val _effort = MutableStateFlow(prefs.effort.value.takeUnless(::isCodexPersistentEffort).orEmpty())
+    internal val preparedEffort = MutableStateFlow<CodexEffortChoice?>(null)
     internal val effortSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     internal val modelSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     internal val planSelectionRevision = java.util.concurrent.atomic.AtomicLong()
@@ -130,14 +137,15 @@ class CodexChatBackend(
     internal fun controlRevisions() = Triple(modelSelectionRevision.get(), effortSelectionRevision.get(), planSelectionRevision.get())
     @Volatile internal var submittedControls = Triple(0L, 0L, 0L)
     internal var nativeControlsRevision = 0L
-    /** Reasoning effort of the chat on screen. */
-    val effort: StateFlow<String> = _effort.asStateFlow()
+    /** The current next-turn choice after accounting for any native readback. */
+    val effort: StateFlow<String> get() = focusedCodexEffort
 
     data class PersistentModeSelection(val modelId: String, val enabled: Boolean)
 
     internal data class PersistentRestore(val conversationId: String, val modelId: String, val effort: String)
     @Volatile internal var persistentRestore: PersistentRestore? = null
 
+    private val focusedCodexEffort = observeCodexEffort().stateIn(backendScope, SharingStarted.Eagerly, "")
     val persistentMode: Flow<PersistentModeSelection?> = createPersistentMode()
     internal val permissionSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     @Volatile internal var validatingPermission: Pair<String, Long>? = null
@@ -169,12 +177,22 @@ class CodexChatBackend(
     ) { conversation, plan, controls, _ ->
         val thread = conversation?.id ?: return@combine null
         val key = sessionControlsKey(thread)
-        plan?.forSession(thread, key?.owner) ?: key?.let { controls[it]?.plan }
+        plan?.forSession(thread, key?.owner, conversation.workspaceUri, conversation.workingDirectory) ?: key?.let { controls[it]?.plan }
     }.stateIn(backendScope, SharingStarted.Eagerly, null)
 
     override fun observeChatOptions(modelId: String) : Flow<List<AgentControl>> = observeChatOptionsImpl(modelId)
 
-    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) = selectChatOptionImpl(conversationId, modelId, optionId, choiceId)
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) =
+        selectChatOptionImpl(conversationId, modelId, optionId, choiceId)
+
+    override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? =
+        codexControlBinding(conversationId, modelId, option.scope)
+
+    override fun selectChatOption(request: AgentControlRequest) = selectTypedCodexControl(request)
+    override fun selectConfirmedChatOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) =
+        selectConfirmedTypedCodexControl(request, onComplete)
+
+    fun observeNextTurnSpeed(modelId: String): Flow<AgentControl?> = observeQuickSpeed(modelId)
     override fun confirmedChatOptionsScope(): Any? =
         currentConversation.value?.takeIf { it.agent == kind && it.acpProvider == null && !it.paseo }
             ?.let { runCatching { permissionScope(it) }.getOrNull() }

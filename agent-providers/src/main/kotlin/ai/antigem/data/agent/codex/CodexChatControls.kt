@@ -82,28 +82,9 @@ internal fun CodexChatBackend.permissionScopeError(conv: Conversation, mode: Str
 internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<List<AgentControl>> {
     val focused = currentConversation.map { it?.let { conv -> conv.id to conv.workingDirectory } }.distinctUntilChanged()
     val hostGeneration = LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }.distinctUntilChanged()
-    val modes = combine(planMode, nativeModePresets, focused) { plan, presets, target ->
-        projectCodexModeControl(target?.first, plan, presets)
-    }
-    val reasoning = combine(efforts, effort, selectedModelId, prefs.effort, focused) { choices, selected, activeModel, preferred, target ->
-        if (activeModel != modelId || isCodexPersistentEffort(selected)) return@combine null
-        val advertised = CodexPersistentModeOptions(choices)
-        val descriptions = modelEffortDescriptions[modelId].orEmpty()
-        if (advertised.regularEfforts.isEmpty()) return@combine null
-        val resolvedEffort = effectiveCodexEffort(selected, preferred, modelDefaultEffort[modelId], choices,
-            useDraftDefault = isCodexDraftId(target?.first))
-        val advertisedChoices = advertised.regularEfforts.map { e ->
-            AgentControlChoice(e, when {
-                e.equals("medium", true) -> "Med"
-                e.equals("xhigh", true) -> "XHigh"
-                else -> e.replaceFirstChar { it.uppercase() }
-            }, description = descriptions[e].orEmpty())
-        }
-        val follow = AgentControlChoice("inherit", application.getString(R.string.agclio_native_chat_codex_follow_session))
-        AgentControl("reasoning", application.getString(R.string.agent_control_reasoning), resolvedEffort ?: follow.id,
-            if (resolvedEffort == null) listOf(follow) + advertisedChoices else advertisedChoices, category = "thought_level")
-    }
-    val speed = observeQuickSpeed(modelId)
+    val modes = observeCodexModeControl()
+    val reasoning = observeCodexReasoningControl(modelId)
+    val speed = observeNextTurnSpeed(modelId)
     // Read the native policy once per focused service/workspace, not on each local choice.
     val permissions = combine(focused, hostGeneration, state) { target, generation, status ->
         Triple(target, generation, status)
@@ -114,9 +95,9 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
             val policy = nativePolicy().getOrNull() ?: return@flow
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (currentConversation.value?.let { it.id to it.workingDirectory } != target) return@flow
-            emitAll(combine(permissionMode, effectivePermission) { mode, _ ->
-                mode to nativePermissionNeedsReview()
-            }.distinctUntilChanged().mapLatest { (mode, needsReview) ->
+            emitAll(combine(permissionMode, effectivePermission) { mode, actual ->
+                Triple(mode, nativePermissionNeedsReview(), actual?.takeIf { it.threadId == target?.first })
+            }.distinctUntilChanged().mapLatest { (mode, needsReview, actual) ->
                 val catalog = resolvePermissionCatalog(policy, mode, needsReview)
                 val shortcuts = catalog?.shortcuts.orEmpty()
                 if (shortcuts.isEmpty()) null else {
@@ -133,12 +114,18 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
                         if (activeNonShortcut != null) {
                             add(AgentControlChoice(activeNonShortcut.id, activeNonShortcut.id, permissionKind = activeNonShortcut.kind))
                         }
+                        val observedProfile = actual?.profileId
+                        if (optionId == "permission-profile" && observedProfile != null && none { it.id == observedProfile }) {
+                            catalog?.options?.firstOrNull { it.id == observedProfile && it.supported }?.let {
+                                add(AgentControlChoice(it.id, it.id, permissionKind = it.kind))
+                            }
+                        }
                     }
-                    val selectedPermissionId = when {
-                        mode == "inherit" || needsReview -> "inherit"
-                        selectedShortcut != null -> selectedShortcut.id
-                        activeNonShortcut != null -> activeNonShortcut.id
-                        else -> "inherit"
+                    val stagedPermissionId = currentConversation.value?.takeIf { it.id == target?.first }
+                        ?.takeIf { mode != "inherit" && !needsReview && permissionScopeError(it, mode) == null }
+                        ?.let { selectedShortcut?.id ?: activeNonShortcut?.id }
+                    val selectedPermissionId = actual?.profileId?.takeIf { reported ->
+                        optionId == "permission-profile" && displayedChoices.any { it.id == reported }
                     }
                     AgentControl(
                         optionId,
@@ -146,29 +133,14 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
                         selectedPermissionId,
                         displayedChoices,
                         category = "permission",
-                        confirmedWrite = optionId == "permission-profile"
+                        confirmedWrite = optionId == "permission-profile",
+                        transition = codexPreparedTransition(stagedPermissionId)
                     )
                 }
             })
         }
     }
-    val persistent = combine(currentConversation, persistentMode) { conversation, selection ->
-        if (selection == null || selection.modelId != modelId || !isFocusedNativeChat(conversation) || conversation?.readOnly == true) {
-            return@combine null
-        }
-        AgentControl(
-            id = "persistent",
-            label = application.getString(R.string.agclio_attachment_menu_codex_persistent),
-            selectedId = selection.enabled.toString(),
-            choices = listOf(
-                AgentControlChoice("false", application.getString(R.string.agclio_ui_off)),
-                AgentControlChoice("true", application.getString(R.string.agclio_composer_on)),
-            ),
-            category = "model_config",
-            type = AgentControlType.TOGGLE,
-            placement = AgentControlPlacement.QUICK,
-        )
-    }
+    val persistent = observeCodexPersistentControl(modelId)
     return combine(modes, reasoning, speed, permissions, persistent) { mode, reasoningOption, speedOption, permission, persistentOption ->
         listOfNotNull(mode, reasoningOption, speedOption, permission, persistentOption).filter { it.choices.isNotEmpty() }
     }
@@ -181,7 +153,7 @@ internal fun CodexChatBackend.selectChatOptionImpl(conversationId: String?, mode
     when (optionId) {
         "mode" -> selectCodexMode(conversationId, choiceId)
         "reasoning" -> if (choiceId in efforts.value && !isCodexPersistentEffort(choiceId) &&
-            !isCodexPersistentEffort(_effort.value)) selectEffort(choiceId)
+            !isCodexPersistentEffort(effectiveCodexEffortForTurn(conversationId, modelId).orEmpty())) selectEffort(choiceId)
         "persistent" -> if (conv != null && !conv.readOnly) {
             choiceId.toBooleanStrictOrNull()?.let { setPersistentMode(conv.id, modelId, it) }
         }
@@ -235,18 +207,18 @@ internal fun CodexChatBackend.effortDisplayLabel(effort: String) : String = when
 
 internal fun CodexChatBackend.selectModelImpl(modelId: String, persistPreference: Boolean = true) {
     modelSelectionRevision.incrementAndGet()
-    val previousEffort = _effort.value
+    val previousEffort = effectiveCodexEffortForTurn(currentConversation.value?.id, _selectedModelId.value).orEmpty()
     if (_selectedModelId.value != modelId) {
         _nativeServiceTierChoice.value = null
         persistentRestore = null
-        if (isCodexPersistentEffort(previousEffort)) _effort.value = ""
+        preparedEffort.value = null
     }
     _selectedModelId.value = modelId
     val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
     if (persistPreference && (current == null || current.id !in created)) prefs.setModel(modelId)
     syncEfforts()
     val supportedEfforts = _efforts.value
-    val activeEffort = _effort.value
+    val activeEffort = effectiveCodexEffortForTurn(current?.id, modelId).orEmpty()
     if (previousEffort.isNotBlank() && !isCodexPersistentEffort(previousEffort) && supportedEfforts.isNotEmpty() && previousEffort !in supportedEfforts && activeEffort.isNotBlank() && activeEffort != previousEffort) {
         _toasts.tryEmit(
             application.getString(R.string.composer_effort_changed, effortDisplayLabel(previousEffort), effortDisplayLabel(activeEffort))
@@ -305,7 +277,7 @@ internal fun CodexChatBackend.selectNativeServiceTierImpl(tier: String?) {
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
     val model = _selectedModelId.value
     if (_nativeServiceTiers.value[model].orEmpty().none { it.id == tier }) return
-    _nativeServiceTierChoice.value = NativeServiceTierChoice(conv.id, model, tier)
+    _nativeServiceTierChoice.value = NativeServiceTierChoice(preparedCodexScope(conv), model, tier)
 }
 
 internal fun CodexChatBackend.setPersistentModeImpl(conversationId: String, modelId: String, enabled: Boolean) {
@@ -313,7 +285,7 @@ internal fun CodexChatBackend.setPersistentModeImpl(conversationId: String, mode
     if (current.id != conversationId || !isFocusedNativeChat(current) || _selectedModelId.value != modelId) return
     val options = CodexPersistentModeOptions(modelEfforts[modelId].orEmpty())
     val nativeEffort = options.persistentEffort ?: return
-    val previous = _effort.value
+    val previous = effectiveCodexEffortForTurn(current.id, modelId).orEmpty()
     if (enabled == isCodexPersistentEffort(previous)) return
     val next: String
     if (enabled) {
@@ -325,14 +297,13 @@ internal fun CodexChatBackend.setPersistentModeImpl(conversationId: String, mode
         next = options.regularEffort(restored, prefs.effort.value, modelDefaultEffort[modelId]) ?: return
         persistentRestore = null
     }
-    effortSelectionRevision.incrementAndGet()
-    _effort.value = next
+    stageCodexEffort(current, modelId, next)
 }
 
 internal fun CodexChatBackend.selectEffort(effort: String) {
-    effortSelectionRevision.incrementAndGet()
-    _effort.value = effort
-    prefs.setEffort(effort)
+    val conv = currentConversation.value?.takeIf { isFocusedNativeChat(it) && !it.readOnly } ?: return
+    stageCodexEffort(conv, selectedModelId.value, effort)
+    if (isCodexDraftId(conv.id)) prefs.setEffort(effort)
 }
 
 /** Apply the actual next-turn settings, without replacing a newer local choice. */
@@ -351,13 +322,17 @@ internal fun CodexChatBackend.observeThreadControls(threadId: String, settings: 
         _efforts.value = modelEfforts[model].orEmpty()
         store.currentConversation.updateFocusedConversation(threadId) { it.copy(modelId = model) }
     }
-    if (followModel && effortSelectionRevision.get() == submitted.second && settings.containsKey("effort")) {
-        _effort.value = settings.str("effort").orEmpty()
+    val reportedEffort = settings.str("effort")
+    val stagedEffort = preparedEffort.value
+    if (followModel && reportedEffort != null && stagedEffort != null &&
+        scopedCodexEffort(threadId, selectedModelId.value, stagedEffort) == reportedEffort &&
+        effortSelectionRevision.get() == submitted.second) {
+        preparedEffort.compareAndSet(stagedEffort, null)
     }
     val confirmedPlan = settings.codexNativePlan()
     val pendingPlan = _planMode.value
     if (confirmedPlan != null && pendingPlan != null && planSelectionRevision.get() == submitted.third &&
-        pendingPlan.forSession(threadId, sessionControlsKey(threadId)?.owner) == confirmedPlan) {
+        stagedCodexPlan(threadId) == confirmedPlan) {
         _planMode.compareAndSet(pendingPlan, null)
     }
 }

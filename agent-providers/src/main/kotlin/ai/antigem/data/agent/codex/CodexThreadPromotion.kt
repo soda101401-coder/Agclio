@@ -15,9 +15,7 @@ internal fun CodexChatBackend.remap(tempId: String, threadId: String, firstPromp
         transcript.threadId = threadId
     }
     if (wantedId == tempId) wantedId = threadId
-    _planMode.value?.takeIf { it.thread == tempId }?.let { staged ->
-        _planMode.compareAndSet(staged, CodexPlanChoice(threadId, sessionControlsKey(threadId)?.owner, staged.plan))
-    }
+    promotePreparedCodexControls(tempId, threadId)
     persistentRestore?.takeIf { it.conversationId == tempId }?.let {
         persistentRestore = it.copy(conversationId = threadId)
     }

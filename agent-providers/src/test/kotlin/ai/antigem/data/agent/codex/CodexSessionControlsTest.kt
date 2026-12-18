@@ -53,11 +53,21 @@ class CodexSessionControlsTest {
     }
 
     @Test fun aStagedModeCannotCrossConversationOrBinding() {
-        val old = CodexPlanChoice("A", "first", true)
-        assertEquals(true, old.forSession("A", "first"))
-        assertNull(old.forSession("A", "new-instance"))
-        assertNull(old.forSession("B", "first"))
-        assertEquals(true, CodexPlanChoice("draft", null, true).forSession("draft", "first"))
+        val old = CodexPlanChoice(CodexPreparedScope("A", "first", "project", "/scope"), true)
+        assertEquals(true, old.forSession("A", "first", "project", "/scope"))
+        assertNull(old.forSession("A", "new-instance", "project", "/scope"))
+        assertNull(old.forSession("B", "first", "project", "/scope"))
+        assertNull(old.forSession("A", "first", "project", "/other"))
+        assertEquals(true, CodexPlanChoice(CodexPreparedScope("codex-new-draft", null, "project", null), true).forSession("codex-new-draft", "first", "project", null))
+    }
+
+    @Test fun onlyAnUnboundDraftEffortMayFollowTheFirstResolvedModel() {
+        val draft = CodexPreparedScope("codex-new-A", null, "project", null)
+        val live = draft.copy(thread = "live", owner = "first")
+        assertTrue(CodexEffortChoice(draft, "", "medium").matchesModel("native-default"))
+        assertFalse(CodexEffortChoice(live, "", "medium").matchesModel("native-default"))
+        assertFalse(CodexEffortChoice(draft, "previous", "medium").matchesModel("native-default"))
+        assertEquals(ai.antigem.data.agent.AgentControlWriteState.PreparedForNextTurn, codexPreparedTransition("medium")?.state)
     }
 
     @Test fun unknownNativeModeIsNotExecute() {

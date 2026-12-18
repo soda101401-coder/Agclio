@@ -21,11 +21,13 @@ internal fun codexModeChoices(id: String?, plan: Boolean?, presets: List<JsonObj
         if (plan == true || codexCanStagePlan(id, presets) && presets == null) listOf("plan", "build") else emptyList())
         .distinct().sortedBy { it != "build" }
 
-internal fun CodexChatBackend.projectCodexModeControl(id: String?, plan: Boolean?, presets: List<JsonObject>?): AgentControl {
-    val ids = codexModeChoices(id, plan, presets)
-    val modes = if (plan == null && ids.isNotEmpty()) listOf("inherit") + ids else ids
+internal fun CodexChatBackend.projectCodexModeControl(
+    id: String?, observed: Boolean?, staged: Boolean?, presets: List<JsonObject>?,
+): AgentControl {
+    val ids = codexModeChoices(id, observed == true || staged == true, presets)
+    val modes = if (ids.isNotEmpty()) listOf("inherit") + ids else ids
     return AgentControl("mode", application.getString(R.string.agent_control_mode),
-        codexModeSelection(plan).takeIf { it in modes },
+        observed?.let(::codexModeSelection)?.takeIf { it in modes },
         modes.map {
             val label = when (it) {
                 "plan" -> R.string.quick_permission_plan
@@ -35,7 +37,7 @@ internal fun CodexChatBackend.projectCodexModeControl(id: String?, plan: Boolean
             AgentControlChoice(it, application.getString(label),
                 if (it == "plan" && presets == null) application.getString(R.string.composer_applies_on_send) else "")
         },
-        category = "mode")
+        category = "mode", transition = codexPreparedTransition(staged?.let(::codexModeSelection)))
 }
 
 /** All user mode actions stage the same current-chat state, not a second slash-mode flag. */
@@ -55,12 +57,11 @@ internal fun CodexChatBackend.selectCodexMode(expectedId: String?, choice: Strin
     if (model != null && model != _selectedModelId.value) selectModelImpl(model, persistPreference = false)
     val id = _selectedModelId.value
     codexPresetEffort(preset, id, modelEfforts[id].orEmpty())?.let {
-        effortSelectionRevision.incrementAndGet()
-        _effort.value = it
+        stageCodexEffort(conv, id, it)
     }
     planSelectionRevision.incrementAndGet()
     _planMode.value = if (choice == "inherit") null
-        else CodexPlanChoice(conv.id, sessionControlsKey(conv.id)?.owner, choice == "plan")
+        else CodexPlanChoice(preparedCodexScope(conv), choice == "plan")
     return true
 }
 

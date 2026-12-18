@@ -1,6 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexPending
 import ai.antigem.data.agent.codex.CodexTranscript
@@ -179,13 +180,13 @@ fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?, reso
 fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
     val models by backend.availableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
-    val tierCatalog by backend.nativeServiceTiers.collectAsState()
-    val tierChoice by backend.nativeServiceTierChoice.collectAsState()
     val refreshing by backend.isRefreshingModels.collectAsState()
     val error by backend.modelsError.collectAsState()
     val limits by backend.chatRateLimits.collectAsState()
     val conversation by backend.currentConversation.collectAsState()
     val conversationId = conversation?.id
+    val tierControl by remember(backend, conversationId, selected) { backend.observeNextTurnSpeed(selected) }
+        .collectAsState(initial = null)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun refreshFocusedLimits() {
         if (backend.currentConversation.value?.id != conversationId) return
@@ -207,9 +208,7 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
     }) { query, noMatches, choose ->
         if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
         val shown = models.filter { modelMatches(query, "Codex", it.displayName, it.id, it.description) }
-        val activeTiers = if (query.isBlank() && conversationId != null) {
-            tierCatalog[selected]?.takeIf { it.isNotEmpty() }
-        } else null
+        val activeTiers = tierControl?.takeIf { query.isBlank() && conversationId != null && it.choices.isNotEmpty() }
         val totalRows = shown.size + if (activeTiers != null && shown.isNotEmpty()) 1 else 0
         if (shown.isNotEmpty()) {
             item("quota") {
@@ -236,23 +235,18 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
             }
             if (activeTiers != null) {
                 item("native-tier-slider") {
-                    val choice = tierChoice?.takeIf { it.conversationId == conversationId && it.modelId == selected }
-                    val options = activeTiers
-                    val selectedId = choice?.tierId
+                    val binding = backend.controlBinding(conversationId, selected, activeTiers)
+                    val options = activeTiers.choices
+                    val selectedId = activeTiers.selectedId
+                    val prepared = options.firstOrNull { it.id == activeTiers.transition?.targetId }
                     val selectedOption = options.firstOrNull { it.id == selectedId }
-                    val isWarning = selectedId != null && selectedId.isNotBlank() && selectedId != "default" && selectedId != "flex"
-                    val segmentOptions = listOf(
-                        DsSegmentOption<String?>(value = null, label = stringResource(R.string.agclio_native_chat_codex_follow_session))
-                    ) + options.map { option ->
-                        DsSegmentOption<String?>(
-                            value = option.id,
-                            label = if (option.id == "default") stringResource(R.string.agclio_native_chat_codex_standard) else option.name
-                        )
-                    }
+                    val visibleOption = prepared ?: selectedOption
+                    val isWarning = visibleOption != null && visibleOption.id !in setOf("default", "flex", "inherit")
+                    val segmentOptions = options.map { DsSegmentOption<String?>(value = it.id, label = it.label) }
                     val hintText = when {
-                        selectedId == null -> stringResource(R.string.agclio_native_chat_codex_tier_no_override)
-                        selectedOption != null && selectedOption.description.isNotBlank() -> selectedOption.description
-                        else -> stringResource(R.string.agclio_native_chat_codex_tier_next_only)
+                        prepared != null -> prepared.label + " · " + stringResource(R.string.composer_applies_on_send)
+                        !selectedOption?.description.isNullOrBlank() -> selectedOption?.description.orEmpty()
+                        else -> stringResource(R.string.agclio_native_chat_codex_tier_no_override)
                     }
                     val colors = MaterialTheme.colorScheme
                     Column(
@@ -282,15 +276,13 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                                 options = segmentOptions,
                                 selected = selectedId,
                                 onSelect = { targetId ->
-                                    if (backend.currentConversation.value?.id == conversationId &&
-                                        backend.selectedModelId.value == selected
-                                    ) {
-                                        backend.selectNativeServiceTier(targetId)
+                                    if (targetId != null && binding != null) {
+                                        backend.selectChatOption(AgentControlRequest(binding, activeTiers.id, targetId, activeTiers.semantic))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 style = DsSlidingSelectorStyle.HighContrast,
-                                enabled = !refreshing,
+                                enabled = !refreshing && binding != null,
                                 size = DsSlidingSelectorSize.Compact,
                                 textStyle = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium)
                             )

@@ -219,6 +219,7 @@ internal fun CodexChatBackend.detachImpl() {
     _nativeServiceTierChoice.value = null
     _nativeServiceTiers.value = emptyMap()
     _planMode.value = null
+    preparedEffort.value = null
     nativeModePresets.value = null
     wantedId = null
     _isStreaming.value = false
