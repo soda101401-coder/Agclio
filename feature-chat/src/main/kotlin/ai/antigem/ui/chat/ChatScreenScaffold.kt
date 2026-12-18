@@ -154,6 +154,7 @@ internal fun ChatScreenScaffold(
         contextHudState.conversation = currentConv
         contextHudState.codexBackend = viewModel.codexBackend
         contextHudState.onOpenMcp = onOpenMcp
+        contextHudState.liveRunSnapshot = liveRunSnapshot
     }
     val smoothTopCapsuleDragPx by animateFloatAsState(
         targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,

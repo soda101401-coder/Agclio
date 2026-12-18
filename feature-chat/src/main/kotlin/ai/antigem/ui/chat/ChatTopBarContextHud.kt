@@ -6,6 +6,7 @@ import ai.antigem.data.agent.codex.CodexSessionMcpServer
 import ai.antigem.data.agent.codex.CodexSessionMcpStatus
 import ai.antigem.data.agent.codex.readSessionMcpStatus
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
@@ -85,6 +86,7 @@ internal class TopBarContextHudState {
     var contextState by mutableStateOf(ContextWindowState.EMPTY)
     var sessionUsage by mutableStateOf(SessionUsageSummary.EMPTY)
     var agentStatus by mutableStateOf<AgentStatusEntry?>(null)
+    var liveRunSnapshot by mutableStateOf<AgentRunSnapshot?>(null)
     var canCompact by mutableStateOf(false)
     var compactBusy by mutableStateOf(false)
     var onCompact: () -> Unit = {}
@@ -296,11 +298,15 @@ private fun HudHeader(state: TopBarContextHudState) {
         }
         val status = state.agentStatus
         val model = state.modelId
-        val mark = Modifier.widthIn(max = 132.dp).graphicsLayer { alpha = hudBodyAlpha(pull.progress) }
-        if (status != null || !model.isNullOrBlank()) {
+        val openElsewhere = state.liveRunSnapshot?.openElsewhere == true
+        val mark = Modifier.widthIn(max = 148.dp).graphicsLayer { alpha = hudBodyAlpha(pull.progress) }
+        if (openElsewhere || status != null || !model.isNullOrBlank()) {
             Box(mark, contentAlignment = Alignment.CenterEnd) {
-                if (status != null) DsStatusPill(status.label, dotColor = status.color)
-                else DsStatusPill(model.orEmpty())
+                when {
+                    openElsewhere -> DsStatusPill("其他客户端已打开", dotColor = AppColors.warning)
+                    status != null -> DsStatusPill(status.label, dotColor = status.color)
+                    else -> DsStatusPill(model.orEmpty())
+                }
             }
         }
     }
@@ -338,8 +344,14 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
             state.onOpenTelemetry()
         }
     )
-    if (usage.hasAnyData) {
-        HudUsage(usage)
+    val creditsSummary = state.liveRunSnapshot?.consumedCreditsSummary?.trim()?.takeIf { it.isNotBlank() }
+    val effectiveUsage = if (usage.quotaDeltaLabel.isNullOrBlank() && creditsSummary != null) {
+        usage.copy(quotaDeltaLabel = creditsSummary)
+    } else {
+        usage
+    }
+    if (effectiveUsage.hasAnyData) {
+        HudUsage(effectiveUsage)
     } else {
         val status = state.agentStatus
         val detail = status?.detail?.takeIf { it.isNotBlank() }
@@ -728,8 +740,12 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
     val terminals = state.onOpenNativeTerminals
     if (review != null || terminals != null) {
         val actions = buildList<DsAction> {
-            if (review != null) add(DsAction(stringResource(R.string.agclio_capsule_hud_diff),
-                { dismiss(); review() }, leadingIcon = DsRoundedIcons.Diff))
+            if (review != null) {
+                val baseDiff = stringResource(R.string.agclio_capsule_hud_diff)
+                val liveDiffCount = state.liveRunSnapshot?.liveDiffFileCount ?: 0
+                val diffLabel = if (liveDiffCount > 0) "$baseDiff ($liveDiffCount)" else baseDiff
+                add(DsAction(diffLabel, { dismiss(); review() }, leadingIcon = DsRoundedIcons.Diff))
+            }
             if (terminals != null) add(DsAction(stringResource(R.string.agclio_capsule_hud_terminal),
                 { dismiss(); terminals() }, leadingIcon = DsRoundedIcons.Terminal))
         }
