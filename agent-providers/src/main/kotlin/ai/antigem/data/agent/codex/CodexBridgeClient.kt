@@ -125,7 +125,7 @@ class CodexBridgeClient(
         }
     }
 
-    internal suspend fun usesRustRuntime(): Boolean = !AuthPreferences.isRemoteEndpoint()
+    internal fun usesRustRuntime(): Boolean = !AuthPreferences.isRemoteEndpoint()
 
     private suspend fun direct(restart: Boolean = false) = withContext(Dispatchers.IO) {
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null

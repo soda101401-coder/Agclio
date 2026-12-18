@@ -23,6 +23,7 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import kotlinx.serialization.json.JsonObject
 
 // ------------------------------------------------------------------ output
 

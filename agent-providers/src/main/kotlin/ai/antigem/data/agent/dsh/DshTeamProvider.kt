@@ -181,8 +181,8 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
             update: suspend (TeamSessionStatus) -> Unit,
         ): NativeTeamOutcome? {
             if (canceled || !binding.isLive()) return null
-            if (request.teamMcpEndpoint != null) {
-                runCatching { upsertDshTeamMcp(rpc, childId, request.teamMcpEndpoint) }
+            request.teamMcpEndpoint?.let { endpoint ->
+                runCatching { upsertDshTeamMcp(rpc, childId, endpoint) }
                     .onFailure { if (it is CancellationException) throw it }
             }
             return try {

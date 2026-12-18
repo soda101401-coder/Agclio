@@ -211,7 +211,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
                 replies.maxOfOrNull { it.createdAt } ?: 0L,
                 transcript.contextUsageAtMs,
             )
-            val fallbackModelId = controls.modelId.trim().ifBlank { "unknown" }
+            val fallbackModelId = mapControls(connected).controls.modelId.trim().ifBlank { "unknown" }
             val byModel = LinkedHashMap<String, ModelUsageRecord>()
             for (u in normalized) {
                 val modelId = u.model?.trim()?.takeIf { it.isNotBlank() } ?: fallbackModelId
