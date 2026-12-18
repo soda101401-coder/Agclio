@@ -45,14 +45,39 @@ internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
         )
     }
 
-    /** Native cumulative totals can cover turns missing from the loaded transcript. Never invent per-model attribution. */
-    fun preferLargerTotals(input: Long, output: Long, reasoning: Long, cacheRead: Long, cacheWrite: Long) {
+    /**
+     * Native cumulative totals can cover turns missing from the loaded transcript.
+     * When [fallbackModelId] is supplied and the session has at most that single model,
+     * attribute the unattributed remainder to it instead of falling into an "unknown" bucket.
+     */
+    fun preferLargerTotals(
+        input: Long,
+        output: Long,
+        reasoning: Long,
+        cacheRead: Long,
+        cacheWrite: Long,
+        fallbackModelId: String? = null,
+    ) {
         if (input + output + reasoning + cacheRead + cacheWrite <= this.input + this.output + this.reasoning + this.cacheRead + this.cacheWrite) return
         this.input = input
         this.output = output
         this.reasoning = reasoning
         this.cacheRead = cacheRead
         this.cacheWrite = cacheWrite
+        val targetModel = fallbackModelId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (byModel.isEmpty() || (byModel.size == 1 && byModel.containsKey(targetModel))) {
+            val prev = byModel[targetModel]
+            byModel[targetModel] = ModelUsageRecord(
+                modelId = targetModel,
+                requestCount = prev?.requestCount ?: requests.coerceAtLeast(1),
+                inputTokens = maxOf(prev?.inputTokens?.toLong() ?: 0L, input).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                outputTokens = maxOf(prev?.outputTokens?.toLong() ?: 0L, output).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                reasoningTokens = maxOf(prev?.reasoningTokens?.toLong() ?: 0L, reasoning).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                cacheReadTokens = maxOf(prev?.cacheReadTokens?.toLong() ?: 0L, cacheRead).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                cacheWriteTokens = maxOf(prev?.cacheWriteTokens?.toLong() ?: 0L, cacheWrite).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                costUsd = prev?.costUsd,
+            )
+        }
     }
 
     fun summary(conversationId: String, compactions: Collection<ContextCompactionRecord>, costOnlyIsData: Boolean = false): SessionUsageSummary {

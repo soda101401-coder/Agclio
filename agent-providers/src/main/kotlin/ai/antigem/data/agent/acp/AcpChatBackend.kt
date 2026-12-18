@@ -30,6 +30,7 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.TokenUsage
+import ai.antigem.domain.model.ModelUsageRecord
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.ContextCompactionRecord
@@ -208,6 +209,25 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
                 replies.maxOfOrNull { it.createdAt } ?: 0L,
                 transcript.contextUsageAtMs,
             )
+            val fallbackModelId = controls.modelId.trim().ifBlank { "unknown" }
+            val byModel = LinkedHashMap<String, ModelUsageRecord>()
+            for (u in normalized) {
+                val modelId = u.model?.trim()?.takeIf { it.isNotBlank() } ?: fallbackModelId
+                val prev = byModel[modelId]
+                byModel[modelId] = ModelUsageRecord(
+                    modelId = modelId,
+                    requestCount = (prev?.requestCount ?: 0) + u.requestCount.coerceAtLeast(1),
+                    inputTokens = ((prev?.inputTokens?.toLong() ?: 0L) + u.promptTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    outputTokens = ((prev?.outputTokens?.toLong() ?: 0L) + u.outputTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    reasoningTokens = ((prev?.reasoningTokens?.toLong() ?: 0L) + u.reasoningTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    cacheReadTokens = ((prev?.cacheReadTokens?.toLong() ?: 0L) + u.cachedTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    cacheWriteTokens = ((prev?.cacheWriteTokens?.toLong() ?: 0L) + u.cacheCreationTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    costUsd = if (prev?.costUsd != null || u.costUsd != null) (prev?.costUsd ?: 0.0) + (u.costUsd ?: 0.0) else null,
+                )
+            }
+            if (byModel.isEmpty() && costAmount != null) {
+                byModel[fallbackModelId] = ModelUsageRecord(modelId = fallbackModelId, costUsd = costAmount)
+            }
             return SessionUsageSummary(
                 conversationId = transcript.conversation.id,
                 totalInputTokens = normalized.sumOf { it.promptTokens.toLong() },
@@ -220,6 +240,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
                 totalCostUsd = costAmount,
                 costCurrency = costCurrency,
                 source = if (connected) MetricSource.EXACT else MetricSource.LAST_KNOWN,
+                modelRecords = byModel.values.toList(),
                 updatedAtMs = updatedAt
             )
         }

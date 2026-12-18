@@ -13,14 +13,11 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.BrandMarks
-import ai.antigem.ui.components.ModelBrandLogo
 import ai.antigem.ui.components.ProviderBrandLogo
-import androidx.compose.animation.AnimatedVisibility
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -81,22 +78,19 @@ internal fun TokenBreakdownItemRow(
     )
     val interaction = remember { MutableInteractionSource() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressScaleFeedback(interaction)
-            .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onToggle,
-            )
-            .padding(AgclioDesign.spacing.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.listItemGap),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .pressScaleFeedback(interaction)
+                .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onToggle,
+                )
+                .padding(horizontal = AgclioDesign.spacing.cardPadding, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
@@ -153,11 +147,16 @@ internal fun TokenBreakdownItemRow(
             }
         }
 
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
+        DsExpandableContent(expanded = expanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AgclioDesign.spacing.cardPadding,
+                        end = AgclioDesign.spacing.cardPadding,
+                        bottom = 14.dp,
+                    )
+            ) {
             TokenStatsInset(
                 shape = RoundedCornerShape(AgclioDesign.radii.md),
                 color = insetBg,
@@ -211,6 +210,7 @@ internal fun TokenBreakdownItemRow(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -255,13 +255,17 @@ private fun BreakdownBrandMark(
     val size = 28.dp
     val modelId = row.modelId
     if (groupBy == TokenGroupBy.MODEL && !modelId.isNullOrBlank()) {
-        ModelBrandLogo(
-            modelId = modelId,
-            displayName = row.displayName,
-            size = size,
-            tone = BrandLogoTone.BrandColor,
-        )
-        return
+        val modelSpec = remember(modelId, row.displayName) {
+            BrandMarks.forModel(modelId = modelId, displayName = row.displayName)
+        }
+        if (modelSpec != null) {
+            BrandLogo(
+                spec = modelSpec,
+                size = size,
+                tone = BrandLogoTone.BrandColor,
+            )
+            return
+        }
     }
     when (row.engineId.lowercase(Locale.ROOT)) {
         "claude" -> AgentBrandLogo(AgentKind.CLAUDE, size = size, tone = BrandLogoTone.BrandColor)
@@ -272,7 +276,17 @@ private fun BreakdownBrandMark(
         "paseo" -> BrandLogo(BrandMarks.PASEO, size = size, tone = BrandLogoTone.BrandColor)
         else -> {
             val providerId = row.engineId.substringAfter("acp:", row.engineId)
-            ProviderBrandLogo(providerId = providerId, size = size, tone = BrandLogoTone.BrandColor)
+            val providerSpec = remember(providerId) { BrandMarks.forProvider(providerId = providerId) }
+            if (providerSpec != null) {
+                ProviderBrandLogo(providerId = providerId, size = size, tone = BrandLogoTone.BrandColor)
+            } else {
+                Icon(
+                    imageVector = DsRoundedIcons.Usage,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

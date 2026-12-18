@@ -194,7 +194,7 @@ internal fun CodexTranscript.buildSessionUsageSummaryImpl(conversationId: String
         val totReasoning = tot.long("reasoningOutputTokens") ?: 0L
         val totVisibleOutput = if (totRawOutput >= totReasoning && totReasoning > 0) totRawOutput - totReasoning else totRawOutput
         val totUncached = (totInput - totCached).coerceAtLeast(0L)
-        usage.preferLargerTotals(totUncached, totVisibleOutput, totReasoning, totCached, totCacheWrite)
+        usage.preferLargerTotals(totUncached, totVisibleOutput, totReasoning, totCached, totCacheWrite, fallbackModelId = model)
     }
     return usage.summary(conversationId, compactionRecords).also { cachedUsageSummary = it }
 }

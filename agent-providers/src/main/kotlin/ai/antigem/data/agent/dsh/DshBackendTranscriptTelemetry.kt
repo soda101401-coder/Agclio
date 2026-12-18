@@ -8,6 +8,7 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
+import ai.antigem.domain.model.ModelUsageRecord
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.MessageRole
 import java.io.File
@@ -301,25 +302,40 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
     }
     var hasEstimate = false
     var costCurrency: String? = null
+    val fallbackModelId = _selectedModelId.value.trim().ifBlank { "unknown" }
+    val byModel = LinkedHashMap<String, ModelUsageRecord>()
     for (u in usages) {
+        val reqs = if (u.requestCount > 0) u.requestCount else 1
         totalIn += u.promptTokens
         totalOut += u.outputTokens
         totalReason += u.reasoningTokens
         totalCacheRead += u.cachedTokens
         totalCacheWrite += u.cacheCreationTokens
         totalDur += u.durationMs
-        totalReq += if (u.requestCount > 0) u.requestCount else 1
+        totalReq += reqs
         val cost = u.costUsd
         val currency = u.costCurrency
-        if (cost == null || !cost.isFinite() || cost < 0.0 || currency.isNullOrBlank() ||
-            (costCurrency != null && currency != costCurrency)
-        ) {
+        val validCost = cost != null && cost.isFinite() && cost >= 0.0 && !currency.isNullOrBlank() &&
+            (costCurrency == null || currency == costCurrency)
+        if (!validCost) {
             hasCost = false
         } else {
-            costSum += cost
+            costSum += cost!!
             costCurrency = currency
             if (!u.costDetail.isNullOrBlank()) hasEstimate = true
         }
+        val modelId = u.model?.trim()?.takeIf { it.isNotBlank() } ?: fallbackModelId
+        val prev = byModel[modelId]
+        byModel[modelId] = ModelUsageRecord(
+            modelId = modelId,
+            requestCount = (prev?.requestCount ?: 0) + reqs,
+            inputTokens = ((prev?.inputTokens?.toLong() ?: 0L) + u.promptTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            outputTokens = ((prev?.outputTokens?.toLong() ?: 0L) + u.outputTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            reasoningTokens = ((prev?.reasoningTokens?.toLong() ?: 0L) + u.reasoningTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            cacheReadTokens = ((prev?.cacheReadTokens?.toLong() ?: 0L) + u.cachedTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            cacheWriteTokens = ((prev?.cacheWriteTokens?.toLong() ?: 0L) + u.cacheCreationTokens.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            costUsd = if (validCost) (prev?.costUsd ?: 0.0) + cost!! else prev?.costUsd,
+        )
     }
     if (usages.isNotEmpty()) _sessionUsage.value = SessionUsageSummary(
         conversationId = sessionId,
@@ -333,6 +349,7 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
         totalCostUsd = if (hasCost) costSum else null,
         costCurrency = costCurrency.takeIf { hasCost },
         source = if (hasCost && hasEstimate) MetricSource.ESTIMATED else MetricSource.EXACT,
+        modelRecords = byModel.values.toList(),
         updatedAtMs = now
     )
     val latest = usages.lastOrNull()

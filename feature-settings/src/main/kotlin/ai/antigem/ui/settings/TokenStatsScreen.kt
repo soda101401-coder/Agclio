@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -407,18 +408,20 @@ internal fun TokenStatsScreen() {
                     contentPadding = PaddingValues(6.dp),
                 ) {
                     rows.forEach { row ->
-                        TokenBreakdownItemRow(
-                            row = row,
-                            groupBy = groupBy,
-                            fraction = (row.totalTokens.toFloat() / maxRowTokens.toFloat()).coerceIn(0.06f, 1f),
-                            expanded = expandedRowId == row.id,
-                            fallbackBarColor = dataPrimary,
-                            successColor = dataSuccess,
-                            insetBg = insetBg,
-                            onToggle = {
-                                expandedRowId = if (expandedRowId == row.id) null else row.id
-                            },
-                        )
+                        key(row.id) {
+                            TokenBreakdownItemRow(
+                                row = row,
+                                groupBy = groupBy,
+                                fraction = (row.totalTokens.toFloat() / maxRowTokens.toFloat()).coerceIn(0.06f, 1f),
+                                expanded = expandedRowId == row.id,
+                                fallbackBarColor = dataPrimary,
+                                successColor = dataSuccess,
+                                insetBg = insetBg,
+                                onToggle = {
+                                    expandedRowId = if (expandedRowId == row.id) null else row.id
+                                },
+                            )
+                        }
                     }
                 }
             }

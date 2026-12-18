@@ -408,8 +408,11 @@ internal fun TrajectoryEngine.updateSessionUsageSummary(currentTurns: List<ChatT
     val allRequests = turnUsages.flatMap { it.requests }
     val modelNames = allRequests.mapNotNull { it.modelId?.takeIf(String::isNotBlank) }
         .distinct().associateWith(modelDisplayName)
+    val fallbackModelName = turnModel(activeStepsMap.values)?.takeIf(String::isNotBlank)?.let(modelDisplayName)
+        ?: modelNames.values.singleOrNull()
+        ?: "Unknown"
     val modelRecords = allRequests
-        .groupBy { req -> req.modelId?.let(modelNames::get) ?: "Unknown" }
+        .groupBy { req -> req.modelId?.takeIf(String::isNotBlank)?.let(modelNames::get) ?: fallbackModelName }
         .map { (modelName, reqs) ->
             val modelCosts = reqs.mapNotNull { it.costUsd }
             ModelUsageRecord(
