@@ -42,6 +42,7 @@
     <string name="ext_plaza_plugins_add_source">添加市场</string>
     <string name="ext_plaza_plugins_source_added_toast">已添加插件市场 %1$s</string>
     <string name="ext_plaza_plugins_installed_toast">已安装插件 %1$s</string>
+    <string name="ext_plaza_plugins_opencode_copy_name">复制包名</string>
     <string name="ext_plaza_plugins_opencode_copy_toast">已复制插件包名 %1$s</string>
     <string name="ext_plaza_empty_results">未找到匹配项</string>
     <string name="ext_plaza_retry">重试</string>

@@ -42,6 +42,7 @@
     <string name="ext_plaza_plugins_add_source">Add source</string>
     <string name="ext_plaza_plugins_source_added_toast">Added marketplace %1$s</string>
     <string name="ext_plaza_plugins_installed_toast">Installed plugin %1$s</string>
+    <string name="ext_plaza_plugins_opencode_copy_name">Copy name</string>
     <string name="ext_plaza_plugins_opencode_copy_toast">Copied plugin spec %1$s</string>
     <string name="ext_plaza_empty_results">No matching items found</string>
     <string name="ext_plaza_retry">Retry</string>

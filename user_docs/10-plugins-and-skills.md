@@ -20,6 +20,8 @@ In **Plugins → Claude catalog**, the app fetches the [official index](https://
 
 For **Codex**, open **Settings → Codex → Codex plugin marketplace**, or use the Codex shortcut in Extensions. The page opens on **Marketplace**, which shows the catalog returned by the active Codex instance, including OpenAI curated results when available. Installed plugins stay visible and are marked as installed. Use **View capabilities** to see skills, apps and MCP servers that Codex reports for a plugin before installing it. **Installed** manages your Codex inventory, and **Sources** manages its repositories. Choosing a suggested Codex source only opens and prefills **Sources**; tap **Add** there to register it. A catalog error does not remove previously installed plugins or affect shared MCP servers or skills.
 
+For **OpenCode** on a remote connection, **Copy name** copies the plugin's npm package name without installing it.
+
 Installing or assigning an extension is not proof of use. Check the selected agent’s native status and open a new chat if needed. Only a skill or tool discovered in that session is available there.
 
 ### Attach shared skill text to one chat message

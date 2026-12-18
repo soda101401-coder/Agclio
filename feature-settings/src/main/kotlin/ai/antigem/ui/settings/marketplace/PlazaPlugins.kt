@@ -227,7 +227,7 @@ internal fun PlazaPlugins(
                                     DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), pkg.packageName, monospace = true)
                                 ),
                                 docsUrl = pkg.npmUrl.takeIf { it.isNotBlank() },
-                                primaryLabel = context.getString(if (local) R.string.agclio_opencode_native_plugin_install else R.string.ext_plaza_skills_install_action),
+                                primaryLabel = context.getString(if (local) R.string.agclio_opencode_native_plugin_install else R.string.ext_plaza_plugins_opencode_copy_name),
                                 onPrimaryClick = {
                                     showDetail(null)
                                     if (local) onNpm(pkg.packageName) else copySpec()

@@ -493,7 +493,7 @@ internal fun OpenCodeNpmRow(
                 )
             } else {
                 DsButton(
-                    text = "npm",
+                    text = stringResource(R.string.ext_plaza_plugins_opencode_copy_name),
                     onClick = onCopy,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
