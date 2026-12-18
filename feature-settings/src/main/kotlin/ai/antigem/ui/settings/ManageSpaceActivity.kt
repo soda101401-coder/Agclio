@@ -10,7 +10,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.applyAgclioWindowEdgeToEdge
-import ai.antigem.theme.isSystemInDarkThemeRobust
+import ai.antigem.theme.resolveAppDarkTheme
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButton
@@ -124,12 +124,7 @@ class ManageSpaceActivity : ComponentActivity() {
         setContent {
             val initialThemeMode = remember { authPreferences.getThemeModeSync() }
             val themeMode by authPreferences.themeMode.collectAsState(initial = initialThemeMode)
-            val isSystemDark = isSystemInDarkThemeRobust()
-            val useDarkTheme = when (themeMode) {
-                "DARK" -> true
-                "LIGHT" -> false
-                else -> isSystemDark
-            }
+            val useDarkTheme = resolveAppDarkTheme(themeMode)
 
             GeminiTheme(darkTheme = useDarkTheme, groupedSystemBars = true) {
                 ai.antigem.ui.components.AppNotificationHost {

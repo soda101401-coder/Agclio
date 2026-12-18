@@ -69,12 +69,19 @@ fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
 @Composable
 fun isAppInDarkTheme(): Boolean = LocalIsDarkTheme.current
 
+/** Only follow and observe Android's night mode when there is no explicit app override. */
+@Composable
+fun resolveAppDarkTheme(mode: String): Boolean = when (mode) {
+    "DARK" -> true
+    "LIGHT" -> false
+    else -> isSystemInDarkThemeRobust()
+}
+
 @Composable
 fun isSystemInDarkThemeRobust(): Boolean {
     val context = LocalContext.current
-    val composeIsDark = isSystemInDarkTheme()
 
-    var secureNightMode by remember {
+    var secureNightMode by remember(context) {
         mutableIntStateOf(
             try {
                 Settings.Secure.getInt(context.contentResolver, "ui_night_mode", -1)
@@ -109,16 +116,17 @@ fun isSystemInDarkThemeRobust(): Boolean {
         }
     }
 
-    val uiModeManager = remember(context) {
-        context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-    }
-    val isMgrDark = uiModeManager?.nightMode == UiModeManager.MODE_NIGHT_YES
-
-    return when {
-        secureNightMode == 2 -> true
-        secureNightMode == 1 -> false
-        isMgrDark -> true
-        else -> composeIsDark
+    return when (secureNightMode) {
+        2 -> true
+        1 -> false
+        else -> if (isSystemInDarkTheme()) {
+            true
+        } else {
+            val uiModeManager = remember(context) {
+                context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+            }
+            uiModeManager?.nightMode == UiModeManager.MODE_NIGHT_YES
+        }
     }
 }
 
