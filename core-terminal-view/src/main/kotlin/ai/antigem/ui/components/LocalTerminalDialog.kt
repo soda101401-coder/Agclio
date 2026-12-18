@@ -224,15 +224,6 @@ fun LocalTerminalContent(
     var ctrlState by ctrlStateHolder
     val altStateHolder = remember { mutableStateOf(ModifierState.OFF) }
     var altState by altStateHolder
-    var isTabsMenuExpanded by remember { mutableStateOf(false) }
-    var showAdvancedTerminals by remember { mutableStateOf(false) }
-    var showLegacyTerminals by remember { mutableStateOf(false) }
-    LaunchedEffect(isTabsMenuExpanded) {
-        if (!isTabsMenuExpanded) {
-            showAdvancedTerminals = false
-            showLegacyTerminals = false
-        }
-    }
     var recentOutput by remember(activeSession, isVisible) { mutableStateOf<String?>(null) }
     var findRequest by remember(activeSession, isVisible) { mutableStateOf<TerminalFindRequest?>(null) }
     val isCurrentSearchSession: () -> Boolean = {
@@ -407,10 +398,6 @@ fun LocalTerminalContent(
                 hostStatus = hostStatus,
                 terminalConnected = terminalConnected,
                 isSyncingTmux = isSyncingTmux,
-                isTabsMenuExpanded = isTabsMenuExpanded,
-                onTabsMenuExpandedChange = { isTabsMenuExpanded = it },
-                showAdvancedTerminals = showAdvancedTerminals,
-                onShowAdvancedTerminalsChange = { showAdvancedTerminals = it },
                 dragOffsetXState = dragOffsetXState,
                 dragOffsetYState = dragOffsetYState,
                 onRequestCloseSession = { sessionToClose = it },

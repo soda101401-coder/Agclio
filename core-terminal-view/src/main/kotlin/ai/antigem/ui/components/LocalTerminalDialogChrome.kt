@@ -230,10 +230,6 @@ internal fun LocalTerminalFloatingTabPill(
     hostStatus: String?,
     terminalConnected: Boolean,
     isSyncingTmux: Boolean,
-    isTabsMenuExpanded: Boolean,
-    onTabsMenuExpandedChange: (Boolean) -> Unit,
-    showAdvancedTerminals: Boolean,
-    onShowAdvancedTerminalsChange: (Boolean) -> Unit,
     dragOffsetXState: MutableFloatState,
     dragOffsetYState: MutableFloatState,
     onRequestCloseSession: (LocalPtySession) -> Unit,
@@ -248,6 +244,8 @@ internal fun LocalTerminalFloatingTabPill(
     var dragOffsetX by dragOffsetXState
     var dragOffsetY by dragOffsetYState
     var pillSize by remember { mutableStateOf(IntSize.Zero) }
+    var isTabsMenuExpanded by remember { mutableStateOf(false) }
+    var showAdvancedTerminals by remember { mutableStateOf(false) }
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
     val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
     val horizontalMarginPx = with(density) { 20.dp.toPx() }
@@ -286,7 +284,7 @@ internal fun LocalTerminalFloatingTabPill(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onTabsMenuExpandedChange(true) }
+                        .clickable { isTabsMenuExpanded = true }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -309,7 +307,10 @@ internal fun LocalTerminalFloatingTabPill(
                 // Floating Sessions Dropdown Menu
                 DsAnchoredPopup(
                     expanded = isTabsMenuExpanded,
-                    onDismissRequest = { onTabsMenuExpandedChange(false) },
+                    onDismissRequest = { isTabsMenuExpanded = false },
+                    onClosed = {
+                        if (!isTabsMenuExpanded) showAdvancedTerminals = false
+                    },
                     focusable = false,
                     fitContent = true,
                     maxMenuWidth = 260.dp
@@ -335,7 +336,7 @@ internal fun LocalTerminalFloatingTabPill(
                                     label = stringResource(R.string.floating_terminal_inspector_close_tab),
                                     onClick = {
                                         onRequestCloseSession(sess)
-                                        onTabsMenuExpandedChange(false)
+                                        isTabsMenuExpanded = false
                                     },
                                     modifier = Modifier.size(32.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -345,7 +346,7 @@ internal fun LocalTerminalFloatingTabPill(
                             selected = isSelected,
                             onClick = {
                                 LocalTerminalManager.selectSession(sess.id)
-                                onTabsMenuExpandedChange(false)
+                                isTabsMenuExpanded = false
                             }
                         )
                     }
@@ -357,7 +358,7 @@ internal fun LocalTerminalFloatingTabPill(
                             Icon(DsRoundedIcons.Copy, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                         },
                         onClick = {
-                            onTabsMenuExpandedChange(false)
+                            isTabsMenuExpanded = false
                             onPreviewRecentOutput()
                         }
                     )
@@ -367,7 +368,7 @@ internal fun LocalTerminalFloatingTabPill(
                             Icon(DsRoundedIcons.Search, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                         },
                         onClick = {
-                            onTabsMenuExpandedChange(false)
+                            isTabsMenuExpanded = false
                             onFindInOutput()
                         }
                     )
@@ -389,7 +390,7 @@ internal fun LocalTerminalFloatingTabPill(
                             DsActionItem(
                                 text = { Text(distro.title) },
                                 onClick = {
-                                    onTabsMenuExpandedChange(false)
+                                    isTabsMenuExpanded = false
                                     LocalTerminalManager.openDefaultLinuxTerminal(context, distro)
                                 }
                             )
@@ -398,7 +399,7 @@ internal fun LocalTerminalFloatingTabPill(
                         DsActionItem(
                             text = { Text("Termux") },
                             onClick = {
-                                onTabsMenuExpandedChange(false)
+                                isTabsMenuExpanded = false
                                 LocalTerminalManager.openTermuxTerminal(context)
                             }
                         )
@@ -408,14 +409,14 @@ internal fun LocalTerminalFloatingTabPill(
                     if (hasExtraOptions) {
                         DsActionItem(
                             text = { Text(if (showAdvancedTerminals) "收起其他环境与调试" else "其他环境与调试") },
-                            onClick = { onShowAdvancedTerminalsChange(!showAdvancedTerminals) }
+                            onClick = { showAdvancedTerminals = !showAdvancedTerminals }
                         )
                         if (showAdvancedTerminals) {
                             if (hasIndependent && hasTermux) {
                                 DsActionItem(
                                     text = { Text("Termux") },
                                     onClick = {
-                                        onTabsMenuExpandedChange(false)
+                                        isTabsMenuExpanded = false
                                         LocalTerminalManager.openTermuxTerminal(context)
                                     }
                                 )
@@ -424,7 +425,7 @@ internal fun LocalTerminalFloatingTabPill(
                                 DsActionItem(
                                     text = { Text("Android · Shell") },
                                     onClick = {
-                                        onTabsMenuExpandedChange(false)
+                                        isTabsMenuExpanded = false
                                         LocalTerminalManager.openAndroidTerminal(context)
                                     }
                                 )
@@ -440,7 +441,7 @@ internal fun LocalTerminalFloatingTabPill(
                                     DsActionItem(
                                         text = { Text("${distro.title} · $executorName") },
                                         onClick = {
-                                            onTabsMenuExpandedChange(false)
+                                            isTabsMenuExpanded = false
                                             LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy)
                                         }
                                     )
@@ -448,7 +449,7 @@ internal fun LocalTerminalFloatingTabPill(
                                         DsActionItem(
                                             text = { Text("${distro.title} · $executorName · 后台持久") },
                                             onClick = {
-                                                onTabsMenuExpandedChange(false)
+                                                isTabsMenuExpanded = false
                                                 LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)
                                             }
                                         )
@@ -461,7 +462,7 @@ internal fun LocalTerminalFloatingTabPill(
                                         DsActionItem(
                                             text = { Text("${distro.title} · ${executor.title} (旧环境)") },
                                             onClick = {
-                                                onTabsMenuExpandedChange(false)
+                                                isTabsMenuExpanded = false
                                                 LocalTerminalManager.openLinuxTerminal(context, distro, executor)
                                             }
                                         )
@@ -480,11 +481,11 @@ internal fun LocalTerminalFloatingTabPill(
                                 enabled = !isSyncingTmux,
                                 onClick = {
                                     LocalTerminalManager.createNewSession(context)
-                                    onTabsMenuExpandedChange(false)
+                                    isTabsMenuExpanded = false
                                 },
                                 onLongClick = {
                                     LocalTerminalManager.createNewSession(context, forceShell = "bash")
-                                    onTabsMenuExpandedChange(false)
+                                    isTabsMenuExpanded = false
                                 }
                             )
                             .padding(horizontal = 12.dp, vertical = 10.dp)
