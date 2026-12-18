@@ -242,8 +242,9 @@ object ChatFeedCache {
         out: MutableList<ChatFeedItem>
     ) {
         var blockIdx = 0
-        val sorted = msg.structuredBlocks.sortedBy { it.sequence }
-        for (sb in sorted) {
+        val orderedBlocks = msg.structuredBlocks.inSequenceOrder()
+        val lastBlock = orderedBlocks.lastOrNull()
+        for (sb in orderedBlocks) {
             when (sb) {
                 is StructuredBlock.Thinking -> {
                     val thought = sb.text.trim()
@@ -262,7 +263,7 @@ object ChatFeedCache {
                 is StructuredBlock.Text -> {
                     val md = sb.markdown
                     if (md.isNotBlank()) {
-                        val parsed = parseProse(md, retain = !isStreaming || sb !== sorted.lastOrNull())
+                        val parsed = parseProse(md, retain = !isStreaming || sb !== lastBlock)
                         for (i in parsed.indices) {
                             out.add(
                                 ChatFeedItem.AssistantBlock(
@@ -373,6 +374,19 @@ object ChatFeedCache {
                 }
             }
         }
+    }
+
+    // Native projections normally emit ascending sequences. Reuse their list on streaming updates.
+    private fun List<StructuredBlock>.inSequenceOrder(): List<StructuredBlock> {
+        if (size < 2) return this
+        val blocks = iterator()
+        var previous = blocks.next().sequence
+        while (blocks.hasNext()) {
+            val current = blocks.next().sequence
+            if (current < previous) return sortedBy { it.sequence }
+            previous = current
+        }
+        return this
     }
 
     /** Fallback path for legacy messages (e.g., Claude/Paseo or older saved transcripts) without [ChatMessage.structuredBlocks]. */
