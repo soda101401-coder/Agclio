@@ -42,4 +42,6 @@
     <plurals name="agclio_native_chat_quota_minutes">
         <item quantity="other">%1$d 分钟</item>
     </plurals>
+    <string name="codex_mode_unavailable">Codex 尚未返回该模式或它所需的模型。请刷新 Codex 后重试。</string>
+    <string name="codex_mode_model_unknown">Codex 未返回应用此模式所需的模型，消息未发送。</string>
 </resources>

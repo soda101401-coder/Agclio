@@ -28,9 +28,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -101,7 +104,7 @@ class CodexChatBackend(
     internal val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
     data class NativeServiceTier(val id: String, val name: String, val description: String, val catalogDefault: Boolean = false)
-    data class NativeServiceTierChoice(val conversationId: String, val modelId: String, val tierId: String)
+    class NativeServiceTierChoice(val conversationId: String, val modelId: String, val tierId: String)
     internal val _nativeServiceTiers = MutableStateFlow<Map<String, List<NativeServiceTier>>>(emptyMap())
     val nativeServiceTiers: StateFlow<Map<String, List<NativeServiceTier>>> = _nativeServiceTiers.asStateFlow()
     internal val _nativeServiceTierChoice = MutableStateFlow<NativeServiceTierChoice?>(null)
@@ -158,7 +161,7 @@ class CodexChatBackend(
     /** Messages queued in Codex for the chat on screen (they run after the current turn). */
     val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
 
-    internal val nativeModePresets = MutableStateFlow<List<JsonObject>>(emptyList())
+    internal val nativeModePresets = MutableStateFlow<List<JsonObject>?>(null)
     internal val _planMode = MutableStateFlow<Boolean?>(null)
     /** Null follows the native thread's collaboration mode without overriding it. */
     val planMode: StateFlow<Boolean?> = _planMode.asStateFlow()
@@ -181,7 +184,10 @@ class CodexChatBackend(
 
     internal val _slashCommands = MutableStateFlow(BUILTIN_COMMANDS)
     /** Codex's commands and the skills it has, for the "/" menu of a Codex chat. */
-    val slashCommands: StateFlow<List<ai.antigem.data.remote.SlashCommandItem>> = _slashCommands.asStateFlow()
+    val slashCommands = combine(_slashCommands, nativeModePresets, currentConversation) { commands, presets, conv ->
+        val canPlan = codexCanStagePlan(conv?.id, presets)
+        commands.filter { it.command != "/plan" || it.type != "command" || canPlan }
+    }.stateIn(backendScope, SharingStarted.Eagerly, BUILTIN_COMMANDS.filterNot { it.command == "/plan" })
     // skill name → SKILL.md path (a "/name" message is sent as that skill)
     @Volatile internal var skillPaths: Map<String, String> = emptyMap()
 
@@ -412,7 +418,8 @@ class CodexChatBackend(
     fun setPersistentMode(conversationId: String, modelId: String, enabled: Boolean) = setPersistentModeImpl(conversationId, modelId, enabled)
 
     /** Plan mode on / off for the chat's next messages. */
-    fun setPlanMode(on: Boolean?) = setPlanModeImpl(on)
+    fun setPlanMode(on: Boolean?, expectedConversationId: String? = currentConversation.value?.id): Boolean =
+        selectCodexMode(expectedConversationId, when (on) { true -> "plan"; false -> "build"; null -> "inherit" })
 
     internal data class ResolvedCodexTurnControls(
         val params: JsonObject,

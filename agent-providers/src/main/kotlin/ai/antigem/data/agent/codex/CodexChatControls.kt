@@ -83,18 +83,8 @@ internal fun CodexChatBackend.permissionScopeError(conv: Conversation, mode: Str
 internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<List<AgentControl>> {
     val focused = currentConversation.map { it?.let { conv -> conv.id to conv.workingDirectory } }.distinctUntilChanged()
     val hostGeneration = LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }.distinctUntilChanged()
-    val modes = combine(planMode, nativeModePresets) { plan, presets ->
-        val choices = presets.mapNotNull { preset ->
-            val id = when (preset.str("mode")) { "default" -> "build"; "plan" -> "plan"; else -> return@mapNotNull null }
-            AgentControlChoice(id, application.getString(if (id == "plan") R.string.quick_permission_plan else R.string.codex_control_execute))
-        }.distinctBy { it.id }.sortedBy { it.id != "build" }
-        val selectedModeId = when (plan) {
-            true -> "plan"
-            false, null -> if (choices.any { it.id == "build" }) "build" else choices.firstOrNull()?.id
-        }
-        AgentControl("mode", application.getString(R.string.agent_control_mode), selectedModeId,
-            choices,
-            category = "mode")
+    val modes = combine(planMode, nativeModePresets, focused) { plan, presets, target ->
+        projectCodexModeControl(target?.first, plan, presets)
     }
     val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
         if (activeModel != modelId || isCodexPersistentEffort(selected)) return@combine null
@@ -185,28 +175,7 @@ internal fun CodexChatBackend.selectChatOptionImpl(conversationId: String?, mode
     if (conv?.id != conversationId || (conv != null && (conv.agent != kind || conv.acpProvider != null || conv.paseo)) ||
         selectedModelId.value != modelId) return
     when (optionId) {
-        "mode" -> when (choiceId) {
-            "inherit" -> setPlanMode(null)
-            "build", "plan" -> {
-                val nativeId = if (choiceId == "build") "default" else "plan"
-                val preset = nativeModePresets.value.firstOrNull { it.str("mode") == nativeId } ?: return
-                val model = preset.str("model")?.takeIf { it.isNotBlank() && it != "null" }
-                if (model != null && model != selectedModelId.value) {
-                    if (availableModels.value.none { it.id == model }) return
-                    selectModel(model)
-                }
-                // Apply the server preset without changing the user's global effort preference.
-                if (preset.containsKey("reasoning_effort")) {
-                    val value = preset["reasoning_effort"]
-                    // Explicit null means clear; an omitted field means keep the selection.
-                    if (value is JsonPrimitive && value != JsonNull && value.content in modelEfforts[selectedModelId.value].orEmpty()) {
-                        effortSelectionRevision.incrementAndGet()
-                        _effort.value = value.content
-                    }
-                }
-                setPlanMode(nativeId == "plan")
-            }
-        }
+        "mode" -> selectCodexMode(conversationId, choiceId)
         "reasoning" -> if (choiceId in efforts.value && !isCodexPersistentEffort(choiceId) &&
             !isCodexPersistentEffort(_effort.value)) selectEffort(choiceId)
         "persistent" -> if (conv != null && !conv.readOnly) {
@@ -260,7 +229,7 @@ internal fun CodexChatBackend.effortDisplayLabel(effort: String) : String = when
     else -> effort
 }
 
-internal fun CodexChatBackend.selectModelImpl(modelId: String) {
+internal fun CodexChatBackend.selectModelImpl(modelId: String, persistPreference: Boolean = true) {
     modelSelectionRevision.incrementAndGet()
     val previousEffort = _effort.value
     if (_selectedModelId.value != modelId) {
@@ -270,7 +239,7 @@ internal fun CodexChatBackend.selectModelImpl(modelId: String) {
     }
     _selectedModelId.value = modelId
     val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
-    if (current == null || current.id !in created) prefs.setModel(modelId)
+    if (persistPreference && (current == null || current.id !in created)) prefs.setModel(modelId)
     syncEfforts()
     val supportedEfforts = _efforts.value
     val activeEffort = _effort.value
@@ -362,11 +331,6 @@ internal fun CodexChatBackend.selectEffort(effort: String) {
     prefs.setEffort(effort)
 }
 
-internal fun CodexChatBackend.setPlanModeImpl(on: Boolean?) {
-    planSelectionRevision.incrementAndGet()
-    _planMode.value = on
-}
-
 /** Apply the actual next-turn settings, without replacing a newer local choice. */
 internal fun CodexChatBackend.observeThreadControls(threadId: String, settings: JsonObject?) {
     val model = settings.str("model")?.takeIf { it.isNotBlank() }
@@ -409,10 +373,11 @@ internal suspend fun CodexChatBackend.resolveRustTurnControls(
     } else RustPermissionManager.codexPermissionParams(
         application, mode, forTurn, model, effort, planMode == true
     ).mapCatching { result ->
-        ResolvedCodexTurnControls(
-            params = Json.parseToJsonElement(result.params.toString()).jsonObject,
-            collaborationMode = result.collaborationMode?.let { Json.parseToJsonElement(it.toString()).jsonObject }
-        )
+        val collaborationMode = result.collaborationMode?.let { Json.parseToJsonElement(it.toString()).jsonObject }
+        check(planMode == null || collaborationMode != null) {
+            application.getString(R.string.codex_mode_model_unknown)
+        }
+        ResolvedCodexTurnControls(Json.parseToJsonElement(result.params.toString()).jsonObject, collaborationMode)
     }
 
 internal suspend fun CodexChatBackend.resolveRustPermissionParams(mode: String, forTurn: Boolean) : Result<Pair<JsonObject, JsonObject?>> =

@@ -236,7 +236,7 @@ internal fun ChatComposerLiveStrips(
             onExit = {
                 when {
                     state.isDshChat -> viewModel.dshBackend.exitPlanMode()
-                    state.isCodexChat -> viewModel.codexBackend.setPlanMode(false)
+                    state.isCodexChat -> viewModel.codexBackend.setPlanMode(false, currentConv?.id)
                     state.isClaudeChat -> viewModel.claudeBackend.setComposerPlanMode(false)
                 }
             }

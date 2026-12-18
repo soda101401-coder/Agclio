@@ -326,7 +326,11 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         )
     }
     // commands are read without the app's hidden notes (its global context goes in front of messages)
-    if (replayInput == null && atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return true
+    val command = content.takeIf { replayInput == null && atts.isEmpty() }
+        ?.let { ai.antigem.data.remote.PromptExpansion.collapse(it).trim() }
+    val planPrompt = command?.let(::codexPlanPrompt)
+    if (planPrompt?.isEmpty() == true) return selectCodexMode(conv.id, "plan")
+    if (command != null && planPrompt == null && runCommand(conv, command)) return true
     if (_state.value.isBlocking && client.runtimeIdForThread(conv.id) == null) {
         _toasts.tryEmit("Codex 不可用：${_state.value.label}。请检查设置 → Codex。")
         return false
@@ -343,15 +347,20 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
     val runtimeId = client.runtimeIdForThread(conv.id)
     val expectedLocal = RustCodexRuntime.managesLocal(application)
     val expectedHost = AuthPreferences.currentBridgeHttpUrl
+    if (planPrompt != null && !selectCodexMode(conv.id, "plan")) return false
     val selectedModel = _selectedModelId.value
     val selectedEffort = _effort.value
     val selectedPlanMode = _planMode.value
+    if (selectedPlanMode == true && focusedCodexModePresets()?.none { it.codexModeId() == "plan" } == true) {
+        _toasts.tryEmit(application.getString(R.string.codex_mode_unavailable))
+        return false
+    }
     val selectedControls = controlRevisions()
     val selectedTier = _nativeServiceTierChoice.value?.takeIf {
         it.conversationId == conv.id && it.modelId == selectedModel
     }
     if (replayInput == null) store.attachments.value = emptyList()
-    val text = content.trim()
+    val text = planPrompt ?: content.trim()
     val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
         val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
         first.take(40) + if (first.length > 40) "..." else ""
@@ -517,6 +526,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         _isStreaming.value = true
         emitNow()
         var threadId = conv.id
+        var turnModel = selectedModel
         if (isNew) {
             conversationCatalog.localRows[conv.id] = updated
             conversationCatalog.publish()
@@ -532,22 +542,24 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
                 threadPermParams.forEach { (k, v) -> put(k, v) }
                 put("serviceName", "Agclio")
             })
-            val tid = r.getOrNull().obj().o("thread").str("id")
+            val started = r.getOrNull().obj()
+            val tid = started.o("thread").str("id")
             if (tid == null) {
                 onNotSent(conv.id)
                 fail(clientId, "无法启动 Codex 聊天", r.exceptionOrNull())
                 return@launch
             }
             threadId = tid
+            turnModel = codexStartedModel(selectedModel, started)
             client.rememberThreadBinding(tid, binding)
             remap(conv.id, tid, firstPromptClientId = clientId)
-            recordSessionSettings(tid, r.getOrNull().obj(), fromSettings = false, binding = binding)
+            recordSessionSettings(tid, started, fromSettings = false, binding = binding)
         }
         running.add(threadId)
         sentTo.add(threadId)
         conversationCatalog.publish()
         // the turn runs on the model picked now (its card and the "Switched to" divider show it)
-        selectedModel.takeIf { it.isNotBlank() }?.let { transcript.model = it }
+        turnModel.takeIf { it.isNotBlank() }?.let { transcript.model = it }
         // project checkpoint (when on): the files right before Codex gets the message
         val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text,
             storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(binding?.runtime?.id))
@@ -555,7 +567,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         val turnControls = resolveRustTurnControls(
             mode = mode,
             forTurn = true,
-            model = selectedModel,
+            model = turnModel,
             effort = selectedEffort,
             planMode = selectedPlanMode
         ).getOrElse { err ->
@@ -577,7 +589,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             if (canChangeWorkingDirectory()) cwd?.let { put("cwd", it) }
             put("input", input)
             put("clientUserMessageId", clientId)
-            selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
+            turnModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
             selectedEffort.takeIf { it.isNotBlank() }?.let { put("effort", it) }
             // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
             put("summary", "detailed")

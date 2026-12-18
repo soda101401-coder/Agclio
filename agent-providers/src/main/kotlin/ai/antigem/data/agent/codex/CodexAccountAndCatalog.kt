@@ -338,7 +338,7 @@ internal fun CodexChatBackend.refreshModelsImpl() {
     val revision = modelReadRevision.incrementAndGet()
     if (modelCatalogOwner != owner) {
         modelCatalogOwner = owner
-        nativeModePresets.value = emptyList()
+        nativeModePresets.value = null
         publishNativeServiceTiers(emptyMap())
         if (threadId != null || !restoreCachedCatalog(origin)) {
             _availableModels.value = emptyList()
@@ -424,16 +424,16 @@ internal fun CodexChatBackend.refreshModelsImpl() {
                     // Optional discovery, as in the native TUI. Do not delay publishing models.
                     val presets = kotlinx.coroutines.withTimeoutOrNull(2_000) {
                         client.rpc("collaborationMode/list", buildJsonObject {}, binding = binding)
-                            .getOrNull().obj().a("data").orEmpty().mapNotNull { it.obj() }
-                            .filter { it.str("mode") in setOf("default", "plan") }
-                    }.orEmpty()
+                            .getOrNull().obj().a("data")?.mapNotNull { it.obj() }
+                            ?.filter { it.codexModeId() != null }
+                    }
                     if (current()) nativeModePresets.value = presets
                 }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     if (current()) {
                         publishNativeServiceTiers(emptyMap())
-                        nativeModePresets.value = emptyList()
+                        nativeModePresets.value = null
                         _modelsError.value = it.message
                     }
                 }

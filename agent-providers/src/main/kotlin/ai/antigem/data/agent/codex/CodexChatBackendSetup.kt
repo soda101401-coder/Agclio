@@ -219,7 +219,7 @@ internal fun CodexChatBackend.detachImpl() {
     _nativeServiceTierChoice.value = null
     _nativeServiceTiers.value = emptyMap()
     threadServiceTier.value = null
-    nativeModePresets.value = emptyList()
+    nativeModePresets.value = null
     wantedId = null
     _isStreaming.value = false
     _isLoadingConversation.value = false

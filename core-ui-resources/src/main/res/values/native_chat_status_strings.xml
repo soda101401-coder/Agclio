@@ -45,4 +45,6 @@
         <item quantity="one">%1$d minute</item>
         <item quantity="other">%1$d minutes</item>
     </plurals>
+    <string name="codex_mode_unavailable">Codex has not reported this mode or its required model. Refresh Codex and try again.</string>
+    <string name="codex_mode_model_unknown">Codex did not report the model needed to apply this mode. Your message was not sent.</string>
 </resources>

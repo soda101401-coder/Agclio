@@ -292,7 +292,7 @@ internal fun ChatViewModel.leaveTeamModeImpl(expectedId: String?, plan: Boolean?
     }.orEmpty().removePrefix("file://")
     claudePrefs.setNewChatAgent(agent)
     startNewChatInternal(agent, nativeOnly = plan != null)
-    if (plan != null && agent == AgentKind.CODEX) codexBackend.setPlanMode(plan)
+    if (plan != null && agent == AgentKind.CODEX) codexBackend.setPlanMode(plan, store.currentConversation.value?.id)
     if (workspace.isNotBlank() && store.currentConversation.value?.paseo != true) onProjectChanged(workspace)
     return store.currentConversation.value?.paseo != true
 }

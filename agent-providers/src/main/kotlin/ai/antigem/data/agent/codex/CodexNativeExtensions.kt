@@ -9,7 +9,6 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -459,7 +458,7 @@ internal fun CodexChatBackend.refreshSkillsImpl(force: Boolean, includeExtension
     }
 }
 
-/** Runs a Codex command typed as a message ("/compact", "/review …", "/plan …", "/fork"); false when it is not one. */
+/** Runs a Codex command typed as a message ("/compact", "/review …", "/fork"); false when it is not one. */
 internal fun CodexChatBackend.runCommand(conv: Conversation, text: String) : Boolean {
     if (!text.startsWith("/")) return false
     val name = text.substringBefore(' ').lowercase()
@@ -468,12 +467,6 @@ internal fun CodexChatBackend.runCommand(conv: Conversation, text: String) : Boo
         "/goal" -> runGoalCommand(conv, arg)
         "/compact" -> compact()
         "/review" -> startReview(arg.ifBlank { null })
-        "/plan" -> {
-            setPlanMode(true)
-            if (arg.isBlank()) _toasts.tryEmit("计划模式已开启：Codex 会先制定计划，再动手修改。")
-            // the task itself goes out as a normal message, now in plan mode
-            else backendScope.launch(Dispatchers.Main) { sendMessage(arg) }
-        }
         "/fork" -> if (conv.id in created) forkConversation(conv.id) else _toasts.tryEmit("请先发送消息：目前还没有内容可复制。")
         "/stop" -> stopStreaming()
         else -> return false
