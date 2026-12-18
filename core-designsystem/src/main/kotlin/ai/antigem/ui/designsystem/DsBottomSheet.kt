@@ -5,7 +5,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.LocalOverscrollFactory
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +37,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -56,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+private val LocalDsSheetContainerColor = compositionLocalOf<Color?> { null }
 
 /** Limit a sheet body after window insets and the handle, without stretching short content. */
 @Composable
@@ -161,7 +163,10 @@ fun DsBottomSheet(
                 DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
                 // Disable BouncyOverscroll inside bottom sheets so inner verticalScroll/LazyColumn
                 // never swallow downward drags before ModalBottomSheet's NestedScrollConnection.
-                CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                CompositionLocalProvider(
+                    LocalOverscrollFactory provides null,
+                    LocalDsSheetContainerColor provides containerColor,
+                ) {
                     if (animateContentSize) {
                         val reducedMotion = AgclioDesign.reducedMotion
                         Column(
@@ -203,11 +208,11 @@ fun DsSheetScrollColumn(
     val overflow by remember(scroll) {
         derivedStateOf { scroll.viewportSize > 0 && scroll.maxValue > 0 }
     }
-    val base = dsGroupedCanvasColor()
-    // Keep the material host stable from Frame 1 so overflowing sheets never flip materials on Frame 2.
-    DsMaterialHost(enabled = true) {
+    val base = LocalDsSheetContainerColor.current ?: dsGroupedCanvasColor()
+    // Record the sheet surface for edge blur without painting another fill over the live body.
+    DsMaterialHost(sourceFill = base) {
         Box(modifier.fillMaxWidth()) {
-            val source = if (dsMaterialHasBackdrop()) Modifier.dsMaterialSource().background(base) else Modifier
+            val source = Modifier.dsMaterialSource()
             DsClearMaterialBackdrop {
                 Column(
                     modifier = source.fillMaxWidth()
