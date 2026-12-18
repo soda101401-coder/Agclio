@@ -307,6 +307,13 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
             FirstPromptHandoff("", created.sessionId, it)
         })
     if (confirmed != null && confirmed != desiredPerm) showAdjustedPermission(confirmed)
+    DshChatBackend.activeInstance?.takeIf { it.service === this }?.localTeam?.onSessionCreated(
+        sessionId = created.sessionId,
+        rpc = client,
+        cwd = effectiveCwd,
+        modelId = desiredModel,
+        title = DEFAULT_SESSION_TITLE,
+    )
     scope.launch { refreshCatalogAndSessions() }
     created.sessionId
 }
@@ -689,8 +696,12 @@ internal suspend fun DshBackendService.renameSessionImpl(sessionId: String, titl
 }
 
 internal suspend fun DshBackendService.setSessionArchivedImpl(sessionId: String, archived: Boolean): Result<Unit> = withRpc { client ->
-    if (archived) client.archiveSession(sessionId, stopActivity = true)
-    else client.unarchiveSession(sessionId)
+    if (archived) {
+        DshChatBackend.activeInstance?.takeIf { it.service === this }?.localTeam?.onSessionClosed(sessionId, client)
+        client.archiveSession(sessionId, stopActivity = true)
+    } else {
+        client.unarchiveSession(sessionId)
+    }
     refreshCatalogAndSessions()
 }
 

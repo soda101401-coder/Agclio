@@ -192,6 +192,7 @@ fun SettingsDialog(
     claudeMcpConversation: ai.antigem.domain.model.Conversation? = null,
     openCodeMcpConversation: ai.antigem.domain.model.Conversation? = null,
     returnToCaller: Boolean = false,
+    teamModelCatalog: (ai.antigem.domain.model.AgentKind, String?) -> List<ai.antigem.domain.model.AiModel> = { _, _ -> emptyList() },
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
@@ -524,7 +525,9 @@ fun SettingsDialog(
                             onNavigate = { openShortcut(section, it) }
                         )
 
-                        SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen()
+                        SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen(
+                            teamModelCatalog = teamModelCatalog,
+                        )
 
                         SettingsSection.APP_RUNTIME_STRATEGY -> AppRuntimeStrategySettings()
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)

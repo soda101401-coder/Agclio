@@ -15,6 +15,11 @@ import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.validateNativeAgyConfig
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
+import ai.antigem.data.agent.team.NativeTeamRuntime
+import ai.antigem.data.agent.team.TeamDeliveryMode
+import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.teamWorkspace
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.data.remote.AgyAccounts
@@ -157,7 +162,9 @@ internal fun AcpChatBackend.forkImpl(id: String, agyReplyId: String? = null, onC
         }
         verify()
         val mcpServers = effectiveMcpServers(
-            record.provider, record.conversation.agent, client, runtime.id, readOnly = record.conversation.readOnly,
+            record.provider, record.conversation.agent, client, runtime.id,
+            teamMcpEndpoint = localTeamOwner(id)?.teamMcpEndpoint ?: executor.teamEnrollment?.endpoint,
+            readOnly = record.conversation.readOnly,
             phoneWorkspace = cwd.takeUnless { record.conversation.readOnly || record.conversation.isCloud ||
                 record.conversation.paseo || hasLocalTeamOwner(id) },
         )
@@ -312,10 +319,17 @@ internal fun AcpChatBackend.disconnectAllImpl() {
 }
 
 internal fun AcpChatBackend.disconnect(id: String, nativeDeleted: Boolean = false) {
+    NativeTeamRuntime.get(app).stopRoot(id)
     draftModels.discard(id)
     cancelApprovals(id)
     val executor = executors.remove(id) ?: return
+    executor.teamEnrollment = null
+    executor.pendingTeamDeliveries.clear()
     executor.feedbackJob?.cancel()
+    if (executor.teamEnrollment != null) {
+        NativeTeamRuntime.get(app).stopRoot(id)
+        executor.teamEnrollment = null
+    }
     val shared = executor.sharedAgy
     shared?.members?.remove(id)
     executor.sharedAgy = null
@@ -566,6 +580,25 @@ internal fun AcpChatBackend.finishTurn(id: String, connected: Boolean, preserveN
             }),
         )
     }
+    if (connected) {
+        val executor = executors[id]
+        val current = stateOrNull(id)
+        if (executor != null && current != null && !current.busy && executor.pendingTeamDeliveries.isNotEmpty()) {
+            val finishing = executor.turn
+            scope.launch {
+                finishing?.join()
+                val latest = stateOrNull(id)
+                if (executors[id] === executor && latest != null && latest.connected && !latest.busy &&
+                    executor.pendingTeamDeliveries.isNotEmpty()
+                ) {
+                    val next = executor.pendingTeamDeliveries.removeFirst()
+                    if (!sendImpl(id, next, emptyList())) {
+                        executor.pendingTeamDeliveries.addFirst(next)
+                    }
+                }
+            }
+        }
+    }
 }
 
 internal suspend fun AcpChatBackend.connect(id: String, executor: Executor, forPrompt: Boolean): AcpClient? {
@@ -646,6 +679,9 @@ internal suspend fun AcpChatBackend.connectSession(
                 onClosed = { scope.launch {
                     if (executors[id] === executor && executor.connectionRevision == revision) {
                         ++executor.connectionRevision
+                        NativeTeamRuntime.get(app).stopRoot(id)
+                        executor.teamEnrollment = null
+                        executor.pendingTeamDeliveries.clear()
                         cancelApprovals(id)
                         executor.subagents = null
                         executor.childCheckpoint?.cancel()
@@ -665,6 +701,7 @@ internal suspend fun AcpChatBackend.connectSession(
             throw failure
         }
     }
+    var teamRegistered = false
     try {
         if (shared != null) {
             val auth = shared.authentication ?: readAgyAuthStatus(client).also { shared.authentication = it }
@@ -706,8 +743,15 @@ internal suspend fun AcpChatBackend.connectSession(
         if (newNativeSession || conversation.sessionId.isBlank()) executor.pendingSessionUpdates = emptyList()
         executor.replay.clear()
         executor.replayedPlanRemovals.clear()
+        if (!hasLocalTeamOwner(id) && !conversation.readOnly && !conversation.isCloud &&
+            !conversation.paseo && client.supportsHttpMcp
+        ) {
+            executor.teamEnrollment = NativeTeamRuntime.get(app).enrollLocal(depth = 0, allowSpawn = true)
+        }
         val mcpServers = effectiveMcpServers(
-            record.provider, record.conversation.agent, client, runtime.id, readOnly = conversation.readOnly,
+            record.provider, record.conversation.agent, client, runtime.id,
+            teamMcpEndpoint = localTeamOwner(id)?.teamMcpEndpoint ?: executor.teamEnrollment?.endpoint,
+            readOnly = conversation.readOnly,
             phoneWorkspace = directory.takeUnless { conversation.readOnly || conversation.isCloud ||
                 conversation.paseo || hasLocalTeamOwner(id) },
         )
@@ -809,6 +853,50 @@ internal suspend fun AcpChatBackend.connectSession(
         executor.pendingLiveSessionUpdates = null
         executor.restoring = false
         executor.client = client
+        val rootEnrollment = executor.teamEnrollment
+        if (rootEnrollment != null && !hasLocalTeamOwner(id)) {
+            val currentState = state(id)
+            val boundWorkspace = teamWorkspace(currentState.transcript.conversation)
+                ?.takeIf { it.startsWith('/') }
+                ?: directory
+            val profile = executor.ownerProfile ?: AgentPersistentStorage.activeProfile(app)
+            val binding = TeamRuntimeBinding(
+                runtime = runtime,
+                workspace = boundWorkspace,
+                cwd = directory,
+                profile = profile,
+                isLive = {
+                    executors[id] === executor &&
+                        executor.connectionRevision == revision &&
+                        executor.client === client &&
+                        client.isOpen &&
+                        executionUnavailable(id) == null
+                },
+            )
+            try {
+                NativeTeamRuntime.get(app).registerRoot(
+                    id = id,
+                    kind = currentState.transcript.conversation.agent,
+                    model = currentState.mapControls(true).controls.modelId.orEmpty(),
+                    title = currentState.transcript.conversation.title,
+                    enrollment = rootEnrollment,
+                    binding = binding,
+                    canDispatch = {
+                        executors[id] === executor &&
+                            executor.connectionRevision == revision &&
+                            executor.client === client &&
+                            client.isOpen &&
+                            stateOrNull(id)?.transcript?.conversation?.readOnly != true
+                    },
+                    deliver = { msg, mode -> acpDeliverTeamMessage(id, msg, mode) },
+                )
+                teamRegistered = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Revoked in finally when !teamRegistered
+            }
+        }
         publishSubagents(id, executor)
         // Publish the native identity and reconcile history first. The live
         // queue then goes through the ordinary reducer in transport order.
@@ -838,6 +926,14 @@ internal suspend fun AcpChatBackend.connectSession(
         }
         throw failure
     } finally {
+        if (!teamRegistered) {
+            executor.teamEnrollment?.let { pending ->
+                executor.teamEnrollment = null
+                withContext(NonCancellable) {
+                    runCatching { NativeTeamRuntime.get(app).revoke(pending) }
+                }
+            }
+        }
         executor.restoring = false
         executor.pendingSessionUpdates = null
         executor.pendingLiveSessionUpdates = null
@@ -871,4 +967,27 @@ internal suspend fun AcpChatBackend.restoreMode(client: AcpClient, record: Trans
     if (!supported || modes.str("currentModeId") == preferred) return setup
     client.setMode(sessionId, preferred)
     return JsonObject(setup + ("modes" to JsonObject(modes + ("currentModeId" to JsonPrimitive(preferred)))))
+}
+
+internal suspend fun AcpChatBackend.acpDeliverTeamMessage(
+    id: String,
+    message: String,
+    mode: TeamDeliveryMode,
+): Boolean = withContext(Dispatchers.Main.immediate) {
+    val state = stateOrNull(id) ?: return@withContext false
+    val executor = executors[id] ?: return@withContext false
+    if (executor.client?.isOpen != true || executionUnavailable(id) != null) return@withContext false
+    when (mode) {
+        TeamDeliveryMode.STEER -> steerImpl(id, message)
+        TeamDeliveryMode.QUEUE -> {
+            if (!state.busy && !state.runSnapshot().phase.isActive) {
+                sendImpl(id, message, emptyList())
+            } else if (state.canSteer && steerImpl(id, message)) {
+                true
+            } else {
+                enqueueTeamDelivery(id, message)
+            }
+        }
+        TeamDeliveryMode.INTERRUPT -> false
+    }
 }

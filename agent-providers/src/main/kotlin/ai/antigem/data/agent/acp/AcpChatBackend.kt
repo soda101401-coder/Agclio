@@ -18,6 +18,7 @@ import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.validateNativeAgyConfig
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
+import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.data.remote.AgyAccounts
@@ -318,6 +319,8 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         var cachedDirected: List<AcpSessionMessage> = emptyList()
         var childCheckpoint: Job? = null
         var feedbackJob: Job? = null
+        var teamEnrollment: NativeTeamRuntime.Enrollment? = null
+        val pendingTeamDeliveries: ArrayDeque<String> = ArrayDeque()
     }
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -330,6 +333,15 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
 
     internal fun changeLocalTeamSessions(conversation: Conversation, provider: AcpProvider, runtimeId: String) {
         mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtimeId))
+    }
+
+    internal fun enqueueTeamDelivery(id: String, text: String): Boolean {
+        if (text.isBlank()) return false
+        val executor = executors[id] ?: return false
+        val state = stateOrNull(id) ?: return false
+        if (!state.connected && !state.connecting && !state.busy) return false
+        executor.pendingTeamDeliveries.addLast(text)
+        return true
     }
 
     // A guest can expose a private host workspace only through its launch-time

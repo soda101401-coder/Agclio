@@ -23,12 +23,25 @@ data class TeamRoleConfig(
     val approvedContent: String? = null,
     val builtIn: Boolean = false,
     val updatedAtMs: Long = 0L,
+    val acpProviderId: String? = null,
 )
+
+@Serializable
+data class TeamSettingsConfig(
+    val maxDepth: Int = DEFAULT_MAX_DEPTH,
+) {
+    companion object {
+        const val MIN_MAX_DEPTH = 1
+        const val MAX_MAX_DEPTH = 5
+        const val DEFAULT_MAX_DEPTH = 3
+    }
+}
 
 @Serializable
 private data class TeamRoleRegistryPayload(
     val version: Int = 1,
     val roles: List<TeamRoleConfig> = emptyList(),
+    val settings: TeamSettingsConfig = TeamSettingsConfig(),
 )
 
 data class TeamRoleRecord(
@@ -40,7 +53,10 @@ data class TeamRoleRecord(
     val markdownFileName: String get() = markdownFile.name
     val markdownPath: String get() = markdownFile.absolutePath
 
-    fun toMemberProfile(availableOverride: Boolean? = null): TeamMemberProfile {
+    fun toMemberProfile(
+        availableOverride: Boolean? = null,
+        acpProviderId: String? = config.acpProviderId,
+    ): TeamMemberProfile {
         val resolvedAvailable = (availableOverride ?: true) && config.enabled
         return TeamMemberProfile(
             id = config.id,
@@ -50,6 +66,7 @@ data class TeamRoleRecord(
             roleDescription = config.summary.ifBlank { AgentTeamRepository.extractLeadSummary(markdownContent) },
             available = resolvedAvailable,
             roleInstructions = markdownContent,
+            acpProviderId = acpProviderId?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 }
@@ -80,6 +97,9 @@ class AgentTeamRepository(
     private val _roles = MutableStateFlow<List<TeamRoleRecord>>(emptyList())
     val roles: StateFlow<List<TeamRoleRecord>> = _roles.asStateFlow()
 
+    private val _teamSettings = MutableStateFlow(TeamSettingsConfig())
+    val teamSettings: StateFlow<TeamSettingsConfig> = _teamSettings.asStateFlow()
+
     private val _lastSyncedAtMs = MutableStateFlow(0L)
     val lastSyncedAtMs: StateFlow<Long> = _lastSyncedAtMs.asStateFlow()
 
@@ -92,16 +112,18 @@ class AgentTeamRepository(
 
     /**
      * Reloads `roles.json` and every `<roleId>.md` from disk, discovers any
-     * externally added `.md` files in [rolesDir], and updates [roles].
+     * externally added `.md` files in [rolesDir], and updates [roles] and [teamSettings].
      */
     fun syncFromDisk(): List<TeamRoleRecord> = synchronized(lock) {
         ensureDirectoriesLocked()
         val now = clockMs()
-        val configs = if (!registryFile.exists()) {
-            seedBuiltInRolesLocked(now)
+        val loaded = if (!registryFile.exists()) {
+            LoadedRegistry(seedBuiltInRolesLocked(now), TeamSettingsConfig())
         } else {
-            loadRegistryLocked().toMutableList()
+            loadRegistryLocked()
         }
+        val configs = loaded.roles.toMutableList()
+        val settings = loaded.settings
 
         // Discover externally added `.md` files in rolesDir that are not yet tracked in roles.json.
         val knownIds = configs.mapTo(LinkedHashSet()) { it.id }
@@ -155,12 +177,26 @@ class AgentTeamRepository(
         }
 
         if (registryDirty) {
-            saveRegistryLocked(configs)
+            saveRegistryLocked(configs, settings)
         }
 
+        _teamSettings.value = settings
         _roles.value = records
         _lastSyncedAtMs.value = now
         records
+    }
+
+    suspend fun updateTeamSettings(maxDepth: Int): Result<TeamSettingsConfig> = runCatching {
+        synchronized(lock) {
+            ensureDirectoriesLocked()
+            val clamped = TeamSettingsConfig(
+                maxDepth = maxDepth.coerceIn(TeamSettingsConfig.MIN_MAX_DEPTH, TeamSettingsConfig.MAX_MAX_DEPTH),
+            )
+            val current = loadOrSeedRegistryLocked().roles
+            saveRegistryLocked(current, clamped)
+            _teamSettings.value = clamped
+            clamped
+        }
     }
 
     fun getRole(id: String): TeamRoleRecord? =
@@ -174,6 +210,7 @@ class AgentTeamRepository(
         modelId: String = "",
         markdownContent: String = "",
         enabled: Boolean = false,
+        acpProviderId: String? = null,
     ): TeamRoleRecord = synchronized(lock) {
         ensureDirectoriesLocked()
         val trimmedName = displayName.trim()
@@ -183,7 +220,8 @@ class AgentTeamRepository(
         val roleId = sanitizeRoleId(slugSource)
         require(roleId.isNotEmpty()) { "Role ID must contain letters or digits" }
 
-        val current = loadOrSeedRegistryLocked().toMutableList()
+        val loaded = loadOrSeedRegistryLocked()
+        val current = loaded.roles.toMutableList()
         require(current.none { it.id == roleId }) { "Role ID already exists: $roleId" }
 
         val now = clockMs()
@@ -200,11 +238,13 @@ class AgentTeamRepository(
             approvedContent = if (enabled) digest(resolvedMarkdown) else null,
             builtIn = false,
             updatedAtMs = now,
+            acpProviderId = acpProviderId?.trim()?.takeIf { it.isNotEmpty() },
         )
         val mdFile = markdownFileFor(roleId)
         writeTextAtomically(mdFile, resolvedMarkdown)
         current.add(config)
-        saveRegistryLocked(current)
+        saveRegistryLocked(current, loaded.settings)
+        _teamSettings.value = loaded.settings
         publishFromConfigsLocked(current, now)
         _roles.value.first { it.id == roleId }
     }
@@ -217,12 +257,14 @@ class AgentTeamRepository(
         modelId: String,
         enabled: Boolean,
         markdownContent: String,
+        acpProviderId: String? = null,
     ): TeamRoleRecord = synchronized(lock) {
         ensureDirectoriesLocked()
         val trimmedName = displayName.trim()
         require(trimmedName.isNotEmpty()) { "Role display name must not be blank" }
 
-        val current = loadOrSeedRegistryLocked().toMutableList()
+        val loaded = loadOrSeedRegistryLocked()
+        val current = loaded.roles.toMutableList()
         val index = current.indexOfFirst { it.id == id }
         require(index >= 0) { "Role not found: $id" }
 
@@ -236,18 +278,21 @@ class AgentTeamRepository(
             enabled = enabled,
             approvedContent = if (enabled) digest(markdownContent) else null,
             updatedAtMs = now,
+            acpProviderId = acpProviderId?.trim()?.takeIf { it.isNotEmpty() },
         )
         val mdFile = markdownFileFor(id)
         writeTextAtomically(mdFile, markdownContent)
         current[index] = updated
-        saveRegistryLocked(current)
+        saveRegistryLocked(current, loaded.settings)
+        _teamSettings.value = loaded.settings
         publishFromConfigsLocked(current, now)
         _roles.value.first { it.id == id }
     }
 
     fun setRoleEnabled(id: String, enabled: Boolean): TeamRoleRecord? = synchronized(lock) {
         ensureDirectoriesLocked()
-        val current = loadOrSeedRegistryLocked().toMutableList()
+        val loaded = loadOrSeedRegistryLocked()
+        val current = loaded.roles.toMutableList()
         val index = current.indexOfFirst { it.id == id }
         if (index < 0) return@synchronized null
         val existing = current[index]
@@ -261,33 +306,38 @@ class AgentTeamRepository(
             digest(viewed)
         } else null
         current[index] = existing.copy(enabled = enabled, approvedContent = approved, updatedAtMs = now)
-        saveRegistryLocked(current)
+        saveRegistryLocked(current, loaded.settings)
+        _teamSettings.value = loaded.settings
         publishFromConfigsLocked(current, now)
         _roles.value.firstOrNull { it.id == id }
     }
 
     fun saveRoleMarkdown(id: String, markdownContent: String): TeamRoleRecord? = synchronized(lock) {
         ensureDirectoriesLocked()
-        val current = loadOrSeedRegistryLocked().toMutableList()
+        val loaded = loadOrSeedRegistryLocked()
+        val current = loaded.roles.toMutableList()
         val index = current.indexOfFirst { it.id == id }
         if (index < 0) return@synchronized null
         val now = clockMs()
         writeTextAtomically(markdownFileFor(id), markdownContent)
         current[index] = current[index].copy(enabled = false, approvedContent = null, updatedAtMs = now)
-        saveRegistryLocked(current)
+        saveRegistryLocked(current, loaded.settings)
+        _teamSettings.value = loaded.settings
         publishFromConfigsLocked(current, now)
         _roles.value.firstOrNull { it.id == id }
     }
 
     fun deleteCustomRole(id: String): Boolean = synchronized(lock) {
         ensureDirectoriesLocked()
-        val current = loadOrSeedRegistryLocked().toMutableList()
+        val loaded = loadOrSeedRegistryLocked()
+        val current = loaded.roles.toMutableList()
         val existing = current.firstOrNull { it.id == id } ?: return@synchronized false
         if (existing.builtIn) return@synchronized false
         current.removeAll { it.id == id }
         markdownFileFor(id).delete()
         val now = clockMs()
-        saveRegistryLocked(current)
+        saveRegistryLocked(current, loaded.settings)
+        _teamSettings.value = loaded.settings
         publishFromConfigsLocked(current, now)
         true
     }
@@ -295,7 +345,8 @@ class AgentTeamRepository(
     fun resetBuiltInRole(id: String): TeamRoleRecord? = synchronized(lock) {
         ensureDirectoriesLocked()
         val preset = BUILT_IN_PRESETS.firstOrNull { it.config.id == id } ?: return@synchronized null
-        val current = loadOrSeedRegistryLocked().toMutableList()
+        val loaded = loadOrSeedRegistryLocked()
+        val current = loaded.roles.toMutableList()
         val now = clockMs()
         val restored = preset.config.copy(updatedAtMs = now)
         val index = current.indexOfFirst { it.id == id }
@@ -305,7 +356,8 @@ class AgentTeamRepository(
             current.add(restored)
         }
         writeTextAtomically(markdownFileFor(id), preset.markdown)
-        saveRegistryLocked(current)
+        saveRegistryLocked(current, loaded.settings)
+        _teamSettings.value = loaded.settings
         publishFromConfigsLocked(current, now)
         _roles.value.firstOrNull { it.id == id }
     }
@@ -325,14 +377,23 @@ class AgentTeamRepository(
         return File(rolesDir, "$safeId.md").also { require(it.absoluteFile == it.canonicalFile) }
     }
 
+    private data class LoadedRegistry(
+        val roles: List<TeamRoleConfig>,
+        val settings: TeamSettingsConfig,
+    )
+
     private fun ensureDirectoriesLocked() {
         require(baseDir.absoluteFile == baseDir.canonicalFile && rolesDir.absoluteFile == rolesDir.canonicalFile)
         if (!baseDir.exists()) baseDir.mkdirs()
         if (!rolesDir.exists()) rolesDir.mkdirs()
     }
 
-    private fun loadOrSeedRegistryLocked(): List<TeamRoleConfig> =
-        if (!registryFile.exists()) seedBuiltInRolesLocked(clockMs()) else loadRegistryLocked()
+    private fun loadOrSeedRegistryLocked(): LoadedRegistry =
+        if (!registryFile.exists()) {
+            LoadedRegistry(seedBuiltInRolesLocked(clockMs()), TeamSettingsConfig())
+        } else {
+            loadRegistryLocked()
+        }
 
     private fun seedBuiltInRolesLocked(now: Long): MutableList<TeamRoleConfig> {
         val seeded = BUILT_IN_PRESETS.map { preset ->
@@ -342,15 +403,22 @@ class AgentTeamRepository(
             }
             preset.config.copy(updatedAtMs = now)
         }.toMutableList()
-        saveRegistryLocked(seeded)
+        saveRegistryLocked(seeded, TeamSettingsConfig())
         return seeded
     }
 
-    private fun loadRegistryLocked(): List<TeamRoleConfig> {
+    private fun loadRegistryLocked(): LoadedRegistry {
         require(registryFile.absoluteFile == registryFile.canonicalFile)
         val payload = json.decodeFromString<TeamRoleRegistryPayload>(registryFile.readText(Charsets.UTF_8))
         require(payload.version == 1)
-        return payload.roles.filter { sanitizeRoleId(it.id) == it.id && it.id.isNotEmpty() }.distinctBy { it.id }
+        val roles = payload.roles.filter { sanitizeRoleId(it.id) == it.id && it.id.isNotEmpty() }.distinctBy { it.id }
+        val settings = TeamSettingsConfig(
+            maxDepth = payload.settings.maxDepth.coerceIn(
+                TeamSettingsConfig.MIN_MAX_DEPTH,
+                TeamSettingsConfig.MAX_MAX_DEPTH,
+            ),
+        )
+        return LoadedRegistry(roles = roles, settings = settings)
     }
 
     private fun digest(content: String): String =
@@ -362,8 +430,19 @@ class AgentTeamRepository(
         return file.readText(Charsets.UTF_8)
     }
 
-    private fun saveRegistryLocked(configs: List<TeamRoleConfig>) {
-        val encoded = json.encodeToString(TeamRoleRegistryPayload(version = 1, roles = configs))
+    private fun saveRegistryLocked(
+        configs: List<TeamRoleConfig>,
+        settings: TeamSettingsConfig = _teamSettings.value,
+    ) {
+        val clamped = TeamSettingsConfig(
+            maxDepth = settings.maxDepth.coerceIn(
+                TeamSettingsConfig.MIN_MAX_DEPTH,
+                TeamSettingsConfig.MAX_MAX_DEPTH,
+            ),
+        )
+        val encoded = json.encodeToString(
+            TeamRoleRegistryPayload(version = 1, roles = configs, settings = clamped),
+        )
         writeTextAtomically(registryFile, encoded)
     }
 

@@ -316,6 +316,8 @@ internal fun DshBackendService.clearRemoteEndpointImpl() {
 }
 
 internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean = false) {
+    val liveRpc = rpc
+    DshChatBackend.activeInstance?.takeIf { it.service === this }?.localTeam?.onDisconnect(liveRpc)
     if (stopLocalEngine) {
         userDisconnected.set(true)
         cancelAutoRestart()

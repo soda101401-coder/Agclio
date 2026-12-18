@@ -93,9 +93,6 @@ internal class TeamAttemptJournal(private val directory: File) {
         val hash = requestHash(scope, key)
         val entries = load()
         entries.firstOrNull { it.scope == scope && it.requestHash == hash }?.receipt?.let { return@runCatching it }
-        if (entries.any { it.scope == scope && it.requestHash != null && !it.receipt.confirmsNoActiveTurn() }) {
-            throw TeamDispatchClaimUnsettled()
-        }
         check(entries.count { it.requestHash != null } < MAX_KEYS)
         write(entries + Entry(scope, receipt, hash))
         receipt
@@ -131,10 +128,6 @@ internal class TeamAttemptJournal(private val directory: File) {
             Files.deleteIfExists(tmp)
         }
     }
-
-    // A transport failure or generic cancellation is not sufficient to discard an unknown child.
-    private fun TeamAttemptReceipt.confirmsNoActiveTurn(): Boolean =
-        status == TeamSessionStatus.COMPLETED || status == TeamSessionStatus.REJECTED
 
     private fun requestHash(scope: String, key: String): String = teamReceiptScope(scope, "dispatch-key-v2", "/", key)
 

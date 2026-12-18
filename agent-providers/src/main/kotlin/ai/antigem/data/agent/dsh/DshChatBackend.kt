@@ -87,8 +87,10 @@ class DshChatBackend(
 
     private val app = context.applicationContext
     val service = DshBackendService(app, scope)
+    val localTeam = DshLocalTeam(this)
 
     init {
+        activeInstance = this
         // Serialize the display publication with UI attach/detach. An IO
         // callback must not restore DSH after the user selects another Agent.
         scope.launch(Dispatchers.Main.immediate) {
@@ -723,5 +725,9 @@ class DshChatBackend(
         scope.launch {
             service.onAppForegrounded()
         }
+    }
+
+    companion object {
+        @Volatile internal var activeInstance: DshChatBackend? = null
     }
 }

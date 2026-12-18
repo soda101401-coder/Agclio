@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -56,6 +57,7 @@ class AgentTeamRepositoryTest {
         assertTrue(roles.all { it.markdownFile.exists() && it.markdownFile.extension == "md" })
         assertTrue(roles.all { it.markdownContent.contains("## Core Responsibilities") })
         assertTrue(File(baseDir, "roles.json").exists())
+        assertEquals(3, repo.teamSettings.value.maxDepth)
     }
 
     @Test
@@ -71,10 +73,13 @@ class AgentTeamRepositoryTest {
             agentKind = AgentKind.CODEX,
             modelId = "gpt-5.3-codex",
             markdownContent = "# Security Auditor\n\nCheck every permission boundary.\n",
+            acpProviderId = "custom-acp-1",
         )
 
         assertEquals("security-auditor", created.id)
         assertEquals("security-auditor.md", created.markdownFileName)
+        assertEquals("custom-acp-1", created.config.acpProviderId)
+        assertEquals("custom-acp-1", created.toMemberProfile().acpProviderId)
         assertTrue(created.markdownFile.exists())
         assertEquals("# Security Auditor\n\nCheck every permission boundary.\n", created.markdownFile.readText())
         assertTrue(repo.roles.value.any { it.id == "security-auditor" })
@@ -87,9 +92,11 @@ class AgentTeamRepositoryTest {
             modelId = "claude-sonnet-4-6",
             enabled = true,
             markdownContent = "# Lead Security Auditor\n\nVerify threat models and sandboxing.\n",
+            acpProviderId = "custom-acp-2",
         )
         assertEquals("Lead Security Auditor", updated.config.displayName)
         assertEquals(AgentKind.CLAUDE, updated.config.agentKind)
+        assertEquals("custom-acp-2", updated.config.acpProviderId)
         assertTrue(updated.markdownFile.readText().contains("Verify threat models"))
 
         val disabled = repo.setRoleEnabled("security-auditor", false)
@@ -101,6 +108,31 @@ class AgentTeamRepositoryTest {
         assertTrue(repo.deleteCustomRole("security-auditor"))
         assertFalse(created.markdownFile.exists())
         assertTrue(repo.roles.value.none { it.id == "security-auditor" })
+    }
+
+    @Test
+    fun updatesAndPersistsTeamSettingsWithClamping() = runBlocking {
+        val baseDir = tempFolder.newFolder("team-settings")
+        val repo = AgentTeamRepository(baseDir)
+
+        assertEquals(3, repo.teamSettings.value.maxDepth)
+
+        val high = repo.updateTeamSettings(99).getOrThrow()
+        assertEquals(5, high.maxDepth)
+        assertEquals(5, repo.teamSettings.value.maxDepth)
+
+        val low = repo.updateTeamSettings(0).getOrThrow()
+        assertEquals(1, low.maxDepth)
+        assertEquals(1, repo.teamSettings.value.maxDepth)
+
+        val four = repo.updateTeamSettings(4).getOrThrow()
+        assertEquals(4, four.maxDepth)
+
+        // Mutating a role must preserve persisted team settings.
+        repo.createRole(idInput = "planner", displayName = "Planner")
+        val reloaded = AgentTeamRepository(baseDir)
+        assertEquals(4, reloaded.teamSettings.value.maxDepth)
+        assertNull(reloaded.getRole("planner")?.config?.acpProviderId)
     }
 
     @Test
@@ -162,6 +194,7 @@ class AgentTeamRepositoryTest {
             agentKind = AgentKind.AGY,
             modelId = "gemini-2.5-pro",
             markdownContent = "# Docs Writer\n\nKeep documentation factual and concise.",
+            acpProviderId = "acp-docs",
         )
 
         val listed = orchestrator.handleMcpToolCall(
@@ -173,6 +206,7 @@ class AgentTeamRepositoryTest {
         val profiles = listed.structured!!["profiles"]!!.jsonArray
         val docsJson = profiles.first { it.jsonObject["id"]!!.jsonPrimitive.content == "docs-writer" }.jsonObject
         assertEquals("Docs Writer", docsJson["display_name"]!!.jsonPrimitive.content)
+        assertEquals("acp-docs", docsJson["acp_provider_id"]!!.jsonPrimitive.content)
         assertFalse(docsJson.containsKey("role_md_path"))
         assertTrue(docsJson["has_role_instructions"]!!.jsonPrimitive.boolean)
 
@@ -187,6 +221,7 @@ class AgentTeamRepositoryTest {
         )
         assertTrue(spawned.ok)
         val request = driver.spawnRequests.single()
+        assertEquals("acp-docs", request.profile.acpProviderId)
         assertTrue(request.prompt.contains("[Role Instructions (Docs Writer / docs-writer)]"))
         assertTrue(request.prompt.contains("Keep documentation factual and concise."))
         assertTrue(request.prompt.contains("[Delegated Task]\nDocument the AgentTeamRepository storage format."))

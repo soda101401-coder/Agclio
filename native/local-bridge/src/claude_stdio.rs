@@ -83,6 +83,7 @@ struct Launch {
     execution_id: Option<String>,
     host_execution_id: Option<String>,
     provider_config: Option<native_storage::ProviderMapping>,
+    #[serde(default)] mcp_config: Option<Value>,
 }
 
 impl Launch {
@@ -155,6 +156,13 @@ impl Launch {
                 return Err(invalid("Invalid Claude effort"));
             }
             argv.extend(["--effort".into(), effort.clone()]);
+        }
+        if let Some(mcp_config) = self.mcp_config.as_ref().filter(|v| !v.is_null()) {
+            let serialized = serde_json::to_string(mcp_config)?;
+            if serialized.contains('\0') {
+                return Err(invalid("Invalid Claude MCP config"));
+            }
+            argv.extend(["--mcp-config".into(), serialized]);
         }
         let frame = serde_json::to_vec(&json!({"argv":argv,"env":self.env,"owned_tree":true}))?;
         if frame.len() > 256 * 1024 { return Err(invalid("Claude launch frame too large")); }
@@ -1065,5 +1073,25 @@ mod tests {
         for _ in 0..3 { s.receive(json!({"type":"result"}),MAX_FRAME).unwrap(); }
         assert_eq!(s.first(),1);
         assert_eq!(s.next,3);
+    }
+    #[test]
+    fn launch_frame_passes_optional_mcp_config() {
+        let id="12345678-1234-1234-1234-123456789abc";
+        let argv=|p:&Launch|->Vec<String>{
+            let frame=p.frame(id,None).unwrap();
+            serde_json::from_slice::<Value>(&frame).unwrap()["argv"].as_array().unwrap()
+                .iter().map(|v|v.as_str().unwrap().to_owned()).collect()
+        };
+        let mut plan:Launch=serde_json::from_value(json!({
+            "argv_prefix":["/bin/claude"],"cwd":"/workspace","env":{},"resume":false
+        })).unwrap();
+        assert!(!argv(&plan).iter().any(|v|v=="--mcp-config"));
+        plan.mcp_config=Some(Value::Null);
+        assert!(!argv(&plan).iter().any(|v|v=="--mcp-config"));
+        let cfg=json!({"mcpServers":{"agclio":{"type":"http","url":"http://127.0.0.1:4321/mcp"}}});
+        plan.mcp_config=Some(cfg.clone());
+        let args=argv(&plan);
+        let expected=serde_json::to_string(&cfg).unwrap();
+        assert!(args.windows(2).any(|v|v[0]=="--mcp-config"&&v[1]==expected));
     }
 }

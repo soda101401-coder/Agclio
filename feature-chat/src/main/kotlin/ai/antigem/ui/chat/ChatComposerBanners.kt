@@ -76,8 +76,7 @@ internal fun ChatComposerAgentBanners(
     val openClaudeSetup = callbacks.openClaudeSetup
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
 
-    if (!isReadOnlyChat && currentConv != null && currentConv.agent == AgentKind.CODEX &&
-        !currentConv.paseo && !currentConv.isCloud && currentConv.acpProvider == null) {
+    if (!isReadOnlyChat && currentConv != null && !currentConv.paseo && !currentConv.isCloud) {
         ChatLocalTeamStatus(viewModel, currentConv, callbacks.showToast)
     }
 

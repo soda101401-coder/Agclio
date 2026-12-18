@@ -1,0 +1,344 @@
+package ai.antigem.data.agent.agy
+
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.team.NativeTeamChild
+import ai.antigem.data.agent.team.NativeTeamOutcome
+import ai.antigem.data.agent.team.NativeTeamProvider
+import ai.antigem.data.agent.team.TeamChildSpawnRequest
+import ai.antigem.data.agent.team.TeamDeliveryMode
+import ai.antigem.data.agent.team.TeamDispatchRefused
+import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.remote.services.AgyHubPinnedOperation
+import ai.antigem.domain.chat.TrajectoryEngine
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.MessageRole
+import android.app.Application
+import exa.language_server_pb.MessageDeliveryStrategy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+
+/** Native AGY Hub (`agy --hub`) team child provider using dedicated cascade streams. */
+internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProvider {
+    override val kinds: Set<AgentKind> = setOf(AgentKind.AGY)
+
+    override fun supports(profile: TeamMemberProfile): Boolean =
+        profile.agentKind == AgentKind.AGY &&
+            profile.acpProviderId == null &&
+            !profile.id.startsWith("agy-acp") &&
+            AcpPreferences.get(app).selection(AgentKind.AGY) != "acp"
+
+    override suspend fun profiles(binding: TeamRuntimeBinding, filter: AgentKind?): List<TeamMemberProfile> {
+        if (filter != null && filter != AgentKind.AGY) return emptyList()
+        if (!binding.isLive()) return emptyList()
+        if (AcpPreferences.get(app).selection(AgentKind.AGY) == "acp" || !enabled(AgentKind.AGY)) {
+            return emptyList()
+        }
+        val ownsLocal = LocalServerManager.ownsAgyHub()
+        if (ownsLocal) {
+            val rpc = LocalServerManager.currentAgyHubRpcBinding(binding.runtime.id)
+            if (rpc?.loggedIn != true) return emptyList()
+        } else if (!AgyBridgeService.instance.systemConnectionState.value.canSend) {
+            return emptyList()
+        }
+
+        val liveModels = withTimeoutOrNull(4_000) {
+            runCatching {
+                val pinned = AgyHubPinnedOperation.capture(binding.runtime.id.takeIf { ownsLocal })
+                withContext(Dispatchers.IO + pinned) {
+                    AgyHubClient().getAvailableModels(forceRefresh = false, hubUrl = AuthPreferences.currentHubUrl)
+                        .getOrNull()
+                        .orEmpty()
+                }
+            }.getOrNull()
+        }.orEmpty()
+
+        val models = liveModels.ifEmpty {
+            AgyBootCache(app).loadCatalog("local:${binding.runtime.id}")?.models.orEmpty()
+        }
+        if (models.isNotEmpty()) {
+            AgyHubClient.updateModelRegistry(models)
+        }
+        return if (models.isEmpty()) {
+            listOf(
+                TeamMemberProfile(
+                    id = "agy-hub",
+                    displayName = "AGY Hub",
+                    agentKind = AgentKind.AGY,
+                    modelId = "",
+                    roleDescription = "Use the AGY Hub default model.",
+                )
+            )
+        } else {
+            models.distinctBy { it.id }.map { model ->
+                TeamMemberProfile(
+                    id = "agy-hub:${model.id}",
+                    displayName = model.displayName.ifBlank { model.id },
+                    agentKind = AgentKind.AGY,
+                    modelId = model.id,
+                )
+            }
+        }
+    }
+
+    override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild {
+        check(
+            binding.isLive() &&
+                enabled(AgentKind.AGY) &&
+                AcpPreferences.get(app).selection(AgentKind.AGY) != "acp"
+        ) { "AGY Hub provider or runtime is unavailable." }
+        if (request.readOnly) {
+            throw TeamDispatchRefused("AGY Hub does not expose a verified read-only team mode.")
+        }
+        if (request.worktreePath != null &&
+            request.worktreePath != binding.workspace &&
+            request.worktreePath != binding.cwd
+        ) {
+            throw TeamDispatchRefused("Use the parent workspace; a separate worktree is not enabled.")
+        }
+        val ownsLocal = LocalServerManager.ownsAgyHub()
+        val pinned = try {
+            val runtimeId = binding.runtime.id.takeIf { ownsLocal }
+            if (runtimeId != null) {
+                val rpc = LocalServerManager.currentAgyHubRpcBinding(runtimeId)
+                if (rpc?.loggedIn != true) {
+                    throw TeamDispatchRefused("AGY Hub is not authenticated on this runtime.")
+                }
+            }
+            AgyHubPinnedOperation.capture(runtimeId)
+        } catch (refused: TeamDispatchRefused) {
+            throw refused
+        } catch (failure: Exception) {
+            throw TeamDispatchRefused(failure.message ?: "AGY Hub is unavailable.")
+        }
+
+        val rawPath = binding.workspace.removePrefix("file://").ifBlank { binding.cwd }
+        val mappedPath = RuntimeEnvironments.projectPathForRuntime(app, binding.runtime, rawPath)
+        val workspaceUri = if (mappedPath.isNotBlank()) "file://$mappedPath" else ""
+        return Child(
+            cascadeId = UUID.randomUUID().toString(),
+            modelId = request.profile.modelId,
+            workspaceUri = workspaceUri,
+            binding = binding,
+            pinned = pinned,
+        )
+    }
+
+    private fun enabled(kind: AgentKind): Boolean =
+        !AgentPreferences.hasChosenSync(app) || kind in AgentPreferences.enabledSync(app)
+
+    private inner class Child(
+        cascadeId: String,
+        modelId: String,
+        private val workspaceUri: String,
+        private val binding: TeamRuntimeBinding,
+        private val pinned: AgyHubPinnedOperation,
+    ) : NativeTeamChild {
+        override val id: String = cascadeId
+        private val hubClient = AgyHubClient()
+        private val engine = TrajectoryEngine(app)
+        private val hubUrl = AuthPreferences.currentHubUrl
+        private val modelEnum = AgyHubClient.resolveModelEnum(modelId)
+
+        @Volatile private var started = false
+        @Volatile private var canceled = false
+        @Volatile private var autoExecutionPolicy = DEFAULT_POLICY
+
+        override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome =
+            withContext(Dispatchers.IO + pinned) {
+                if (canceled) return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+                check(binding.isLive()) { "The original runtime is unavailable." }
+                pinned.verify()
+                started = true
+                engine.reset(id, force = true)
+
+                val policy = hubClient.fetchGlobalUserSettings(hubUrl).getOrNull()
+                    ?.autoExecutionPolicy
+                    ?.takeIf { it.isNotBlank() }
+                    ?: DEFAULT_POLICY
+                autoExecutionPolicy = policy
+
+                val startRes = hubClient.startCascade(
+                    cascadeId = id,
+                    modelEnum = modelEnum,
+                    workspaceUri = workspaceUri,
+                    hubUrl = hubUrl,
+                )
+                if (startRes.isFailure &&
+                    startRes.exceptionOrNull()?.message?.contains("already exists", ignoreCase = true) != true
+                ) {
+                    return@withContext NativeTeamOutcome(
+                        TeamSessionStatus.FAILED,
+                        startRes.exceptionOrNull()?.message.orEmpty(),
+                    )
+                }
+                if (canceled) {
+                    runCatching { hubClient.cancelCascadeInvocation(id, hubUrl) }
+                    return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+                }
+
+                val sendRes = hubClient.sendUserPrompt(
+                    cascadeId = id,
+                    text = "Task delegated by the local team:\n\n$prompt",
+                    modelEnum = modelEnum,
+                    autoExecutionPolicy = autoExecutionPolicy,
+                    hubUrl = hubUrl,
+                    deliveryStrategy = MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
+                    clientMessageId = UUID.randomUUID().toString(),
+                )
+                if (sendRes.isFailure) {
+                    return@withContext NativeTeamOutcome(
+                        TeamSessionStatus.FAILED,
+                        sendRes.exceptionOrNull()?.message.orEmpty(),
+                    )
+                }
+
+                update(TeamSessionStatus.RUNNING)
+                observeTurn(waitForNewActivity = false, update = update)
+                    ?: NativeTeamOutcome(if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED)
+            }
+
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
+            withContext(Dispatchers.IO + pinned) {
+                if (!started || canceled || !binding.isLive()) return@withContext false
+                val strategy = when (mode) {
+                    TeamDeliveryMode.STEER -> MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION
+                    TeamDeliveryMode.QUEUE -> MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE
+                    TeamDeliveryMode.INTERRUPT -> return@withContext false
+                }
+                runCatching {
+                    pinned.verify()
+                    hubClient.sendUserPrompt(
+                        cascadeId = id,
+                        text = text,
+                        modelEnum = modelEnum,
+                        autoExecutionPolicy = autoExecutionPolicy,
+                        hubUrl = hubUrl,
+                        deliveryStrategy = strategy,
+                        clientMessageId = UUID.randomUUID().toString(),
+                        isSupplement = mode == TeamDeliveryMode.STEER,
+                    ).isSuccess
+                }.getOrDefault(false)
+            }
+
+        override suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? =
+            withContext(Dispatchers.IO + pinned) {
+                if (!started || canceled || !binding.isLive()) return@withContext null
+                observeTurn(waitForNewActivity = true, update = update)
+            }
+
+        override suspend fun cancel(): Boolean = withContext(Dispatchers.IO + pinned) {
+            if (canceled) return@withContext false
+            canceled = true
+            if (!started) return@withContext true
+            runCatching {
+                pinned.verify()
+                hubClient.cancelCascadeInvocation(id, hubUrl).isSuccess
+            }.getOrDefault(false)
+        }
+
+        private suspend fun observeTurn(
+            waitForNewActivity: Boolean,
+            update: suspend (TeamSessionStatus) -> Unit,
+        ): NativeTeamOutcome? {
+            val initialUserCount = engine.toChatMessages(id).count { it.role == MessageRole.USER }
+            var sawActivity = false
+            var backoffMs = 500L
+
+            while (currentCoroutineContext().isActive && binding.isLive()) {
+                var completedOutcome: NativeTeamOutcome? = null
+                try {
+                    pinned.verify()
+                    hubClient.streamAgentStateUpdates(id, hubUrl).collect { resp ->
+                        backoffMs = 500L
+                        val stateUpdate = resp.update ?: return@collect
+                        engine.ingestAgentStateUpdate(stateUpdate)
+
+                        val phase = engine.runState.value.phase
+                        val active = engine.isRunning || engine.isWaitingInteraction || !engine.fullyIdle
+                        val messages = engine.toChatMessages(id)
+                        val userCount = messages.count { it.role == MessageRole.USER }
+
+                        if (active || (waitForNewActivity && userCount > initialUserCount)) {
+                            sawActivity = true
+                        }
+                        if (!sawActivity) {
+                            if (canceled || !binding.isLive()) {
+                                throw StreamStopSignal()
+                            }
+                            return@collect
+                        }
+
+                        when (phase) {
+                            AgentRunPhase.WAITING_APPROVAL -> update(TeamSessionStatus.WAITING_APPROVAL)
+                            AgentRunPhase.WAITING_INPUT -> update(TeamSessionStatus.WAITING_INPUT)
+                            else -> if (active) update(TeamSessionStatus.RUNNING)
+                        }
+
+                        if (!active) {
+                            val status = when {
+                                canceled || phase == AgentRunPhase.CANCELED -> TeamSessionStatus.CANCELLED
+                                phase == AgentRunPhase.FAILED -> TeamSessionStatus.FAILED
+                                else -> TeamSessionStatus.COMPLETED
+                            }
+                            val summary = if (status == TeamSessionStatus.COMPLETED) {
+                                messages.lastOrNull { it.role == MessageRole.ASSISTANT && !it.isStreaming }
+                                    ?.content
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.content.orEmpty()
+                            } else {
+                                ""
+                            }
+                            completedOutcome = NativeTeamOutcome(status, summary)
+                            throw StreamStopSignal()
+                        }
+                    }
+                } catch (_: StreamStopSignal) {
+                    return completedOutcome
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (canceled || !binding.isLive()) {
+                        return if (sawActivity) {
+                            NativeTeamOutcome(if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED)
+                        } else {
+                            null
+                        }
+                    }
+                }
+
+                if (completedOutcome != null) return completedOutcome
+                if (canceled || !binding.isLive()) {
+                    return if (sawActivity) {
+                        NativeTeamOutcome(if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED)
+                    } else {
+                        null
+                    }
+                }
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
+            }
+            return null
+        }
+    }
+
+    private class StreamStopSignal : CancellationException("AGY Hub stream turn settled")
+
+    companion object {
+        private const val DEFAULT_POLICY = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+    }
+}

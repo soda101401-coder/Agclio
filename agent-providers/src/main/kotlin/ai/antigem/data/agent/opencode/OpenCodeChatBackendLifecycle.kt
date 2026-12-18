@@ -202,6 +202,7 @@ internal suspend fun OpenCodeChatBackend.followEvents(pinned: OpenCodeBridgeClie
 
 /** OpenCode was turned off: stop everything and forget its chats. */
 internal fun OpenCodeChatBackend.stopImpl() {
+    localTeam.onStop()
     loopJob?.cancel(); loopJob = null
     eventsJob?.cancel(); eventsJob = null
     settingsCatalogRevision.incrementAndGet()
@@ -624,6 +625,9 @@ internal suspend fun OpenCodeChatBackend.handleEvent(e: JsonObject, scope: OpenC
             }
         }
     }
+    if (sid != null && type in TEAM_SESSION_EVENT_TYPES) {
+        teamSessionEvents.tryEmit(OpenCodeTeamEvent(sid, type, d))
+    }
     if (sid == null || sid != attachedId) {
         val root = attachedId
         if (sid != null && root != null && ownsFocusedSession(scope) &&
@@ -732,3 +736,13 @@ internal fun OpenCodeChatBackend.emitNow() {
         _sessionUsage.value = transcript.buildSessionUsageSummary(id)
     }
 }
+
+private val TEAM_SESSION_EVENT_TYPES = setOf(
+    "session.execution.started",
+    "session.execution.succeeded",
+    "session.execution.failed",
+    "session.execution.interrupted",
+    "session.idle",
+    "permission.asked",
+    "form.created",
+)

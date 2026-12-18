@@ -103,6 +103,7 @@ internal fun ClaudeChatBackend.startImpl() {
 internal fun ClaudeChatBackend.stopImpl() {
     loopJob?.cancel()
     loopJob = null
+    attachedId?.let { localTeam.onSessionClosed(it) }
     detach()
     _conversations.value = emptyList()
     synchronized(localConversations) { localConversations.clear() }
@@ -382,7 +383,7 @@ internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: 
     }
 }
 
-internal fun ClaudeChatBackend.spawnConfig(): BridgeConfigFrame {
+internal fun ClaudeChatBackend.spawnConfig(mcpConfig: JsonObject? = null): BridgeConfigFrame {
     val conv = store.currentConversation.value
     val cwd = conv?.workspaceUri?.removePrefix("file://")?.takeIf { it.isNotBlank() }
     return BridgeConfigFrame(
@@ -391,7 +392,8 @@ internal fun ClaudeChatBackend.spawnConfig(): BridgeConfigFrame {
         model = _selectedModelId.value.ifBlank { "default" },
         permission_mode = _permissionMode.value.takeIf { it.isNotBlank() && (modeTouched || userSelectedDefaultMode) },
         effort = _effort.value ?: "default",
-        thinking = if (_thinkingEnabled.value) "on" else "off"
+        thinking = if (_thinkingEnabled.value) "on" else "off",
+        mcp_config = mcpConfig
     )
 }
 
@@ -551,6 +553,7 @@ internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame) {
                     if (awaitingProcess && _startupStatus.value != null) _startupStatus.value = "Claude Code 正在启动…"
                 }
                 "exited" -> {
+                    attachedId?.let { localTeam.onSessionClosed(it) }
                     sessionFlags.value = SessionFlags()
                     awaitingProcess = false
                     clearStartupNotice()

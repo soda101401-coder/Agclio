@@ -60,6 +60,12 @@ data class OpenCodeAgent(val id: String, val name: String, val description: Stri
 /** A provider OpenCode knows (built-in integration or a custom one). */
 data class OpenCodeProviderInfo(val id: String, val name: String)
 
+internal data class OpenCodeTeamEvent(
+    val sessionId: String,
+    val type: String,
+    val data: JsonObject = JsonObject(emptyMap()),
+)
+
 /**
  * OpenCode chat backend. The bridge runs one `opencode serve` for every OpenCode chat; this class reads sessions and
  * their messages from its API, follows its live event stream (one connection for all chats), and sends prompts,
@@ -75,6 +81,13 @@ class OpenCodeChatBackend(
 ) : AgentChatBackend, AgentChatOptionsBackend, ai.antigem.data.agent.AgentMessageDeliveryBackend {
 
     override val kind = AgentKind.OPENCODE
+
+    internal val teamSessionEvents = MutableSharedFlow<OpenCodeTeamEvent>(extraBufferCapacity = 64)
+    val localTeam = OpenCodeLocalTeam(this)
+
+    init {
+        activeInstance = this
+    }
 
     internal val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     override val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
@@ -591,6 +604,7 @@ class OpenCodeChatBackend(
     // ------------------------------------------------------------------ helpers
 
     companion object {
+        @Volatile internal var activeInstance: OpenCodeChatBackend? = null
         internal const val TAG = "OpenCodeBackend"
         /** Silence while waiting for the model before the notice shows, and before the turn is stopped. */
         internal const val STALL_NOTICE_MS = 20_000L

@@ -16,9 +16,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -36,8 +33,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
     fun receiptBelongsTo(node: TeamSessionNode, scope: String?) = runtime.receiptBelongsTo(node, scope)
     suspend fun recoveredAttempts(scope: String) = runtime.recoveredAttempts(scope)
     val statusFeedReady get() = runtime.statusFeedReady
-    private val unresolvedWake = MutableStateFlow(emptySet<String>())
-    val unconfirmedWakeRoots = unresolvedWake.asStateFlow()
+    val unconfirmedWakeRoots get() = runtime.unconfirmedWakeRoots
 
     suspend fun cancelChild(rootId: String, childId: String): Boolean = runtime.cancelChild(rootId, childId)
 
@@ -49,7 +45,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
 
     internal fun onThreadDeleted(id: String) {
         runtime.stopRoot(id)
-        unresolvedWake.update { it - id }
+        runtime.setWakeUnconfirmed(id, false)
     }
 
     internal fun onBindingsChanged() = runtime.retireUnavailableBindings()
@@ -134,7 +130,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
             if (id !in codex.running) {
                 val wakeConfirmed = RustCodexRuntime.isActiveBinding(codex.application, binding) &&
                     codex.client.rpc("thread/queue/start", buildJsonObject { put("threadId", id) }, binding = binding).isSuccess
-                unresolvedWake.update { if (wakeConfirmed) it - id else it + id }
+                runtime.setWakeUnconfirmed(id, !wakeConfirmed)
             }
             // An accepted result remains in this native queue, including when the wake was not confirmed.
             if (RustCodexRuntime.isActiveBinding(codex.application, binding)) codex.refreshQueue(id, binding)

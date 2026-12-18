@@ -317,11 +317,13 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
             ensureMemoryMcpAttached(slashLocation).onFailure {
                 Log.w("OpenCodeChatBackend", "Unable to attach shared memory MCP", it)
             }
+            val preparedTeam = localTeam.prepareRoot(updated, slashLocation)
             conversationCatalog.localRows[conv.id] = updated
             running.add(conv.id)
             conversationCatalog.publish()
             val requestedPermission = effectivePermissionMode.value.ifBlank { prefs.permissionMode.value }
             val sessionRules = resolveRustPermissionRules(requestedPermission, _agent.value).getOrElse { err ->
+                localTeam.abortPrepared(preparedTeam)
                 onNotSent(conv.id)
                 fail(conv.id, msgId, "无法解析 OpenCode 权限规则", err)
                 return@launch
@@ -337,11 +339,13 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
             }
             val r = client.post("/session", body, slashLocation)
             if (r.isFailure) {
+                localTeam.abortPrepared(preparedTeam)
                 onNotSent(conv.id)
                 fail(conv.id, msgId, "无法启动 OpenCode 聊天", r.exceptionOrNull())
                 return@launch
             }
             created.add(conv.id)
+            localTeam.completeRoot(preparedTeam, conv.id, _selectedModelId.value, updated.title)
             if (store.currentConversation.value?.id == conv.id) effectivePermissionMode.value = requestedPermission
         } else {
             running.add(conv.id)
@@ -524,6 +528,7 @@ internal fun OpenCodeChatBackend.stopStreamingImpl() {
 }
 
 internal fun OpenCodeChatBackend.deleteConversationImpl(id: String) {
+    localTeam.onSessionDeleted(id)
     val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
     backendScope.launch {
         val existed = id in created

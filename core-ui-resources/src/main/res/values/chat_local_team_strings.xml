@@ -7,11 +7,12 @@
     <string name="chat_local_team_cancel_requested">Cancel requested</string>
     <string name="chat_local_team_cancel_child">Cancel child task: %1$s</string>
     <string name="chat_local_team_cancel_unconfirmed">Could not confirm cancellation. Check the child conversation.</string>
-    <string name="chat_local_team_wake_unconfirmed">Result queued. Codex didn’t confirm automatic resume. Check this chat’s queue instead of sending it again.</string>
+    <string name="chat_local_team_wake_unconfirmed">Result queued. The parent agent didn’t confirm automatic resume. Check this chat’s queue instead of sending it again.</string>
     <string name="chat_local_team_status_unconfirmed">Status unconfirmed · Last confirmed: %1$s (%2$s)</string>
     <string name="chat_local_team_dispatch_unconfirmed">Dispatch unconfirmed · Check before retrying</string>
     <string name="chat_local_team_recovered_status">Last recorded · %1$s</string>
     <string name="chat_local_team_result_queued">%1$s · Result queued</string>
     <string name="chat_local_team_result_unconfirmed">%1$s · Result delivery unconfirmed</string>
     <string name="chat_local_team_stop_unconfirmed">Native stop unconfirmed</string>
+    <string name="chat_local_team_depth_badge">L%1$d</string>
 </resources>

@@ -1,0 +1,216 @@
+package ai.antigem.data.agent.dsh
+
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.agent.extensions.teamMcpConfig
+import ai.antigem.data.agent.team.NativeTeamRuntime
+import ai.antigem.data.agent.team.TeamDeliveryMode
+import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.TeamSessionNode
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
+import ai.antigem.protocol.dsh.DshSettingsOp
+import android.app.Application
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.ConcurrentHashMap
+
+private val dshTeamMcpMutex = Mutex()
+
+internal fun dshTeamMcpServerName(sessionId: String): String =
+    "agclio_team_${sessionId.take(8)}"
+
+internal suspend fun upsertDshTeamMcp(
+    rpc: DshRpcClient,
+    sessionId: String,
+    endpoint: RustPublicServices.TeamMcpEndpoint,
+): String = dshTeamMcpMutex.withLock {
+    val serverName = dshTeamMcpServerName(sessionId)
+    val ns = rpc.describeSettings().firstOrNull { it.ns == DshBackendService.MCP_MANAGER_NAMESPACE }
+        ?: error("DSH mcp-manager settings namespace unavailable")
+    val configJson = JsonObject(
+        teamMcpConfig(endpoint, AgentKind.DSH) + ("enabled" to JsonPrimitive(true))
+    )
+    rpc.mutateSettings(
+        ns = DshBackendService.MCP_MANAGER_NAMESPACE,
+        ops = listOf(DshSettingsOp.Set(listOf("servers", serverName), configJson)),
+        expectedRevision = ns.revision,
+    )
+    serverName
+}
+
+internal suspend fun removeDshTeamMcp(
+    rpc: DshRpcClient,
+    sessionId: String,
+) = dshTeamMcpMutex.withLock {
+    val serverName = dshTeamMcpServerName(sessionId)
+    runCatching {
+        val ns = rpc.describeSettings().firstOrNull { it.ns == DshBackendService.MCP_MANAGER_NAMESPACE }
+            ?: return@withLock
+        val servers = ns.value["servers"] as? JsonObject
+        if (servers?.containsKey(serverName) != true) return@withLock
+        rpc.mutateSettings(
+            ns = DshBackendService.MCP_MANAGER_NAMESPACE,
+            ops = listOf(DshSettingsOp.Unset(listOf("servers", serverName))),
+            expectedRevision = ns.revision,
+        )
+    }.onFailure {
+        if (it is CancellationException) throw it
+        Log.w("DshLocalTeam", "Unable to remove DSH team MCP $serverName: ${it.message}")
+    }
+}
+
+/** DSH-native local team enrollment, per-session MCP registration, and message delivery. */
+class DshLocalTeam internal constructor(private val dsh: DshChatBackend) {
+    private val app: Application? get() = dsh.service.context.applicationContext as? Application
+    private val runtime: NativeTeamRuntime? get() = app?.let(NativeTeamRuntime::get)
+
+    val sessions get() = runtime?.sessions
+    val attemptReceiptChanges get() = runtime?.attemptReceiptChanges
+    fun receiptScope(conversation: Conversation) = runtime?.receiptScope(conversation)
+    fun receiptBelongsTo(node: TeamSessionNode, scope: String?) = runtime?.receiptBelongsTo(node, scope) == true
+    suspend fun recoveredAttempts(scope: String) = runtime?.recoveredAttempts(scope).orEmpty()
+    val statusFeedReady get() = runtime?.statusFeedReady
+
+    suspend fun cancelChild(rootId: String, childId: String): Boolean =
+        runtime?.cancelChild(rootId, childId) ?: false
+
+    private val registeredRoots = ConcurrentHashMap.newKeySet<String>()
+
+    internal suspend fun onSessionCreated(
+        sessionId: String,
+        rpc: DshRpcClient,
+        cwd: String?,
+        modelId: String,
+        title: String,
+    ) {
+        val application = app ?: return
+        val teamRuntime = runtime ?: return
+        if (AuthPreferences.isRemoteEndpoint() || DshLocalRuntime.usesRemoteEndpoint(application)) return
+        if (AgentPreferences.hasChosenSync(application) &&
+            !teamRuntime.hasEnabledMemberKind(AgentPreferences.enabledSync(application))
+        ) {
+            return
+        }
+        val runtimeEnv = dsh.service.nativeRuntimeId()?.let { RuntimeEnvironments.byId(application, it) }
+            ?: RuntimeEnvironments.current(application)
+        val workspace = RuntimeEnvironments.appWorkspacePath(application, cwd).takeIf { it.startsWith('/') }
+            ?: cwd?.takeIf { it.startsWith('/') }
+            ?: return
+        val effectiveCwd = cwd?.takeIf { it.startsWith('/') } ?: workspace
+        val enrollment = teamRuntime.enrollLocal(depth = 0, allowSpawn = true) ?: return
+
+        var mcpAttached = false
+        var registered = false
+        try {
+            upsertDshTeamMcp(rpc, sessionId, enrollment.endpoint)
+            mcpAttached = true
+            val binding = TeamRuntimeBinding(
+                runtime = runtimeEnv,
+                workspace = workspace,
+                cwd = effectiveCwd,
+                profile = AgentPersistentStorage.activeProfile(application),
+            ) {
+                dsh.service.connected.value &&
+                    dsh.service.rpc === rpc &&
+                    !DshLocalRuntime.usesRemoteEndpoint(application)
+            }
+            teamRuntime.registerRoot(
+                id = sessionId,
+                kind = AgentKind.DSH,
+                model = modelId,
+                title = title,
+                enrollment = enrollment,
+                binding = binding,
+                canDispatch = { canDispatch(sessionId) },
+                deliver = { text, mode -> deliver(sessionId, rpc, text, mode) },
+            )
+            registeredRoots.add(sessionId)
+            registered = true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "Unable to register DSH local team root $sessionId", failure)
+        } finally {
+            if (!registered) {
+                withContext(NonCancellable) {
+                    runCatching { teamRuntime.revoke(enrollment) }
+                    if (mcpAttached) removeDshTeamMcp(rpc, sessionId)
+                }
+            }
+        }
+    }
+
+    internal suspend fun onSessionClosed(sessionId: String, rpc: DshRpcClient?) {
+        val wasRegistered = registeredRoots.remove(sessionId)
+        runtime?.stopRoot(sessionId)
+        if (wasRegistered && rpc != null) {
+            withContext(NonCancellable) {
+                removeDshTeamMcp(rpc, sessionId)
+            }
+        }
+    }
+
+    internal suspend fun onDisconnect(rpc: DshRpcClient?) {
+        val ids = registeredRoots.toList()
+        registeredRoots.clear()
+        val teamRuntime = runtime
+        for (id in ids) {
+            teamRuntime?.stopRoot(id)
+        }
+        if (rpc != null && ids.isNotEmpty()) {
+            withContext(NonCancellable) {
+                for (id in ids) {
+                    removeDshTeamMcp(rpc, id)
+                }
+            }
+        }
+    }
+
+    private fun canDispatch(id: String): Boolean {
+        if (!dsh.service.connected.value) return false
+        if (dsh.service.planModeActive.value) return false
+        if (dsh.service.activePermissionPreset.value == "read-only") return false
+        val current = dsh.service.currentConversation.value
+        if (current != null && current.id == id) {
+            return dsh.service.isStreaming.value || dsh.service.activeTranscript?.running == true
+        }
+        return true
+    }
+
+    private suspend fun deliver(
+        id: String,
+        rpc: DshRpcClient,
+        text: String,
+        mode: TeamDeliveryMode,
+    ): Boolean {
+        val application = app ?: return false
+        if (!dsh.service.connected.value || dsh.service.rpc !== rpc ||
+            DshLocalRuntime.usesRemoteEndpoint(application)
+        ) {
+            return false
+        }
+        val dshMode = if (mode == TeamDeliveryMode.STEER) "steer" else "queue"
+        return runCatching {
+            rpc.prompt(sessionId = id, text = text, mode = dshMode)
+            true
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Log.w(TAG, "Unable to deliver team message to DSH session $id: ${it.message}")
+        }.getOrDefault(false)
+    }
+
+    companion object {
+        private const val TAG = "DshLocalTeam"
+    }
+}

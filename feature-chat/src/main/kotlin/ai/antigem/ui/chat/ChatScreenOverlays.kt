@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
@@ -124,6 +125,35 @@ internal fun ChatSettingsOverlay(
                 viewModel.selectChatWorkspace(project)
             },
             onDismiss = onDismiss,
+            teamModelCatalog = { kind, acpProviderId ->
+                val acpSessions = viewModel.acpBackend.sessions.value.values
+                if (!acpProviderId.isNullOrBlank()) {
+                    acpSessions
+                        .filter { it.transcript.provider.id == acpProviderId }
+                        .flatMap { state ->
+                            viewModel.acpBackend.controls(state.transcript.conversation.id)?.models.orEmpty()
+                        }
+                        .distinctBy { it.id }
+                        .map { AiModel(id = it.id, displayName = it.displayName) }
+                } else {
+                    when (kind) {
+                        AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
+                        AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
+                        AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
+                        AgentKind.AGY -> viewModel.agyBackend.enabledModels.value
+                            .ifEmpty { viewModel.agyBackend.availableModels.value }
+                            .ifEmpty {
+                                acpSessions
+                                    .filter { it.transcript.provider.id == "agy" }
+                                    .flatMap { state ->
+                                        viewModel.acpBackend.controls(state.transcript.conversation.id)?.models.orEmpty()
+                                    }
+                                    .distinctBy { it.id }
+                            }
+                        AgentKind.DSH -> viewModel.dshBackend.availableModels.value
+                    }
+                }
+            },
             onPredictiveDismiss = {
                 skipSettingsExit = true
                 onDismiss()

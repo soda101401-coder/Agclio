@@ -86,6 +86,7 @@ class ClaudeChatBackend(
 ) : AgentChatBackend, AgentChatOptionsBackend {
 
     override val kind = AgentKind.CLAUDE
+    val localTeam = ClaudeLocalTeam(this)
 
     internal val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     override val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
@@ -429,7 +430,10 @@ class ClaudeChatBackend(
 
     // ------------------------------------------------------------------ catalog, providers & sessions
 
-    override fun deleteConversation(id: String) = deleteConversationImpl(id)
+    override fun deleteConversation(id: String) {
+        localTeam.onSessionDeleted(id)
+        deleteConversationImpl(id)
+    }
 
     /** Copies the chat on the bridge (it is a chat of its own right away) and opens the copy. */
     override fun forkConversation(id: String) = forkConversationImpl(id)
@@ -461,7 +465,10 @@ class ClaudeChatBackend(
     fun fetchProviderModels(id: String, freeOnly: Boolean, onResult: (Result<List<ClaudeProviderModel>>) -> Unit) =
         fetchProviderModelsImpl(id, freeOnly, onResult)
 
-    fun restartChat(id: String, onDone: (String) -> Unit) = restartChatImpl(id, onDone)
+    fun restartChat(id: String, onDone: (String) -> Unit) {
+        localTeam.onSessionClosed(id)
+        restartChatImpl(id, onDone)
+    }
 
     fun restartProviderChats(id: String, onDone: (restarted: Int, busy: Int, error: String?) -> Unit) =
         restartProviderChatsImpl(id, onDone)

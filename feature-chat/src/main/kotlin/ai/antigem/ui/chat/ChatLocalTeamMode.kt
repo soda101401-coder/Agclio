@@ -1,10 +1,14 @@
 package ai.antigem.ui.chat
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -12,19 +16,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.team.TeamAttemptReceipt
 import ai.antigem.data.agent.team.TeamResultDelivery
+import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.TeamStatusReceipt
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.LocalFileLinkHandler
 import ai.antigem.ui.components.label
@@ -34,25 +42,29 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsStatusContentColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-/** The root chat mirrors native child state; approvals and questions stay in the child conversation. */
+private data class TeamTreeRow(
+    val node: TeamSessionNode,
+    val relativeDepth: Int,
+)
+
+/** Mirrors live native team children (from root or intermediate parent) in DFS pre-order tree layout. */
 @Composable
 internal fun ChatLocalTeamStatus(
     viewModel: ChatViewModel,
     conversation: Conversation,
     showToast: (String, ChatToastType?) -> Unit,
 ) {
-    val rootId = conversation.id
+    val currentId = conversation.id
     val openConversation = LocalFileLinkHandler.current.onOpenConversation
-    val team = viewModel.codexBackend.localTeam
+    val team = viewModel.teamRuntime
     val sessions by team.sessions.collectAsStateWithLifecycle()
     val unconfirmedWakeRoots by team.unconfirmedWakeRoots.collectAsStateWithLifecycle()
-    if (rootId in unconfirmedWakeRoots) {
+    if (currentId in unconfirmedWakeRoots) {
         DsHintBanner(
             text = stringResource(R.string.chat_local_team_wake_unconfirmed),
             tone = DsStatusTone.WARNING,
@@ -61,35 +73,62 @@ internal fun ChatLocalTeamStatus(
     }
     val scope = team.receiptScope(conversation)
     fun stillShowingOriginal(): Boolean = viewModel.store.currentConversation.value?.let {
-        it.id == rootId && scope != null && team.receiptScope(it) == scope
+        it.id == currentId && (scope == null || team.receiptScope(it) == scope)
     } == true
-    val children = remember(sessions, rootId, scope) {
-        sessions.filter {
-            it.rootSessionId == rootId && it.parentSessionId != null && team.receiptBelongsTo(it, scope)
+
+    val treeRows = remember(sessions, currentId, scope) {
+        val currentNode = sessions.firstOrNull { it.sessionId == currentId && it.parentSessionId != null }
+        val pool = if (currentNode != null) {
+            sessions.filter { it.rootSessionId == currentNode.rootSessionId && it.parentSessionId != null }
+        } else {
+            sessions.filter {
+                it.rootSessionId == currentId && it.parentSessionId != null && team.receiptBelongsTo(it, scope)
+            }
         }
+        val byParent = pool.groupBy { it.parentSessionId }
+        val ordered = mutableListOf<TeamTreeRow>()
+        val visited = hashSetOf<String>()
+        fun visit(parentId: String, relativeDepth: Int) {
+            val direct = byParent[parentId].orEmpty().sortedBy { it.createdAtMs }
+            for (node in direct) {
+                if (!visited.add(node.sessionId)) continue
+                ordered.add(TeamTreeRow(node = node, relativeDepth = relativeDepth))
+                visit(node.sessionId, relativeDepth + 1)
+            }
+        }
+        visit(currentId, 1)
+        if (currentNode == null) {
+            pool.sortedBy { it.createdAtMs }.forEach { node ->
+                if (visited.add(node.sessionId)) {
+                    ordered.add(TeamTreeRow(node = node, relativeDepth = node.depth.coerceAtLeast(1)))
+                }
+            }
+        }
+        ordered
     }
+
     // Pair each result with its requested scope so recomposition never flashes another project's rows.
     val receiptRevision by team.attemptReceiptChanges.collectAsStateWithLifecycle()
     val loaded by produceState<Pair<String, List<TeamAttemptReceipt>>?>(null, scope, receiptRevision) {
         value = scope?.let { it to team.recoveredAttempts(it) }
     }
-    val recovered = remember(loaded, scope, children) {
-        val liveAttempts = children.mapNotNull { it.attempt?.attemptId }.toSet()
+    val recovered = remember(loaded, scope, treeRows) {
+        val liveAttempts = treeRows.mapNotNull { it.node.attempt?.attemptId }.toSet()
         loaded?.takeIf { it.first == scope }?.second.orEmpty()
             .filterNot { it.attemptId in liveAttempts }.asReversed()
     }
-    if (children.isEmpty() && recovered.isEmpty()) return
+    if (treeRows.isEmpty() && recovered.isEmpty()) return
     val statusFeedReady by team.statusFeedReady.collectAsStateWithLifecycle()
 
-    var cancelingIds by remember(rootId) { mutableStateOf(emptySet<String>()) }
+    var cancelingIds by remember(currentId) { mutableStateOf(emptySet<String>()) }
     val notConfirmed = stringResource(R.string.chat_local_team_cancel_unconfirmed)
     DsSettingsGroup(
-        count = children.size + recovered.size,
+        count = treeRows.size + recovered.size,
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
             .heightIn(max = 192.dp).verticalScroll(rememberScrollState()),
     ) { index ->
-        if (index >= children.size) {
-            val receipt = recovered[index - children.size]
+        if (index >= treeRows.size) {
+            val receipt = recovered[index - treeRows.size]
             key(receipt.attemptId) {
                 val subtitle = if (receipt.status == TeamSessionStatus.PENDING && receipt.sessionId == null) {
                     stringResource(R.string.chat_local_team_dispatch_unconfirmed)
@@ -102,7 +141,9 @@ internal fun ChatLocalTeamStatus(
                 DsSettingsRow(
                     title = receipt.agentKind.label(),
                     subtitle = teamDeliveryText(subtitle, receipt.delivery),
-                    icon = DsRoundedIcons.Agent,
+                    leading = {
+                        AgentBrandLogo(agent = receipt.agentKind, size = 18.dp)
+                    },
                     showChevron = childId != null,
                     onClick = childId?.let { id ->
                         { if (stillShowingOriginal()) openConversation(id) }
@@ -111,7 +152,8 @@ internal fun ChatLocalTeamStatus(
             }
             return@DsSettingsGroup
         }
-        val child = children[index]
+        val row = treeRows[index]
+        val child = row.node
         key(child.sessionId) {
             val title = child.title.ifBlank { child.agentKind.label() }
             val status = child.endReceiptAfterClose?.status ?: child.status
@@ -136,7 +178,7 @@ internal fun ChatLocalTeamStatus(
                                 viewModel.viewModelScope.launch {
                                     try {
                                         val confirmed = try {
-                                            team.cancelChild(rootId, child.sessionId)
+                                            team.cancelChild(child.rootSessionId, child.sessionId)
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (_: Exception) {
@@ -154,15 +196,42 @@ internal fun ChatLocalTeamStatus(
                     )
                 }
             } else null
+
+            val statusText = teamDeliveryText(
+                lastKnown?.let { unconfirmedTeamStatus(it) } ?: stringResource(status.labelRes),
+                child.attempt?.takeIf { status.isTerminal }?.delivery,
+            )
+            val depthBadge = if (child.depth >= 2) {
+                stringResource(R.string.chat_local_team_depth_badge, child.depth)
+            } else null
+            val subtitle = listOfNotNull(
+                child.agentKind.label(),
+                depthBadge,
+                statusText,
+            ).joinToString(" · ")
+
+            val indentDp = if (row.relativeDepth >= 2) ((row.relativeDepth - 1) * 14).dp else 0.dp
             DsSettingsRow(
                 title = title,
-                subtitle = teamDeliveryText(
-                    lastKnown?.let { unconfirmedTeamStatus(it) } ?: stringResource(status.labelRes),
-                    child.attempt?.takeIf { status.isTerminal }?.delivery,
-                ),
+                subtitle = subtitle,
+                modifier = if (indentDp > 0.dp) Modifier.padding(start = indentDp) else Modifier,
                 leading = {
-                    val tone = if (lastKnown != null) DsStatusTone.WARNING else status.tone
-                    Icon(DsRoundedIcons.Agent, contentDescription = null, tint = dsStatusContentColor(tone))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (row.relativeDepth >= 2) {
+                            Text(
+                                text = "└",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            )
+                        }
+                        AgentBrandLogo(
+                            agent = child.agentKind,
+                            size = 18.dp,
+                        )
+                    }
                 },
                 showChevron = true,
                 onClick = {

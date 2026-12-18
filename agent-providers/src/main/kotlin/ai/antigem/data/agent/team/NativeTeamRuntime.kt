@@ -2,6 +2,11 @@ package ai.antigem.data.agent.team
 
 import android.app.Application
 import ai.antigem.data.agent.acp.AcpTeamAdapter
+import ai.antigem.data.agent.agy.AgyHubTeamProvider
+import ai.antigem.data.agent.claude.ClaudeTeamProvider
+import ai.antigem.data.agent.codex.CodexTeamProvider
+import ai.antigem.data.agent.dsh.DshTeamProvider
+import ai.antigem.data.agent.opencode.OpenCodeTeamProvider
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
@@ -19,12 +24,15 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,12 +58,14 @@ internal interface NativeTeamChild {
     suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome
     suspend fun message(text: String, mode: TeamDeliveryMode): Boolean
     suspend fun cancel(): Boolean
+    suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? = null
 }
 
 internal data class NativeTeamOutcome(val status: TeamSessionStatus, val summary: String = "")
 
 internal interface NativeTeamProvider {
     val kinds: Set<AgentKind>
+    fun supports(profile: TeamMemberProfile): Boolean = profile.agentKind in kinds
     suspend fun profiles(binding: TeamRuntimeBinding, filter: AgentKind?): List<TeamMemberProfile>
     suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild
 }
@@ -68,12 +78,36 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val roots = ConcurrentHashMap<String, Root>()
     private val rootLifecycleMutex = Mutex()
     private val children = ConcurrentHashMap<String, Child>()
-    private val providers = listOf<NativeTeamProvider>(AcpTeamAdapter(app))
+    private val providers = listOf<NativeTeamProvider>(
+        AcpTeamAdapter(app),
+        CodexTeamProvider(app),
+        ClaudeTeamProvider(app),
+        OpenCodeTeamProvider(app),
+        DshTeamProvider(app),
+        AgyHubTeamProvider(app),
+    )
     fun hasEnabledMemberKind(enabled: Set<AgentKind>): Boolean = providers.any { provider -> provider.kinds.any { it in enabled } }
+
+    private val _unconfirmedWakeRoots = MutableStateFlow<Set<String>>(emptySet())
+    val unconfirmedWakeRoots: StateFlow<Set<String>> = _unconfirmedWakeRoots.asStateFlow()
+
+    internal fun setWakeUnconfirmed(rootId: String, unconfirmed: Boolean) {
+        _unconfirmedWakeRoots.update { current ->
+            if (unconfirmed) current + rootId else current - rootId
+        }
+    }
 
     private val attemptJournal = TeamAttemptJournal(app.noBackupFilesDir)
     val attemptReceiptChanges = attemptJournal.changes
-    private val orchestrator = TeamOrchestrator(this, this, journal = attemptJournal)
+    private val orchestrator = TeamOrchestrator(
+        directory = this,
+        driver = this,
+        journal = attemptJournal,
+        maxDepthProvider = {
+            AgentTeamRepository.forProfile(AgentPersistentStorage.activeProfile(app), app)
+                .teamSettings.value.maxDepth
+        },
+    )
     fun receiptScope(conversation: Conversation): String? {
         if (AuthPreferences.isRemoteEndpoint() || conversation.readOnly || conversation.isCloud || conversation.paseo) return null
         val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') } ?: return null
@@ -105,7 +139,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val deliver: suspend (String, TeamDeliveryMode) -> Boolean,
     )
 
-    private data class Child(val rootId: String, val native: NativeTeamChild)
+    private data class Child(
+        val rootId: String,
+        val native: NativeTeamChild,
+        val enrollment: Enrollment? = null,
+    )
     private val tokens = SecureRandom()
 
     init {
@@ -135,13 +173,20 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private suspend fun respond(host: RustLocalBridge.Session, event: JSONObject) {
         val requestId = event.optString("request_id").takeIf { it.isNotBlank() } ?: return
         val sessionId = aliases[event.optString("caller_session_id")]
-        val root = sessionId?.let(::rootFor)
+        val rootId = sessionId?.let(::rootIdFor)
+        val root = rootId?.let(roots::get)
         val args = event.optJSONObject("arguments")?.let { Json.parseToJsonElement(it.toString()) as? JsonObject }
             ?: JsonObject(emptyMap())
         val tool = event.optString("tool")
         val response = if (root != null && root.enrollment.host === host && root.binding.live() && sessionId != null) {
             try {
-                if (tool in setOf("create_child_agent", "send_to_agent") && !root.canDispatch()) {
+                val isChildCaller = sessionId != rootId
+                val allowed = when {
+                    tool !in setOf("create_child_agent", "send_to_agent") -> true
+                    isChildCaller -> children.containsKey(sessionId) && root.binding.isLive()
+                    else -> root.canDispatch()
+                }
+                if (!allowed) {
                     TeamToolResult(false, "Team dispatch requires an active execution turn with verified write permissions.")
                 } else orchestrator.handleMcpToolCall(sessionId, tool, args, root.bindingEpoch)
             } catch (e: CancellationException) { throw e }
@@ -151,7 +196,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             response.structured?.let { JSONObject(it.toString()) }, expectedHost = host)
     }
 
-    internal suspend fun enroll(host: RustLocalBridge.Session): Enrollment? {
+    internal suspend fun enroll(
+        host: RustLocalBridge.Session,
+        depth: Int = 0,
+        allowSpawn: Boolean = true,
+    ): Enrollment? {
         if (AuthPreferences.isRemoteEndpoint() || "mcp-team" !in host.capabilities) return null
         withTimeoutOrNull(3_000) { ready.first { it === host } } ?: return null
         val actor = UUID.randomUUID().toString()
@@ -159,8 +208,18 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             (it.toInt() and 0xff).toString(16).padStart(2, '0')
         }
         val endpoint = RustPublicServices.localTeamMcpEndpoint(app, actor, token, expectedHost = host) ?: return null
-        if (!RustPublicServices.registerTeamMcpToken(app, actor, token, depth = 0, allowSpawn = true, expectedHost = host)) return null
+        if (!RustPublicServices.registerTeamMcpToken(app, actor, token, depth = depth, allowSpawn = allowSpawn, expectedHost = host)) return null
         return Enrollment(actor, host, endpoint)
+    }
+
+    internal suspend fun enrollLocal(
+        depth: Int = 0,
+        allowSpawn: Boolean = true,
+    ): Enrollment? {
+        val host = RustPublicServices.localTeamHosts.value
+            ?: withTimeoutOrNull(3_000) { RustPublicServices.localTeamHosts.first { it != null } }
+            ?: return null
+        return enroll(host, depth = depth, allowSpawn = allowSpawn)
     }
 
     internal suspend fun revoke(enrollment: Enrollment) {
@@ -208,14 +267,18 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             try {
                 revoke(root.enrollment)
                 for ((childId, child) in children.entries) {
-                    if (child.rootId == id && child.native.cancel() && !hostExited) {
-                        orchestrator.markChildPhase(childId, TeamSessionStatus.CANCEL_REQUESTED)
+                    if (child.rootId == id) {
+                        child.enrollment?.let { revoke(it) }
+                        if (child.native.cancel() && !hostExited) {
+                            orchestrator.markChildPhase(childId, TeamSessionStatus.CANCEL_REQUESTED)
+                        }
                     }
                 }
             } finally {
                 // This is only in-memory retirement; it must complete even if the host event collector is replaced.
                 withContext(NonCancellable) {
                     children.entries.removeIf { it.value.rootId == id }
+                    _unconfirmedWakeRoots.update { it - id }
                     orchestrator.closeRoot(id, includeChildren = hostExited)
                 }
             }
@@ -227,6 +290,9 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             Json.parseToJsonElement(JSONObject().put("target_session_id", childId).toString()) as JsonObject,
             root.bindingEpoch).ok
     }
+
+    private fun rootIdFor(sessionId: String): String? =
+        if (roots.containsKey(sessionId)) sessionId else children[sessionId]?.rootId
 
     private fun rootFor(sessionId: String): Root? = roots[sessionId] ?: children[sessionId]?.let { roots[it.rootId] }
     private fun TeamRuntimeBinding.live(): Boolean = isLive() && !AuthPreferences.isRemoteEndpoint() &&
@@ -249,7 +315,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         // Only offer roles backed by the same verified session adapter. Never shadow a native profile.
         return live + managed.mapNotNull { role ->
             if (live.any { it.id == role.id }) return@mapNotNull null
-            val matching = live.filter { it.available && it.agentKind == role.agentKind }
+            val matching = live.filter {
+                it.available &&
+                    it.agentKind == role.agentKind &&
+                    it.acpProviderId == role.acpProviderId
+            }
             val launch = if (role.agentKind == AgentKind.OPENCODE && role.modelId.isBlank()) matching.singleOrNull()
                 else matching.firstOrNull { role.modelId.isBlank() || it.modelId == role.modelId }
             launch?.let {
@@ -259,39 +329,96 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     }
 
     override suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession {
-        val parent = roots[request.rootSessionId]?.takeIf {
-            it.bindingEpoch == request.bindingEpoch && it.binding.live() && it.canDispatch()
+        val root = roots[request.rootSessionId]?.takeIf {
+            it.bindingEpoch == request.bindingEpoch && it.binding.live()
+        } ?: error("Team runtime unavailable")
+        val isRootCaller = request.parentSessionId == request.rootSessionId
+        if (isRootCaller) {
+            check(root.canDispatch()) { "Team runtime unavailable" }
+        } else {
+            check(children.containsKey(request.parentSessionId)) { "Team child caller unavailable" }
         }
-            ?: error("Team runtime unavailable")
-        val adapter = providers.singleOrNull { request.profile.agentKind in it.kinds } ?: error("Native provider unavailable")
-        val binding = parent.binding.let { pinned ->
+        val adapter = providers.firstOrNull { it.supports(request.profile) } ?: error("Native provider unavailable")
+        val binding = root.binding.let { pinned ->
             TeamRuntimeBinding(pinned.runtime, pinned.workspace, pinned.cwd, pinned.profile) {
-                roots[request.rootSessionId] === parent && pinned.live()
+                roots[request.rootSessionId] === root && pinned.live()
             }
         }
-        val native = adapter.prepare(binding, request)
-        check(binding.isLive()) { "Team runtime unavailable" }
-        val child = Child(request.rootSessionId, native)
+        val childEnrollment = enroll(
+            host = root.enrollment.host,
+            depth = request.depth,
+            allowSpawn = request.depth < orchestrator.currentMaxDepth(),
+        )
+        val enrichedRequest = request.copy(teamMcpEndpoint = childEnrollment?.endpoint)
+        val native = try {
+            adapter.prepare(binding, enrichedRequest)
+        } catch (t: Throwable) {
+            if (childEnrollment != null) {
+                withContext(NonCancellable) { revoke(childEnrollment) }
+            }
+            throw t
+        }
+        if (!binding.isLive()) {
+            if (childEnrollment != null) {
+                withContext(NonCancellable) { revoke(childEnrollment) }
+            }
+            error("Team runtime unavailable")
+        }
+        val child = Child(request.rootSessionId, native, childEnrollment)
         return TeamSpawnedSession(native.id, initialStatus = TeamSessionStatus.PENDING, start = {
             jobScope.launch {
                 val started = rootLifecycleMutex.withLock {
-                    binding.isLive() && children.putIfAbsent(native.id, child) == null
+                    if (binding.isLive() && children.putIfAbsent(native.id, child) == null) {
+                        childEnrollment?.let { aliases[it.actor] = native.id }
+                        true
+                    } else {
+                        false
+                    }
                 }
                 if (!started) {
+                    withContext(NonCancellable) {
+                        childEnrollment?.let { revoke(it) }
+                    }
                     orchestrator.markChildNotStarted(native.id, request.attemptId)
                     return@launch
                 }
                 try {
-                    val finished = try {
-                        native.run(request.prompt) { orchestrator.markChildPhase(native.id, it, request.attemptId) }
+                    val updatePhase: suspend (TeamSessionStatus) -> Unit = { phase ->
+                        orchestrator.markChildPhase(native.id, phase, request.attemptId)
+                    }
+                    var outcome = try {
+                        native.run(request.prompt, updatePhase)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         NativeTeamOutcome(TeamSessionStatus.FAILED)
                     }
-                    orchestrator.onChildTurnFinished(native.id, finished.status, finished.summary, request.attemptId)
+                    while (true) {
+                        orchestrator.onChildTurnFinished(native.id, outcome.status, outcome.summary, request.attemptId)
+                        if (outcome.status != TeamSessionStatus.COMPLETED || !orchestrator.hasActiveDescendants(native.id)) {
+                            break
+                        }
+                        val nextOutcome = try {
+                            native.awaitNextTurn { phase ->
+                                if (phase == TeamSessionStatus.RUNNING) {
+                                    orchestrator.markChildRunning(native.id, request.attemptId)
+                                } else {
+                                    orchestrator.markChildPhase(native.id, phase, request.attemptId)
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            NativeTeamOutcome(TeamSessionStatus.FAILED)
+                        }
+                        if (nextOutcome == null) break
+                        outcome = nextOutcome
+                    }
                 } finally {
-                    children.remove(native.id, child)
+                    withContext(NonCancellable) {
+                        children.remove(native.id, child)
+                        childEnrollment?.let { revoke(it) }
+                    }
                 }
             }
         })
@@ -303,13 +430,19 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             ?: children[sessionId]?.native?.message(message, mode) ?: false
     }
 
-    override suspend fun deliverResult(sessionId: String, message: String, bindingEpoch: String?): Boolean =
-        rootLifecycleMutex.withLock {
+    override suspend fun deliverResult(sessionId: String, message: String, bindingEpoch: String?): Boolean {
+        val target: (suspend (String, TeamDeliveryMode) -> Boolean)? = rootLifecycleMutex.withLock {
             val root = rootFor(sessionId)?.takeIf { it.bindingEpoch == bindingEpoch && it.binding.live() }
-                ?: return@withLock false
-            if (roots[sessionId] === root) root.deliver(message, TeamDeliveryMode.QUEUE)
-            else children[sessionId]?.native?.message(message, TeamDeliveryMode.QUEUE) ?: false
+                ?: return@withLock null
+            if (roots[sessionId] === root) {
+                root.deliver
+            } else {
+                val native = children[sessionId]?.native ?: return@withLock null
+                native::message
+            }
         }
+        return target?.invoke(message, TeamDeliveryMode.QUEUE) ?: false
+    }
 
     override suspend fun cancelSession(sessionId: String, reason: String?): Boolean =
         children[sessionId]?.native?.cancel() ?: false

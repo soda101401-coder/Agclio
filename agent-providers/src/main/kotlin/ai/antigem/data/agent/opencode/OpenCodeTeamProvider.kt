@@ -1,0 +1,249 @@
+package ai.antigem.data.agent.opencode
+
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.team.NativeTeamChild
+import ai.antigem.data.agent.team.NativeTeamOutcome
+import ai.antigem.data.agent.team.NativeTeamProvider
+import ai.antigem.data.agent.team.TeamChildSpawnRequest
+import ai.antigem.data.agent.team.TeamDeliveryMode
+import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.MessageRole
+import android.app.Application
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.net.URLEncoder
+
+/** Native OpenCode provider for spawning and driving child team sessions. */
+internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamProvider {
+    override val kinds: Set<AgentKind> = setOf(AgentKind.OPENCODE)
+
+    override fun supports(profile: TeamMemberProfile): Boolean =
+        profile.agentKind == AgentKind.OPENCODE &&
+            profile.acpProviderId == null &&
+            !profile.id.startsWith("opencode-acp") &&
+            AcpPreferences.get(app).selection(AgentKind.OPENCODE) != "acp"
+
+    override suspend fun profiles(
+        binding: TeamRuntimeBinding,
+        filter: AgentKind?,
+    ): List<TeamMemberProfile> {
+        if (filter != null && filter != AgentKind.OPENCODE) return emptyList()
+        if (!binding.isLive() || !enabled() || AuthPreferences.isRemoteEndpoint()) return emptyList()
+        if (AcpPreferences.get(app).selection(AgentKind.OPENCODE) == "acp") return emptyList()
+
+        val backend = OpenCodeChatBackend.activeInstance
+        if (backend != null && backend.state.value == OpenCodeState.READY) {
+            val models = backend.availableModels.value
+            if (models.isNotEmpty()) {
+                return models.map { model ->
+                    TeamMemberProfile(
+                        id = "opencode:${model.id}",
+                        displayName = model.displayName.ifBlank { model.id },
+                        agentKind = AgentKind.OPENCODE,
+                        modelId = model.id,
+                    )
+                }
+            }
+        }
+        if (backend != null && backend.state.value.isBlocking) return emptyList()
+        return listOf(
+            TeamMemberProfile(
+                id = "opencode",
+                displayName = "OpenCode",
+                agentKind = AgentKind.OPENCODE,
+                modelId = "",
+                roleDescription = "OpenCode native default model.",
+            )
+        )
+    }
+
+    override suspend fun prepare(
+        binding: TeamRuntimeBinding,
+        request: TeamChildSpawnRequest,
+    ): NativeTeamChild {
+        check(binding.isLive() && enabled() && !AuthPreferences.isRemoteEndpoint()) {
+            "OpenCode native provider or runtime is unavailable."
+        }
+        check(supports(request.profile)) { "OpenCode native provider does not support ${request.profile.id}." }
+        val backend = OpenCodeChatBackend.activeInstance
+            ?: error("OpenCode backend is unavailable.")
+        val scope = backend.client.catalogLocation(expectedRuntimeId = binding.runtime.id)
+        check(scope.native) { "OpenCode native runtime scope is unavailable." }
+        val childId = OpenCodeChatBackend.newId("ses", descending = true)
+        return Child(
+            backend = backend,
+            childId = childId,
+            scope = scope,
+            binding = binding,
+            request = request,
+        )
+    }
+
+    private fun enabled(): Boolean =
+        !AgentPreferences.hasChosenSync(app) || AgentKind.OPENCODE in AgentPreferences.enabledSync(app)
+
+    private inner class Child(
+        private val backend: OpenCodeChatBackend,
+        private val childId: String,
+        private val scope: OpenCodeBridgeClient.McpLocation,
+        private val binding: TeamRuntimeBinding,
+        private val request: TeamChildSpawnRequest,
+    ) : NativeTeamChild {
+        override val id: String = childId
+
+        @Volatile
+        private var sessionCreated = false
+
+        @Volatile
+        private var canceled = false
+
+        override suspend fun run(
+            prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+        ): NativeTeamOutcome {
+            if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+            check(binding.isLive()) { "The original OpenCode runtime is unavailable." }
+
+            val dir = request.worktreePath?.takeIf { it.isNotBlank() } ?: binding.cwd
+            val modelId = request.profile.modelId.takeIf { it.isNotBlank() }
+                ?: backend.selectedModelId.value
+            val createBody = buildJsonObject {
+                put("id", childId)
+                if (request.title.isNotBlank()) put("title", request.title)
+                if (dir.isNotBlank()) put("location", buildJsonObject { put("directory", dir) })
+                backend.modelRefJson(modelId)?.let { put("model", it) }
+                if (request.readOnly) put("agent", "plan")
+            }
+            backend.client.post("/session", createBody, scope).getOrThrow()
+            sessionCreated = true
+            backend.client.rememberSessionRuntime(childId, scope.runtimeId)
+
+            val effectivePrompt = request.profile.roleInstructions.trim().takeIf { it.isNotBlank() }
+                ?.let { "$it\n\n$prompt" }
+                ?: prompt
+
+            return observeTurn(waitForStart = false, update = update) {
+                val msgId = OpenCodeChatBackend.newId("msg", descending = false)
+                val promptBody = buildJsonObject {
+                    put("id", msgId)
+                    put("text", effectivePrompt)
+                }
+                backend.client.post("/session/$childId/prompt", promptBody, scope).getOrThrow()
+                update(TeamSessionStatus.RUNNING)
+            }
+        }
+
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean {
+            if (!sessionCreated || canceled || !binding.isLive()) return false
+            val msgId = OpenCodeChatBackend.newId("msg", descending = false)
+            val body = buildJsonObject {
+                put("id", msgId)
+                put("text", text)
+            }
+            val posted = backend.client.post("/session/$childId/prompt", body, scope)
+            if (posted.isFailure) return false
+            if (mode == TeamDeliveryMode.STEER) {
+                val itemSegment = URLEncoder.encode(msgId, "UTF-8").replace("+", "%20")
+                backend.client.api(
+                    "PATCH",
+                    "/session/$childId/inbox/$itemSegment",
+                    buildJsonObject { put("delivery", "steer") },
+                    scope,
+                )
+            }
+            return true
+        }
+
+        override suspend fun awaitNextTurn(
+            update: suspend (TeamSessionStatus) -> Unit,
+        ): NativeTeamOutcome? {
+            if (!sessionCreated || canceled || !binding.isLive()) return null
+            return try {
+                observeTurn(waitForStart = true, update = update)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        override suspend fun cancel(): Boolean {
+            if (canceled) return false
+            canceled = true
+            if (!sessionCreated) return true
+            return backend.interrupt(childId).isSuccess
+        }
+
+        private suspend fun observeTurn(
+            waitForStart: Boolean,
+            update: suspend (TeamSessionStatus) -> Unit,
+            beforeCollect: (suspend () -> Unit)? = null,
+        ): NativeTeamOutcome = coroutineScope {
+            val events = Channel<OpenCodeTeamEvent>(Channel.UNLIMITED)
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                backend.teamSessionEvents.collect { event ->
+                    if (event.sessionId == childId) {
+                        events.trySend(event)
+                    }
+                }
+            }
+            try {
+                beforeCollect?.invoke()
+                var sawStart = !waitForStart
+                for (event in events) {
+                    if (canceled) return@coroutineScope NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+                    when (event.type) {
+                        "session.execution.started" -> {
+                            sawStart = true
+                            update(TeamSessionStatus.RUNNING)
+                        }
+                        "permission.asked" -> if (sawStart) {
+                            update(TeamSessionStatus.WAITING_APPROVAL)
+                        }
+                        "form.created" -> if (sawStart) {
+                            update(TeamSessionStatus.WAITING_INPUT)
+                        }
+                        "session.execution.succeeded" -> if (sawStart) {
+                            val summary = fetchLastAssistantSummary()
+                            return@coroutineScope NativeTeamOutcome(TeamSessionStatus.COMPLETED, summary)
+                        }
+                        "session.execution.failed" -> if (sawStart) {
+                            val err = event.data.str("error").orEmpty()
+                            return@coroutineScope NativeTeamOutcome(TeamSessionStatus.FAILED, err)
+                        }
+                        "session.execution.interrupted" -> if (sawStart) {
+                            return@coroutineScope NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+                        }
+                        "session.idle" -> if (sawStart) {
+                            val status = if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.COMPLETED
+                            val summary = if (status == TeamSessionStatus.COMPLETED) fetchLastAssistantSummary() else ""
+                            return@coroutineScope NativeTeamOutcome(status, summary)
+                        }
+                    }
+                }
+                NativeTeamOutcome(if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED)
+            } finally {
+                collector.cancel()
+                events.close()
+            }
+        }
+
+        private suspend fun fetchLastAssistantSummary(): String =
+            runCatching {
+                backend.loadMessages(childId)
+                    .lastOrNull { it.role == MessageRole.ASSISTANT }
+                    ?.content
+                    .orEmpty()
+            }.getOrDefault("")
+    }
+}

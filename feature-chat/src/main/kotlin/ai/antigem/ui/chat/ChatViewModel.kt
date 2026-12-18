@@ -119,6 +119,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
         acpPrefs.providers.value.filter { it.detectedRuntimeId == null })
     val acpBackend = ai.antigem.data.agent.acp.AcpChatBackend.get(application)
+    val teamRuntime: ai.antigem.data.agent.team.NativeTeamRuntime = ai.antigem.data.agent.team.NativeTeamRuntime.get(application)
     internal val backendRegistry = AgentBackendRegistry(
         agy = agyBackend,
         claude = claudeBackend,

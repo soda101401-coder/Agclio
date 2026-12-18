@@ -1,0 +1,361 @@
+package ai.antigem.data.agent.codex
+
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.opencode.a
+import ai.antigem.data.agent.opencode.long
+import ai.antigem.data.agent.opencode.o
+import ai.antigem.data.agent.opencode.obj
+import ai.antigem.data.agent.opencode.str
+import ai.antigem.data.agent.team.NativeTeamChild
+import ai.antigem.data.agent.team.NativeTeamOutcome
+import ai.antigem.data.agent.team.NativeTeamProvider
+import ai.antigem.data.agent.team.TeamChildSpawnRequest
+import ai.antigem.data.agent.team.TeamDeliveryMode
+import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.domain.model.AgentKind
+import android.app.Application
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
+
+/** Native Codex team member provider backed directly by CodexBridgeClient + RustCodexRuntime. */
+internal class CodexTeamProvider(private val app: Application) : NativeTeamProvider {
+    override val kinds: Set<AgentKind> = setOf(AgentKind.CODEX)
+    private val client by lazy { CodexBridgeClient(context = app) }
+
+    override fun supports(profile: TeamMemberProfile): Boolean =
+        profile.agentKind == AgentKind.CODEX &&
+            profile.acpProviderId == null &&
+            AcpPreferences.get(app).selection(AgentKind.CODEX) != "acp"
+
+    private fun enabled(kind: AgentKind): Boolean =
+        !AgentPreferences.hasChosenSync(app) || kind in AgentPreferences.enabledSync(app)
+
+    override suspend fun profiles(binding: TeamRuntimeBinding, filter: AgentKind?): List<TeamMemberProfile> {
+        if (!binding.isLive() || (filter != null && filter != AgentKind.CODEX)) return emptyList()
+        if (!enabled(AgentKind.CODEX) || !RustCodexRuntime.managesLocal(app)) return emptyList()
+        if (AcpPreferences.get(app).selection(AgentKind.CODEX) == "acp") return emptyList()
+
+        val codexBinding = RustCodexRuntime.existingBinding(app, binding.runtime.id)
+        val liveModels = if (codexBinding != null) {
+            runCatching {
+                val page = client.rpc(
+                    "model/list",
+                    buildJsonObject { put("limit", 100) },
+                    timeoutMs = 8_000,
+                    binding = codexBinding,
+                ).getOrNull()?.obj()
+                page.a("data").orEmpty().mapNotNull { entry ->
+                    val obj = entry.obj() ?: return@mapNotNull null
+                    val modelId = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val displayName = obj.str("displayName")?.takeIf { it.isNotBlank() }
+                        ?: obj.str("name")?.takeIf { it.isNotBlank() }
+                        ?: modelId
+                    TeamMemberProfile(
+                        id = "codex:$modelId",
+                        displayName = displayName,
+                        agentKind = AgentKind.CODEX,
+                        modelId = modelId,
+                    )
+                }.distinctBy { it.modelId }
+            }.getOrElse { e ->
+                if (e is CancellationException) throw e
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+
+        if (liveModels.isNotEmpty()) return liveModels
+
+        val cached = CodexBootCache(app).loadCatalog(binding.runtime.id)?.models.orEmpty()
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+            .map { model ->
+                TeamMemberProfile(
+                    id = "codex:${model.id}",
+                    displayName = model.displayName.ifBlank { model.id },
+                    agentKind = AgentKind.CODEX,
+                    modelId = model.id,
+                )
+            }
+        if (cached.isNotEmpty()) return cached
+
+        return if (codexBinding != null) {
+            listOf(
+                TeamMemberProfile(
+                    id = "codex",
+                    displayName = "Codex",
+                    agentKind = AgentKind.CODEX,
+                    modelId = "",
+                    roleDescription = "Use the Codex CLI's native default.",
+                )
+            )
+        } else {
+            emptyList()
+        }
+    }
+
+    override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild {
+        check(binding.isLive() && enabled(AgentKind.CODEX) && RustCodexRuntime.managesLocal(app)) {
+            "Codex native provider or runtime is unavailable."
+        }
+        val codexBinding = RustCodexRuntime.existingBinding(app, binding.runtime.id)
+            ?: RustCodexRuntime.bindForRuntime(app, binding.runtime.id)
+            ?: error("Codex runtime binding is unavailable.")
+        val cwd = request.worktreePath ?: binding.cwd
+        val model = request.profile.modelId.takeIf { it.isNotBlank() }
+        val params = buildJsonObject {
+            put("cwd", cwd)
+            model?.let { put("model", it) }
+            put("serviceName", "Agclio")
+            if (request.readOnly) {
+                put("sandbox", "read-only")
+                put("approvalPolicy", "on-request")
+            }
+            request.teamMcpEndpoint?.let { endpoint ->
+                put("config", buildJsonObject {
+                    put("mcp_servers.agclio_team", buildJsonObject {
+                        put("url", endpoint.url)
+                        put("http_headers", buildJsonObject {
+                            endpoint.headers.forEach { (name, value) -> put(name, value) }
+                        })
+                    })
+                })
+            }
+        }
+        val response = client.rpc("thread/start", params, binding = codexBinding).getOrThrow()
+        val threadId = response.obj().o("thread").str("id")?.takeIf { it.isNotBlank() }
+            ?: error("Codex thread/start did not return a thread id.")
+        client.rememberThreadBinding(threadId, codexBinding)
+        return Child(threadId, codexBinding, cwd, model, binding)
+    }
+
+    private fun textInput(text: String) = buildJsonObject {
+        put("type", "text")
+        put("text", text)
+        put("text_elements", JsonArray(emptyList()))
+    }
+
+    private class TurnCompletedSignal(val outcome: NativeTeamOutcome) : CancellationException()
+
+    private inner class Child(
+        override val id: String,
+        private val codexBinding: RustCodexRuntime.Binding,
+        private val cwd: String,
+        private val model: String?,
+        private val binding: TeamRuntimeBinding,
+    ) : NativeTeamChild {
+        @Volatile private var activeTurnId: String? = null
+        @Volatile private var running = false
+        @Volatile private var canceled = false
+        @Volatile private var lastEventSeq = -1L
+        private val sendMutex = Mutex()
+
+        override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome {
+            if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+            if (!binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
+                return NativeTeamOutcome(TeamSessionStatus.FAILED, "Codex runtime binding is unavailable.")
+            }
+            return observeTurn(update) {
+                val startResult = client.rpc(
+                    "turn/start",
+                    buildJsonObject {
+                        put("threadId", id)
+                        put("cwd", cwd)
+                        put("input", JsonArray(listOf(textInput(prompt))))
+                        model?.let { put("model", it) }
+                        put("summary", "detailed")
+                    },
+                    binding = codexBinding,
+                )
+                startResult.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    throw TurnCompletedSignal(
+                        NativeTeamOutcome(
+                            TeamSessionStatus.FAILED,
+                            err.message ?: "Codex turn/start failed.",
+                        )
+                    )
+                }
+                startResult.getOrNull()?.obj()?.o("turn")?.str("id")?.let { activeTurnId = it }
+                running = true
+                update(TeamSessionStatus.RUNNING)
+            }
+        }
+
+        override suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? {
+            if (canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
+                return null
+            }
+            return observeTurn(update, onOpened = null)
+        }
+
+        private suspend fun observeTurn(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onOpened: (suspend () -> Unit)?,
+        ): NativeTeamOutcome {
+            var lastSummary = ""
+            var triggered = onOpened == null
+            var backoffMs = 1_000L
+
+            while (!canceled && binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding)) {
+                val since = if (lastEventSeq >= 0) lastEventSeq + 1 else -1L
+                var fatalError: String? = null
+                try {
+                    client.eventsOnBinding(since = since, binding = codexBinding).collect { event ->
+                        when (event) {
+                            is CodexSocketEvent.Opened -> {
+                                backoffMs = 1_000L
+                                if (!triggered) {
+                                    triggered = true
+                                    onOpened?.invoke()
+                                }
+                            }
+                            is CodexSocketEvent.Frame -> {
+                                val frame = event.frame
+                                frame.long("seq")?.let { seq ->
+                                    if (seq > lastEventSeq) lastEventSeq = seq
+                                }
+                                if (frame.str("type") != "bridge_line") return@collect
+                                val data = frame.o("data") ?: return@collect
+                                val method = data.str("method") ?: return@collect
+                                val p = data.o("params") ?: JsonObject(emptyMap())
+                                val tid = p.str("threadId") ?: p.o("thread").str("id")
+                                if (tid != id) return@collect
+
+                                when (method) {
+                                    "turn/started" -> {
+                                        p.o("turn").str("id")?.let { activeTurnId = it }
+                                        running = true
+                                        update(TeamSessionStatus.RUNNING)
+                                    }
+                                    "item/completed" -> {
+                                        val item = p.o("item")
+                                        if (item.str("type") == "agentMessage") {
+                                            item.str("text")?.takeIf { it.isNotBlank() }?.let { lastSummary = it }
+                                        }
+                                    }
+                                    "thread/status/changed" -> {
+                                        val statusObj = p.o("status")
+                                        val flags = statusObj.a("activeFlags").orEmpty()
+                                            .mapNotNull { (it as? JsonPrimitive)?.content }
+                                        when {
+                                            "waitingOnApproval" in flags -> update(TeamSessionStatus.WAITING_APPROVAL)
+                                            "waitingOnUserInput" in flags -> update(TeamSessionStatus.WAITING_INPUT)
+                                            statusObj.str("type") == "active" -> {
+                                                running = true
+                                                update(TeamSessionStatus.RUNNING)
+                                            }
+                                        }
+                                    }
+                                    "turn/completed" -> {
+                                        val turn = p.o("turn")
+                                        val turnStatus = turn.str("status") ?: "completed"
+                                        activeTurnId = null
+                                        running = false
+                                        val outcome = when (turnStatus) {
+                                            "interrupted" -> NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastSummary)
+                                            "failed" -> NativeTeamOutcome(
+                                                TeamSessionStatus.FAILED,
+                                                turn.o("error").str("message")?.takeIf { it.isNotBlank() } ?: lastSummary,
+                                            )
+                                            else -> NativeTeamOutcome(
+                                                if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.COMPLETED,
+                                                lastSummary,
+                                            )
+                                        }
+                                        throw TurnCompletedSignal(outcome)
+                                    }
+                                }
+                            }
+                            is CodexSocketEvent.Closed -> {
+                                if (event.disabled || event.outdated) {
+                                    fatalError = event.error ?: "Codex event stream unavailable."
+                                }
+                            }
+                        }
+                    }
+                } catch (done: TurnCompletedSignal) {
+                    return done.outcome
+                }
+
+                if (fatalError != null) {
+                    return NativeTeamOutcome(TeamSessionStatus.FAILED, fatalError)
+                }
+                if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastSummary)
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(8_000L)
+            }
+            return if (canceled) {
+                NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastSummary)
+            } else {
+                NativeTeamOutcome(TeamSessionStatus.FAILED, lastSummary)
+            }
+        }
+
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean = sendMutex.withLock {
+            if (canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
+                return@withLock false
+            }
+            val receiptId = UUID.nameUUIDFromBytes(("$id:$text").toByteArray()).toString()
+            val queued = client.rpc(
+                "thread/queue/add",
+                buildJsonObject {
+                    put("threadId", id)
+                    put("clientUserMessageId", "agclio-team-$receiptId")
+                    put("input", JsonArray(listOf(textInput(text))))
+                },
+                binding = codexBinding,
+            )
+            if (queued.isFailure) return@withLock false
+            if (!running) {
+                client.rpc(
+                    "thread/queue/start",
+                    buildJsonObject { put("threadId", id) },
+                    binding = codexBinding,
+                )
+            } else if (mode == TeamDeliveryMode.INTERRUPT) {
+                activeTurnId?.let { tid ->
+                    client.rpc(
+                        "turn/interrupt",
+                        buildJsonObject {
+                            put("threadId", id)
+                            put("turnId", tid)
+                        },
+                        binding = codexBinding,
+                    )
+                }
+            }
+            true
+        }
+
+        override suspend fun cancel(): Boolean {
+            if (canceled) return false
+            canceled = true
+            val tid = activeTurnId
+            if (tid != null && RustCodexRuntime.isActiveBinding(app, codexBinding)) {
+                client.rpc(
+                    "turn/interrupt",
+                    buildJsonObject {
+                        put("threadId", id)
+                        put("turnId", tid)
+                    },
+                    binding = codexBinding,
+                )
+            }
+            return true
+        }
+    }
+}

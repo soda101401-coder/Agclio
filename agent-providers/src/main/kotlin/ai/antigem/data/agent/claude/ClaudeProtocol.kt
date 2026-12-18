@@ -53,7 +53,8 @@ data class BridgeConfigFrame(
     val fork_from: String? = null,
     val resume_session_at: String? = null,
     /** "on" | "off" */
-    val thinking: String? = null
+    val thinking: String? = null,
+    val mcp_config: JsonObject? = null
 )
 
 // ---------------------------------------------------------------- outgoing (app → claude)

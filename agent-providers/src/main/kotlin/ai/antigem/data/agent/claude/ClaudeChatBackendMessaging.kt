@@ -117,21 +117,39 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
         ensureMemoryMcpAttached().onFailure {
             Log.w(TAG, "Unable to attach shared memory MCP", it)
         }
+        val cwd = conv.workspaceUri.removePrefix("file://").takeIf { it.isNotBlank() }
+        val teamSetup = if (!AuthPreferences.isRemoteEndpoint() && !processLive &&
+            !localTeam.isRegistered(conv.id) && cwd != null) {
+            localTeam.enrollForRoot(conv, cwd)
+        } else null
         val prepared = if (!AuthPreferences.isRemoteEndpoint() && processLive &&
             socketJob?.isActive == true && socket?.isCurrent() == true) {
             Result.success(false)
-        } else client.prepareSend(conv.id, spawnConfig(), isOnDisk(conv.id))
+        } else client.prepareSend(conv.id, spawnConfig(mcpConfig = teamSetup?.second), isOnDisk(conv.id))
         if (attachedId != conv.id || store.currentConversation.value?.id != conv.id) {
+            teamSetup?.first?.let { withContext(kotlinx.coroutines.NonCancellable) { localTeam.revoke(it) } }
             onNotSent?.invoke(conv.id)
             return@launch
         }
         if (prepared.isFailure) {
+            teamSetup?.first?.let { withContext(kotlinx.coroutines.NonCancellable) { localTeam.revoke(it) } }
             onNotSent?.invoke(conv.id)
             transcript.addLocalUserMessage(uuid, displayText, atts)
             transcript.addError("Claude Code 未启动", prepared.exceptionOrNull()?.message ?: "会话绑定失败")
             transcript.endTurn()
             emitNow()
             return@launch
+        }
+        if (teamSetup != null && cwd != null) {
+            val registered = localTeam.registerRoot(
+                conv,
+                cwd,
+                _selectedModelId.value.ifBlank { "default" },
+                teamSetup.first,
+            )
+            if (!registered) {
+                withContext(kotlinx.coroutines.NonCancellable) { localTeam.revoke(teamSetup.first) }
+            }
         }
         val checkpointRuntime = if (AuthPreferences.isRemoteEndpoint()) null else
             runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, conv.id) }.getOrNull()

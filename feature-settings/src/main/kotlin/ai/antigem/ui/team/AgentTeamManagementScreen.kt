@@ -3,11 +3,14 @@
 package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.team.AgentTeamRepository
 import ai.antigem.data.agent.team.TeamRoleRecord
+import ai.antigem.data.agent.team.TeamSettingsConfig
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AiModel
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
-import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -18,24 +21,21 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -74,18 +74,23 @@ private sealed interface RoleEditorTarget {
 }
 
 @Composable
-internal fun AgentTeamManagementScreen() {
+internal fun AgentTeamManagementScreen(
+    teamModelCatalog: (AgentKind, String?) -> List<AiModel> = { _, _ -> emptyList() },
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val repository = AgentTeamRepository.get(context)
     val roles by repository.roles.collectAsState()
+    val teamSettings by repository.teamSettings.collectAsState()
     val lastSyncedAtMs by repository.lastSyncedAtMs.collectAsState()
+    val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsState()
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
     var isSyncing by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<TeamFeedbackBanner?>(null) }
     var editorTarget by remember(repository) { mutableStateOf<RoleEditorTarget?>(null) }
+    var showDepthSheet by remember { mutableStateOf(false) }
 
     fun triggerSync() {
         if (isSyncing) return
@@ -129,6 +134,11 @@ internal fun AgentTeamManagementScreen() {
         val formattedSyncTime = remember(lastSyncedAtMs) {
             if (lastSyncedAtMs <= 0L) null
             else SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastSyncedAtMs))
+        }
+        val depthValueLabel = if (teamSettings.maxDepth == 1) {
+            stringResource(R.string.agent_team_max_depth_value_single)
+        } else {
+            stringResource(R.string.agent_team_max_depth_value, teamSettings.maxDepth)
         }
 
         ai.antigem.ui.settings.SettingsPageBody(scrollState = scrollState) {
@@ -215,7 +225,23 @@ internal fun AgentTeamManagementScreen() {
                 )
             }
 
-            // 2. Role list (岗位列表)
+            // 2. Team Guardrails (团队护栏)
+            DsSectionHeader(
+                title = stringResource(R.string.agent_team_guardrails_section_title),
+                subtitle = stringResource(R.string.agent_team_guardrails_section_subtitle),
+            )
+
+            DsSettingsGroup(count = 1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.agent_team_max_depth_title),
+                    subtitle = stringResource(R.string.agent_team_max_depth_subtitle),
+                    trailingText = depthValueLabel,
+                    showChevron = true,
+                    onClick = { showDepthSheet = true },
+                )
+            }
+
+            // 3. Role list (岗位列表)
             DsSectionHeader(
                 title = stringResource(R.string.agent_team_roles_section_title),
                 subtitle = stringResource(R.string.agent_team_roles_section_subtitle),
@@ -232,20 +258,37 @@ internal fun AgentTeamManagementScreen() {
             } else {
                 DsSettingsGroup(count = roles.size) { index ->
                     val record = roles[index]
-                    val providerLabel = record.config.agentKind.label()
+                    val acpId = record.config.acpProviderId?.trim()?.takeIf { it.isNotEmpty() }
+                    val providerLabel = acpProviders.firstOrNull { it.id == acpId }?.name?.ifBlank { acpId }
+                        ?: acpId
+                        ?: record.config.agentKind.label()
                     val modelLabel = record.config.modelId.ifBlank {
                         stringResource(R.string.agent_team_role_default_model)
                     }
-                    val subtitleLine = record.config.summary.ifBlank { "$providerLabel · $modelLabel" }
+                    val providerModelMeta = "$providerLabel · $modelLabel"
+                    val subtitleLine = if (record.config.summary.isBlank()) {
+                        providerModelMeta
+                    } else {
+                        "$providerModelMeta\n${record.config.summary}"
+                    }
 
                     DsSettingsRow(
                         title = record.config.displayName,
                         subtitle = subtitleLine,
                         leading = {
-                            AgentBrandLogo(
-                                agent = record.config.agentKind,
-                                size = 24.dp,
-                            )
+                            if (acpId != null) {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Hub,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            } else {
+                                AgentBrandLogo(
+                                    agent = record.config.agentKind,
+                                    size = 24.dp,
+                                )
+                            }
                         },
                         trailing = {
                             DsSwitch(
@@ -264,6 +307,52 @@ internal fun AgentTeamManagementScreen() {
         }
     }
 
+    if (showDepthSheet) {
+        val depthChoices = (TeamSettingsConfig.MIN_MAX_DEPTH..TeamSettingsConfig.MAX_MAX_DEPTH).toList()
+        SettingsSheet(
+            title = stringResource(R.string.agent_team_max_depth_sheet_title),
+            subtitle = stringResource(R.string.agent_team_max_depth_sheet_subtitle),
+            onDismiss = { showDepthSheet = false },
+        ) {
+            DsSettingsGroup(count = depthChoices.size) { index ->
+                val depth = depthChoices[index]
+                val label = if (depth == 1) {
+                    stringResource(R.string.agent_team_max_depth_value_single)
+                } else {
+                    stringResource(R.string.agent_team_max_depth_value, depth)
+                }
+                DsSettingsRow(
+                    title = label,
+                    trailing = if (teamSettings.maxDepth == depth) {
+                        { DsSelectionCheck() }
+                    } else null,
+                    onClick = {
+                        showDepthSheet = false
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                repository.updateTeamSettings(depth)
+                            }
+                            result.onSuccess { updated ->
+                                feedback = TeamFeedbackBanner(
+                                    message = resources.getString(
+                                        R.string.agent_team_feedback_depth_updated,
+                                        updated.maxDepth,
+                                    ),
+                                    tone = DsStatusTone.SUCCESS,
+                                )
+                            }.onFailure { _ ->
+                                feedback = TeamFeedbackBanner(
+                                    message = resources.getString(R.string.agent_team_feedback_error),
+                                    tone = DsStatusTone.DANGER,
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+
     // Role detail & standalone .md editor dialog
     when (val target = editorTarget) {
         null -> Unit
@@ -271,8 +360,9 @@ internal fun AgentTeamManagementScreen() {
             AgentTeamRoleEditorScreen(
                 existingRole = null,
                 rolesDirectoryPath = repository.rolesDirectoryPath,
+                teamModelCatalog = teamModelCatalog,
                 onDismiss = { editorTarget = null },
-                onSave = { idInput, name, summary, agentKind, modelId, enabled, markdown ->
+                onSave = { idInput, name, summary, agentKind, acpProviderId, modelId, enabled, markdown ->
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
@@ -284,6 +374,7 @@ internal fun AgentTeamManagementScreen() {
                                     modelId = modelId,
                                     markdownContent = markdown,
                                     enabled = enabled,
+                                    acpProviderId = acpProviderId,
                                 )
                             }
                         }
@@ -314,8 +405,9 @@ internal fun AgentTeamManagementScreen() {
             AgentTeamRoleEditorScreen(
                 existingRole = currentRecord,
                 rolesDirectoryPath = repository.rolesDirectoryPath,
+                teamModelCatalog = teamModelCatalog,
                 onDismiss = { editorTarget = null },
-                onSave = { _, name, summary, agentKind, modelId, enabled, markdown ->
+                onSave = { _, name, summary, agentKind, acpProviderId, modelId, enabled, markdown ->
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
@@ -327,6 +419,7 @@ internal fun AgentTeamManagementScreen() {
                                     modelId = modelId,
                                     enabled = enabled,
                                     markdownContent = markdown,
+                                    acpProviderId = acpProviderId,
                                 )
                             }
                         }

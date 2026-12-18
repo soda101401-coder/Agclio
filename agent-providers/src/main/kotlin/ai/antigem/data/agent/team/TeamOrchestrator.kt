@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.team
 
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -26,6 +27,7 @@ data class TeamMemberProfile(
     val roleDescription: String = "",
     val available: Boolean = true,
     val roleInstructions: String = "",
+    val acpProviderId: String? = null,
 )
 
 enum class TeamSessionStatus {
@@ -79,10 +81,10 @@ data class TeamSessionNode(
 )
 
 data class TeamGuardrails(
-    val maxDepth: Int = 2,
-    val maxChildrenPerParent: Int = 4,
-    val maxTotalActive: Int = 8,
-    val maxTurnsPerChild: Int = 12,
+    val maxDepth: Int = 3,
+    val maxChildrenPerParent: Int = 32,
+    val maxTotalActive: Int = 64,
+    val maxTurnsPerChild: Int = 16,
     val summaryMaxChars: Int = 2000,
 )
 
@@ -103,6 +105,7 @@ data class TeamChildSpawnRequest(
     val readOnly: Boolean = false,
     val attemptId: String? = null,
     internal val bindingEpoch: String? = null,
+    internal val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint? = null,
 )
 
 /** A provider's preflight refused before it could create or start a child. */
@@ -139,6 +142,7 @@ internal class TeamOrchestrator(
     private val guardrails: TeamGuardrails = TeamGuardrails(),
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val journal: TeamAttemptJournal? = null,
+    private val maxDepthProvider: () -> Int = { guardrails.maxDepth },
 ) {
     private val registryMutex = Mutex()
     private val sessionLanes = ConcurrentHashMap<String, Mutex>()
@@ -160,6 +164,13 @@ internal class TeamOrchestrator(
     )
     private val _sessions = MutableStateFlow<List<TeamSessionNode>>(emptyList())
     val sessions: StateFlow<List<TeamSessionNode>> = _sessions.asStateFlow()
+
+    fun currentMaxDepth(): Int =
+        maxDepthProvider().coerceIn(TeamSettingsConfig.MIN_MAX_DEPTH, TeamSettingsConfig.MAX_MAX_DEPTH)
+
+    suspend fun hasActiveDescendants(sessionId: String): Boolean = registryMutex.withLock {
+        hasActiveDescendantsLocked(sessionId)
+    }
 
     suspend fun registerRootSession(
         sessionId: String,
@@ -194,6 +205,24 @@ internal class TeamOrchestrator(
             nodes[sessionId] = node
             publishSnapshotLocked()
             node
+        }
+    }
+
+    suspend fun markChildRunning(id: String, attemptId: String? = null) {
+        registryMutex.withLock {
+            val current = nodes[id] ?: return@withLock
+            if (attemptId != null && current.attempt?.attemptId != attemptId) return@withLock
+            if (current.parentSessionId == null || current.status.isTerminal) return@withLock
+            if (current.status == TeamSessionStatus.CANCEL_REQUESTED || current.status == TeamSessionStatus.RUNNING) {
+                return@withLock
+            }
+            val observedAt = clockMs()
+            nodes[id] = current.copy(
+                status = TeamSessionStatus.RUNNING,
+                updatedAtMs = observedAt,
+                unconfirmedReceipt = current.unconfirmedReceipt?.let { TeamStatusReceipt(TeamSessionStatus.RUNNING, observedAt) },
+            ).observeReceipt(TeamSessionStatus.RUNNING, observedAt)
+            publishSnapshotLocked()
         }
     }
 
@@ -294,6 +323,17 @@ internal class TeamOrchestrator(
                             .observeReceipt(status, now)
                         publishSnapshotLocked()
                     }
+                    return@withLock null
+                }
+                if (status == TeamSessionStatus.COMPLETED && hasActiveDescendantsLocked(sessionId)) {
+                    val now = clockMs()
+                    val idleNode = existing.copy(
+                        status = TeamSessionStatus.IDLE,
+                        lastSummary = clipped.ifBlank { existing.lastSummary },
+                        updatedAtMs = now,
+                    ).observeReceipt(TeamSessionStatus.IDLE, now)
+                    nodes[sessionId] = idleNode
+                    publishSnapshotLocked()
                     return@withLock null
                 }
                 val updated = existing.copy(
@@ -398,8 +438,8 @@ internal class TeamOrchestrator(
             return TeamToolResult(false, "Invalid idempotency_key: use 1–128 letters, digits, dots, dashes or underscores.")
         }
         val scope = callerSnapshot.receiptScope
-        if (requestKey != null && (journal == null || scope == null || callerSnapshot.depth != 0)) {
-            return TeamToolResult(false, "Durable keyed dispatch requires the original registered team parent.")
+        if (requestKey != null && (journal == null || scope == null)) {
+            return TeamToolResult(false, "Durable keyed dispatch requires a registered team scope.")
         }
         val requestedRole = arguments.stringArg("role_instructions")?.trim()
         val key = DelegationKey(callerSnapshot.sessionId, profileId, rawPrompt, worktreePath, readOnly, requestKey, requestedRole)
@@ -420,8 +460,9 @@ internal class TeamOrchestrator(
         registryMutex.withLock {
             priorDispatchLocked(callerSnapshot, key, requestKey)?.let { return it }
             val caller = nodes[callerSnapshot.sessionId] ?: return TeamToolResult(false, "Unknown team caller")
-            if (caller.depth >= guardrails.maxDepth) {
-                return TeamToolResult(false, "Max delegation depth (${guardrails.maxDepth}) reached")
+            val effectiveMaxDepth = currentMaxDepth()
+            if (caller.depth >= effectiveMaxDepth) {
+                return TeamToolResult(false, "Max delegation depth ($effectiveMaxDepth) reached")
             }
             val activeChildren = nodes.values.count { it.parentSessionId == caller.sessionId && !it.status.isTerminal } +
                 preparing.values.count { it.caller.sessionId == caller.sessionId }
@@ -433,19 +474,7 @@ internal class TeamOrchestrator(
             if (rootActive >= guardrails.maxTotalActive) {
                 return TeamToolResult(false, "Max total active team sessions (${guardrails.maxTotalActive}) reached")
             }
-            // Providers do not yet prove an isolated filesystem for a second team child.
-            if (preparing.values.any { it.caller.rootSessionId == caller.rootSessionId }) {
-                return TeamToolResult(false, "Another child is preparing in this team. Wait for its start receipt.")
-            }
             if (requestKey != null) {
-                val activeChild = nodes.values.any { child ->
-                    child.rootSessionId == caller.rootSessionId && child.parentSessionId != null &&
-                        (!child.status.isTerminal || child.status == TeamSessionStatus.UNCONFIRMED ||
-                            (child.unconfirmedReceipt != null && child.endReceiptAfterClose == null))
-                }
-                if (activeChild) {
-                    return TeamToolResult(false, "This team already has a running or unconfirmed child. Separate writable worktrees are not verified.")
-                }
                 val reserved = checkNotNull(journal).claim(checkNotNull(scope), requestKey, intent).getOrElse {
                     if (it is TeamDispatchClaimUnsettled) return TeamToolResult(
                         false, "This team's previous child outcome is not confirmed. Review its original receipt before starting another.",
@@ -775,6 +804,13 @@ internal class TeamOrchestrator(
         _sessions.value = nodes.values.sortedBy { it.createdAtMs }
     }
 
+    private fun hasActiveDescendantsLocked(sessionId: String): Boolean =
+        nodes.values.any { node ->
+            !node.status.isTerminal && isStrictDescendantLocked(sessionId, node.sessionId)
+        } || preparing.values.any { prep ->
+            prep.caller.sessionId == sessionId || isStrictDescendantLocked(sessionId, prep.caller.sessionId)
+        }
+
     private fun isStrictDescendantLocked(ancestorId: String, targetId: String): Boolean {
         var cursor = nodes[targetId]?.parentSessionId
         while (cursor != null) {
@@ -835,6 +871,7 @@ internal class TeamOrchestrator(
         put("role_description", roleDescription)
         put("available", available)
         if (roleInstructions.isNotBlank()) put("has_role_instructions", true)
+        if (!acpProviderId.isNullOrBlank()) put("acp_provider_id", acpProviderId)
     }
 
     private fun TeamSessionNode.toJson(): JsonObject = buildJsonObject {

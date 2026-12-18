@@ -7,11 +7,12 @@
     <string name="chat_local_team_cancel_requested">已请求取消</string>
     <string name="chat_local_team_cancel_child">取消子任务：%1$s</string>
     <string name="chat_local_team_cancel_unconfirmed">未能确认取消，请查看子会话。</string>
-    <string name="chat_local_team_wake_unconfirmed">结果已排队，Codex 未确认自动继续。请查看当前会话的队列，不要重发。</string>
+    <string name="chat_local_team_wake_unconfirmed">结果已排队，父级代理未确认自动继续。请查看当前会话的队列，不要重发。</string>
     <string name="chat_local_team_status_unconfirmed">状态待核对 · 最近确认：%1$s（%2$s）</string>
     <string name="chat_local_team_dispatch_unconfirmed">派发待核对 · 请勿直接重试</string>
     <string name="chat_local_team_recovered_status">最近记录 · %1$s</string>
     <string name="chat_local_team_result_queued">%1$s · 结果已入队</string>
     <string name="chat_local_team_result_unconfirmed">%1$s · 结果送达待核对</string>
     <string name="chat_local_team_stop_unconfirmed">原生停止待核对</string>
+    <string name="chat_local_team_depth_badge">L%1$d</string>
 </resources>

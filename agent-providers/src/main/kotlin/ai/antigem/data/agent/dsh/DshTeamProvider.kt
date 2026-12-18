@@ -1,0 +1,345 @@
+package ai.antigem.data.agent.dsh
+
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.team.NativeTeamChild
+import ai.antigem.data.agent.team.NativeTeamOutcome
+import ai.antigem.data.agent.team.NativeTeamProvider
+import ai.antigem.data.agent.team.TeamChildSpawnRequest
+import ai.antigem.data.agent.team.TeamDeliveryMode
+import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.protocol.dsh.DshHostEvent
+import ai.antigem.protocol.dsh.DshProtocol
+import android.app.Application
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/** Native DeepSeek Harness (DSH) provider for spawning and driving child team sessions. */
+internal class DshTeamProvider(private val app: Application) : NativeTeamProvider {
+    override val kinds: Set<AgentKind> = setOf(AgentKind.DSH)
+
+    override fun supports(profile: TeamMemberProfile): Boolean =
+        profile.agentKind == AgentKind.DSH &&
+            profile.acpProviderId == null &&
+            AcpPreferences.get(app).selection(AgentKind.DSH) != "acp"
+
+    override suspend fun profiles(
+        binding: TeamRuntimeBinding,
+        filter: AgentKind?,
+    ): List<TeamMemberProfile> {
+        if (filter != null && filter != AgentKind.DSH) return emptyList()
+        if (!binding.isLive() || !enabled() ||
+            AuthPreferences.isRemoteEndpoint() || DshLocalRuntime.usesRemoteEndpoint(app)
+        ) {
+            return emptyList()
+        }
+        if (AcpPreferences.get(app).selection(AgentKind.DSH) == "acp") return emptyList()
+
+        val backend = DshChatBackend.activeInstance ?: return emptyList()
+        val cached = backend.availableModels.value
+        if (cached.isNotEmpty()) {
+            return cached.map { model ->
+                TeamMemberProfile(
+                    id = "dsh:${model.id}",
+                    displayName = model.displayName.ifBlank { model.id },
+                    agentKind = AgentKind.DSH,
+                    modelId = model.id,
+                )
+            }
+        }
+        val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady() ?: return emptyList()
+        val catalog = runCatching { rpc.listModels() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull() ?: return emptyList()
+        return catalog.providers
+            .filter { it.available }
+            .flatMap { provider ->
+                provider.models.map { model ->
+                    TeamMemberProfile(
+                        id = "dsh:${model.compositeId}",
+                        displayName = model.displayName.ifBlank { model.compositeId },
+                        agentKind = AgentKind.DSH,
+                        modelId = model.compositeId,
+                    )
+                }
+            }
+    }
+
+    override suspend fun prepare(
+        binding: TeamRuntimeBinding,
+        request: TeamChildSpawnRequest,
+    ): NativeTeamChild {
+        check(
+            binding.isLive() &&
+                enabled() &&
+                !AuthPreferences.isRemoteEndpoint() &&
+                !DshLocalRuntime.usesRemoteEndpoint(app)
+        ) {
+            "DSH native provider or runtime is unavailable."
+        }
+        check(supports(request.profile)) { "DSH native provider does not support ${request.profile.id}." }
+        val backend = DshChatBackend.activeInstance
+            ?: error("DSH backend is unavailable.")
+        val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady()
+            ?: error("DSH RPC is unavailable.")
+
+        val cwd = request.worktreePath?.takeIf { it.isNotBlank() } ?: binding.cwd
+        val created = rpc.createSession(cwd = cwd)
+        val childId = created.sessionId
+
+        val targetModel = request.profile.modelId.takeIf { it.contains(':') }
+            ?: backend.selectedModelId.value.takeIf { it.contains(':') }
+        if (targetModel != null) {
+            val (provider, model) = targetModel.split(':', limit = 2)
+            runCatching {
+                rpc.selectModel(childId, provider = provider, model = model)
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+        val permissionPreset = if (request.readOnly) "read-only" else "workspace-write"
+        runCatching {
+            rpc.setPermissionPreset(childId, permissionPreset)
+        }.onFailure { if (it is CancellationException) throw it }
+
+        if (request.teamMcpEndpoint != null) {
+            upsertDshTeamMcp(rpc, childId, request.teamMcpEndpoint)
+        }
+
+        return Child(
+            rpc = rpc,
+            childId = childId,
+            cwd = cwd,
+            binding = binding,
+            request = request,
+        )
+    }
+
+    private fun enabled(): Boolean =
+        !AgentPreferences.hasChosenSync(app) || AgentKind.DSH in AgentPreferences.enabledSync(app)
+
+    private inner class Child(
+        private val rpc: DshRpcClient,
+        private val childId: String,
+        private val cwd: String,
+        private val binding: TeamRuntimeBinding,
+        private val request: TeamChildSpawnRequest,
+    ) : NativeTeamChild {
+        override val id: String = childId
+
+        @Volatile
+        private var canceled = false
+
+        private val transcript = DshTranscript(
+            conversationId = childId,
+            sessionCwd = cwd,
+        )
+
+        override suspend fun run(
+            prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+        ): NativeTeamOutcome {
+            if (canceled) {
+                cleanupTeamMcp()
+                return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+            }
+            val effectivePrompt = request.profile.roleInstructions.trim().takeIf { it.isNotBlank() }
+                ?.let { "$it\n\n$prompt" }
+                ?: prompt
+
+            return observeTurn(waitForStart = false, update = update) {
+                rpc.prompt(sessionId = childId, text = effectivePrompt, mode = "queue")
+                update(TeamSessionStatus.RUNNING)
+            }
+        }
+
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean {
+            if (canceled || !binding.isLive()) return false
+            val dshMode = if (mode == TeamDeliveryMode.STEER) "steer" else "queue"
+            return runCatching {
+                rpc.prompt(sessionId = childId, text = text, mode = dshMode)
+                true
+            }.onFailure {
+                if (it is CancellationException) throw it
+            }.getOrDefault(false)
+        }
+
+        override suspend fun awaitNextTurn(
+            update: suspend (TeamSessionStatus) -> Unit,
+        ): NativeTeamOutcome? {
+            if (canceled || !binding.isLive()) return null
+            if (request.teamMcpEndpoint != null) {
+                runCatching { upsertDshTeamMcp(rpc, childId, request.teamMcpEndpoint) }
+                    .onFailure { if (it is CancellationException) throw it }
+            }
+            return try {
+                observeTurn(waitForStart = true, update = update)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        override suspend fun cancel(): Boolean {
+            if (canceled) return false
+            canceled = true
+            val ok = runCatching {
+                rpc.cancelSession(childId)
+                true
+            }.onFailure {
+                if (it is CancellationException) throw it
+            }.getOrDefault(false)
+            cleanupTeamMcp()
+            return ok
+        }
+
+        private suspend fun observeTurn(
+            waitForStart: Boolean,
+            update: suspend (TeamSessionStatus) -> Unit,
+            beforeCollect: (suspend () -> Unit)? = null,
+        ): NativeTeamOutcome {
+            val handle = rpc.openSessionFollow(childId, assistantStream = false, activate = false)
+            try {
+                return coroutineScope {
+                    val outcome = CompletableDeferred<NativeTeamOutcome>()
+                    var turnSeen = !waitForStart
+
+                    val followJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            handle.asFlow().collect { frame ->
+                                transcript.applyFollowFrame(frame)
+                                val obj = frame as? JsonObject ?: return@collect
+                                if (obj.str("type") != "event") return@collect
+                                val event = (obj["event"] as? JsonObject) ?: obj
+                                when (event.str("type")) {
+                                    "turn/start" -> {
+                                        turnSeen = true
+                                        update(TeamSessionStatus.RUNNING)
+                                    }
+                                    "turn/end" -> if (turnSeen) {
+                                        val result = when (transcript.terminalPhase) {
+                                            AgentRunPhase.CANCELED, AgentRunPhase.INTERRUPTED ->
+                                                NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+                                            AgentRunPhase.FAILED ->
+                                                NativeTeamOutcome(
+                                                    TeamSessionStatus.FAILED,
+                                                    event.dshFailure()?.message.orEmpty(),
+                                                )
+                                            else -> {
+                                                val summary = transcript.toChatMessages()
+                                                    .lastOrNull { it.role == MessageRole.ASSISTANT }
+                                                    ?.content
+                                                    .orEmpty()
+                                                NativeTeamOutcome(TeamSessionStatus.COMPLETED, summary)
+                                            }
+                                        }
+                                        outcome.complete(result)
+                                    }
+                                    "turn/error", "session/error" -> if (turnSeen) {
+                                        outcome.complete(
+                                            NativeTeamOutcome(
+                                                TeamSessionStatus.FAILED,
+                                                event.dshFailure()?.message.orEmpty(),
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            if (!outcome.isCompleted) {
+                                outcome.complete(
+                                    NativeTeamOutcome(
+                                        if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED
+                                    )
+                                )
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            if (!outcome.isCompleted) {
+                                outcome.complete(
+                                    NativeTeamOutcome(
+                                        if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
+                                        failure.message.orEmpty(),
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    val waterfallJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                        rpc.mux.pendingWaterfalls.collect { map ->
+                            var waitingApproval = false
+                            var waitingInput = false
+                            for ((eventId, wf) in map) {
+                                val payload = wf.payload as? JsonObject ?: continue
+                                when (wf.name) {
+                                    "approval/request" -> {
+                                        val req = DshProtocol.decodeApprovalRequest(eventId, wf.agentId, payload)
+                                        if (req.sessionId == childId) waitingApproval = true
+                                    }
+                                    "user-questions/request" -> {
+                                        val req = DshProtocol.decodeUserQuestionRequest(eventId, wf.agentId, payload)
+                                        if (req.sessionId == childId) waitingInput = true
+                                    }
+                                }
+                            }
+                            when {
+                                waitingApproval -> update(TeamSessionStatus.WAITING_APPROVAL)
+                                waitingInput -> update(TeamSessionStatus.WAITING_INPUT)
+                                turnSeen && !outcome.isCompleted -> update(TeamSessionStatus.RUNNING)
+                            }
+                        }
+                    }
+
+                    val hostEventJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                        rpc.mux.hostEvents.collect { ev ->
+                            if (ev is DshHostEvent.Emit && ev.name == "api-session/error") {
+                                val args = ev.payload as? JsonArray
+                                val errSid = (args?.getOrNull(0) as? JsonPrimitive)?.contentOrNull
+                                val errMsg = (args?.getOrNull(1) as? JsonPrimitive)?.contentOrNull
+                                if (errSid == childId && !errMsg.isNullOrBlank()) {
+                                    outcome.complete(NativeTeamOutcome(TeamSessionStatus.FAILED, errMsg))
+                                }
+                            }
+                        }
+                    }
+
+                    try {
+                        beforeCollect?.invoke()
+                        outcome.await()
+                    } finally {
+                        followJob.cancel()
+                        waterfallJob.cancel()
+                        hostEventJob.cancel()
+                    }
+                }
+            } finally {
+                handle.cancel()
+                cleanupTeamMcp()
+            }
+        }
+
+        private suspend fun cleanupTeamMcp() {
+            if (request.teamMcpEndpoint != null) {
+                withContext(NonCancellable) {
+                    removeDshTeamMcp(rpc, childId)
+                }
+            }
+        }
+    }
+}

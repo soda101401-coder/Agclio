@@ -172,7 +172,7 @@ class TeamOrchestratorTest {
         assertFalse(dir.resolve("team-attempts.json").readText().contains("operation-1"))
     }
 
-    @Test fun distinctTeamRootsPrepareConcurrentlyAndGetSeparateReceipts() = runBlocking {
+    @Test fun distinctTeamRootsAndParallelChildrenPrepareConcurrentlyWithSeparateReceipts() = runBlocking {
         val firstEntered = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
         val secondEntered = CompletableDeferred<Unit>()
@@ -183,26 +183,32 @@ class TeamOrchestratorTest {
         val secondDir = temp.newFolder("team-two")
         val testScope = this
         val released = FakeDriver()
+        var childCounter = 0
         lateinit var team: TeamOrchestrator
         val driver = object : TeamSessionDriver by released {
             override suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession {
-                if (request.rootSessionId == "first") {
+                val child = if (request.rootSessionId == "first" && childCounter == 0) {
+                    childCounter += 1
                     firstEntered.complete(Unit)
                     releaseFirst.await()
-                } else {
+                    "child-first"
+                } else if (request.rootSessionId == "second") {
                     secondEntered.complete(Unit)
+                    "child-second"
+                } else {
+                    childCounter += 1
+                    "child-${request.rootSessionId}-$childCounter"
                 }
-                val child = "child-${request.rootSessionId}"
                 return TeamSpawnedSession(child, initialStatus = TeamSessionStatus.PENDING, start = {
                     testScope.launch {
                         val (folder, running) = if (request.rootSessionId == "first") {
-                            firstDir to firstRunning
+                            firstDir to if (child == "child-first") firstRunning else null
                         } else {
                             secondDir to secondRunning
                         }
                         team.markChildPhase(child, TeamSessionStatus.RUNNING, request.attemptId)
                         folder.resolve(child).writeText("owned fixture")
-                        running.complete(Unit)
+                        running?.complete(Unit)
                         finishWorkers.await()
                         team.onChildTurnFinished(child, TeamSessionStatus.COMPLETED, "done", request.attemptId)
                     }
@@ -229,24 +235,87 @@ class TeamOrchestratorTest {
             withTimeout(2_000) { secondEntered.await() }
             val inProgress = start("first", "same-text")
             assertTrue(inProgress.structured?.get("replayed")?.jsonPrimitive?.content == "true")
-            assertFalse(start("first", "different-key").ok)
+            // Distinct idempotency keys can dispatch concurrently within the same root scope.
+            assertTrue(start("first", "different-key").ok)
             assertTrue(withTimeout(2_000) { second.await() }.ok)
             withTimeout(2_000) { secondRunning.await() }
             assertEquals(TeamSessionStatus.RUNNING, journal.read(secondScope).single().status)
-            assertEquals(TeamSessionStatus.PENDING, journal.read(firstScope).single().status)
+            assertEquals(TeamSessionStatus.PENDING, journal.read(firstScope).first().status)
             releaseFirst.complete(Unit)
             assertTrue(withTimeout(2_000) { first.await() }.ok)
             withTimeout(2_000) { firstRunning.await() }
-            assertEquals(TeamSessionStatus.RUNNING, journal.read(firstScope).single().status)
-            assertEquals(TeamSessionStatus.RUNNING, journal.read(secondScope).single().status)
-            assertEquals(listOf("child-first"), firstDir.list()?.toList())
+            assertTrue(start("first", "new-while-running").ok)
+            assertEquals(3, journal.read(firstScope).size)
+            assertEquals(1, journal.read(secondScope).size)
             assertEquals(listOf("child-second"), secondDir.list()?.toList())
-            assertFalse(start("first", "new-while-running").ok)
-            assertFalse(journal.read(firstScope).single().attemptId == journal.read(secondScope).single().attemptId)
+            assertFalse(journal.read(firstScope).first().attemptId == journal.read(secondScope).single().attemptId)
         } finally {
             releaseFirst.complete(Unit)
             finishWorkers.complete(Unit)
         }
+    }
+
+    @Test fun nestedDelegationTransitionsParentToIdleUntilDescendantsComplete() = runBlocking {
+        var now = 100L
+        val scope = teamReceiptScope("profile", "runtime", "/work", "root-1")
+        val journal = TeamAttemptJournal(temp.newFolder())
+        val driver = FakeDriver()
+        var dynamicMaxDepth = 3
+        val orchestrator = TeamOrchestrator(
+            directory = FakeDirectory(defaultProfiles),
+            driver = driver,
+            clockMs = { now += 10; now },
+            journal = journal,
+            maxDepthProvider = { dynamicMaxDepth },
+        )
+        assertEquals(3, orchestrator.currentMaxDepth())
+        dynamicMaxDepth = 9
+        assertEquals(5, orchestrator.currentMaxDepth())
+        dynamicMaxDepth = 2
+        assertEquals(2, orchestrator.currentMaxDepth())
+
+        orchestrator.registerRootSession("root-1", AgentKind.CLAUDE, "claude-opus-4-6", receiptScope = scope, bindingEpoch = "ep-1")
+        val c1 = orchestrator.handleMcpToolCall("root-1", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, buildJsonObject {
+            put("profile_id", "codex-worker")
+            put("prompt", "Lead sub-task")
+            put("idempotency_key", "root-child-1")
+        })
+        assertTrue(c1.ok)
+        val childId = c1.structured!!["session_id"]!!.jsonPrimitive.content
+
+        // Nested child can also use idempotency_key.
+        val gc1 = orchestrator.handleMcpToolCall(childId, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, buildJsonObject {
+            put("profile_id", "claude-reviewer")
+            put("prompt", "Grandchild work")
+            put("idempotency_key", "nested-gc-1")
+        })
+        assertTrue(gc1.ok)
+        val grandchildId = gc1.structured!!["session_id"]!!.jsonPrimitive.content
+        assertTrue(orchestrator.hasActiveDescendants(childId))
+
+        // Depth-1 child finishes its turn while grandchild is active -> moves to IDLE and does NOT wake root-1.
+        orchestrator.onChildTurnFinished(childId, TeamSessionStatus.COMPLETED, "Waiting on grandchild")
+        val idleChild = orchestrator.subtreeForRoot("root-1").single { it.sessionId == childId }
+        assertEquals(TeamSessionStatus.IDLE, idleChild.status)
+        assertEquals("Waiting on grandchild", idleChild.lastSummary)
+        assertEquals(1, idleChild.turnCount)
+        assertTrue(driver.delivered.isEmpty())
+
+        // Grandchild completes -> wakes IDLE depth-1 parent.
+        orchestrator.onChildTurnFinished(grandchildId, TeamSessionStatus.COMPLETED, "Grandchild report")
+        assertFalse(orchestrator.hasActiveDescendants(childId))
+        assertEquals(1, driver.delivered.size)
+        assertEquals(childId, driver.delivered.single().sessionId)
+        assertTrue(driver.delivered.single().message.contains("Grandchild report"))
+
+        // Depth-1 parent resumes and completes with no active descendants -> moves to COMPLETED and wakes root-1.
+        orchestrator.markChildRunning(childId)
+        assertEquals(TeamSessionStatus.RUNNING, orchestrator.subtreeForRoot("root-1").single { it.sessionId == childId }.status)
+        orchestrator.onChildTurnFinished(childId, TeamSessionStatus.COMPLETED, "Final synthesized summary")
+        assertEquals(TeamSessionStatus.COMPLETED, orchestrator.subtreeForRoot("root-1").single { it.sessionId == childId }.status)
+        assertEquals(2, driver.delivered.size)
+        assertEquals("root-1", driver.delivered.last().sessionId)
+        assertTrue(driver.delivered.last().message.contains("Final synthesized summary"))
     }
 
     private val defaultProfiles = listOf(
@@ -645,7 +714,7 @@ class TeamOrchestratorTest {
             orchestrator.closeRoot("root", includeChildren = true)
             val retired = orchestrator.sessions.value.single { it.sessionId == id }
             assertEquals(TeamSessionStatus.FAILED, retired.status)
-            assertEquals(TeamSessionStatus.RUNNING, retired.unconfirmedReceipt?.status)
+            assertEquals(TeamStatusReceipt(TeamSessionStatus.RUNNING, retired.unconfirmedReceipt?.observedAtMs ?: 0L), retired.unconfirmedReceipt)
             accepted.complete(true)
             assertFalse(result.await().ok)
             assertEquals(retired, orchestrator.sessions.value.single { it.sessionId == id })

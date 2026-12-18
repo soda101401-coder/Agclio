@@ -2,7 +2,7 @@
 <resources>
     <!-- Settings section & navigation -->
     <string name="settings_section_agent_team_title">Agent Team</string>
-    <string name="settings_section_agent_team_subtitle">Manage local AGY team roles</string>
+    <string name="settings_section_agent_team_subtitle">Manage local team roles and delegation guardrails</string>
 
     <!-- Top bar & overview -->
     <string name="agent_team_action_create_role">New role</string>
@@ -12,6 +12,17 @@
     <string name="agent_team_overview_last_synced">Last synced %1$s</string>
     <string name="agent_team_overview_never_synced">Not synced yet</string>
     <string name="agent_team_sync_footer">Enable roles explicitly. Editing their files externally turns them off pending review.</string>
+
+    <!-- Team guardrails -->
+    <string name="agent_team_guardrails_section_title">Team Guardrails</string>
+    <string name="agent_team_guardrails_section_subtitle">Limits nested sub-agent delegation across engines.</string>
+    <string name="agent_team_max_depth_title">Max delegation depth</string>
+    <string name="agent_team_max_depth_subtitle">Maximum nested sub-agent layers allowed</string>
+    <string name="agent_team_max_depth_value">%1$d layers</string>
+    <string name="agent_team_max_depth_value_single">1 layer</string>
+    <string name="agent_team_max_depth_sheet_title">Max delegation depth</string>
+    <string name="agent_team_max_depth_sheet_subtitle">Higher depths allow child agents to delegate further sub-tasks.</string>
+    <string name="agent_team_feedback_depth_updated">Max delegation depth set to %1$d.</string>
 
     <!-- Role list -->
     <string name="agent_team_roles_section_title">Team Roles</string>
@@ -33,6 +44,14 @@
     <string name="agent_team_editor_id_invalid">Use lowercase letters, digits, or hyphens.</string>
     <string name="agent_team_editor_id_locked">Role ID is fixed after creation to preserve its .md file path.</string>
     <string name="agent_team_editor_provider_label">Agent provider</string>
+    <string name="agent_team_editor_provider_sheet_title">Select Agent Provider</string>
+    <string name="agent_team_editor_provider_builtin_section">Built-in Engines</string>
+    <string name="agent_team_editor_provider_custom_acp_section">Custom ACP Providers</string>
+    <string name="agent_team_editor_model_picker_label">Choose model</string>
+    <string name="agent_team_editor_model_sheet_title">Select Model</string>
+    <string name="agent_team_editor_model_default_title">Provider default</string>
+    <string name="agent_team_editor_model_default_subtitle">Use the selected provider\'s default model</string>
+    <string name="agent_team_editor_model_empty_hint">No live models cached for this provider yet. You can still type any model ID manually below.</string>
     <string name="agent_team_editor_model_label">Model override (optional)</string>
     <string name="agent_team_editor_model_placeholder">Leave blank to use the provider default</string>
     <string name="agent_team_editor_summary_label">Short summary</string>

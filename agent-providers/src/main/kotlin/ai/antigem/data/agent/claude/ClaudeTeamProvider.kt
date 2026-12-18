@@ -1,0 +1,363 @@
+package ai.antigem.data.agent.claude
+
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.team.NativeTeamChild
+import ai.antigem.data.agent.team.NativeTeamOutcome
+import ai.antigem.data.agent.team.NativeTeamProvider
+import ai.antigem.data.agent.team.TeamChildSpawnRequest
+import ai.antigem.data.agent.team.TeamDeliveryMode
+import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.local.RustClaudeRuntime
+import ai.antigem.domain.model.AgentKind
+import android.app.Application
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonPrimitive
+import java.util.UUID
+
+/** Native Claude Code team member provider backed by ClaudeBridgeClient + RustClaudeRuntime. */
+internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProvider {
+    override val kinds: Set<AgentKind> = setOf(AgentKind.CLAUDE)
+    private val client by lazy { ClaudeBridgeClient(context = app) }
+
+    override fun supports(profile: TeamMemberProfile): Boolean =
+        profile.agentKind == AgentKind.CLAUDE &&
+            profile.acpProviderId == null &&
+            AcpPreferences.get(app).selection(AgentKind.CLAUDE) != "acp"
+
+    private fun enabled(kind: AgentKind): Boolean =
+        !AgentPreferences.hasChosenSync(app) || kind in AgentPreferences.enabledSync(app)
+
+    override suspend fun profiles(binding: TeamRuntimeBinding, filter: AgentKind?): List<TeamMemberProfile> {
+        if (!binding.isLive() || (filter != null && filter != AgentKind.CLAUDE)) return emptyList()
+        if (!enabled(AgentKind.CLAUDE) || !RustClaudeRuntime.managesLocal()) return emptyList()
+        if (AcpPreferences.get(app).selection(AgentKind.CLAUDE) == "acp") return emptyList()
+
+        val models = runCatching {
+            client.info(cwd = binding.cwd, targetRuntimeId = binding.runtime.id)
+                .getOrNull()?.info?.models.orEmpty()
+                .filter { !it.disabled && it.value.isNotBlank() }
+                .distinctBy { it.value }
+                .map { info ->
+                    TeamMemberProfile(
+                        id = "claude:${info.value}",
+                        displayName = info.presentationName(),
+                        agentKind = AgentKind.CLAUDE,
+                        modelId = info.value,
+                    )
+                }
+        }.getOrElse { e ->
+            if (e is CancellationException) throw e
+            emptyList()
+        }
+
+        if (models.isNotEmpty()) return models
+        return if (binding.isLive() && RustClaudeRuntime.managesLocal()) {
+            listOf(
+                TeamMemberProfile(
+                    id = "claude",
+                    displayName = "Claude Code",
+                    agentKind = AgentKind.CLAUDE,
+                    modelId = "",
+                    roleDescription = "Use the Claude Code CLI's native default.",
+                )
+            )
+        } else {
+            emptyList()
+        }
+    }
+
+    override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild {
+        check(binding.isLive() && enabled(AgentKind.CLAUDE) && RustClaudeRuntime.managesLocal()) {
+            "Claude native provider or runtime is unavailable."
+        }
+        val childId = UUID.randomUUID().toString()
+        val spawn = BridgeConfigFrame(
+            cwd = request.worktreePath ?: binding.cwd,
+            model = request.profile.modelId.ifBlank { "default" },
+            permission_mode = if (request.readOnly) "plan" else "acceptEdits",
+            effort = "default",
+            thinking = "on",
+            mcp_config = request.teamMcpEndpoint?.let { buildTeamMcpConfig(it) },
+        )
+        return Child(childId, spawn, binding)
+    }
+
+    private sealed interface StreamEvent {
+        data class Frame(val frame: BridgeFrame) : StreamEvent
+        data class Terminal(val error: String?) : StreamEvent
+    }
+
+    private inner class Child(
+        override val id: String,
+        private val spawn: BridgeConfigFrame,
+        private val binding: TeamRuntimeBinding,
+    ) : NativeTeamChild {
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val events = Channel<StreamEvent>(Channel.UNLIMITED)
+        private val opened = CompletableDeferred<ClaudeSocket>()
+        @Volatile private var socket: ClaudeSocket? = null
+        @Volatile private var socketJob: Job? = null
+        @Volatile private var idleCloseJob: Job? = null
+        @Volatile private var canceled = false
+
+        override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome {
+            if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+            if (!binding.isLive() || !RustClaudeRuntime.managesLocal()) {
+                return NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude runtime is unavailable.")
+            }
+            val prepared = client.prepareSend(id, spawn, existing = false)
+            if (prepared.isFailure) {
+                return NativeTeamOutcome(
+                    TeamSessionStatus.FAILED,
+                    prepared.exceptionOrNull()?.message ?: "Failed to prepare Claude child session.",
+                )
+            }
+            startSocketStream()
+            val ws = try {
+                opened.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                cleanup()
+                return NativeTeamOutcome(
+                    if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
+                    e.message ?: "Claude child socket failed to open.",
+                )
+            }
+            if (canceled) {
+                cleanup()
+                return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+            }
+            val frame = ClaudeJson.encodeToString(
+                ClaudeUserMessage(
+                    uuid = UUID.randomUUID().toString(),
+                    message = ClaudeOutgoingMessage(listOf(ClaudeContentBlock(type = "text", text = prompt))),
+                )
+            )
+            if (!ws.send(frame)) {
+                cleanup()
+                return NativeTeamOutcome(TeamSessionStatus.FAILED, "Failed to send prompt to Claude child.")
+            }
+            update(TeamSessionStatus.RUNNING)
+            val outcome = awaitTurnOutcome(update)
+            scheduleIdleCleanup(outcome)
+            return outcome
+        }
+
+        override suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? {
+            idleCloseJob?.cancel()
+            idleCloseJob = null
+            if (canceled || !binding.isLive() || socketJob?.isActive != true) {
+                cleanup()
+                return null
+            }
+            val outcome = awaitTurnOutcome(update)
+            scheduleIdleCleanup(outcome)
+            return outcome
+        }
+
+        private fun startSocketStream() {
+            socketJob = scope.launch {
+                var lastSeq = -1L
+                var backoffMs = 1_000L
+                while (!canceled && binding.isLive()) {
+                    var terminal = false
+                    var terminalError: String? = null
+                    client.connect(id, if (lastSeq >= 0) lastSeq + 1 else -1L, spawn).collect { ev ->
+                        when (ev) {
+                            is ClaudeSocketEvent.Opened -> {
+                                backoffMs = 1_000L
+                                socket = ev.socket
+                                if (!opened.isCompleted) opened.complete(ev.socket)
+                            }
+                            is ClaudeSocketEvent.Frame -> {
+                                ev.frame.seq?.let { seq -> if (seq > lastSeq) lastSeq = seq }
+                                events.trySend(StreamEvent.Frame(ev.frame))
+                            }
+                            is ClaudeSocketEvent.Closed -> {
+                                socket = null
+                                terminal = ev.terminal
+                                terminalError = ev.error
+                                if (terminal && !opened.isCompleted) {
+                                    opened.completeExceptionally(
+                                        IllegalStateException(ev.error ?: "Claude child socket closed.")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    socket = null
+                    if (terminal || canceled || !binding.isLive()) {
+                        events.trySend(StreamEvent.Terminal(terminalError))
+                        events.close()
+                        break
+                    }
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(8_000L)
+                }
+            }
+        }
+
+        private suspend fun awaitTurnOutcome(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome {
+            var lastAssistantText = ""
+            while (true) {
+                val next = events.receiveCatching().getOrNull()
+                    ?: return NativeTeamOutcome(
+                        if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
+                        lastAssistantText,
+                    )
+                when (next) {
+                    is StreamEvent.Terminal -> {
+                        return NativeTeamOutcome(
+                            if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
+                            next.error?.takeIf { it.isNotBlank() } ?: lastAssistantText,
+                        )
+                    }
+                    is StreamEvent.Frame -> {
+                        val frame = next.frame
+                        when (frame.type) {
+                            "bridge_line" -> {
+                                val data = frame.data ?: continue
+                                when (data["type"]?.jsonPrimitive?.contentOrNull) {
+                                    "assistant" -> {
+                                        val decoded = runCatching {
+                                            ClaudeJson.decodeFromJsonElement<ClaudeAssistantEvent>(data)
+                                        }.getOrNull()
+                                        val text = decoded?.message?.content.orEmpty()
+                                            .filter { it.type == "text" }
+                                            .mapNotNull { it.text }
+                                            .joinToString("")
+                                            .trim()
+                                        if (text.isNotBlank()) lastAssistantText = text
+                                        update(TeamSessionStatus.RUNNING)
+                                    }
+                                    "control_request" -> {
+                                        val decoded = runCatching {
+                                            ClaudeJson.decodeFromJsonElement<ClaudeControlRequestEvent>(data)
+                                        }.getOrNull()
+                                        if (decoded?.request?.subtype == "can_use_tool") {
+                                            val status = if (decoded.request.tool_name == "AskUserQuestion") {
+                                                TeamSessionStatus.WAITING_INPUT
+                                            } else {
+                                                TeamSessionStatus.WAITING_APPROVAL
+                                            }
+                                            update(status)
+                                        }
+                                    }
+                                    "result" -> {
+                                        val decoded = runCatching {
+                                            ClaudeJson.decodeFromJsonElement<ClaudeResultEvent>(data)
+                                        }.getOrNull()
+                                        val isError = decoded?.is_error == true ||
+                                            decoded?.subtype == "error_during_execution"
+                                        val summary = decoded?.result?.takeIf { it.isNotBlank() }
+                                            ?: lastAssistantText.ifBlank {
+                                                decoded?.errors?.joinToString("; ").orEmpty()
+                                            }
+                                        val status = when {
+                                            canceled -> TeamSessionStatus.CANCELLED
+                                            isError -> TeamSessionStatus.FAILED
+                                            else -> TeamSessionStatus.COMPLETED
+                                        }
+                                        return NativeTeamOutcome(status, summary)
+                                    }
+                                }
+                            }
+                            "bridge_state" -> {
+                                if (frame.event == "exited") {
+                                    return NativeTeamOutcome(
+                                        if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
+                                        frame.error?.takeIf { it.isNotBlank() } ?: lastAssistantText,
+                                    )
+                                }
+                            }
+                            "bridge_error" -> {
+                                return NativeTeamOutcome(
+                                    if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
+                                    frame.error?.takeIf { it.isNotBlank() } ?: lastAssistantText,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun scheduleIdleCleanup(outcome: NativeTeamOutcome) {
+            if (outcome.status != TeamSessionStatus.COMPLETED || canceled) {
+                cleanup()
+                return
+            }
+            idleCloseJob?.cancel()
+            idleCloseJob = scope.launch {
+                delay(2_000)
+                cleanup()
+            }
+        }
+
+        private fun cleanup() {
+            idleCloseJob?.cancel()
+            idleCloseJob = null
+            socket?.close()
+            socket = null
+            socketJob?.cancel()
+            socketJob = null
+            events.close()
+            scope.cancel()
+        }
+
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean {
+            if (canceled || !binding.isLive()) return false
+            val ws = socket?.takeIf { it.isCurrent() } ?: return false
+            val frame = ClaudeJson.encodeToString(
+                ClaudeUserMessage(
+                    uuid = UUID.randomUUID().toString(),
+                    message = ClaudeOutgoingMessage(listOf(ClaudeContentBlock(type = "text", text = text))),
+                )
+            )
+            val sent = ws.send(frame)
+            if (sent && (mode == TeamDeliveryMode.STEER || mode == TeamDeliveryMode.INTERRUPT)) {
+                ws.send(
+                    ClaudeJson.encodeToString(
+                        ClaudeControlRequest(
+                            request_id = "app_${UUID.randomUUID()}",
+                            request = ClaudeControlRequestBody(subtype = "interrupt"),
+                        )
+                    )
+                )
+            }
+            return sent
+        }
+
+        override suspend fun cancel(): Boolean {
+            if (canceled) return false
+            canceled = true
+            socket?.send(
+                ClaudeJson.encodeToString(
+                    ClaudeControlRequest(
+                        request_id = "app_${UUID.randomUUID()}",
+                        request = ClaudeControlRequestBody(subtype = "interrupt"),
+                    )
+                )
+            )
+            client.kill(id)
+            cleanup()
+            return true
+        }
+    }
+}

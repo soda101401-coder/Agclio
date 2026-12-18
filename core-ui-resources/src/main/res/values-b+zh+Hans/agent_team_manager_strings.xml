@@ -2,7 +2,7 @@
 <resources>
     <!-- Settings section & navigation -->
     <string name="settings_section_agent_team_title">Agent 团队</string>
-    <string name="settings_section_agent_team_subtitle">管理本机 AGY 团队岗位</string>
+    <string name="settings_section_agent_team_subtitle">管理本机团队岗位与委派护栏</string>
 
     <!-- Top bar & overview -->
     <string name="agent_team_action_create_role">新建岗位</string>
@@ -12,6 +12,17 @@
     <string name="agent_team_overview_last_synced">上次同步 %1$s</string>
     <string name="agent_team_overview_never_synced">尚未同步</string>
     <string name="agent_team_sync_footer">岗位需手动启用；外部修改职责文件后须重新确认。</string>
+
+    <!-- Team guardrails -->
+    <string name="agent_team_guardrails_section_title">团队护栏</string>
+    <string name="agent_team_guardrails_section_subtitle">限制跨引擎嵌套委派的最大层级。</string>
+    <string name="agent_team_max_depth_title">最大委派深度</string>
+    <string name="agent_team_max_depth_subtitle">允许团队嵌套派生子代理的最大层数</string>
+    <string name="agent_team_max_depth_value">%1$d 层</string>
+    <string name="agent_team_max_depth_value_single">1 层</string>
+    <string name="agent_team_max_depth_sheet_title">最大委派深度</string>
+    <string name="agent_team_max_depth_sheet_subtitle">层数越高，子代理可继续向下委派的嵌套层级越深。</string>
+    <string name="agent_team_feedback_depth_updated">最大委派深度已更新为 %1$d 层。</string>
 
     <!-- Role list -->
     <string name="agent_team_roles_section_title">岗位列表</string>
@@ -33,6 +44,14 @@
     <string name="agent_team_editor_id_invalid">请使用小写字母、数字或连字符。</string>
     <string name="agent_team_editor_id_locked">创建后岗位标识保持固定，以确保独立 .md 文件路径稳定。</string>
     <string name="agent_team_editor_provider_label">执行代理</string>
+    <string name="agent_team_editor_provider_sheet_title">选择执行代理</string>
+    <string name="agent_team_editor_provider_builtin_section">内置引擎</string>
+    <string name="agent_team_editor_provider_custom_acp_section">自定义 ACP 提供方</string>
+    <string name="agent_team_editor_model_picker_label">选择模型</string>
+    <string name="agent_team_editor_model_sheet_title">选择模型</string>
+    <string name="agent_team_editor_model_default_title">代理默认模型</string>
+    <string name="agent_team_editor_model_default_subtitle">使用所选代理当前配置的默认模型</string>
+    <string name="agent_team_editor_model_empty_hint">当前代理暂无已缓存的在线模型列表，你仍可在下方手动输入任意模型 ID。</string>
     <string name="agent_team_editor_model_label">指定模型（可选）</string>
     <string name="agent_team_editor_model_placeholder">留空则使用所选代理的默认模型</string>
     <string name="agent_team_editor_summary_label">一句话简介</string>

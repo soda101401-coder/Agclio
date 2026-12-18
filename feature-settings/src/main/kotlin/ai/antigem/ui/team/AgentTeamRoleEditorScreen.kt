@@ -3,11 +3,13 @@
 package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.team.AgentTeamRepository
 import ai.antigem.data.agent.team.TeamRoleRecord
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AiModel
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -15,42 +17,46 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBar
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
+import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -63,12 +69,14 @@ import androidx.compose.ui.unit.sp
 internal fun AgentTeamRoleEditorScreen(
     existingRole: TeamRoleRecord?,
     rolesDirectoryPath: String,
+    teamModelCatalog: (AgentKind, String?) -> List<AiModel> = { _, _ -> emptyList() },
     onDismiss: () -> Unit,
     onSave: (
         idInput: String,
         displayName: String,
         summary: String,
         agentKind: AgentKind,
+        acpProviderId: String?,
         modelId: String,
         enabled: Boolean,
         markdownContent: String,
@@ -76,6 +84,7 @@ internal fun AgentTeamRoleEditorScreen(
     onDelete: (() -> Unit)?,
     onResetBuiltIn: (() -> Unit)?,
 ) {
+    val context = LocalContext.current
     val isNew = existingRole == null
     var displayName by remember(existingRole?.id) {
         mutableStateOf(existingRole?.config?.displayName.orEmpty())
@@ -84,7 +93,12 @@ internal fun AgentTeamRoleEditorScreen(
         mutableStateOf(existingRole?.config?.id.orEmpty())
     }
     var roleIdManuallyEdited by remember(existingRole?.id) { mutableStateOf(!isNew) }
-    val agentKind = AgentKind.AGY
+    var agentKind by remember(existingRole?.id) {
+        mutableStateOf(existingRole?.config?.agentKind ?: AgentKind.AGY)
+    }
+    var acpProviderId by remember(existingRole?.id) {
+        mutableStateOf(existingRole?.config?.acpProviderId?.trim()?.takeIf { it.isNotEmpty() })
+    }
     var modelId by remember(existingRole?.id) {
         mutableStateOf(existingRole?.config?.modelId.orEmpty())
     }
@@ -98,8 +112,30 @@ internal fun AgentTeamRoleEditorScreen(
         mutableStateOf(existingRole?.markdownContent.orEmpty())
     }
 
+    var showEngineSheet by remember { mutableStateOf(false) }
+    var showModelSheet by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+
+    val allAcpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsState()
+    val customAcpProviders = remember(allAcpProviders) {
+        allAcpProviders.filter { it.enabled && it.id != "agy" && !it.usesAgyAccount }
+    }
+    val selectedCustomAcp = remember(customAcpProviders, acpProviderId) {
+        acpProviderId?.let { id -> customAcpProviders.firstOrNull { it.id == id } }
+    }
+    val providerDisplayName = selectedCustomAcp?.name?.ifBlank { selectedCustomAcp.id }
+        ?: acpProviderId
+        ?: agentKind.label()
+
+    val availableModels = remember(agentKind, acpProviderId, showModelSheet) {
+        teamModelCatalog(agentKind, acpProviderId)
+    }
+    val selectedModelLabel = remember(modelId, availableModels) {
+        val trimmed = modelId.trim()
+        if (trimmed.isEmpty()) null
+        else availableModels.firstOrNull { it.id == trimmed }?.displayName?.ifBlank { trimmed } ?: trimmed
+    }
 
     val resolvedSlug = remember(roleIdInput, displayName, isNew) {
         if (!isNew) existingRole!!.id
@@ -145,6 +181,7 @@ internal fun AgentTeamRoleEditorScreen(
                                 displayName.trim(),
                                 summary.trim(),
                                 agentKind,
+                                acpProviderId,
                                 modelId.trim(),
                                 enabled,
                                 markdownContent,
@@ -204,16 +241,6 @@ internal fun AgentTeamRoleEditorScreen(
                     )
 
                     DsTextField(
-                        value = modelId,
-                        onValueChange = { modelId = it },
-                        singleLine = true,
-                        label = stringResource(R.string.agent_team_editor_model_label),
-                        placeholder = stringResource(R.string.agent_team_editor_model_placeholder),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    DsTextField(
                         value = summary,
                         onValueChange = { summary = it },
                         singleLine = true,
@@ -223,11 +250,35 @@ internal fun AgentTeamRoleEditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    DsSettingsGroup(count = 2) { index ->
+                    DsSettingsGroup(count = 3) { index ->
                         when (index) {
                             0 -> DsSettingsRow(
                                 title = stringResource(R.string.agent_team_editor_provider_label),
-                                trailingText = agentKind.label(),
+                                leading = {
+                                    if (acpProviderId != null) {
+                                        Icon(
+                                            imageVector = DsRoundedIcons.Hub,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    } else {
+                                        AgentBrandLogo(
+                                            agent = agentKind,
+                                            size = 20.dp,
+                                        )
+                                    }
+                                },
+                                trailingText = providerDisplayName,
+                                showChevron = true,
+                                onClick = { showEngineSheet = true },
+                            )
+                            1 -> DsSettingsRow(
+                                title = stringResource(R.string.agent_team_editor_model_picker_label),
+                                trailingText = selectedModelLabel
+                                    ?: stringResource(R.string.agent_team_editor_model_default_title),
+                                showChevron = true,
+                                onClick = { showModelSheet = true },
                             )
                             else -> DsSettingsRow(
                                 title = stringResource(R.string.agent_team_editor_enabled_title),
@@ -242,6 +293,16 @@ internal fun AgentTeamRoleEditorScreen(
                             )
                         }
                     }
+
+                    DsTextField(
+                        value = modelId,
+                        onValueChange = { modelId = it },
+                        singleLine = true,
+                        label = stringResource(R.string.agent_team_editor_model_label),
+                        placeholder = stringResource(R.string.agent_team_editor_model_placeholder),
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 // Section 2: Independent Markdown Job Description Editor (岗位职责 .md)
@@ -330,6 +391,111 @@ internal fun AgentTeamRoleEditorScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    if (showEngineSheet) {
+        SettingsSheet(
+            title = stringResource(R.string.agent_team_editor_provider_sheet_title),
+            onDismiss = { showEngineSheet = false },
+        ) {
+            DsSectionHeader(title = stringResource(R.string.agent_team_editor_provider_builtin_section))
+            val builtInEngines = AgentKind.entries
+            DsSettingsGroup(count = builtInEngines.size) { index ->
+                val kind = builtInEngines[index]
+                val selected = acpProviderId == null && agentKind == kind
+                DsSettingsRow(
+                    title = kind.label(),
+                    leading = {
+                        AgentBrandLogo(
+                            agent = kind,
+                            size = 22.dp,
+                        )
+                    },
+                    trailing = if (selected) {
+                        { DsSelectionCheck() }
+                    } else null,
+                    onClick = {
+                        if (acpProviderId != null || agentKind != kind) {
+                            modelId = ""
+                        }
+                        agentKind = kind
+                        acpProviderId = null
+                        showEngineSheet = false
+                    },
+                )
+            }
+
+            if (customAcpProviders.isNotEmpty()) {
+                DsSectionHeader(title = stringResource(R.string.agent_team_editor_provider_custom_acp_section))
+                DsSettingsGroup(count = customAcpProviders.size) { index ->
+                    val provider = customAcpProviders[index]
+                    val selected = acpProviderId == provider.id
+                    val commandSubtitle = provider.command.joinToString(" ").takeIf { it.isNotBlank() }
+                    DsSettingsRow(
+                        title = provider.name.ifBlank { provider.id },
+                        subtitle = commandSubtitle,
+                        icon = DsRoundedIcons.Hub,
+                        trailing = if (selected) {
+                            { DsSelectionCheck() }
+                        } else null,
+                        onClick = {
+                            if (acpProviderId != provider.id) {
+                                modelId = ""
+                            }
+                            acpProviderId = provider.id
+                            showEngineSheet = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showModelSheet) {
+        SettingsSheet(
+            title = stringResource(R.string.agent_team_editor_model_sheet_title),
+            subtitle = providerDisplayName,
+            onDismiss = { showModelSheet = false },
+        ) {
+            DsSettingsGroup(count = 1 + availableModels.size) { index ->
+                if (index == 0) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agent_team_editor_model_default_title),
+                        subtitle = stringResource(R.string.agent_team_editor_model_default_subtitle),
+                        trailing = if (modelId.isBlank()) {
+                            { DsSelectionCheck() }
+                        } else null,
+                        onClick = {
+                            modelId = ""
+                            showModelSheet = false
+                        },
+                    )
+                } else {
+                    val model = availableModels[index - 1]
+                    val title = model.displayName.ifBlank { model.id }
+                    val subtitle = model.id.takeIf { it != title }
+                    val selected = modelId.trim() == model.id
+                    DsSettingsRow(
+                        title = title,
+                        subtitle = subtitle,
+                        trailing = if (selected) {
+                            { DsSelectionCheck() }
+                        } else null,
+                        onClick = {
+                            modelId = model.id
+                            showModelSheet = false
+                        },
+                    )
+                }
+            }
+
+            if (availableModels.isEmpty()) {
+                DsHintBanner(
+                    text = stringResource(R.string.agent_team_editor_model_empty_hint),
+                    tone = DsStatusTone.NEUTRAL,
+                )
             }
         }
     }
