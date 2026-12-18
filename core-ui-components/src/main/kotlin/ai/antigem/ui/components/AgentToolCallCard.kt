@@ -131,7 +131,9 @@ fun AgentToolCallCard(
     val runPhase = AgentRunPhase.fromToolCategory(
         toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
     )
-    val actionLabel = stringResource(when {
+    val actionLabel = if (isBash) {
+        bashActionNoun(toolCall.command)
+    } else stringResource(when {
         isMcp -> R.string.agclio_chat_tool_action_mcp
         isEditFile -> R.string.agclio_chat_tool_action_edit
         isViewFile || isListDir -> R.string.agclio_chat_tool_action_read
@@ -140,7 +142,6 @@ fun AgentToolCallCard(
         isReader -> R.string.agclio_chat_tool_action_page_read
         isGenImg -> R.string.agclio_chat_tool_action_image_generation
         isMath -> R.string.agclio_chat_tool_action_calculation
-        isBash -> R.string.agclio_chat_tool_action_command
         isSystemNotice -> R.string.agclio_chat_tool_action_system_event
         else -> R.string.agclio_chat_tool_action_tool
     })
@@ -176,21 +177,7 @@ fun AgentToolCallCard(
     val attention = isPendingApproval || isWaitingInput || isTerminated || isRejected || isImageOutput
     val reportedTitle = toolCall.actionTitle?.trim()?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
     val locationSummary = toolCall.reportedLocationSummary()
-    val bashCommandPreview = if (isBash) {
-        toolCall.command.lineSequence()
-            .map { it.trim() }
-            .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
-            ?.let { line ->
-                val stripped = line.replace(Regex("""^cd\s+\S+\s*&&\s*"""), "").ifBlank { line }
-                if (stripped.length > 42) stripped.take(41) + "…" else stripped
-            }
-    } else null
-    val semanticTitle = if (mode != ToolCallDetailMode.LOGS && !attention && !isFailed && !isCanceled && !isSystemNotice) {
-        reportedTitle
-            ?: locationSummary?.let { "$actionPrefix · $it" }
-            ?: bashCommandPreview?.let { "$actionPrefix · $it" }
-            ?: actionPrefix
-    } else actionPrefix
+    val semanticTitle = actionPrefix
     val highlighted = isPendingApproval || isWaitingInput || isImageOutput
     val container = if (highlighted) modifier
         .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
@@ -227,7 +214,12 @@ fun AgentToolCallCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = semanticTitle,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .agentLabelShimmer(
+                                    active = isRunning && !LocalSuppressChildExecutionShimmer.current,
+                                    color = actionColor
+                                ),
                             style = if (attention) AgclioDesign.typography.sectionTitle else AgclioDesign.typography.rowSubtitle,
                             color = actionColor,
                             maxLines = 1,
@@ -276,10 +268,6 @@ fun AgentToolCallCard(
                         ToolCallDetailMode.FULL -> when {
                             isSystemNotice -> shortDiagnosticTitle(toolCall.output) ?: commandTitle ?: toolName
                             attention -> commandTitle ?: toolName
-                            reportedTitle != null && semanticTitle == reportedTitle -> locationSummary.orEmpty()
-                            locationSummary != null && semanticTitle == actionPrefix -> locationSummary
-                            toolCall.interactionType == "acp" && reportedTitle == null && genericToolTitle != null -> genericToolTitle
-                            toolCall.toolType == ToolType.UNKNOWN && genericToolTitle != null -> genericToolTitle
                             else -> ""
                         }
                     }
@@ -294,18 +282,6 @@ fun AgentToolCallCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-
-                // Pristine Circular Terminate (Stop) Button while Running
-                if (isRunning && onTerminate != null && isBash) {
-                    Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
-                    DsIconButton(
-                        icon = DsRoundedIcons.Stop,
-                        label = stringResource(R.string.agent_tool_call_card_stop_command),
-                        onClick = { onTerminate(toolCall) },
-                        tint = contentColors.error,
-                        iconSize = DsRoundedIcons.messageSize
-                    )
                 }
 
                 Spacer(modifier = Modifier.width(AgclioDesign.spacing.xs))
@@ -520,6 +496,16 @@ fun AgentToolCallCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState())
+                                )
+                            }
+                            if (isRunning && onTerminate != null) {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Stop,
+                                    label = stringResource(R.string.agent_tool_call_card_stop_command),
+                                    onClick = { onTerminate(toolCall) },
+                                    tint = contentColors.error,
+                                    modifier = Modifier.size(28.dp),
+                                    iconSize = DsRoundedIcons.popoverSize
                                 )
                             }
                             if (showNonZeroExit) {
@@ -783,4 +769,29 @@ internal fun toolCommandLanguage(command: String, shell: Boolean): String = when
     !shell -> "text"
     Regex("""(?im)\bpython(?:3(?:\.\d+)?)?\s+(?:-\s*)?<<-?\s*['"]?\w+""").containsMatchIn(command) -> "python"
     else -> "bash"
+}
+
+/** Maps common shell commands to uniform, concise Chinese action phrases for clean single-line status rows. */
+fun bashActionNoun(command: String): String {
+    val firstLine = command.lineSequence()
+        .map { it.trim() }
+        .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+        .orEmpty()
+    if (firstLine.isBlank()) return "执行命令"
+    val core = firstLine
+        .replace(Regex("""^(?:cd\s+\S+\s*&&\s*|set\s+-[a-zA-Z]+\s*&&\s*)+"""), "")
+        .trim()
+        .lowercase()
+    return when {
+        Regex("""(^|\s)(\.?/?gradlew?|mvn|cargo\s+build|npm\s+run\s+build|yarn\s+build|pnpm\s+build|cmake|make|xcodebuild)\b""").containsMatchIn(core) &&
+            !Regex("""\b(test|check|lint)\b""").containsMatchIn(core) -> "构建项目"
+        Regex("""\b(pytest|jest|vitest|cargo\s+test|go\s+test|npm\s+test|connectedandroidtest|testdebugunittest)\b""").containsMatchIn(core) ||
+            (core.contains("gradle") && Regex("""\b(test|check)\b""").containsMatchIn(core)) -> "运行测试"
+        Regex("""^git\s+push\b""").containsMatchIn(core) -> "推送代码"
+        Regex("""^git\s+(pull|fetch|clone)\b""").containsMatchIn(core) -> "同步代码"
+        Regex("""^git\s+(commit|merge|rebase|cherry-pick|apply|format-patch)\b""").containsMatchIn(core) -> "提交变更"
+        Regex("""^git\s+(status|diff|log|show|branch)\b""").containsMatchIn(core) -> "检查代码"
+        Regex("""^(rg|grep|ag|ack|find|fd)\b""").containsMatchIn(core) -> "搜索代码"
+        else -> "执行命令"
+    }
 }

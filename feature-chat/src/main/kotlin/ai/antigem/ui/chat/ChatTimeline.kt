@@ -875,26 +875,17 @@ internal fun liveTraceHeadline(
         block?.toolCall?.takeIf { it.status.equals("RUNNING", ignoreCase = true) }
     }
     if (runningTool != null) {
-        val rawTarget = runningTool.filePaths.firstOrNull()
-            ?.trim()
-            ?.trimEnd('/', '\\')
-            ?.substringAfterLast('/')
-            ?.substringAfterLast('\\')
-            ?.takeIf { it.isNotBlank() }
-            ?: runningTool.actionTitle?.trim()?.takeIf { it.isNotBlank() }
-            ?: runningTool.command.lineSequence().firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
-        val target = rawTarget?.let { if (it.length > 32) it.take(31) + "…" else it }
         return when (runningTool.toolType) {
-            ToolType.VIEW_FILE -> if (target != null) "读取 $target" else "读取文件"
-            ToolType.EDIT_FILE -> if (target != null) "编辑 $target" else "编辑文件"
-            ToolType.LIST_DIR -> if (target != null) "查看 $target" else "查看目录"
-            ToolType.GREP_SEARCH, ToolType.FIND -> if (target != null) "搜索 $target" else "搜索代码"
-            ToolType.BASH -> if (target != null) "执行 $target" else "执行命令"
-            ToolType.SEARCH_WEB -> if (target != null) "搜索 $target" else "联网搜索"
-            ToolType.READ_URL -> if (target != null) "读取 $target" else "读取网页"
-            ToolType.MCP -> "调用 ${runningTool.name.ifBlank { "MCP 工具" }}"
-            ToolType.GENERATE_IMAGE -> "生成图片"
-            else -> target ?: ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
+            ToolType.VIEW_FILE -> "正在读取文件"
+            ToolType.EDIT_FILE -> "正在修改代码"
+            ToolType.LIST_DIR -> "正在查看目录"
+            ToolType.GREP_SEARCH, ToolType.FIND -> "正在搜索代码"
+            ToolType.BASH -> "正在${ai.antigem.ui.components.bashActionNoun(runningTool.command)}"
+            ToolType.SEARCH_WEB -> "正在联网搜索"
+            ToolType.READ_URL -> "正在读取网页"
+            ToolType.MCP -> "正在调用工具"
+            ToolType.GENERATE_IMAGE -> "正在生成图片"
+            else -> ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
         }
     }
 

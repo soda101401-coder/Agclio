@@ -228,25 +228,41 @@ class ChatTailWorkingRowTest {
             )
         )
         assertEquals(
-            "读取 ChatTimeline.kt",
+            "正在读取文件",
             liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 0, readTool)), thinkingSnap, "运行中")
         )
 
-        // 2. Running shell command
-        val bashTool = StructuredBlock.ToolExecution(
+        // 2. Running shell commands map to uniform concise Chinese action phrases
+        val gitLogTool = StructuredBlock.ToolExecution(
             id = "b1",
             toolCallId = "b1",
             nativeEventId = "b1",
             toolCall = ToolCall(
                 id = "b1",
                 toolType = ToolType.BASH,
-                command = "git log -n 5",
+                command = "cd /opt/agclio && git log -n 5",
                 status = "RUNNING"
             )
         )
         assertEquals(
-            "执行 git log -n 5",
-            liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 1, bashTool)), thinkingSnap, "运行中")
+            "正在检查代码",
+            liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 1, gitLogTool)), thinkingSnap, "运行中")
+        )
+
+        val buildTool = StructuredBlock.ToolExecution(
+            id = "b2",
+            toolCallId = "b2",
+            nativeEventId = "b2",
+            toolCall = ToolCall(
+                id = "b2",
+                toolType = ToolType.BASH,
+                command = "./gradlew :app:assembleDebug",
+                status = "RUNNING"
+            )
+        )
+        assertEquals(
+            "正在构建项目",
+            liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 2, buildTool)), thinkingSnap, "运行中")
         )
 
         // 3. Streaming thought does not leak raw/English thinking text into the live trace headline

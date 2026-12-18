@@ -321,19 +321,24 @@ fun TurnExecutionSummaryCard(
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
     val needsAttention = activePhase?.needsAttention == true
-    val isAnimating = isRunning && !needsAttention && !AgclioDesign.reducedMotion
+    val isLiveExpanded = isRunning && expanded && content != null && (hasDetails || stepCount > 0)
+    val isAnimating = isRunning && !isLiveExpanded && !needsAttention && !AgclioDesign.reducedMotion
     val liveForeground = contentColors.runIndicator(activePhase, agentThinkingForeground(true))
     val settledTitle = when {
         !isRunning && summaryText.isNotBlank() -> summaryText
         countsLabel.isNotBlank() -> countsLabel
         else -> "执行记录"
     }
-    val primaryTitle = if (isRunning) {
-        summaryText.takeIf { it.isNotBlank() }
+    val primaryTitle = when {
+        isLiveExpanded -> when {
+            countsLabel.isNotBlank() -> "进行中 · $countsLabel"
+            stepCount > 0 -> "进行中 · $stepCount 步"
+            else -> "进行中"
+        }
+        isRunning -> summaryText.takeIf { it.isNotBlank() }
             ?: activePhase?.defaultLabel()
             ?: settledTitle
-    } else {
-        settledTitle
+        else -> settledTitle
     }
     val secondaryCount = when {
         isRunning -> null
@@ -344,17 +349,20 @@ fun TurnExecutionSummaryCard(
     val statusSuffix = if (!isRunning && failureCount > 0) "$failureCount 项未通过" else null
     val statusColor = contentColors.error
     val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
-    val headerIcon = if (isRunning) {
-        workingPhaseIcon(activePhase)
-    } else {
-        if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent
+    val headerIcon = when {
+        isLiveExpanded -> DsRoundedIcons.ExecutionTrace
+        isRunning -> workingPhaseIcon(activePhase)
+        stepCount > 0 -> DsRoundedIcons.ExecutionTrace
+        else -> DsRoundedIcons.Agent
     }
     val headerTint = when {
+        isLiveExpanded -> scheme.onSurfaceVariant
         isRunning -> liveForeground
         failureCount > 0 -> contentColors.error
         else -> scheme.onSurfaceVariant
     }
     val titleColor = when {
+        isLiveExpanded -> scheme.onSurfaceVariant
         isRunning -> liveForeground
         expanded -> scheme.onSurface
         else -> scheme.onSurfaceVariant
@@ -418,7 +426,7 @@ fun TurnExecutionSummaryCard(
                     )
                 }
             }
-            if (isRunning && stepCount > 0) {
+            if (isRunning && !isLiveExpanded && stepCount > 0) {
                 Text(
                     text = stringResource(R.string.agent_working_spinner_steps, stepCount),
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
@@ -460,7 +468,7 @@ fun TurnExecutionSummaryCard(
                     .padding(start = 22.dp, top = 2.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
-                CompositionLocalProvider(LocalSuppressChildExecutionShimmer provides isRunning) {
+                CompositionLocalProvider(LocalSuppressChildExecutionShimmer provides (isRunning && !isLiveExpanded)) {
                     content?.invoke(this)
                 }
             }
