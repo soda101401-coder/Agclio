@@ -762,8 +762,7 @@ fun SettingsDialog(
                         SettingsSection.ANDROID_AUTOMATION -> AndroidAutomationScreen(
                             cardBg = cardBg,
                             cardBorder = cardBorder,
-                            onOpenAdbConnect = { openShortcut(section, SettingsSection.ADB_CONNECT) },
-                            onOpenSharedMcp = { openShortcut(section, SettingsSection.EXTENSIONS) }
+                            onOpenAdbConnect = { openShortcut(section, SettingsSection.ADB_CONNECT) }
                         )
 
                         SettingsSection.LOCAL_AUTOMATIONS -> LocalAutomationsScreen(

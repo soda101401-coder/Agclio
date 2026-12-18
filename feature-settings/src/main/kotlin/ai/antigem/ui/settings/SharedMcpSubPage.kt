@@ -161,43 +161,25 @@ internal fun SharedMcpContent(
                 ) {
                     val presets = listOf(
                         Triple("terminal", "/terminal", R.string.shared_mcp_terminal),
-                        Triple("android", "", R.string.shared_mcp_android),
                         Triple("theme", "/theme", R.string.shared_mcp_theme)
                     )
                     presets.forEach { (name, path, label) ->
                         DsActionItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (name == "android" && phone == null) R.string.phone_preset_android_unavailable else label
-                                    )
-                                )
-                            },
+                            text = { Text(stringResource(label)) },
                             leadingIcon = { Icon(DsRoundedIcons.Mcp, null) },
-                            enabled = name != "android" || phone != null,
+                            enabled = true,
                             onClick = {
                                 showPresets = false
-                                if (name == "android") {
-                                    bridge.androidAutomationPreset()?.let { live ->
-                                        editing = null
-                                        draft = McpDraft(
-                                            name = name,
-                                            url = live.url,
-                                            headers = live.headers.entries.joinToString("\n") { (key, value) -> "$key: $value" }
-                                        )
-                                    }
-                                } else {
-                                    val deviceId = android.provider.Settings.Secure.getString(
-                                        context.contentResolver,
-                                        android.provider.Settings.Secure.ANDROID_ID
-                                    ).orEmpty()
-                                    editing = null
-                                    draft = McpDraft(
-                                        name = name,
-                                        url = "http://127.0.0.1:" + bridge.boundPort + path,
-                                        headers = if (deviceId.isBlank()) "" else "X-Device-Id: " + deviceId
-                                    )
-                                }
+                                val deviceId = android.provider.Settings.Secure.getString(
+                                    context.contentResolver,
+                                    android.provider.Settings.Secure.ANDROID_ID
+                                ).orEmpty()
+                                editing = null
+                                draft = McpDraft(
+                                    name = name,
+                                    url = "http://127.0.0.1:" + bridge.boundPort + path,
+                                    headers = if (deviceId.isBlank()) "" else "X-Device-Id: " + deviceId
+                                )
                             }
                         )
                     }
@@ -207,7 +189,10 @@ internal fun SharedMcpContent(
     }
     if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
     if (failed) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
-    val list = snapshot?.definitions.orEmpty()
+    val list = snapshot?.definitions.orEmpty().filterNot {
+        AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) ||
+            it.name == AndroidAutomationMcpPreset.SERVER || it.name.equals("android", true)
+    }
     if (list.isEmpty() && snapshot != null) {
         DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.shared_mcp_empty))
     }

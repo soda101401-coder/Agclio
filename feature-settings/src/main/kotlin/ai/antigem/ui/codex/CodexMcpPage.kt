@@ -122,12 +122,8 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
     fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
-    val androidPreset = bridge.instance.androidAutomationPreset()
     val presets = listOf(
         CodexMcpPreset(stringResource(R.string.settings_section_terminal_title), stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
-        CodexMcpPreset("Android", stringResource(if (androidPreset == null) R.string.phone_preset_unavailable
-            else R.string.phone_preset_summary), DsRoundedIcons.Device,
-            androidPreset?.let { McpDraft(name = it.name, url = it.url, headers = lines(it.headers)) }),
         CodexMcpPreset(stringResource(R.string.settings_section_themes_title), stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
         CodexMcpPreset("Stitch", stringResource(R.string.codex_mcp_page_stitch_desc), DsRoundedIcons.Palette,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))

@@ -5,6 +5,7 @@ import ai.antigem.data.agent.extensions.syncPhoneAutomation
 import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AndroidLocalBridgeServer
+import ai.antigem.data.remote.PhoneAgentMcp
 import ai.antigem.domain.model.AgentKind
 import android.app.Application
 import androidx.lifecycle.viewModelScope
@@ -30,7 +31,7 @@ internal fun ChatViewModel.installPhoneAutomationSync() {
     AutomationControl.initialize(app)
     viewModelScope.launch {
         merge(
-            AutomationControl.status.map { it.shareWithLocalAgents }.distinctUntilChanged().map { Unit },
+            AutomationControl.accessibilityRunning.distinctUntilChanged().map { Unit },
             enabledAgents.map { Unit },
             dshBackend.connected.map { Unit },
             openCodeBackend.state.map { Unit },
@@ -52,7 +53,8 @@ private suspend fun ChatViewModel.reconcilePhoneAutomation(app: Application) {
         AgentKind.entries.toSet(),
         dshBackend,
     )
-    if (!AutomationControl.status.value.shareWithLocalAgents) {
+    if (!AutomationControl.accessibilityRunning.value) {
+        PhoneAgentMcp.invalidate()
         repeat(PHONE_SYNC_ATTEMPTS) { attempt ->
             val done = try {
                 manager.syncPhoneAutomation(false, null, AgentKind.entries.toSet())
@@ -62,7 +64,7 @@ private suspend fun ChatViewModel.reconcilePhoneAutomation(app: Application) {
                 false
             }
             if (done) return
-            if (AutomationControl.status.value.shareWithLocalAgents) return
+            if (AutomationControl.accessibilityRunning.value) return
             delay(1_000L * (attempt + 1))
         }
         return
@@ -83,7 +85,7 @@ private suspend fun ChatViewModel.reconcilePhoneAutomation(app: Application) {
             false
         }
         if (done) return
-        if (!AutomationControl.status.value.shareWithLocalAgents) return
+        if (!AutomationControl.accessibilityRunning.value) return
         delay(1_000L * (attempt + 1))
     }
 }

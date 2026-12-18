@@ -2,7 +2,6 @@ package ai.antigem.data.remote
 
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.automation.AndroidAutomation
-import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
@@ -31,21 +30,20 @@ object PhoneAgentMcp {
     }
 
     @Synchronized
-    fun setEnabled(context: Context, enabled: Boolean) {
-        if (enabled && !local()) return
-        AutomationControl.initialize(context)
-        if (AutomationControl.status.value.shareWithLocalAgents == enabled) return
+    fun invalidate() {
         grants = emptyMap()
         observedDiscovery.value = emptySet()
-        AutomationControl.configure(context, shareWithLocalAgents = enabled)
     }
 
     private fun local(): Boolean = !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint()
 
+    @Synchronized
     fun canOffer(context: Context, agent: AgentKind): Boolean {
-        AutomationControl.initialize(context)
-        return local() && AutomationControl.status.value.shareWithLocalAgents &&
-            AndroidAutomation.isServiceRunning() && agent in AgentPreferences.enabledSync(context)
+        if (!local() || !AndroidAutomation.isServiceRunning() || agent !in AgentPreferences.enabledSync(context)) {
+            if (!AndroidAutomation.isServiceRunning()) invalidate()
+            return false
+        }
+        return true
     }
 
     @Synchronized

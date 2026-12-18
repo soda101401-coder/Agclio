@@ -19,12 +19,14 @@ object AutomationControl {
     data class Request(val id: String, val description: String, val reviewInApp: Boolean = false)
     data class Status(
         val mode: Mode = Mode.CONFIRM_RISK, val state: State = State.READY,
-        val shell: Boolean = false, val request: Request? = null, val activity: String? = null,
-        val shareWithLocalAgents: Boolean = false
+        val shell: Boolean = false, val request: Request? = null, val activity: String? = null
     )
 
     private val mutable = MutableStateFlow(Status())
     val status = mutable.asStateFlow()
+    private val accessible = MutableStateFlow(false)
+    /** True while the Accessibility service is connected; the single Android MCP switch. */
+    val accessibilityRunning = accessible.asStateFlow()
     private val calls = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var approval: CompletableDeferred<Boolean>? = null
@@ -39,26 +41,27 @@ object AutomationControl {
         mutable.value = Status(
             mode = if (p.getBoolean("auto", false)) Mode.AUTO else Mode.CONFIRM_RISK,
             state = State.entries.firstOrNull { it.name == p.getString("state", null) } ?: State.READY,
-            shell = p.getBoolean("shell", false),
-            shareWithLocalAgents = p.getBoolean("share_with_local_agents", false)
+            shell = p.getBoolean("shell", false)
         )
         initialized = true
         AutomationNotice.render(context, mutable.value)
     }
 
-    @Synchronized fun configure(context: Context, mode: Mode? = null, state: State? = null, shell: Boolean? = null,
-                                shareWithLocalAgents: Boolean? = null) {
+    @Synchronized fun configure(context: Context, mode: Mode? = null, state: State? = null, shell: Boolean? = null) {
         initialize(context)
         val current = mutable.value
-        val next = Status(mode ?: current.mode, state ?: current.state, shell ?: current.shell,
-            shareWithLocalAgents = shareWithLocalAgents ?: current.shareWithLocalAgents)
+        val next = Status(mode ?: current.mode, state ?: current.state, shell ?: current.shell)
         if ((current.shell && !next.shell) || (current.state != State.STOPPED && next.state == State.STOPPED)) {
             AutomationShell.release()
         }
         prefs(context).edit().putBoolean("auto", next.mode == Mode.AUTO)
             .putString("state", next.state.name).putBoolean("shell", next.shell)
-            .putBoolean("share_with_local_agents", next.shareWithLocalAgents).apply()
+            .apply()
         clear(context, next)
+    }
+
+    internal fun onAccessibilityServiceRunning(running: Boolean) {
+        accessible.value = running
     }
 
     /** Changes to Phone Control revoke old automatic reads, even if the user enables them again. */

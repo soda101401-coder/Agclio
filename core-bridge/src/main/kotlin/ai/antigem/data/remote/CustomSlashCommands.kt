@@ -36,7 +36,7 @@ object CustomSlashCommands {
 
                 1. Check that you have the Android Automation MCP: its tools start with android_ (server android_automation_mcp), such as android_get_ui_tree, android_screenshot and android_tap. It might not be set up yet. If you don't have these tools, or they return an error saying a permission is missing, stop and tell the user how to set it up:
                    - Allow it: open Agclio → Settings → Android Automation, tap "Open Accessibility" and turn on "Agclio Android Automation". On Android 13+, if the switch is greyed out ("Restricted setting"), tap "Open App info" on that page, then ⋮ (top right) → Allow restricted settings, and try again. If ADB is connected, "Turn on with ADB" on that page does it in one tap.
-                   - For local Codex use Settings → Android Automation → Connect Codex. For other agents add the Android preset in MCP settings.
+                   - Once Accessibility is on, every enabled local model receives the tools automatically; if this chat was already running, start a new or restored chat or reload its tools.
                    - For system commands enable Shizuku in Android Automation or connect ADB.
                    - Then reload the tools or start a new chat, and send this command again.
                    Don't try to do the task another way while the tools are missing.

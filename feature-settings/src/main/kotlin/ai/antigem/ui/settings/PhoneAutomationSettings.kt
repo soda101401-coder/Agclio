@@ -5,9 +5,6 @@ import ai.antigem.data.adb.ShizukuAutomation
 import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.automation.AutomationControl.Mode
 import ai.antigem.data.automation.AutomationControl.State
-import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.PhoneAgentMcp
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSwitch
@@ -23,7 +20,6 @@ import androidx.compose.ui.res.stringResource
 internal fun PhoneAutomationSettings(
     running: Boolean,
     shizuku: ShizukuAutomation.Status,
-    onOpenSharedMcp: () -> Unit
 ) {
     val context = LocalContext.current
     val controller = AutomationControl
@@ -31,10 +27,6 @@ internal fun PhoneAutomationSettings(
     val status by controller.status.collectAsState()
     val ready = shizuku == ShizukuAutomation.Status.READY
     var prompt by remember { mutableStateOf<Int?>(null) }
-
-    fun toggleShareWithLocalAgents(enable: Boolean) {
-        PhoneAgentMcp.setEnabled(context, enable)
-    }
 
     DsSectionHeader(stringResource(R.string.phone_policy))
     DsSettingsGroup(2) { i ->
@@ -52,48 +44,19 @@ internal fun PhoneAutomationSettings(
         )
     }
     SettingsSectionFooter(stringResource(if (status.mode == Mode.AUTO) R.string.phone_auto_note else R.string.phone_safe_note))
+    SettingsSectionFooter(stringResource(R.string.phone_models_auto_note))
 
     val canToggle = status.shell || ready || shizuku == ShizukuAutomation.Status.UNAUTHORIZED
-    val discovered by PhoneAgentMcp.discovered.collectAsState()
-    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
-    val discoveredNames = discovered.filter { it.runtimeId == runtime.id }
-        .distinctBy { it.providerId }.map { it.name }.sorted().joinToString(", ")
-    val localMode = !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode
-    DsSettingsGroup(3) { i ->
-        when (i) {
-            0 -> {
-                val enabled = status.shareWithLocalAgents
-                DsSettingsRow(stringResource(R.string.phone_local_agents), icon = DsRoundedIcons.Mcp,
-                    subtitle = when {
-                        !localMode -> stringResource(R.string.phone_local_agents_remote)
-                        !enabled -> stringResource(R.string.phone_local_agents_off)
-                        !running -> stringResource(R.string.phone_needs_access)
-                        status.state != State.READY -> stringResource(R.string.phone_local_agents_paused)
-                        discoveredNames.isNotEmpty() -> stringResource(R.string.phone_local_agents_discovered, discoveredNames)
-                        else -> stringResource(R.string.phone_local_agents_pending)
-                    },
-                    enabled = localMode || enabled,
-                    trailing = { DsSwitch(checked = enabled, onCheckedChange = null, enabled = localMode || enabled) },
-                    onClick = { toggleShareWithLocalAgents(!enabled) })
-            }
-            1 -> {
-                DsSettingsRow(stringResource(R.string.phone_system), icon = DsRoundedIcons.Terminal,
-                    subtitle = if (!ready) stringResource(R.string.phone_system_offline) else null,
-                    trailing = { DsSwitch(checked = status.shell, onCheckedChange = null, enabled = canToggle) },
-                    enabled = canToggle,
-                    onClick = {
-                        if (status.shell) controller.configure(context, shell = false)
-                        else if (!ready) ShizukuAutomation.requestPermission()
-                        else prompt = R.string.phone_system
-                    })
-            }
-            else -> {
-                DsSettingsRow(stringResource(R.string.phone_shared_mcp), icon = DsRoundedIcons.Extensions,
-                    subtitle = stringResource(R.string.phone_shared_mcp_note), showChevron = true,
-                    onClick = onOpenSharedMcp)
-            }
-        }
+    DsSettingsGroup(1) { _ ->
+        DsSettingsRow(stringResource(R.string.phone_system), icon = DsRoundedIcons.Terminal,
+            subtitle = if (!ready) stringResource(R.string.phone_system_offline) else null,
+            trailing = { DsSwitch(checked = status.shell, onCheckedChange = null, enabled = canToggle) },
+            enabled = canToggle,
+            onClick = {
+                if (status.shell) controller.configure(context, shell = false)
+                else if (!ready) ShizukuAutomation.requestPermission()
+                else prompt = R.string.phone_system
+            })
     }
 
     if (running || status.state != State.READY) {

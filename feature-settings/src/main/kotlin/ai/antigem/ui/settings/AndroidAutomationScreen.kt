@@ -54,7 +54,7 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
 @Composable
 fun AndroidAutomationScreen(
     cardBg: Color, cardBorder: BorderStroke?,
-    onOpenAdbConnect: () -> Unit, onOpenSharedMcp: () -> Unit
+    onOpenAdbConnect: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -239,7 +239,7 @@ fun AndroidAutomationScreen(
             }
         }
 
-        PhoneAutomationSettings(running, shizuku, onOpenSharedMcp)
+        PhoneAutomationSettings(running, shizuku)
 
         FeatureGuideRow(
             title = "Android 自动化使用指南",
@@ -251,7 +251,7 @@ fun AndroidAutomationScreen(
     pendingEnableAction?.let { action ->
         DsConfirmDialog(
             title = "授予 Android 自动化权限？",
-            message = "开启无障碍服务后，已接入 Android 自动化 MCP 的智能体将获得本机屏幕读取（包含聊天消息、验证码和密码）及点击、输入、安装/卸载应用等操作能力。\n\n你可以随时在系统无障碍设置中关闭该服务。",
+            message = "开启无障碍服务后，所有已启用的本机模型都会自动获得 Android 自动化 MCP 的手机控制工具，可读取本机屏幕（包含聊天消息、验证码和密码）并执行点击、输入、安装/卸载应用等操作。\n\n你可以随时在系统无障碍设置中关闭该服务。",
             confirmLabel = "继续开启",
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
