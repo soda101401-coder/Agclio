@@ -112,7 +112,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 }
 
 @Composable
-internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, onChanged: () -> Unit = {}) {
+internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
@@ -123,13 +123,13 @@ internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boole
         val target = remember(runtime.id, remote, endpoint) {
             AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)
         }
-        AgentSkillsScopedContent(agent, accent, showAdd, showInstalled, target, onChanged)
+        AgentSkillsScopedContent(agent, accent, showAdd, showInstalled, target, inventoryRevision, onChanged)
     }
 }
 
 @Composable
 private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean,
-    skillsTarget: AgentSkillsClient.Target, onChanged: () -> Unit) {
+    skillsTarget: AgentSkillsClient.Target, inventoryRevision: Int, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var skillQuery by remember(agent) { mutableStateOf("") }
     var skills by remember { mutableStateOf<List<AgentSkillDto>?>(null) }
@@ -155,7 +155,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             .onFailure { loadError = it.message ?: "无法列出技能" }
         loading = false
     }
-    LaunchedEffect(agent) { reload() }
+    LaunchedEffect(agent, inventoryRevision) { reload() }
 
     fun find() {
         val text = source.trim()

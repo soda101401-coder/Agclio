@@ -74,7 +74,8 @@ internal fun SharedMcpContent(
     codex: CodexChatBackend?,
     openCode: OpenCodeChatBackend?,
     agents: Set<AgentKind>,
-    dsh: DshChatBackend? = null
+    dsh: DshChatBackend? = null,
+    inventoryRevision: Int = 0
 ) {
     val context = LocalContext.current
     val manager = remember(context, agy, claude, codex, openCode, agents, dsh) {
@@ -88,7 +89,7 @@ internal fun SharedMcpContent(
     val nativeAgy = usesNativeAgySettings()
     var workspaceScope by remember(projectPath, nativeAgy) { mutableStateOf(false) }
     val agyWorkspace = projectPath.takeIf { nativeAgy && workspaceScope }
-    var snapshot by remember { mutableStateOf<SharedMcpSnapshot?>(null) }
+    var snapshot by remember(manager, agyWorkspace) { mutableStateOf<SharedMcpSnapshot?>(null) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
@@ -114,9 +115,9 @@ internal fun SharedMcpContent(
             }
         }
     }
-    LaunchedEffect(manager, agyWorkspace) {
-        snapshot = null
+    LaunchedEffect(manager, agyWorkspace, inventoryRevision) {
         busy = true
+        failed = false
         try { refresh() }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { failed = true }

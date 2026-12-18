@@ -432,6 +432,8 @@ internal fun ExtensionsMenuScreen(
         )
     }
     androidx.compose.runtime.key(skillsTarget, enabledAgents) {
+        var mcpRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        var skillsRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         var skillInstallSheet by remember {
             mutableStateOf<ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest?>(null)
         }
@@ -459,7 +461,7 @@ internal fun ExtensionsMenuScreen(
                 enabledAgents = enabledAgents,
                 onOpenCodexSource = openCodexSource,
                 onDismiss = { addCardOpen = false },
-                onMcpAdded = { selectedTab = 1 },
+                onMcpAdded = { mcpRevision++; selectedTab = 1 },
                 onInspectSkillRepo = { title, repo ->
                     skillInstallSheet = ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest(title, repo)
                 }
@@ -499,11 +501,11 @@ internal fun ExtensionsMenuScreen(
                         )
                     } else {
                         SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
-                        SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh)
+                        SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh, mcpRevision)
                         SettingsSection(
                             title = stringResource(R.string.settings_shared_skills_title)
                         ) {
-                            AgentSkillsContent(null, c.primary, showAdd = false, showInstalled = true)
+                            AgentSkillsContent(null, c.primary, showAdd = false, showInstalled = true, inventoryRevision = skillsRevision)
                         }
                     }
                 }
@@ -521,6 +523,7 @@ internal fun ExtensionsMenuScreen(
                         ok = true
                     )
                     skillInstallSheet = null
+                    skillsRevision++
                     selectedTab = 1
                 }
             )
