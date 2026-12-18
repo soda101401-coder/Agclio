@@ -5,6 +5,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.CapsuleSelectorStyle
 import ai.antigem.theme.GlassMaterialStyle
+import ai.antigem.theme.SlidingGlassStyle
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
@@ -342,6 +343,11 @@ fun <T> DsSlidingSelector(
     val isDark = isAppInDarkTheme()
     val useGlassLift = !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     val glassPlusMode = ThemeManager.liquidGlassPlus
+    val slidingGlassStyle = ThemeManager.slidingGlassStyle
+    val slidingGlassRefraction = ThemeManager.slidingGlassRefraction / 100f
+    val slidingGlassDispersion = ThemeManager.slidingGlassDispersion / 100f
+    val slidingGlassJelly = ThemeManager.slidingGlassJelly / 100f
+    val slidingGlassHighlight = ThemeManager.slidingGlassHighlight / 100f
     val pillGeometry = remember { SlidingPillGeometry() }
     val isGlassLifted by remember(useGlassLift) {
         derivedStateOf { useGlassLift && pillGeometry.liftProgress > 0.25f }
@@ -403,9 +409,12 @@ fun <T> DsSlidingSelector(
                     isPressed = true
                     pendingSettleTarget = null
                     if (!reducedMotion) {
+                        val isDroplet = useGlassLift && slidingGlassStyle == SlidingGlassStyle.DROPLET
+                        val targetPressX = if (isDroplet) 1.05f + 0.06f * slidingGlassJelly else 1.04f + 0.05f * slidingGlassJelly
+                        val targetPressY = if (isDroplet) 1.14f + 0.12f * slidingGlassJelly else 1.12f + 0.08f * slidingGlassJelly
                         jellyScope.launch {
-                            launch { pillScaleX.animateTo(1.07f, scaleXSpring) }
-                            launch { pillScaleY.animateTo(1.18f, scaleYSpring) }
+                            launch { pillScaleX.animateTo(targetPressX, scaleXSpring) }
+                            launch { pillScaleY.animateTo(targetPressY, scaleYSpring) }
                         }
                     }
                     val selectedBounds = bounds[currentSelected]
@@ -588,18 +597,21 @@ fun <T> DsSlidingSelector(
                     1.dp.toPx() * morphProgress + jellyCompressPx
                 )
                 if (rect != null) {
+                    val isDroplet = useGlassLift && slidingGlassStyle == SlidingGlassStyle.DROPLET
+                    val jellyGain = if (isDroplet) (0.55f + 0.95f * slidingGlassJelly) else (0.45f + 0.75f * slidingGlassJelly)
                     val velFactor = if (reducedMotion) 0f else (dragVelocityAnim.value / 10f)
-                    val dynScaleX = if (reducedMotion) 1f else {
-                        pillScaleX.value / (1f - (velFactor * 0.75f).coerceIn(-0.20f, 0.20f))
-                    }
-                    val dynScaleY = if (reducedMotion) 1f else {
-                        pillScaleY.value * (1f - (velFactor * 0.25f).coerceIn(-0.16f, 0.16f))
-                    }
+                    val velStretchX = (abs(velFactor) * (if (isDroplet) 0.95f else 0.70f) * jellyGain)
+                        .coerceIn(0f, if (isDroplet) 0.28f else 0.18f)
+                    val velSquashY = (abs(velFactor) * (if (isDroplet) 0.34f else 0.22f) * jellyGain)
+                        .coerceIn(0f, if (isDroplet) 0.20f else 0.14f)
+                    val dynScaleX = if (reducedMotion) 1f else pillScaleX.value * (1f + velStretchX)
+                    val dynScaleY = if (reducedMotion) 1f else pillScaleY.value * (1f - velSquashY)
+                    val liftRef = if (isDroplet) (0.14f + 0.12f * slidingGlassJelly) else (0.12f + 0.08f * slidingGlassJelly)
                     val liftProgress = if (reducedMotion) 0f else {
-                        ((pillScaleY.value - 1f) / 0.18f).coerceIn(0f, 1f)
+                        ((pillScaleY.value - 1f) / liftRef.coerceAtLeast(0.08f)).coerceIn(0f, 1f)
                     }
                     val maxTrackRight = (this@drawBehind.size.width - endInset.toPx()).coerceAtLeast(startInset.toPx())
-                    val bulgeMarginX = 5.dp.toPx() * liftProgress
+                    val bulgeMarginX = (if (isDroplet) (6f + 3f * slidingGlassJelly) else 5f).dp.toPx() * liftProgress
                     val scaledW = (rect.width * dynScaleX)
                         .coerceAtMost((maxTrackRight - startInset.toPx()) + bulgeMarginX * 2f)
                     // Unclipped vertical bulge so the active blob breathes out of the capsule row on press.
@@ -736,6 +748,10 @@ fun <T> DsSlidingSelector(
                 geometry = pillGeometry,
                 isDark = isDark,
                 plusMode = glassPlusMode,
+                glassStyle = slidingGlassStyle,
+                refractionStrength = slidingGlassRefraction,
+                dispersionStrength = slidingGlassDispersion,
+                highlightStrength = slidingGlassHighlight,
             )
         }
     }

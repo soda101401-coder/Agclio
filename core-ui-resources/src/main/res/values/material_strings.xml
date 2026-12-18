@@ -30,4 +30,18 @@
     <string name="agclio_popup_motion_preview_item_1">Dual-axis jelly bloom</string>
     <string name="agclio_popup_motion_preview_item_2">Tap to watch button rebound</string>
     <string name="agclio_popup_motion_preview_item_3">Switch presets above to compare</string>
+    <string name="agclio_sliding_glass_style_title">Sliding pill glass style</string>
+    <string name="agclio_sliding_glass_style_prism">Prism glass</string>
+    <string name="agclio_sliding_glass_style_droplet">Water droplet</string>
+    <string name="agclio_sliding_glass_style_prism_detail">Flat-center crisp refraction with tight bevel and corner rainbow dispersion.</string>
+    <string name="agclio_sliding_glass_style_droplet_detail">Plump water-bead dome refraction with jelly drag stretch, wet highlight, and bottom caustic.</string>
+    <string name="agclio_sliding_glass_preview_label">Live drag preview</string>
+    <string name="agclio_sliding_glass_preview_tab_1">Project</string>
+    <string name="agclio_sliding_glass_preview_tab_2">Git</string>
+    <string name="agclio_sliding_glass_preview_tab_3">Env</string>
+    <string name="agclio_sliding_glass_refraction">Refraction fullness</string>
+    <string name="agclio_sliding_glass_dispersion">Rainbow dispersion</string>
+    <string name="agclio_sliding_glass_jelly">Jelly stretch</string>
+    <string name="agclio_sliding_glass_highlight">Wet highlight &amp; caustic</string>
+    <string name="agclio_sliding_glass_reset">Reset preset defaults</string>
 </resources>
