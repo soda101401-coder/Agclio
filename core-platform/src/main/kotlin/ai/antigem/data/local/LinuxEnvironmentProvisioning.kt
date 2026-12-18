@@ -337,6 +337,7 @@ private suspend fun LinuxEnvironmentManager.extractOciArchive(archive: File, roo
         var total = 0L
         var count = 0
         TarArchiveInputStream(openImageArchive(archive)).use { tar ->
+            val buffer = ByteArray(64 * 1024)
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val entry = tar.nextTarEntry ?: break
@@ -350,7 +351,6 @@ private suspend fun LinuxEnvironmentManager.extractOciArchive(archive: File, roo
                 val target = layout.resolve(name)
                 Files.createDirectories(target.parent)
                 Files.newOutputStream(target, java.nio.file.StandardOpenOption.CREATE_NEW).buffered().use { out ->
-                    val buffer = ByteArray(64 * 1024)
                     var remaining = entry.size
                     while (remaining > 0) {
                         currentCoroutineContext().ensureActive()
@@ -562,6 +562,7 @@ private suspend fun LinuxEnvironmentManager.extract(archive: File, root: Path, a
     var entries = 0
     var expanded = 0L
     TarArchiveInputStream(openImageArchive(archive)).use { tar ->
+        val buffer = ByteArray(64 * 1024)
         while (true) {
             currentCoroutineContext().ensureActive()
             val entry = tar.nextTarEntry ?: break
@@ -593,7 +594,6 @@ private suspend fun LinuxEnvironmentManager.extract(archive: File, root: Path, a
                     require(entry.size >= 0 && entry.size <= MAX_EXPANDED - expanded)
                     expanded += entry.size
                     Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW).buffered().use { out ->
-                        val buffer = ByteArray(64 * 1024)
                         var remaining = entry.size
                         while (remaining > 0) {
                             currentCoroutineContext().ensureActive()
