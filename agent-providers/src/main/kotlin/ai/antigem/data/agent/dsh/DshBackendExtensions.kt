@@ -16,6 +16,7 @@ import ai.antigem.protocol.dsh.DshPluginRegistries
 import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshCredentialInfo
 import ai.antigem.protocol.dsh.DshDiscoveredModel
+import ai.antigem.protocol.dsh.DshExtensionsProtocol
 import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshConnectorAccount
 import ai.antigem.protocol.dsh.DshGoalState
@@ -103,8 +104,11 @@ internal suspend fun DshBackendService.mutateSettingsImpl(
     ops: List<DshSettingsOp>,
     expectedRevision: Int? = null
 ): Result<DshSettingsNamespace> = withRpc { client ->
-    client.mutateSettings(ns = ns, ops = ops, expectedRevision = expectedRevision)
-    client.describeSettings().firstOrNull { it.ns == ns }
+    val result = client.mutateSettings(ns = ns, ops = ops, expectedRevision = expectedRevision)
+    (result as? JsonObject)?.takeIf { it["value"] is JsonObject }
+        ?.let(DshExtensionsProtocol::decodeSettingsNamespace)
+        ?.takeIf { it.ns == ns && it.revision != null }
+        ?: client.describeSettings().firstOrNull { it.ns == ns }
         ?: error("DSH 未返回已更新的设置命名空间。")
 }
 

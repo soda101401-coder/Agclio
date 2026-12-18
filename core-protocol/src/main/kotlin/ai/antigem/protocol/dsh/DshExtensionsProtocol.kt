@@ -184,18 +184,20 @@ object DshExtensionsProtocol {
             is JsonObject -> (element["namespaces"] as? JsonArray) ?: (element["items"] as? JsonArray)
             else -> null
         } ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val ns = obj.str("ns") ?: obj.str("namespace") ?: obj.str("id") ?: return@mapNotNull null
-            DshSettingsNamespace(
-                ns = ns,
-                revision = obj.int("revision"),
-                value = obj["value"] as? JsonObject ?: JsonObject(emptyMap()),
-                base = obj["base"] as? JsonObject,
-                user = obj["user"] as? JsonObject,
-                writable = obj.bool("writable") != false
-            )
-        }
+        return arr.mapNotNull(::decodeSettingsNamespace)
+    }
+
+    fun decodeSettingsNamespace(element: JsonElement): DshSettingsNamespace? {
+        val obj = element as? JsonObject ?: return null
+        val ns = obj.str("ns") ?: obj.str("namespace") ?: obj.str("id") ?: return null
+        return DshSettingsNamespace(
+            ns = ns,
+            revision = obj.int("revision"),
+            value = obj["value"] as? JsonObject ?: JsonObject(emptyMap()),
+            base = obj["base"] as? JsonObject,
+            user = obj["user"] as? JsonObject,
+            writable = obj.bool("writable") != false
+        )
     }
 
     fun decodeSkills(element: JsonElement): List<DshSkillInfo> {

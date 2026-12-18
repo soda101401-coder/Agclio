@@ -10,6 +10,20 @@ import org.junit.Test
 
 class DshProtocolTest {
     @Test
+    fun providerSettingsMutationReceiptUsesItsOwnRevision() {
+        val direct = DshProtocol.json.parseToJsonElement(
+            """{"ns":"llm-pi-ai","revision":8,"value":{"providers":{"test":{"baseURL":"https://example.test"}}}}"""
+        )
+        val accepted = DshExtensionsProtocol.decodeSettingsNamespace(direct)
+        assertEquals("llm-pi-ai", accepted?.ns)
+        assertEquals(8, accepted?.revision)
+        assertEquals(accepted, DshExtensionsProtocol.decodeSettingsNamespaces(
+            DshProtocol.json.parseToJsonElement("""{"namespaces":[$direct]}""")
+        ).single())
+        assertNull(DshExtensionsProtocol.decodeSettingsNamespace(buildJsonObject {}))
+    }
+
+    @Test
     fun decodeConnectorAccountsAcceptsWrappedAndBareLists() {
         val wrapped = DshProtocol.json.parseToJsonElement("""{"accounts":[{"key":"demo"}]}""")
         val bare = DshProtocol.json.parseToJsonElement("""[{"key":"demo"}]""")

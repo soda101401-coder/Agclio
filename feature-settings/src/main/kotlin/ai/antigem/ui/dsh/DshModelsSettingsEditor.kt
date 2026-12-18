@@ -134,6 +134,9 @@ internal fun EditProviderSubPage(
     var protocolDraft by remember(row.entry.provider) { mutableStateOf(row.currentProtocol ?: PROTOCOL_OPENAI_CHAT) }
     var modelsDraft by remember(row.entry.provider) { mutableStateOf(row.currentModels) }
     var confirmClearKey by remember(row.entry.provider) { mutableStateOf(false) }
+    var checkpoint by remember(row.entry.provider, namespace.revision) {
+        mutableStateOf(row to namespace.revision)
+    }
 
     fun saveChanges() {
         val trimmedKey = apiKeyDraft.trim()
@@ -146,28 +149,36 @@ internal fun EditProviderSubPage(
             onError(context.getString(R.string.agclio_dsh_models_invalid_url))
             return
         }
-        val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
+        val (saved, revision) = checkpoint
+        val keyRef = saved.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
         val basePath = row.entry.settingsPath
+        val submitted = saved.copy(
+            apiKeyEnv = if (trimmedKey.isEmpty()) saved.apiKeyEnv else keyRef,
+            currentBaseUrl = trimmedUrl,
+            entry = if (row.entry.declared) saved.entry.copy(displayName = displayNameDraft.trim()) else saved.entry,
+            currentProtocol = if (row.entry.declared) protocolDraft else saved.currentProtocol,
+            currentModels = modelsDraft.filter { it.id.isNotBlank() },
+        )
         val ops = buildList {
-            if (trimmedKey.isNotEmpty() && row.apiKeyEnv == null) {
+            if (submitted.apiKeyEnv != saved.apiKeyEnv) {
                 add(DshSettingsOp.Set(basePath + "apiKeyEnv", JsonPrimitive(keyRef)))
             }
-            if (trimmedUrl != row.currentBaseUrl.orEmpty()) {
+            if (trimmedUrl != saved.currentBaseUrl.orEmpty()) {
                 if (trimmedUrl.isEmpty()) add(DshSettingsOp.Unset(basePath + "baseURL"))
                 else add(DshSettingsOp.Set(basePath + "baseURL", JsonPrimitive(trimmedUrl)))
             }
             if (row.entry.declared) {
-                val dn = displayNameDraft.trim()
-                if (dn != row.entry.displayName) {
+                val dn = submitted.entry.displayName
+                if (dn != saved.entry.displayName) {
                     if (dn.isEmpty()) add(DshSettingsOp.Unset(basePath + "displayName"))
                     else add(DshSettingsOp.Set(basePath + "displayName", JsonPrimitive(dn)))
                 }
-                if (protocolDraft != row.currentProtocol) {
+                if (protocolDraft != saved.currentProtocol) {
                     add(DshSettingsOp.Set(basePath + "api", JsonPrimitive(protocolDraft)))
                 }
             }
-            val validModels = modelsDraft.filter { it.id.isNotBlank() }
-            if (validModels != row.currentModels) {
+            val validModels = submitted.currentModels
+            if (validModels != saved.currentModels) {
                 if (validModels.isEmpty()) add(DshSettingsOp.Unset(basePath + "models"))
                 else add(DshSettingsOp.Set(basePath + "models", encodeModelRows(validModels)))
             }
@@ -176,7 +187,11 @@ internal fun EditProviderSubPage(
             onBusyChange(true)
             var errMsg: String? = null
             if (ops.isNotEmpty()) {
-                backend.mutateSettings(row.entry.settingsNs, ops, namespace.revision)
+                backend.mutateSettings(row.entry.settingsNs, ops, revision)
+                    .onSuccess { accepted ->
+                        // Settings and credentials commit independently: do not replay accepted edits.
+                        checkpoint = submitted to (accepted.revision ?: revision)
+                    }
                     .onFailure { errMsg = it.message ?: context.getString(R.string.agclio_dsh_models_write_failed) }
             }
             if (errMsg == null && trimmedKey.isNotEmpty()) {
