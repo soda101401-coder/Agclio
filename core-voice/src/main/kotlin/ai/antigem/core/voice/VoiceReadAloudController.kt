@@ -123,13 +123,8 @@ class VoiceReadAloudController(
         val deferred = CompletableDeferred<Boolean>()
         ttsReady = deferred
         val created = withContext(Dispatchers.Main) {
-            var engineRef: TextToSpeech? = null
-            engineRef = TextToSpeech(appContext) { status ->
-                val ok = status == TextToSpeech.SUCCESS
-                if (ok) {
-                    engineRef?.language = Locale.getDefault()
-                }
-                deferred.complete(ok)
+            TextToSpeech(appContext) { status ->
+                deferred.complete(status == TextToSpeech.SUCCESS)
             }.also { engine ->
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = Unit
@@ -147,7 +142,6 @@ class VoiceReadAloudController(
                     }
                 })
             }
-            checkNotNull(engineRef)
         }
         ttsEngine = created
         check(deferred.await()) { "System TextToSpeech failed to initialize." }
@@ -157,16 +151,11 @@ class VoiceReadAloudController(
     private suspend fun speakViaSystemTts(sentences: List<String>, speed: Float) {
         val engine = ensureSystemTts()
         val targetLang = Locale.getDefault().language
-        val allVoices = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
-        val preferredVoice = allVoices
-            .filterNot { it.isNetworkConnectionRequired }
-            .firstOrNull { it.locale.language == targetLang }
-            ?: allVoices.firstOrNull { it.locale.language == targetLang }
-        if (preferredVoice != null) {
-            runCatching { engine.setVoice(preferredVoice) }
-        } else {
-            runCatching { engine.language = Locale.getDefault() }
-        }
+        val voice = engine.voices.orEmpty().firstOrNull {
+            it.locale.language == targetLang && !it.isNetworkConnectionRequired &&
+                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+        } ?: error("No installed offline system voice for $targetLang.")
+        check(engine.setVoice(voice) == TextToSpeech.SUCCESS) { "System TTS failed to select the offline voice." }
         engine.setSpeechRate(speed.coerceIn(0.25f, 4.0f))
 
         for (sentence in sentences) {
