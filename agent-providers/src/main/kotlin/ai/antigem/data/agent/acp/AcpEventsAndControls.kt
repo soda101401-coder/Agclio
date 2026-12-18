@@ -96,27 +96,6 @@ internal fun AcpChatBackend.controlsImpl(conversationId: String) = stateOrNull(c
     if (executionUnavailable(conversationId) == null) controls else controls.copy(canSend = false)
 }
 
-internal fun AcpChatBackend.selectModelImpl(conversationId: String, modelId: String) {
-    val mapping = stateOrNull(conversationId)?.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)) ?: return
-    if (mapping.controls.models.none { it.id == modelId }) return
-    val option = mapping.modelOption
-    if (option == null) setLegacyOption(conversationId, true, modelId)
-    else selectOption(conversationId, option, modelId)
-}
-
-internal fun AcpChatBackend.selectOptionImpl(conversationId: String, optionId: String, choiceId: String) {
-    val state = stateOrNull(conversationId) ?: return
-    val mapping = state.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY))
-    if (optionId == LEGACY_MODE) {
-        if (mapping.controls.options.any { it.id == optionId && it.choices.any { item -> item.id == choiceId } }) {
-            setLegacyOption(conversationId, false, choiceId)
-        }
-        return
-    }
-    val value = mapping.values[optionId]?.get(choiceId) ?: return
-    setOption(conversationId, optionId, value)
-}
-
 internal fun AcpChatBackend.answerApprovalImpl(conversationId: String, requestId: String, choiceId: String?) {
     val approval = stateOrNull(conversationId)?.approval ?: return
     if (approval.id == requestId) resolveApproval(conversationId, approval.request, choiceId)
@@ -124,73 +103,6 @@ internal fun AcpChatBackend.answerApprovalImpl(conversationId: String, requestId
 
 internal fun AcpChatBackend.controlNotice(message: String) {
     ai.antigem.data.remote.DataUiBridge.showToast(message, true, false)
-}
-
-/** ACP session configuration is independent of the foreground prompt. */
-internal fun AcpChatBackend.runControl(id: String, block: suspend (Executor, AcpClient) -> Unit) {
-    scope.launch {
-        val state = stateOrNull(id) ?: return@launch
-        executionUnavailable(id)?.let { controlNotice(it); return@launch }
-        if (state.transcript.provider.usesManagedAgyAccount && agyAuthBusy(state.transcript.runtimeId)) {
-            controlNotice("AGY 正在登录或退出，请稍后重试。")
-            return@launch
-        }
-        val executor = executors[id]
-        val client = executor?.client?.takeIf { it.isOpen }
-        if (executor == null || client == null || state.connecting || executor.restoring ||
-            state.transcript.conversation.sessionId.isBlank()) {
-            if (state.busy || state.connecting || executor?.turn?.isActive == true || executor?.steering?.isActive == true) {
-                controlNotice("会话尚未准备好，请稍后修改设置。")
-            } else {
-                run(id) { owner, connected, _ ->
-                    block(owner, connected)
-                }
-            }
-            return@launch
-        }
-        val nativeId = state.transcript.conversation.sessionId
-        try {
-            checkAccount(id)
-            if (executors[id] !== executor || executor.client !== client ||
-                stateOrNull(id)?.transcript?.conversation?.sessionId != nativeId) {
-                controlNotice("会话已变化，请重新选择设置。")
-                return@launch
-            }
-            block(executor, client)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            controlNotice(failure.message ?: "ACP 设置未获确认。")
-        }
-    }
-}
-
-internal fun AcpChatBackend.setOptionImpl(id: String, configId: String, value: JsonPrimitive) = runControl(id) { executor, client ->
-    val current = state(id)
-    // Connection recovery and account checks can suspend. Reuse the current native mapping,
-    // not an option that may have disappeared or changed type while the operation was queued.
-    val nativeValue = current.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)).values[configId]?.get(value.content)
-    if (nativeValue != value) {
-        controlNotice("原生配置已变化，请重新选择。")
-        return@runControl
-    }
-    val sessionId = current.transcript.conversation.sessionId
-    client.setConfigOption(sessionId, configId, value, onResponse = { result ->
-        // Apply the native snapshot before subsequent session/update notifications.
-        withContext(Dispatchers.Main.immediate) {
-            if (executors[id] === executor && executor.client === client &&
-                stateOrNull(id)?.transcript?.conversation?.sessionId == sessionId) {
-                val setup = state(id).transcript.setup.updatedAcpConfigOptions(result)
-                if (setup == null) {
-                    controlNotice("ACP 设置已提交，原生配置状态暂未确认。")
-                } else {
-                    change(id, persist = true) {
-                        it.copy(transcript = it.transcript.copy(setup = setup, selectedMode = setup.nativeMode()))
-                    }
-                }
-            }
-        }
-    })
 }
 
 internal fun AcpChatBackend.resolveApprovalImpl(id: String, request: JsonObject, optionId: String?) {

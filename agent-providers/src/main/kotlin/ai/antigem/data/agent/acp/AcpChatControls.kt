@@ -328,3 +328,22 @@ internal fun AcpChatBackend.QuotaState.toChatQuota(): ai.antigem.data.agent.Agen
         }, nativeBuckets = buckets, observedAtMs = observedAtMs, nativeGroupNames = groups.map(::groupName),
         creditsEnabled = creditsEnabled, nativeSource = "AGY CLI usage")
 }
+
+internal const val LEGACY_MODEL_CONTROL = "acp:legacy-model"
+internal enum class AcpConfigRoute { NATIVE_OPTION, LEGACY_MODE, LEGACY_MODEL }
+internal data class AcpWireChoice(val route: AcpConfigRoute, val value: JsonPrimitive)
+
+internal fun AcpChatControlMapping.wireChoice(
+    option: String, choice: String, category: ai.antigem.data.agent.AgentControlCategory,
+): AcpWireChoice? {
+    // Real advertised IDs win, including IDs not known to the application.
+    if (option in values) return values[option]?.get(choice)?.let { AcpWireChoice(AcpConfigRoute.NATIVE_OPTION, it) }
+    val route = when {
+        option == LEGACY_MODE && controls.options.any { it.id == option && it.choices.any { it.id == choice } } ->
+            AcpConfigRoute.LEGACY_MODE
+        option == LEGACY_MODEL_CONTROL && category == ai.antigem.data.agent.AgentControlCategory.MODEL &&
+            modelOption == null && controls.models.any { it.id == choice } -> AcpConfigRoute.LEGACY_MODEL
+        else -> return null
+    }
+    return AcpWireChoice(route, JsonPrimitive(choice))
+}

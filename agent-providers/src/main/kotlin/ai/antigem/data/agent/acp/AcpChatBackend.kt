@@ -332,6 +332,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         var verifiedAgyGeneration = -1L
         var authRevision = 0L
         var connectionRevision = 0L
+        val controlWrites = kotlinx.coroutines.sync.Mutex()
         val legacyModeOrder = AcpLegacyModeOrder()
         var lastCheckpoint = 0L
         var backgroundMessageId: String? = null
@@ -681,6 +682,14 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
 
     override fun selectModel(conversationId: String, modelId: String) = selectModelImpl(conversationId, modelId)
 
+    override fun controlBinding(conversationId: String, option: ai.antigem.data.agent.AgentControl) =
+        acpControlBinding(conversationId, option.scope)
+
+    override fun selectOption(
+        request: ai.antigem.data.agent.AgentControlRequest,
+        onComplete: (ai.antigem.data.agent.AgentControlWriteState) -> Unit,
+    ) = submitAcpControl(request, onComplete)
+
     override fun selectOption(conversationId: String, optionId: String, choiceId: String) =
         selectOptionImpl(conversationId, optionId, choiceId)
 
@@ -742,10 +751,6 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
     ): Boolean = steerImpl(id, text, onNotSent, attachments)
 
     fun supportsDirectAttachment(id: String?, mime: String): Boolean = supportsDirectAttachmentImpl(id, mime)
-
-    fun setLegacyOption(id: String, model: Boolean, value: String) = setLegacyOptionImpl(id, model, value)
-
-    fun setOption(id: String, configId: String, value: JsonPrimitive) = setOptionImpl(id, configId, value)
 
     fun resolveApproval(id: String, request: JsonObject, optionId: String?) =
         resolveApprovalImpl(id, request, optionId)

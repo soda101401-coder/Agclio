@@ -598,4 +598,24 @@ class AcpChatControlsTest {
         assertEquals(AgentControlPlacement.MORE, control.placement)
         assertEquals(7, control.choices.size)
     }
+    @Test
+    fun newAdvertisedOptionUsesTheSameChoiceAndNativeSnapshotWithoutRegistration() {
+        val initial = state("""{"configOptions":[{"id":"research-depth-2030","name":"Research Depth",
+            "category":"thought_level","type":"select","currentValue":"quick",
+            "options":[{"value":"quick","name":"Quick"},{"value":"audit","name":"Audit"}]}]}""")
+        val mapped = initial.mapControls(true)
+        val option = mapped.controls.options.single()
+        assertEquals("quick", option.selectedId)
+        assertEquals(AcpWireChoice(AcpConfigRoute.NATIVE_OPTION, JsonPrimitive("audit")),
+            mapped.wireChoice(option.id, "audit", option.semantic))
+        assertNull(mapped.wireChoice(option.id, "not-advertised", option.semantic))
+        val reply = objectOf("""{"configOptions":[{"id":"research-depth-2030","name":"Research Depth",
+            "category":"thought_level","type":"select","currentValue":"audit",
+            "options":[{"value":"quick","name":"Quick"},{"value":"audit","name":"Audit"}]}]}""")
+        val applied = initial.copy(transcript = initial.transcript.copy(
+            setup = initial.transcript.setup.updatedAcpConfigOptions(reply))).mapControls(true)
+        assertEquals("audit", applied.controls.options.single().selectedId)
+        assertEquals("quick", option.selectedId)
+    }
+
 }

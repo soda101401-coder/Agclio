@@ -236,19 +236,21 @@ class AcpClient private constructor(
         connection.notify("session/cancel", sessionParams(sessionId))
 
     suspend fun setConfigOption(sessionId: String, configId: String, value: JsonPrimitive,
-        onResponse: (suspend (JsonObject) -> Unit)? = null) =
+        beforeWrite: (() -> Unit)? = null, onResponse: (suspend (JsonObject) -> Unit)? = null) =
         requestObject("session/set_config_option", buildJsonObject {
             put("sessionId", sessionId)
             put("configId", configId)
             if (!value.isString && value.booleanOrNull != null) put("type", "boolean")
             put("value", value)
-        }, onResponse = onResponse)
+        }, beforeWrite = beforeWrite, onResponse = onResponse)
 
-    suspend fun setModel(sessionId: String, modelId: String) =
-        requestObject("session/set_model", buildJsonObject {
-            put("sessionId", sessionId)
-            put("modelId", modelId)
-        })
+    suspend fun setModel(
+        sessionId: String, modelId: String,
+        beforeWrite: (() -> Unit)? = null, onResponse: (suspend (JsonObject) -> Unit)? = null,
+    ) = requestObject("session/set_model", buildJsonObject {
+        put("sessionId", sessionId)
+        put("modelId", modelId)
+    }, beforeWrite = beforeWrite, onResponse = onResponse)
 
     suspend fun setMode(
         sessionId: String, modeId: String,
