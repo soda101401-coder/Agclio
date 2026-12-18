@@ -77,32 +77,32 @@ object LinuxSystemStorage {
                 warn("Unsafe scan root: " + file.name); return
             }
             val device = Os.lstat(root.toString()).st_dev
-            fun count(path: Path, category: Category) {
-                val stat = Os.lstat(path.toString())
-                require(stat.st_dev == device)
-                if (!seen.add(stat.st_dev, stat.st_ino)) return
-                val old = totals[category] ?: Usage()
-                val regular = (stat.st_mode and 61440) == 32768
-                totals[category] = Usage(old.logicalBytes + if (regular) stat.st_size.coerceAtLeast(0) else 0,
-                    old.allocatedBytes + stat.st_blocks.coerceAtLeast(0) * 512, old.entries + 1)
+            fun countOnDevice(path: Path, category: Category): Boolean {
+                val name = path.toString()
+                if (name in mountPoints) return false
+                val stat = Os.lstat(name)
+                if (stat.st_dev != device) return false
+                if (seen.add(stat.st_dev, stat.st_ino)) {
+                    val old = totals[category] ?: Usage()
+                    val regular = (stat.st_mode and 61440) == 32768
+                    totals[category] = Usage(old.logicalBytes + if (regular) stat.st_size.coerceAtLeast(0) else 0,
+                        old.allocatedBytes + stat.st_blocks.coerceAtLeast(0) * 512, old.entries + 1)
+                }
+                return true
             }
             Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                     check()
                     val category = classify(root.relativize(dir).toString()) ?: return FileVisitResult.SKIP_SUBTREE
-                    if (dir.toString() in mountPoints || Os.lstat(dir.toString()).st_dev != device) {
+                    if (!countOnDevice(dir, category)) {
                         warn("Mounted directory excluded"); return FileVisitResult.SKIP_SUBTREE
                     }
-                    count(dir, category)
                     return FileVisitResult.CONTINUE
                 }
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     check()
                     val category = classify(root.relativize(file).toString()) ?: return FileVisitResult.CONTINUE
-                    if (file.toString() in mountPoints || Os.lstat(file.toString()).st_dev != device) {
-                        warn("Mounted file excluded"); return FileVisitResult.CONTINUE
-                    }
-                    count(file, category)
+                    if (!countOnDevice(file, category)) warn("Mounted file excluded")
                     return FileVisitResult.CONTINUE
                 }
                 override fun visitFileFailed(file: Path, exc: java.io.IOException): FileVisitResult {
