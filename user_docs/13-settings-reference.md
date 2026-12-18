@@ -38,7 +38,7 @@ This is a read-only local check, not an AI review. It never runs repository scri
 
 - Keep using the **chat sidebar** to find and continue a conversation. **Preserved legacy chats** are for reading or exporting old archives, not resuming the original process. OpenCode's JSON import lives in OpenCode settings.
 - **Global context** manages app-wide instructions. Use the project selector for project instructions; those apply to the selected project only.
-- **Agent memory** controls the shared memory capability, not the conversation history. Native Agent memory remains separate. Slash commands are configured under **Slash Commands**.
+- **Agent memory** controls the shared memory capability, not the conversation history. Native Agent memory remains separate; its shortcut appears only when the corresponding Agent is enabled. Slash commands are configured under **Slash Commands**.
 
 ## Backups and space
 

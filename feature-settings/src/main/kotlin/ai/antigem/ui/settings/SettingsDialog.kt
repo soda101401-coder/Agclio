@@ -536,7 +536,7 @@ fun SettingsDialog(
                                 claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
                                 openShortcut(section, SettingsSection.CLAUDE_PAGE)
                             }) else null,
-                            onOpenCodexMemory = if (codex != null) ({
+                            onOpenCodexMemory = if (codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) ({
                                 codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
                                 openShortcut(section, SettingsSection.CODEX_PAGE)
                             }) else null
