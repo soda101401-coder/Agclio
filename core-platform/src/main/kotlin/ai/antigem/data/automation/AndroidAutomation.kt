@@ -584,13 +584,17 @@ object AndroidAutomation {
         if (!target.isEditable) return error("${id ?: "The focused element"} is not a text field.")
         val showingHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && target.isShowingHintText
         val existing = if (args.optBoolean("append") && !showingHint) target.text?.toString().orEmpty() else ""
-        target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val submit = args.optBoolean("submit")
+        // Writing to the current editor needs no second focus request (which can reopen the IME).
+        if (submit || !target.isFocused) {
+            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        }
         val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + args.getString("text"))
         })
         if (!ok) return error("The field didn't accept text. Try tapping it first, or android_adb_shell with `input text`.")
         var note = ""
-        if (args.optBoolean("submit")) {
+        if (submit) {
             val submitted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                 target.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
             note = when {
