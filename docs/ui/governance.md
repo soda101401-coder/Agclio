@@ -8,7 +8,7 @@
 
 | 场景类型 | 典型范围 | 允许统一的范围 | 明确边界 |
 | --- | --- | --- | --- |
-| **高频可见主界面与特化面板** | 聊天主舞台、消息气泡、输入栏、快捷面板、加号弹出面板、代码编辑器、Markdown/STEM/A2UI/音视频渲染器 | **只统一底层**：容器材质（表面色、圆角/描边/阴影令牌）、动效（`AppMotion`、按压反馈、减弱动效）与系统栏/小白条/IME 避让 | **未收到明确问题反馈时，不得擅自修改其布局、信息密度与专属内部样式**；外层套公共弹窗/浮层壳（`DsFloatingPopover` / `DsAnchoredPopup` / `DsBottomSheet` / `DsFullScreenDialog`），内部保留独立定义 |
+| **高频可见主界面与特化面板** | 聊天主舞台、消息气泡、输入栏、快捷面板、加号弹出面板、代码编辑器、Markdown/STEM/A2UI/音视频渲染器 | **只统一底层**：容器材质（表面色、圆角/描边/阴影令牌）、动效（`AppMotion`、按压反馈、减弱动效）与系统栏/小白条/IME 避让 | **未收到明确问题反馈时，不得擅自修改其布局、信息密度与专属内部样式**；外层套公共弹窗/浮层壳（`DsFloatingPopover` / `DsAnchoredPopup` / `DsButtonAnchoredPopup` / `DsBottomSheet` / `DsFullScreenDialog`），内部保留独立定义 |
 | **通用管理区与低频深层角落** | 二三四级设置子页、Agent 配置、文件/备份/服务/插件/定时任务管理，以及冲突、报错、日志、分享、恢复、诊断、崩溃等边缘弹窗 | **全量收口**：统一卡片壳（`DsGroupedCard` / `DsSettingsGroup`）、按钮层级（`DsActionPair` / `DsJoinedActionPair` / `DsDangerRow`）、破坏性二次确认（`DsConfirmDialog`）、底部抽屉与系统栏边距 | 主动排查并清零平时不易注意到的隐藏角落、嵌套卡片、双重边距、未确认破坏性操作与绘制期性能/重组问题 |
 | **独立终端区** | 本地终端、PTY 附着页、命令输出 | 统一暗色终端材质、暗色系统栏反色（`terminalSystemBars` / `ApplyDialogSystemBars`）与动效令牌 | 保持终端专用深色画布，不套浅色通用设置卡片 |
 
@@ -16,9 +16,10 @@
 
 所有设置页、二级子页、引导/阅读器全屏弹窗及工作区工具页统一遵循以下顶栏与边缘材质规范：
 
-- **统一页面壳与顶栏组件**：默认使用 `DsPageFrame(overlayHeader = true)` + `DsTopBar`（设置页使用 `SettingsSubPage` / `SettingsTopBar`），使用统一圆形毛玻璃操作按钮；禁止新增原生 `TopAppBar` / `CenterAlignedTopAppBar` / `SmallTopAppBar` / `MediumTopAppBar` / `LargeTopAppBar`，禁止手搓 `Row + DsIconButton + DsHairlineDivider` 实色顶栏。
+- **统一页面壳与顶栏组件**：默认使用 `DsPageFrame(overlayHeader = true)` + `DsTopBar`（设置页使用 `SettingsSubPage` / `DsSettingsSubPage` / `SettingsTopBar`），使用统一圆形毛玻璃操作按钮；禁止新增原生 `TopAppBar` / `CenterAlignedTopAppBar` / `SmallTopAppBar` / `MediumTopAppBar` / `LargeTopAppBar`，禁止手搓 `Row + DsIconButton + DsHairlineDivider` 实色顶栏。
 - **Telegram 式渐进模糊与柔边渐隐**：顶栏与状态栏区域统一通过 `dsEdgeMaterial` / `dsTopEdgeMaterial` 承载渐进毛玻璃模糊与柔和渐变渐隐（`solidFraction = 0f`、开启 `backdrop = true`），禁止使用不透明纯色遮帘或 `DsHairlineDivider` 硬切分界线；正文滚动容器通过 `LocalPageHeaderHeight.current` 预留顶部内边距，让内容自然滚入顶栏与状态栏后方。
 - **底部悬浮停靠栏同源规则**：底部悬浮胶囊/输入栏（如文件浏览器底部胶囊、聊天输入停靠栏）遵循同套渐进边缘模糊与柔边渐隐材质规范，保持上下边缘视觉连续。
+- **全胶囊悬浮顶/底栏（聊天主舞台，对齐 Telegram 聊天页）**：当顶部/底部所有控件均已由悬浮毛玻璃胶囊承载时，背景仅铺轻透渐变面纱（`dsFloatingChromeEdgeScrim`，顶部/底部柔和衰减），不对整条区域叠全宽模糊，让消息内容在胶囊周围保持清晰通透。
 - **原生画布例外（`// ui-native:`）**：仅当全屏页面内容为 WebView、画布、PTY 终端或 IDE 编辑器等交互表面、叠层顶栏会遮挡首行交互区域时，允许使用 `DsPageFrame(overlayHeader = false)` 配合 `DsTopBar`，且必须在调用处显式标注 `// ui-native: 具体原因`。
 
 ## 分组说明与提示文案下沉规则（Telegram 式卡片外 Footer）
@@ -31,14 +32,14 @@
 
 ## 高频交互与动效标准（Telegram 式交互原语）
 
-下列 7 套动效原语统一在 `core-designsystem` 单点沉淀、复用 `AppMotion` 弹簧曲线并遵循减弱动效（`AgclioDesign.reducedMotion`）；所有落点必须严守「不改动聊天主舞台既有入口职责」边界（例如聊天顶栏右侧固定为「新建对话 `+`」，不得替换为 `⋮` 菜单）：
+下列 7 套动效原语统一在 `core-designsystem` 单点沉淀、复用 `AppMotion` 弹簧曲线并遵循减弱动效（`AgclioDesign.reducedMotion`）；所有落点必须严守「不改动聊天主舞台既有入口职责」边界：
 
 1. **多选态顶/底栏原位胶囊变形（`FileExplorer`、`BackupsSettingsProjectsPage`）**：进入多选态时禁止硬切整条 ActionMode，原有悬浮圆钮原地旋切（`←` ↔ `×`），中心标题原地弹簧展开为「已选 N 项」毛玻璃胶囊，底部悬浮胶囊原位变形为批量操作栏，退出时原路回弹。
-2. **首页顶部引擎胶囊下拉上下文 HUD（`ChatTopBar`）**：保留聊天主舞台极简顶栏与右侧 `+` 新建入口；按住顶部中间引擎胶囊（如 `Qoder CLI`）下拉或轻点，1:1 跟手撑开为圆角毛玻璃上下文 HUD（上下文水位条 + 一键压缩、当前工作区/Git 状态与活跃后台任务、本轮耗时及权限/思考快捷切换），左右圆钮同步淡出让位，上推或点击空白处回弹。
+2. **首页顶部引擎胶囊下拉上下文 HUD（`ChatTopBar`）**：保留聊天主舞台极简顶栏；按住顶部中间引擎胶囊下拉或轻点，1:1 跟手撑开为圆角毛玻璃上下文 HUD（`TopBarMorphingContextHudOverlay`，含上下文水位条 + 一键压缩、当前工作区/Git 状态、可折叠会话级 MCP 状态与活跃后台任务、本轮耗时及权限/思考快捷切换），左右圆钮同步淡出让位，上推或点击空白处回弹。
 3. **越界蓄力进度环触发动作（`DsOverscrollActionContainer`）**：滚至边界后继续拖拽，浮出圆形图标与进度环，跨过 100% 阈值触发轻弹与触觉反馈、松手执行；适用于**聊天区越界蓄力新建对话**（手势与顶部胶囊下拉错开避免冲突），以及**Diff / 文件阅读器（`UnifiedDiffViewer`、`NativeArtifactPreview`）底部上拉切下一文件**。
 4. **侧边栏项目文件夹轻叠堆展开（`ChatHistoryDrawer`）**：仅对「对话数 ≥ 2 且当前折叠」的工作区卡片在底部露 1–2 层 6dp 轻景深薄边，展开时最近 3 条对话带交错弹簧散开，单条对话项目保持扁平，不套用于无真实数据的空态页。
-5. **锚定毛玻璃弹层原地二级子菜单（`DsAnchoredPopup` / `DsChoiceMenu` / `DsNestedPopupContent`）**：菜单项含子级选择时，禁止关闭弹层再跳第二个弹窗；在同一个毛玻璃容器内用 `animateContentSize` 平滑缩放并横滑切入子菜单（带 `← 返回`）。优先落于已有 `⋮` 或多级弹层的页面：`VideoPlayerUi`（倍速子菜单）、`AgentApprovalPanel`（始终允许子菜单）、`FileExplorerBars`（排序/新建子菜单）、`IdeScreenTopBar` / `GitSourceControlHeader`、`ChatHistoryDrawerItemRow`、`LocalTerminalDialogChrome`；**不改动聊天页顶部右侧 `+` 按钮**。
-6. **顶栏原位搜索胶囊 + 键盘上方命中跳转条（`NativeArtifactPreview`、`TextReaderHeader`、`FileExplorerBars`）**：进入搜索时顶栏原位展开为毛玻璃搜索胶囊，输入关键词后紧贴键盘上方（`imePadding`）浮出 `1 / N` 命中计数、列表总览与 `↑ ↓` 逐条跳转条。
+5. **锚定毛玻璃弹层原地二级子菜单（`DsAnchoredPopup` / `DsButtonAnchoredPopup` / `DsAnchoredChoiceMenu` / `DsNestedPopupContent` + `DsPopupBackHeader`）**：菜单项含子级选择时，禁止关闭弹层再跳第二个弹窗；在同一个毛玻璃容器内用 `animateContentSize` 平滑缩放并横滑切入子菜单（带 `← 返回`）。优先落于已有 `⋮` 或多级弹层的页面：`VideoPlayerUi`（倍速子菜单）、`AgentApprovalPanel`（始终允许子菜单）、`FileExplorerBars`（排序/新建子菜单）、`IdeScreenTopBar` / `GitSourceControlHeader`、`ChatHistoryDrawerItemRow`、`LocalTerminalDialogChrome`。
+6. **顶栏原位搜索胶囊 + 键盘上方命中跳转条（`DsJellySearchBarHost` / `DsCollapsibleSearchBar` / `DsSearchField(floating = true)`；落点 `NativeArtifactPreview`、`TextReaderHeader`、`FileExplorerBars`）**：进入搜索时顶栏原位展开为毛玻璃搜索胶囊，输入关键词后紧贴键盘上方（`imePadding`）浮出 `1 / N` 命中计数、列表总览与 `↑ ↓` 逐条跳转条。
 7. **差异翻页滚字（`DsRollingText`）**：文案或数字发生增量切换时，自动比对前后字符串的最长公共前缀与公共后缀，保持不变部分静止，仅对变化的字符/数字段执行纵向翻页滚动（复用 `AppMotion.Transitions.tickerSlide`），减弱动效下直接瞬切。优先落于 Agent 思考/执行状态与耗时（`ThinkingAccordion`、`AgentExecutionGroup`）、Token 统计切换（`TokenUsageDetailsSheet`）、多选计数（`已选择 N 项`）、搜索命中计数（`1 / N`）及越界蓄力提示文案。
 
 ## 公共组件管理与预览
@@ -51,5 +52,7 @@
 
 ## 公共组件治理与验收范围
 
-提交前执行 `python3 scripts/check_ui_design_system.py --base <基线提交>`。必要平台例外在调用处写 `// ui-native: 具体原因`。编译、构建及人工验收分工见[开发规范](../CONTRIBUTING.md)。
-- **全胶囊悬浮顶/底栏（聊天主舞台，对齐 Telegram 聊天页）**：当顶部/底部所有控件均已由悬浮毛玻璃胶囊承载时，背景仅铺轻透渐变面纱（`dsFloatingChromeEdgeScrim`，顶部/底部约 56%→0% 柔和衰减），不对整条区域叠全宽模糊，让消息内容在胶囊周围保持清晰通透。
+提交前执行 `python3 scripts/check_ui_design_system.py --base <基线提交>`（另支持 `--catalog` 导出公共入口目录、`--motion` 动效专项、`--review` 附带复核提示、`--self-test` 校验脚本自身）。必要平台例外在调用处写 `// ui-native: 具体原因`。编译、构建及人工验收分工见[开发规范](../CONTRIBUTING.md)。
+
+- **自动硬拦截项（FAIL）**：业务层新增原生 M3 控件 / `Surface` / `Dialog` / `Popup`、已废弃的 `DsContentDialog`、设置页堆按钮（`settings:button-pile`）、底部 Sheet 多余关闭按钮（`sheet:close-button`）、不透明顶栏遮帘（`topbar:opaque-scrim`）、无例外标注的非叠层顶栏（`topbar:non-overlay-frame`）、局部硬编码动效（`motion:local-spec`）以及 UI/资源层 Emoji（`emoji:ui/resource`）。
+- **人工复核提示项（REVIEW）**：组合卡片重复包装（`review:composite:*`）、手写语义色（`review:semantic-color`）、自定义动效曲线（`review:motion`）与后端提示 Emoji（`emoji:backend`）。

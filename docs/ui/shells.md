@@ -4,13 +4,14 @@
 
 ## 应用容器与独立场景
 
-应用级弹窗选择公共壳，业务只提供内容、关闭条件和真实回调。终端、IDE、媒体和专业渲染保留各自的 PTY、编辑、缩放、选择、输入及语法；统一外围，不重写核心链路。
+应用级弹窗选择公共壳（`DsFullScreenDialog` / `DsModalDialog`），业务只提供内容、关闭条件和真实回调。终端、IDE、媒体和专业渲染保留各自的 PTY、编辑、缩放、选择、输入及语法；统一外围，不重写核心链路。
 
 ## 应用级容器
 
-- `DsPageFrame` 管固定顶栏/底栏与唯一 Insets，正文由原渲染器接管。仅显示真实支持的分享、下载等动作。代码与文档继承主题，媒体可保留沉浸式深色。
-- 聊天全文选择与 Markdown 阅读器共享 `TextReaderHeader`，分别保留选择原文和阅读/进入编辑器的职责、滚动位置。侧栏用既有手势、回弹和切换器。
-- 文件管理保留专用双层雾蓝文件夹与隐文件区分。非选择态用底部位置胶囊和独立搜索；选择态、文件权限与读屏不能因紧凑样式改变。
+- **`DsPageFrame`**：统一管理固定/叠层顶栏、底栏与唯一 Insets，正文由原渲染器接管。`overlayHeader = true` 时自动挂载 `DsMaterialHost`、`dsTopEdgeMaterial` 顶部渐进模糊、底部柔和遮罩并发布 `LocalPageHeaderHeight`，让滚动内容自然穿透顶栏。仅显示真实支持的分享、下载等动作；代码与文档继承主题，媒体可保留沉浸式深色。
+- **预测返回容器**：全屏预测返回浮层统一使用 `DsPredictiveBackOverlay`（`DsPredictiveBackPreset`：`BOTTOM_TUCK` / `M3_DETACH_CARD` / `IOS_PARALLAX`），配合 `rememberDevicePageShape` 匹配物理屏幕圆角。
+- **阅读器顶栏与原位悬浮搜索**：聊天全文选择与 Markdown 阅读器共享 `TextReaderHeader`，集成原位悬浮玻璃搜索（JELLY 档走 `DsJellySearchBarHost`，常规档走 `DsMorphingContent` + `DsSearchField(floating = true)` + `DsTopBarIconButton` + `DsRollingText` `1 / N` 命中计数）与 `DsTopBarSelector`，分别保留选择原文和阅读/进入编辑器的职责及滚动位置。侧栏用既有手势、回弹和切换器。
+- **双层底栏滚动折叠与文件管理**：底部双层悬浮停靠栏统一使用 `DsScrollDockCollapseState`（`rememberDsScrollDockCollapseState` + `dsDockCollapseLowerLayer` / `dsDockCollapseUpperStatus`，用于文件管理与历史侧栏）。文件管理保留专用双层雾蓝文件夹与隐文件区分；非选择态用底部位置胶囊和独立搜索，选择态、文件权限与读屏不能因紧凑样式改变。
 
 #### 安装与更新面板（已确认）
 
@@ -26,7 +27,7 @@
 
 #### 日志查看器（已确认）
 
-嵌入默认折叠，独立页用公共搜索、筛选、复制和跟随。未结构化日志不猜等级，保留原文、ANSI、分页和脱敏；向上浏览暂停跟随，用户可恢复。
+嵌入默认折叠并复用 `DsLogPanel` / `DsTextLogPanel`（支持自动跟随、上滑暂停跟随及 `DsExpandableContent` 回底按钮）；独立页用公共搜索、筛选、复制和跟随。未结构化日志不猜等级，保留原文、ANSI、分页和脱敏；向上浏览暂停跟随，用户可恢复。
 
 ### 实现与验收边界
 

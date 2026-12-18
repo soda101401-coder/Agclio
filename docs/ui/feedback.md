@@ -4,32 +4,34 @@
 
 ## 反馈、加载、折叠与状态
 
-| 跳到 | 公共入口 |
+| 用途 | 公共入口 |
 | --- | --- |
-| 瞬态通知 / 可恢复持续错误 | `DsNotificationHost` + `DsToastNotice` / `DsHintBanner` |
-| 进度 / 首次加载 | `DsProgress`、`DsProgressRing`、`DsIndeterminateTrack`、`DsActivityIndicator` / `DsSkeletonLine` |
-| 空状态、状态及折叠 | `DsEmptyState`、`DsStatusPill`、`DsDisclosureHeader` + `DsExpandableContent` |
+| 瞬态顶部通知 | `DsToastCollector` + `DsWindowNotificationOverlay` / `DsNotificationSnackbarRenderer` + `DsNotificationCard`（`DsNoticeVisuals` / `showAppToast`） |
+| 可恢复持续错误 / 断连 | `DsHintBanner`（`DsStatusTone`）/ `DsConnectionNotice` |
+| 确定进度 / 未知加载 / 首次骨架屏 | `DsProgress`、`DsProgressRing` / `DsActivityIndicator`、`DsLoadingRow`、`DsIndeterminateProgress` / `dsSkeletonBrush` + `Modifier.dsSkeletonFill` + `DsSkeletonLine` |
+| 空状态、稳态标签与折叠 | `DsEmptyState`（`PAGE` / `SEARCH` / `INLINE`）、`DsStatusPill`、`DsDisclosureHeader` + `DsExpandableContent` |
 
-### 交互与动效
+### 交互与展示边界
 
-简单页在画布上说明；复杂列表的说明和校验用原地无框文字。只有需要隔离并可恢复的持续错误用中性横幅，卡片内不再套横幅。短时结果及浮层反馈走顶部通知。语义色只给状态图标，不加彩色描边；窄屏及大字体操作可纵排。刷新依据真实请求，折叠保留用户选择与滚动位置。
+简单页在画布上用 `DsSectionFooter` 说明；复杂列表的说明和校验用原地无框文字。只有需要隔离并可恢复的持续错误、警告或带动作引导用 `DsHintBanner`，服务断连（含可折叠长原因）用 `DsConnectionNotice`，卡片内不再套横幅。短时结果及浮层反馈走顶部通知（`DsNotificationCard` 支持展开长详情并暂停自动消失，上滑关闭）。语义色（`DsStatusTone`：`NEUTRAL` / `SUCCESS` / `WARNING` / `DANGER`）只给状态图标或圆点，不加彩色描边；窄屏及大字体操作可纵排。刷新依据真实请求，折叠保留用户选择与滚动位置。
 
-### 圆形加载（已确认）
+### 圆形加载与未知时长任务（已确认）
 
-未知进度用 `DsActivityIndicator`；按按钮、行内、面板或页面选尺寸，不显示百分比。短任务避免闪现，结束或不可见停止，减少动效用静态指示。
+未知进度统一用 `DsActivityIndicator` 或 `DsLoadingRow` / `DsIndeterminateProgress`（`DsIndeterminateProgress` 内部委托给 `DsLoadingRow`，不画左右往复滑动条，避免与百分比进度条并存产生两套进度语言）；按按钮、行内、面板或页面选尺寸，不显示百分比。短任务通过 `ACTIVITY_DELAY` 避免闪现，结束或不可见停止，减少动效用静态指示。
 
 ### 横向进度与确定进度圆环（已确认）
 
-已知进度用横条或圆环，未知用往复活动指示。不假造百分比，不用动画判断完成。额度、媒体、滑杆和输入区保留自身数据及交互，不替换为普通进度条。
+已知进度用 `DsProgress` 或 `DsProgressRing`（指标行配进度用 `DsMetricBar`，`fraction` 为空时不画条）。不假造百分比，不用动画判断完成。额度、媒体、滑杆和输入区保留自身数据及交互，不替换为普通进度条。
 
 ### 骨架屏（已确认）
 
-首次加载且布局可预测时才用；区域共享画刷和时钟，尺寸要匹配内容。刷新优先保留已有内容；减少动效为静态占位。
+首次加载且布局可预测时才用；区域共享一次 `dsSkeletonBrush()` 画刷与时钟，仅在绘制期读取（`Modifier.dsSkeletonFill` / `DsSkeletonLine`），尺寸匹配真实内容。刷新优先保留已有内容；减少动效为静态占位。
 
 ### 空状态（已确认）
 
-确认无数据才显示空态，可按页面、搜索、行内选规格。加载、失败、无权限和断开不能冒充空态。
+确认无数据才显示 `DsEmptyState`，按 `PAGE` / `SEARCH` / `INLINE` 选规格。加载、失败、无权限和断开不能冒充空态。
 
-### 状态标签与数字角标（已确认）
+### 状态标签、数字角标与运行态文字流光（已确认）
 
-状态与数字标签用公共中性胶囊，计数随真实值增长。运行、停止或需要关注的状态由文字及公共圆点或警示图标表达；不能只靠颜色。行为与结果不要混淆，Agent 专项见[聊天](chat.md#聊天内容语义色已确认)。
+- **稳态状态与数字角标**：统一用中性胶囊 `DsStatusPill`（`numeric = true` 启用等宽数字 `tnum`），计数随真实值增长；连接/运行/异常等稳态标签由文字配语义图标或静态圆点（`lifecycleDot = true`）表达，不能只靠颜色。
+- **活跃运行态文案（替代呼吸圆点）**：聊天、Agent 执行、侧栏运行胶囊、计划与开发工具中的实时运行态文案统一使用共享水平文字流光（`agentLabelShimmer`，`AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE` + `BlendMode.SrcIn`，减弱动效下静止），不再使用闪烁/呼吸圆点。行为与结果不混淆，Agent 专项见[聊天](chat.md#聊天内容语义色已确认)。
