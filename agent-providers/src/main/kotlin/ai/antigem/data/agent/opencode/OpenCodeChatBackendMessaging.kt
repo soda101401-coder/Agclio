@@ -120,6 +120,7 @@ internal fun OpenCodeChatBackend.selectConversationImpl(id: String) {
 internal suspend fun OpenCodeChatBackend.reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null, recentOnly: Boolean = false): Boolean {
     val reloadStartedAt = System.nanoTime()
     val permissionSequenceAtStart = permissionReadSequence
+    val modelRevisionAtStart = nativeControlLane.modelRevision
     val scope = capturedScope ?: try {
         client.mcpLocation(null, id)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -177,12 +178,9 @@ internal suspend fun OpenCodeChatBackend.reload(id: String, capturedScope: OpenC
     publishNativeRevert(id, scope, sessionInfo)
     sessionInfo?.let { s ->
         if (s.str("id") == id) updateNativeLocation(s)
-        OpenCodeTranscript.modelRef(s.o("model"))?.let {
-            _selectedModelId.value = it
-            _variant.value = s.o("model").str("variant")
-        }
+        if (nativeControlLane.allowsModelRead(modelRevisionAtStart) && s.str("id") == id)
+            publishNativeModelControl(id, scope, s.o("model"))
         if (permissionSequenceAtStart == permissionReadSequence && isCurrentNativeSession(id)) {
-            s.str("agent")?.let { _agent.value = it }
             scheduleEffectivePermission(id, scope, s)
         }
     }

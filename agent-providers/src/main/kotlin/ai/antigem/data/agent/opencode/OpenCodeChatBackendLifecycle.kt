@@ -726,21 +726,10 @@ internal suspend fun OpenCodeChatBackend.handleEvent(e: JsonObject, scope: OpenC
             if (wasTurnActive && !transcript.isTurnActive) onTurnFinished()
             return
         }
-        "session.model.selected" -> OpenCodeTranscript.modelRef(d.o("model"))?.let {
-            _selectedModelId.value = it
-            _variant.value = d.o("model").str("variant")
+        "session.model.selected" -> {
+            if (publishNativeModelControl(sid, scope, d.o("model"))) nativeControlLane.onNativeModelChange()
         }
-        "session.agent.selected" -> d.str("agent")?.let {
-            _agent.value = it
-            scheduleEffectivePermission(sid, scope)
-        }
-        "session.permissions" -> {
-            val rules = d["permissions"] as? JsonArray
-            if (rules != null) scheduleEffectivePermission(sid, scope, buildJsonObject {
-                put("agent", _agent.value)
-                put("permissions", rules)
-            })
-        }
+        "session.agent.selected", "session.permissions" -> scheduleEffectivePermission(sid, scope)
     }
     if (changed) messagePublisher.schedule()
 }

@@ -443,38 +443,29 @@ internal fun OpenCodeChatBackend.setVariantImpl(variant: String?) {
         prefs.setVariant(modelId, variant)
         return
     }
-    updateSessionModel(conv, modelId, variant)
+    updateSessionModel(conv, modelId, variant, expectedModel = modelId)
 }
 
-internal fun OpenCodeChatBackend.updateSessionModel(conv: Conversation, modelId: String, variant: String?) {
+internal fun OpenCodeChatBackend.updateSessionModel(
+    conv: Conversation, modelId: String, variant: String?, expectedModel: String? = null,
+) {
     val ref = modelRefJson(modelId, variant) ?: return
-    backendScope.launch(worker) {
-        val location = runCatching { client.mcpLocation(null, conv.id) }.getOrElse {
-            _toasts.tryEmit("无法连接此会话的 OpenCode 实例：${it.message}")
-            return@launch
-        }
+    updateNativeControls(conv.id, model = true) { location ->
+        if (expectedModel != null && _selectedModelId.value != expectedModel) return@updateNativeControls
         val result = client.post("/session/${conv.id}/model", buildJsonObject { put("model", ref) }, location)
         if (result.isFailure) {
             _toasts.tryEmit("无法切换模型或推理档位：${result.exceptionOrNull()?.message}")
-            return@launch
+            return@updateNativeControls
         }
+        val readRevision = nativeControlLane.modelRevision
         val session = client.get("/session/${conv.id}", location).getOrElse {
             if (isCurrentNativeSession(conv.id)) _toasts.tryEmit("模型设置已提交，当前状态暂未确认：${it.message}")
-            return@launch
+            return@updateNativeControls
         }.obj().o("data")
-        val actual = session?.o("model")
-        val confirmedModel = OpenCodeTranscript.modelRef(actual)
-        if (confirmedModel == null) {
-            if (isCurrentNativeSession(conv.id)) _toasts.tryEmit("模型设置已提交，CLI 尚未返回实际模型。")
-            return@launch
-        }
-        if (!isCurrentNativeSession(conv.id) || !ownsFocusedSession(location)) return@launch
-        val confirmedVariant = actual.str("variant")
-        store.currentConversation.value?.takeIf { it.id == conv.id }?.let {
-            _selectedModelId.value = confirmedModel
-            _variant.value = confirmedVariant
-            store.currentConversation.value = it.copy(modelId = confirmedModel)
-        }
+        // The native event delivered during the read is already the fresher projection.
+        if (readRevision != nativeControlLane.modelRevision || !isCurrentNativeSession(conv.id)) return@updateNativeControls
+        if (session?.str("id") != conv.id || !publishNativeModelControl(conv.id, location, session.o("model")))
+            _toasts.tryEmit("模型设置已提交，CLI 尚未返回实际模型。")
     }
 }
 

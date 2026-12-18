@@ -303,6 +303,7 @@ class OpenCodeChatBackend(
     internal var revertScope: OpenCodeBridgeClient.McpLocation? = null
     internal var revertRecord: JsonObject? = null
     internal val revertLock = Mutex()
+    internal val nativeControlLane = OpenCodeNativeControlLane()
     internal var revertRefreshJob: Job? = null
 
     /** Settle only the boundary the user reviewed. Never clear another client's
