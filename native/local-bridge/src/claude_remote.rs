@@ -82,6 +82,7 @@ impl Config {
             effort:options.effort.filter(|v| !v.is_empty() && v != "default"), thinking:options.thinking,
             transcript_dir:Some(transcript_dir), attachments:Some(attachments), shared_dirs:vec![self.uploads.clone()],
             execution_id:None,host_execution_id:None,provider_config:Some(provider_config),
+            mcp_config:None,
         })
     }
 }
@@ -179,6 +180,11 @@ mod tests {
         assert_eq!(plan.argv_prefix,vec![binary.to_str().unwrap()]);
         assert_eq!(plan.cwd,tmp.path().canonicalize().unwrap());
         assert!(!plan.resume && plan.model.is_none() && plan.effort.is_none());
+        let frame:Value=serde_json::from_slice(&plan.frame("12345678-1234-1234-1234-123456789abc",None).unwrap()).unwrap();
+        let argv=frame["argv"].as_array().unwrap();
+        assert!(argv.iter().any(|arg| arg=="--setting-sources=user,project,local"));
+        assert!(!argv.iter().any(|arg| arg=="--mcp-config"));
+        assert_eq!(frame["env"]["CLAUDE_CONFIG_DIR"].as_str(),config.config_dir.to_str());
         assert!(config.directory(Some(FsPath::new("relative"))).is_err());
     }
 }
