@@ -78,7 +78,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
 
 /** Draw-phase horizontal text shimmer using SrcIn so alpha modulation actually applies to glyph strokes. */
 @Composable
-internal fun Modifier.agentLabelShimmer(
+fun Modifier.agentLabelShimmer(
     active: Boolean,
     color: Color,
 ): Modifier {

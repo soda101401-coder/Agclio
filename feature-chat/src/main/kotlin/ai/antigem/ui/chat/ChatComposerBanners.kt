@@ -25,7 +25,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -67,7 +66,6 @@ internal fun ChatComposerAgentBanners(
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val messages = state.messages
-    val chatSubagents = state.chatSubagents
     val claudeChatState = state.claudeChatState
     val isClaudeChat = state.isClaudeChat
     val isOpenCodeChat = state.isOpenCodeChat
@@ -140,19 +138,6 @@ internal fun ChatComposerAgentBanners(
             claudeBackend.controlMessages.collect { message ->
                 showToast(message, ChatToastType.INFO)
             }
-        }
-    }
-    // Both native backends publish parent-linked child conversations.
-    if ((isClaudeChat || isOpenCodeChat || state.isDshChat) && chatSubagents.isNotEmpty()) {
-        Box(
-            Modifier.padding(
-                horizontal = AgclioDesign.spacing.md,
-                vertical = AgclioDesign.spacing.xs
-            )
-        ) {
-            ai.antigem.ui.claude.ClaudeSubagentsControl(
-                chatSubagents, onOpen = { id -> fileLinkHandler.onOpenConversation(id) }
-            )
         }
     }
     // Only surface ACP connection/install strip above composer when disconnected or connecting;

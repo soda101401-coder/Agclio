@@ -6,6 +6,7 @@ import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -92,40 +93,12 @@ fun PlanProgressCard(
     val scheme = MaterialTheme.colorScheme
 
     if (embedded) {
-        // Flat, borderless vertical-timeline checklist directly inside DsFloatingPopover (no nested card).
-        Column(
-            modifier = modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.xxs),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (summary != null) {
-                    Text(
-                        text = summary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = attention?.let { executionStateColor(it) } ?: scheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-            }
-            PlanTimelineBody(
-                block = block,
-                active = active,
-                showStatusCounts = showStatusCounts
-            )
-        }
+        // Ultra-clean, borderless 1-line-per-step checklist directly inside the glass status card or popover.
+        EmbeddedPlanChecklist(
+            block = block,
+            active = active,
+            modifier = modifier
+        )
         return
     }
 
@@ -143,6 +116,98 @@ fun PlanProgressCard(
             active = active,
             showStatusCounts = showStatusCounts
         )
+    }
+}
+
+/** Action-first single-line checklist for the floating glass status card and popover. */
+@Composable
+private fun EmbeddedPlanChecklist(
+    block: StructuredBlock.PlanProgress,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val contentColors = chatContentColors()
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        block.steps.forEach { step ->
+            val state = step.executionState
+            val isDone = state == ExecutionState.SUCCESS
+            val isRunning = state == ExecutionState.RUNNING
+            val isWaiting = state == ExecutionState.WAITING_APPROVAL || state == ExecutionState.WAITING_INPUT
+            val isFailed = state == ExecutionState.FAILED ||
+                state == ExecutionState.REJECTED ||
+                state == ExecutionState.TERMINATED ||
+                state == ExecutionState.CANCELED
+            val textColor = when {
+                isWaiting -> contentColors.warning
+                isFailed -> contentColors.error
+                isRunning -> scheme.onSurface
+                isDone -> scheme.onSurfaceVariant.copy(alpha = 0.72f)
+                else -> scheme.onSurfaceVariant
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        isRunning -> DsActivityIndicator(
+                            color = contentColors.activity,
+                            diameter = 13.dp,
+                            delayMillis = 0
+                        )
+                        isDone -> Icon(
+                            imageVector = DsRoundedIcons.Check,
+                            contentDescription = null,
+                            tint = contentColors.success,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        isWaiting -> Icon(
+                            imageVector = DsRoundedIcons.Warning,
+                            contentDescription = null,
+                            tint = contentColors.warning,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        isFailed -> Icon(
+                            imageVector = DsRoundedIcons.ExecutionFailed,
+                            contentDescription = null,
+                            tint = contentColors.error,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        else -> Box(
+                            modifier = Modifier
+                                .size(11.dp)
+                                .border(
+                                    width = 1.4.dp,
+                                    color = scheme.outlineVariant.copy(alpha = 0.85f),
+                                    shape = CircleShape
+                                )
+                        )
+                    }
+                }
+                Text(
+                    text = step.text.trim(),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = if (isRunning || isWaiting || isFailed) FontWeight.Medium else FontWeight.Normal,
+                    color = textColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .agentLabelShimmer(active = isRunning && active, color = textColor)
+                )
+            }
+        }
     }
 }
 

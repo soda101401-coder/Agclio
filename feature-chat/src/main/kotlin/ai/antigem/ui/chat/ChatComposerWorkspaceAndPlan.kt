@@ -10,10 +10,13 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.ui.components.agentLabelShimmer
 import ai.antigem.ui.components.displayExecutionPlanTitle
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -422,9 +425,10 @@ private fun ExecutionPlanCapsule(
         runningSubCount > 0 -> stringResource(R.string.agclio_subagent_count_fmt, runningSubCount)
         else -> stringResource(R.string.agclio_subagent_count_fmt, subagents.size)
     }
+    val contentColors = chatContentColors()
     val iconTint = when {
         waitingCount > 0 -> ai.antigem.theme.AppColors.warning
-        active -> MaterialTheme.colorScheme.primary
+        active -> if (runningSubCount > 0 && runningStep == null) contentColors.collaboration else contentColors.activity
         else -> ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     }
     val isDark = ai.antigem.theme.isAppInDarkTheme()
@@ -457,21 +461,43 @@ private fun ExecutionPlanCapsule(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
         ) {
-            Icon(
-                imageVector = DsRoundedIcons.List,
-                contentDescription = null,
-                modifier = Modifier.size(13.dp),
-                tint = iconTint
-            )
+            when {
+                waitingCount > 0 -> Icon(
+                    imageVector = DsRoundedIcons.Warning,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = iconTint
+                )
+                active -> DsActivityIndicator(
+                    color = iconTint,
+                    diameter = 13.dp,
+                    delayMillis = 0
+                )
+                allDone -> Icon(
+                    imageVector = DsRoundedIcons.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = iconTint
+                )
+                else -> Icon(
+                    imageVector = DsRoundedIcons.List,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = iconTint
+                )
+            }
+            val summaryColor = if (waitingCount > 0) ai.antigem.theme.AppColors.warning else MaterialTheme.colorScheme.onSurface
             Text(
                 text = summary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = summaryColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .agentLabelShimmer(active = active && waitingCount == 0, color = summaryColor)
             )
             Icon(
                 imageVector = if (expanded) DsRoundedIcons.Down else DsRoundedIcons.Up,
