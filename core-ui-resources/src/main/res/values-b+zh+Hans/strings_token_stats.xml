@@ -40,4 +40,6 @@
     <string name="token_stats_summary_empty">暂无记录</string>
     <string name="token_stats_record_title">在本机记录 Token 用量</string>
     <string name="token_stats_record_summary">默认关闭。不上传，不读消息正文；只记录已识别的当前会话用量，不补录旧历史。关闭后停止记录，可另行清空。</string>
+    <string name="token_stats_currency_title">显示币种</string>
+    <string name="token_stats_currency_subtitle">每日自动同步汇率 · 1 USD ≈ ¥%1$.2f</string>
 </resources>

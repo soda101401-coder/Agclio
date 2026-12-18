@@ -28,6 +28,8 @@ import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -53,6 +55,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -209,40 +213,23 @@ internal fun TokenStatsScreen() {
                     )
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DsSlidingSelector(
-                        options = listOf(
-                            DsSegmentOption(CostDisplayCurrency.USD, CostDisplayCurrency.USD.symbol),
-                            DsSegmentOption(CostDisplayCurrency.CNY, CostDisplayCurrency.CNY.symbol),
-                        ),
-                        selected = displayCurrency,
-                        onSelect = PublicModelPricingCatalog::setDisplayCurrency,
-                        style = DsSlidingSelectorStyle.Soft,
-                        size = DsSlidingSelectorSize.Compact,
-                        containerColor = insetBg,
-                        border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
-                    )
-                    PeriodStepper(
-                        canStepNext = offset > 0,
-                        insetBg = insetBg,
-                        borderColor = borderColor,
-                        onPrev = {
-                            offset += 1
+                PeriodStepper(
+                    canStepNext = offset > 0,
+                    insetBg = insetBg,
+                    borderColor = borderColor,
+                    onPrev = {
+                        offset += 1
+                        selectedSlot = null
+                        expandedRowId = null
+                    },
+                    onNext = {
+                        if (offset > 0) {
+                            offset -= 1
                             selectedSlot = null
                             expandedRowId = null
-                        },
-                        onNext = {
-                            if (offset > 0) {
-                                offset -= 1
-                                selectedSlot = null
-                                expandedRowId = null
-                            }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             }
 
             Spacer(Modifier.height(6.dp))
@@ -299,40 +286,6 @@ internal fun TokenStatsScreen() {
                         )
                     }
 
-                    // Cost & request count neutral capsule
-                    val formattedHeroCost = remember(activeSummary.costUsd, displayCurrency, fxRate.usdToCny) {
-                        TokenUsageStatsStore.formatCost(
-                            costUsd = activeSummary.costUsd,
-                            currency = displayCurrency,
-                            usdToCnyRate = fxRate.usdToCny,
-                        )
-                    }
-                    val badgeText = if (formattedHeroCost != null) {
-                        stringResource(
-                            R.string.token_stats_cost_and_requests,
-                            formattedHeroCost,
-                            activeSummary.requestCount,
-                        )
-                    } else {
-                        stringResource(R.string.token_stats_requests_only, activeSummary.requestCount)
-                    }
-                    TokenStatsInset(
-                        shape = CircleShape,
-                        color = insetBg,
-                        border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
 
                 Spacer(Modifier.width(12.dp))
@@ -341,6 +294,60 @@ internal fun TokenStatsScreen() {
                     ratio = activeSummary.cacheHitRatio,
                     activeColor = dataSuccess,
                     inactiveColor = borderColor,
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Standalone full-width cost & requests capsule (tap toggles USD/CNY)
+            val formattedHeroCost = remember(activeSummary.costUsd, displayCurrency, fxRate.usdToCny) {
+                TokenUsageStatsStore.formatCost(
+                    costUsd = activeSummary.costUsd,
+                    currency = displayCurrency,
+                    usdToCnyRate = fxRate.usdToCny,
+                )
+            }
+            val badgeText = if (formattedHeroCost != null) {
+                stringResource(
+                    R.string.token_stats_cost_and_requests,
+                    formattedHeroCost,
+                    activeSummary.requestCount,
+                )
+            } else {
+                stringResource(R.string.token_stats_requests_only, activeSummary.requestCount)
+            }
+            val costCapsuleInteraction = remember { MutableInteractionSource() }
+            TokenStatsInset(
+                shape = CircleShape,
+                color = insetBg,
+                border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = formattedHeroCost != null,
+                        interactionSource = costCapsuleInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = {
+                            val next = if (displayCurrency == CostDisplayCurrency.USD) {
+                                CostDisplayCurrency.CNY
+                            } else {
+                                CostDisplayCurrency.USD
+                            }
+                            PublicModelPricingCatalog.setDisplayCurrency(next)
+                        },
+                    ),
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -466,18 +473,38 @@ internal fun TokenStatsScreen() {
             }
         }
 
-        // 5. Local-only recording preference & privacy note
-        DsSettingsGroup(count = 1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = stringResource(R.string.token_stats_record_title),
-                subtitle = stringResource(R.string.token_stats_record_summary),
-                trailing = {
-                    DsSwitch(
-                        checked = collectionStart != null,
-                        onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
-                    )
-                },
-            )
+        // 5. Local-only recording & display currency preferences
+        DsSettingsGroup(count = 2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.token_stats_record_title),
+                    subtitle = stringResource(R.string.token_stats_record_summary),
+                    trailing = {
+                        DsSwitch(
+                            checked = collectionStart != null,
+                            onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
+                        )
+                    },
+                )
+                else -> DsSettingsRow(
+                    title = stringResource(R.string.token_stats_currency_title),
+                    subtitle = stringResource(R.string.token_stats_currency_subtitle, fxRate.usdToCny),
+                    trailing = {
+                        DsSlidingSelector(
+                            options = listOf(
+                                DsSegmentOption(CostDisplayCurrency.USD, CostDisplayCurrency.USD.symbol),
+                                DsSegmentOption(CostDisplayCurrency.CNY, CostDisplayCurrency.CNY.symbol),
+                            ),
+                            selected = displayCurrency,
+                            onSelect = PublicModelPricingCatalog::setDisplayCurrency,
+                            style = DsSlidingSelectorStyle.Soft,
+                            size = DsSlidingSelectorSize.Compact,
+                            containerColor = insetBg,
+                            border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
+                        )
+                    },
+                )
+            }
         }
     }
 }
