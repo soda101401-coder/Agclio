@@ -3,7 +3,9 @@ package ai.antigem.ui.designsystem
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.ThemeColorStyle
 import ai.antigem.theme.ThemeManager
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -81,6 +83,56 @@ fun dsOnHighContrastFill(): Color = MaterialTheme.colorScheme.onPrimary
 /** 柔和选中高亮底色。 */
 @Composable
 fun dsSoftSelectedFill(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainerHighest else AppColors.selectedSurface
+
+private fun Color.hasChroma(): Boolean {
+    val maxC = maxOf(red, green, blue)
+    val minC = minOf(red, green, blue)
+    return (maxC - minC) > 0.06f
+}
+
+/** Semantic tinted fill for active/selected list rows (distinct from neutral press state). */
+@Composable
+fun dsSemanticSelectedFill(): Color {
+    val isDark = isAppInDarkTheme()
+    if (ThemeManager.colorStyle == ThemeColorStyle.MONOCHROME) return dsSoftSelectedFill()
+    val scheme = MaterialTheme.colorScheme
+    if (scheme.primary.hasChroma()) {
+        return if (scheme.primaryContainer.hasChroma()) {
+            scheme.primaryContainer
+        } else {
+            lerp(dsGroupedCardColor(), scheme.primary, if (isDark) 0.22f else 0.11f)
+        }
+    }
+    return if (isDark) Color(0xFF232E4B) else Color(0xFFE7ECFC)
+}
+
+/** Semantic accent color for the 3dp left indicator bar on selected rows. */
+@Composable
+fun dsSemanticSelectedIndicatorColor(): Color {
+    val isDark = isAppInDarkTheme()
+    val scheme = MaterialTheme.colorScheme
+    if (ThemeManager.colorStyle == ThemeColorStyle.MONOCHROME) return scheme.onSurface
+    if (scheme.primary.hasChroma()) return scheme.primary
+    return if (isDark) Color(0xFF6485FF) else Color(0xFF4166E8)
+}
+
+/** Semantic high-contrast title color paired with [dsSemanticSelectedFill]. */
+@Composable
+fun dsSemanticSelectedTitleColor(): Color {
+    val isDark = isAppInDarkTheme()
+    val scheme = MaterialTheme.colorScheme
+    if (ThemeManager.colorStyle == ThemeColorStyle.MONOCHROME) return scheme.onSurface
+    if (scheme.primary.hasChroma()) {
+        return if (scheme.onPrimaryContainer.hasChroma()) {
+            scheme.onPrimaryContainer
+        } else if (isDark) {
+            lerp(scheme.primary, Color.White, 0.58f)
+        } else {
+            lerp(scheme.primary, Color.Black, 0.42f)
+        }
+    }
+    return if (isDark) Color(0xFFDCE6FF) else Color(0xFF1D3A8A)
+}
 
 /** M02: shared selected-surface transition; caller owns its unselected surface. */
 @Composable

@@ -330,67 +330,69 @@ object BuiltInThemes {
     private fun pureNeutral(dark: Boolean): AppTheme {
         val m = mutableMapOf<String, Long>()
         if (dark) {
-            m["background"] = 0xFF111111
-            m["surface"] = 0xFF1F1F1F
-            m["card"] = 0xFF242424
-            m["surface_variant"] = 0xFF292929
-            m["selected_surface"] = 0xFF2E2E2E
-            m["on_background"] = 0xFFFDFDFD
-            m["on_surface_variant"] = 0xFF9E9E9E
-            m["text_tertiary"] = 0xFF9E9E9E
-            m["primary"] = 0xFFFDFDFD
-            m["on_primary"] = 0xFF111111
-            m["secondary"] = 0xFF9E9E9E
-            m["tertiary"] = 0xFF71717A
+            m["background"] = 0xFF0F1013
+            m["surface"] = 0xFF15161B
+            m["card"] = 0xFF1B1C22
+            m["surface_variant"] = 0xFF23252D
+            m["selected_surface"] = 0xFF2B2E38
+            m["on_background"] = 0xFFF4F4F7
+            m["on_surface_variant"] = 0xFFA6AAB5
+            m["text_tertiary"] = 0xFF6E727E
+            m["primary"] = 0xFFF4F4F7
+            m["on_primary"] = 0xFF0F1013
+            m["secondary"] = 0xFFA6AAB5
+            m["tertiary"] = 0xFF6E727E
             m["success"] = 0xFF4ADE80
             m["warning"] = 0xFFFBBF24
             m["danger"] = 0xFFF87171
-            m["info"] = 0xFF9E9E9E
+            m["info"] = 0xFFA6AAB5
             m["code_bg"] = 0xFF141414
             syntaxKeys.zip(oneDarkSyntax).forEach { (k, v) -> m[k] = v }
         } else {
-            m["background"] = 0xFFFCFCFC
-            m["surface"] = 0xFFFCFCFC
-            m["card"] = 0xFFFCFCFC
-            m["surface_variant"] = 0xFFF2F2F2
-            m["selected_surface"] = 0xFFE8E8E8
-            m["on_background"] = 0xFF141414
-            m["on_surface_variant"] = 0xFF646464
-            m["text_tertiary"] = 0xFF808080
-            m["primary"] = 0xFF141414
-            m["on_primary"] = 0xFFFCFCFC
-            m["secondary"] = 0xFF646464
-            m["tertiary"] = 0xFF9E9E9E
+            m["background"] = 0xFFF2F3F6
+            m["surface"] = 0xFFF7F8FA
+            m["card"] = 0xFFFFFFFF
+            m["surface_variant"] = 0xFFF1F2F5
+            m["selected_surface"] = 0xFFE6E8EE
+            m["on_background"] = 0xFF141418
+            m["on_surface_variant"] = 0xFF525560
+            m["text_tertiary"] = 0xFF868A96
+            m["primary"] = 0xFF141418
+            m["on_primary"] = 0xFFFFFFFF
+            m["secondary"] = 0xFF525560
+            m["tertiary"] = 0xFF868A96
             m["success"] = 0xFF16A34A
             m["warning"] = 0xFFB45309
             m["danger"] = 0xFFDC2626
-            m["info"] = 0xFF646464
+            m["info"] = 0xFF525560
             m["code_bg"] = 0xFF161618
             syntaxKeys.zip(oneDarkSyntax).forEach { (k, v) -> m[k] = v }
         }
         ThemeTokens.derive(m, m.keys.toSet(), dark)
         if (dark) {
-            m["border"] = 0xFF303030
-            m["outline_variant"] = 0xFF303030
-            m["fill"] = 0xFF292929
-            m["primary_container"] = 0xFF292929
-            m["on_primary_container"] = 0xFFFDFDFD
-            m["user_bubble"] = 0xFF242424
-            m["surface_container_low"] = 0xFF181818
-            m["surface_container"] = 0xFF1F1F1F
-            m["surface_container_high"] = 0xFF292929
-            m["surface_container_highest"] = 0xFF303030
+            m["border"] = 0xFF282B34
+            m["outline_variant"] = 0xFF282B34
+            m["fill"] = 0xFF23252D
+            m["primary_container"] = 0xFF23252D
+            m["on_primary_container"] = 0xFFF4F4F7
+            m["user_bubble"] = 0xFF23252D
+            m["surface_container_lowest"] = 0xFF0F1013
+            m["surface_container_low"] = 0xFF15161B
+            m["surface_container"] = 0xFF1B1C22
+            m["surface_container_high"] = 0xFF23252D
+            m["surface_container_highest"] = 0xFF2B2E38
         } else {
-            m["border"] = 0xFFE4E4E7
-            m["outline_variant"] = 0xFFE4E4E7
-            m["fill"] = 0xFFF2F2F2
-            m["primary_container"] = 0xFFF2F2F2
-            m["on_primary_container"] = 0xFF111111
-            m["user_bubble"] = 0xFFF3F3F1
-            m["surface_container_low"] = 0xFFF2F2F2
-            m["surface_container"] = 0xFFFCFCFC
-            m["surface_container_high"] = 0xFFF2F2F2
-            m["surface_container_highest"] = 0xFFEBEBEB
+            m["border"] = 0xFFE2E4EA
+            m["outline_variant"] = 0xFFE2E4EA
+            m["fill"] = 0xFFF1F2F5
+            m["primary_container"] = 0xFFECEEF3
+            m["on_primary_container"] = 0xFF141418
+            m["user_bubble"] = 0xFFECEEF3
+            m["surface_container_lowest"] = 0xFFFFFFFF
+            m["surface_container_low"] = 0xFFF2F3F6
+            m["surface_container"] = 0xFFFFFFFF
+            m["surface_container_high"] = 0xFFECEEF3
+            m["surface_container_highest"] = 0xFFE6E8EE
         }
         return AppTheme(
             id = if (dark) NEUTRAL_DARK else NEUTRAL_LIGHT,
@@ -410,10 +412,11 @@ object BuiltInThemes {
         val overrides = mapOf(
             "primary" to accent,
             "on_primary" to 0xFFFFFFFF,
-            "primary_container" to if (dark) 0xFF263251 else 0xFFE7ECFC,
-            "on_primary_container" to if (dark) 0xFFFDFDFD else 0xFF111111,
+            "primary_container" to if (dark) 0xFF232E4B else 0xFFE7ECFC,
+            "on_primary_container" to if (dark) 0xFFDCE6FF else 0xFF1D3A8A,
+            "selected_surface" to if (dark) 0xFF232E4B else 0xFFE7ECFC,
             "inverse_primary" to accent,
-            "user_bubble" to if (dark) 0xFF263251 else 0xFFE7ECFC
+            "user_bubble" to if (dark) 0xFF232E4B else 0xFFE7ECFC
         )
         m.putAll(overrides)
         return neutral.copy(

@@ -98,48 +98,7 @@ internal fun entrySubtitle(e: ExplorerEntry): String = if (e.isDir) {
 
 @Composable
 internal fun ExplorerFolderIcon(size: Dp, modifier: Modifier = Modifier) {
-    val dark = isAppInDarkTheme()
-    val tabColor = if (dark) Color(0xFF3E74A8) else Color(0xFF2563EB)
-    val bodyColor = if (dark) Color(0xFF5B9BD5) else Color(0xFF4A90E2)
-    val highlight = if (dark) Color(0xFF8CC2F2).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.26f)
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val r = w * 0.13f
-        val topY = h * 0.12f
-        val bodyTop = h * 0.28f
-        val bottomY = h * 0.90f
-        // Back tab silhouette
-        val tabPath = Path().apply {
-            moveTo(0f, topY + r)
-            quadraticTo(0f, topY, r, topY)
-            lineTo(w * 0.36f, topY)
-            quadraticTo(w * 0.43f, topY, w * 0.47f, topY + h * 0.08f)
-            lineTo(w * 0.52f, bodyTop)
-            lineTo(w - r, bodyTop)
-            quadraticTo(w, bodyTop, w, bodyTop + r)
-            lineTo(w, bottomY - r)
-            quadraticTo(w, bottomY, w - r, bottomY)
-            lineTo(r, bottomY)
-            quadraticTo(0f, bottomY, 0f, bottomY - r)
-            close()
-        }
-        drawPath(tabPath, color = tabColor)
-        // Front cover slightly brighter for depth
-        drawRoundRect(
-            color = bodyColor,
-            topLeft = Offset(0f, bodyTop + h * 0.03f),
-            size = Size(w, bottomY - (bodyTop + h * 0.03f)),
-            cornerRadius = CornerRadius(r, r)
-        )
-        // Subtle top rim highlight
-        drawRoundRect(
-            color = highlight,
-            topLeft = Offset(w * 0.06f, bodyTop + h * 0.06f),
-            size = Size(w * 0.88f, h * 0.045f),
-            cornerRadius = CornerRadius(h * 0.02f, h * 0.02f)
-        )
-    }
+    ai.antigem.ui.designsystem.DsFolderIcon(size = size, modifier = modifier)
 }
 
 @Composable
