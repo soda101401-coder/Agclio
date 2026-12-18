@@ -443,7 +443,7 @@ internal fun ClaudeChatBackend.appCommandImpl(text: String): ClaudeAppCommand? {
 
         }
         "plan" -> if (arg.isBlank()) {
-            setPermissionMode("plan")
+            setComposerPlanMode(true)
             ClaudeAppCommand.Done("已请求进入计划模式")
         } else null
         "rename" -> if (arg.isBlank()) null else {

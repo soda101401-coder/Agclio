@@ -341,13 +341,9 @@ class ClaudeChatBackend(
 
     fun setThinking(enabled: Boolean) = setThinkingImpl(enabled)
 
-    fun setPermissionMode(mode: String) = setPermissionModeImpl(mode)
-
     fun setComposerPlanMode(planning: Boolean) {
         val owner = currentConversation.value?.id ?: return
-        if ((_permissionMode.value == "plan") == planning || _permissionMode.value.isBlank()) return
-        val mode = if (planning) "plan" else executionPermission(owner)
-        setPermissionModeImpl(mode, expectedOwner = owner, saveDefault = false)
+        setPermissionModeImpl(if (planning) "plan" else null, expectedOwner = owner)
     }
 
     fun loadChatDefaults() = loadChatDefaultsImpl()

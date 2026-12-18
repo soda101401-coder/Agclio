@@ -351,7 +351,7 @@ internal fun ClaudeChatBackend.selectModelImpl(modelId: String) {
             }
             val supportsAuto = providerOf(modelId).isEmpty() && info?.supportsAutoMode == true
             if (_permissionMode.value == "auto" && info != null && !supportsAuto) {
-                setPermissionMode("default")
+                setPermissionModeImpl("default")
                 _controlMessages.tryEmit("当前模型不支持自动权限模式，已切换为「手动确认」")
             }
         },
@@ -431,23 +431,35 @@ internal fun ClaudeChatBackend.setEffortImpl(level: String?) {
     val owner = store.currentConversation.value?.id ?: return
     val modelId = _selectedModelId.value
     backendScope.launch(worker) {
-        val resolved = RustPermissionManager.claudeEffortControl(application, level).getOrElse { err ->
-            _controlMessages.tryEmit(err.message ?: "无效的推理强度")
-            return@launch
+        controlMutex.withLock {
+            if (store.currentConversation.value?.id != owner || attachedId != owner ||
+                _selectedModelId.value != modelId) return@withLock
+            val supported = _modelInfos.value.firstOrNull { it.value == modelId && !it.disabled }
+                ?.supportedEffortLevels.orEmpty()
+            if (level != null && supported.isNotEmpty() && level !in supported) {
+                _controlMessages.tryEmit("当前模型不支持「${effortName(level)}」推理强度")
+                return@withLock
+            }
+            val resolved = RustPermissionManager.claudeEffortControl(application, level).getOrElse { err ->
+                _controlMessages.tryEmit(err.message ?: "无效的推理强度")
+                return@withLock
+            }
+            if (store.currentConversation.value?.id != owner || attachedId != owner ||
+                _selectedModelId.value != modelId) return@withLock
+            applyLockedControl(
+                owner = owner,
+                live = ClaudeControlRequestBody(
+                    subtype = "apply_flag_settings",
+                    settings = buildJsonObject {
+                        put("effortLevel", resolved.effort?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+                        if (sessionFlags.value.ultracodeRequested == true) put("ultracode", JsonPrimitive(true))
+                    },
+                ),
+                spawn = BridgeConfigFrame(effort = resolved.spawnEffort),
+                what = "推理强度",
+                commit = { controlsTouched = true; _effort.value = resolved.effort },
+            )
         }
-        if (store.currentConversation.value?.id != owner || _selectedModelId.value != modelId) return@launch
-        applyControl(
-            live = ClaudeControlRequestBody(
-                subtype = "apply_flag_settings",
-                settings = buildJsonObject {
-                    put("effortLevel", resolved.effort?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
-                    if (sessionFlags.value.ultracodeRequested == true) put("ultracode", JsonPrimitive(true))
-                }
-            ),
-            spawn = BridgeConfigFrame(effort = resolved.spawnEffort),
-            what = "推理强度",
-            commit = { controlsTouched = true; _effort.value = resolved.effort }
-        )
     }
 }
 
@@ -486,50 +498,53 @@ private fun ClaudeChatBackend.defaultExecutionPermission(): String =
 internal fun ClaudeChatBackend.executionPermission(owner: String): String =
     composerPlanPermissions.value[owner] ?: defaultExecutionPermission()
 
-/** default (Manual) | acceptEdits | plan | auto | dontAsk */
+/** A null target exits Plan and restores this chat's execution permission. */
 internal fun ClaudeChatBackend.setPermissionModeImpl(
-    mode: String,
+    mode: String?,
     expectedOwner: String? = null,
-    saveDefault: Boolean = true,
     deferDuringPlan: Boolean = false,
 ) {
-    val owner = store.currentConversation.value?.id ?: return
+    val owner = store.currentConversation.value?.takeIf { it.agent == kind && it.acpProvider == null && !it.paseo }?.id ?: return
     if (expectedOwner != null && owner != expectedOwner) return
+    val selected = _selectedModelId.value
     backendScope.launch(worker) {
-        val selected = _selectedModelId.value
-        val customProvider = providerOf(selected).isNotEmpty()
-        val supportsAuto = !customProvider && _modelInfos.value.firstOrNull { it.value == selected }?.supportsAutoMode == true
-        val validatedMode = RustPermissionManager.claudePermissionParams(
-            application, mode, customProvider, supportsAuto
-        ).getOrElse { err ->
-            _controlMessages.tryEmit(err.message ?: "当前模型不支持该权限模式")
-            return@launch
-        }
-        if (store.currentConversation.value?.id != owner || _selectedModelId.value != selected) return@launch
-        if (deferDuringPlan && _permissionMode.value == "plan") {
-            composerPlanPermissions.update { it + (owner to validatedMode) }
-            return@launch
-        }
-        applyControl(
-            live = ClaudeControlRequestBody(subtype = "set_permission_mode", mode = validatedMode),
-            spawn = BridgeConfigFrame(permission_mode = validatedMode),
-            what = "模式",
-            commit = {
-                val previous = _permissionMode.value
-                if (validatedMode == "plan" && previous.isNotBlank() && previous != "plan") {
-                    composerPlanPermissions.update { it + (owner to previous) }
-                } else if (validatedMode != "plan") {
-                    composerPlanPermissions.update { it - owner }
-                }
-                modeTouched = true
-                _permissionMode.value = validatedMode
-                if (saveDefault) {
-                    userSelectedDefaultMode = true
-                    defaultPermissionMode = validatedMode
-                    prefs.saveDefaultMode(validatedMode, userSelected = true)
-                }
+        controlMutex.withLock {
+            if (store.currentConversation.value?.id != owner || attachedId != owner ||
+                _selectedModelId.value != selected) return@withLock
+            val current = _permissionMode.value
+            val requested = mode ?: if (current == "plan") executionPermission(owner) else return@withLock
+            if (requested == current) return@withLock
+            val customProvider = providerOf(selected).isNotEmpty()
+            val supportsAuto = !customProvider && _modelInfos.value.firstOrNull { it.value == selected }?.supportsAutoMode == true
+            val validatedMode = RustPermissionManager.claudePermissionParams(
+                application, requested, customProvider, supportsAuto
+            ).getOrElse { err ->
+                _controlMessages.tryEmit(err.message ?: "当前模型不支持该权限模式")
+                return@withLock
             }
-        )
+            if (store.currentConversation.value?.id != owner || attachedId != owner ||
+                _selectedModelId.value != selected) return@withLock
+            if (deferDuringPlan && _permissionMode.value == "plan") {
+                composerPlanPermissions.update { it + (owner to validatedMode) }
+                return@withLock
+            }
+            applyLockedControl(
+                owner = owner,
+                live = ClaudeControlRequestBody(subtype = "set_permission_mode", mode = validatedMode),
+                spawn = BridgeConfigFrame(permission_mode = validatedMode),
+                what = "模式",
+                commit = {
+                    val previous = _permissionMode.value
+                    if (validatedMode == "plan" && previous.isNotBlank() && previous != "plan") {
+                        composerPlanPermissions.update { it + (owner to previous) }
+                    } else if (validatedMode != "plan") {
+                        composerPlanPermissions.update { it - owner }
+                    }
+                    modeTouched = true
+                    _permissionMode.value = validatedMode
+                },
+            )
+        }
     }
 }
 
@@ -545,34 +560,45 @@ internal fun ClaudeChatBackend.applyControl(
     backendScope.launch(worker) {
         controlMutex.withLock {
             if (store.currentConversation.value?.id != owner || attachedId != owner) return@withLock
-            val connection = socket
-            val native = client.ownsRustChat(owner)
-            if (!processLive) {
-                if (!native && connection != null) send(ClaudeJson.encodeToString(spawn))
-                commit()
-                return@withLock
-            }
-            if (connection == null || live == null) {
-                _controlMessages.tryEmit("当前 Claude 进程无法实时应用${what}变更")
-                return@withLock
-            }
-            val reply = request(live, timeoutMs = 15_000)
-            if (attachedId != owner || store.currentConversation.value?.id != owner || socket !== connection) return@withLock
-            when {
-                reply == null -> {
-                    _controlMessages.tryEmit("Claude Code 未确认${what}变更")
-                    syncApplied()
-                }
-                reply.subtype == "error" -> {
-                    _controlMessages.tryEmit("Claude Code 拒绝了${what}变更：${reply.error ?: "未知错误"}")
-                }
-                else -> {
-                    commit()
-                    if (configureLive && (!native || spawn.model?.startsWith("@") == true))
-                        send(ClaudeJson.encodeToString(spawn))
-                    syncApplied()
-                }
-            }
+            applyLockedControl(owner, live, spawn, what, commit, configureLive)
+        }
+    }
+}
+
+private suspend fun ClaudeChatBackend.applyLockedControl(
+    owner: String,
+    live: ClaudeControlRequestBody?,
+    spawn: BridgeConfigFrame,
+    what: String,
+    commit: () -> Unit,
+    configureLive: Boolean = false,
+) {
+    val connection = socket
+    val native = client.ownsRustChat(owner)
+    if (!processLive) {
+        if (!native && connection != null) send(ClaudeJson.encodeToString(spawn))
+        commit()
+        return
+    }
+    if (connection == null || live == null) {
+        _controlMessages.tryEmit("当前 Claude 进程无法实时应用${what}变更")
+        return
+    }
+    val reply = request(live, timeoutMs = 15_000)
+    if (attachedId != owner || store.currentConversation.value?.id != owner || socket !== connection) return
+    when {
+        reply == null -> {
+            _controlMessages.tryEmit("Claude Code 未确认${what}变更")
+            syncApplied()
+        }
+        reply.subtype == "error" -> {
+            _controlMessages.tryEmit("Claude Code 拒绝了${what}变更：${reply.error ?: "未知错误"}")
+        }
+        else -> {
+            commit()
+            if (configureLive && (!native || spawn.model?.startsWith("@") == true))
+                send(ClaudeJson.encodeToString(spawn))
+            syncApplied()
         }
     }
 }
