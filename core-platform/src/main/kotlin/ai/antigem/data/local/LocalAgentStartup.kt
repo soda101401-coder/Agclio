@@ -53,6 +53,12 @@ object LocalAgentStartup {
         // An active local ACP/Paseo owner has no native enum; it still admits safe spares.
         val wave = mode.admission(focus.agent?.name ?: "session", eligible.map { it.name },
             recent.map { it.name }, stopped.mapTo(mutableSetOf()) { it.name }, !window.pressure)
+        fun hasLiveBinding(agent: AgentKind): Boolean = when (agent) {
+            AgentKind.AGY -> LocalServerManager.currentAgyHubRpcBinding(runtime.id) != null
+            AgentKind.CODEX -> RustCodexRuntime.existingBinding(app, runtime.id) != null
+            AgentKind.OPENCODE -> RustOpenCodeRuntime.activeConnections(app).any { it.runtimeId == runtime.id }
+            AgentKind.DSH, AgentKind.CLAUDE -> false
+        }
         for (name in wave) {
             val agent = AgentKind.valueOf(name)
             val extra = agent != focus.agent
@@ -78,20 +84,16 @@ object LocalAgentStartup {
             }
             try {
                 checkHost()
-                // Speculation requires positive installed/compatible inventory. Demand can also
-                // use a user-installed executable through the provider's existing discovery path.
-                if (extra && LocalCliJobs.installedVersion(app, agent.name.lowercase(), runtime.id) == null) continue
+                // An already running spare needs no on-disk inspection. Only a new speculative
+                // launch needs positive installed/compatible inventory.
+                if (extra && (hasLiveBinding(agent) ||
+                        LocalCliJobs.installedVersion(app, agent.name.lowercase(), runtime.id) == null)) continue
                 checkHost()
+                if (hasLiveBinding(agent)) continue
                 when (agent) {
-                    AgentKind.AGY -> if (LocalServerManager.currentAgyHubRpcBinding(runtime.id) == null) {
-                        LocalServerManager.launchAgyHubStart(app, runtime.id, false, checkHost, runtime)?.join()
-                    }
-                    AgentKind.CODEX -> if (RustCodexRuntime.existingBinding(app, runtime.id) == null) {
-                        RustCodexRuntime.bind(app, false, runtime.id, checkHost, runtime)
-                    }
-                    AgentKind.OPENCODE -> if (RustOpenCodeRuntime.activeConnections(app).none { it.runtimeId == runtime.id }) {
-                        RustOpenCodeRuntime.bind(app, false, runtime.id, checkHost, runtime)
-                    }
+                    AgentKind.AGY -> LocalServerManager.launchAgyHubStart(app, runtime.id, false, checkHost, runtime)?.join()
+                    AgentKind.CODEX -> RustCodexRuntime.bind(app, false, runtime.id, checkHost, runtime)
+                    AgentKind.OPENCODE -> RustOpenCodeRuntime.bind(app, false, runtime.id, checkHost, runtime)
                     AgentKind.DSH, AgentKind.CLAUDE -> Unit
                 }
             } catch (cancelled: CancellationException) {
