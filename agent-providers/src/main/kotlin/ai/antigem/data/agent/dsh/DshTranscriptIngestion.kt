@@ -53,12 +53,7 @@ private fun DshTranscript.applyLiveProjectionFields(obj: JsonObject) {
     if (runningBool != null) {
         val wasRunning = running
         running = runningBool
-        if (!runningBool) {
-            compacting = false
-            if (wasRunning && terminalPhase == AgentRunPhase.IDLE) {
-                terminalPhase = AgentRunPhase.COMPLETED
-            }
-        }
+        if (!runningBool) compacting = false
         if (wasRunning != runningBool) {
             invalidateDurableProjection()
         }
@@ -70,6 +65,9 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
     clearDraft()
     autoCompactionThreshold = null
     compacting = false
+    nativeTurn = null
+    terminalConfirmed = false
+    turnStartedAtMs = null
     compactionCount = 0
     lastCompactionRecord = null
     cursorSeq = snapshot.int("cursor") ?: -1
@@ -162,11 +160,14 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
             data.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
         }
         "turn/start" -> {
+            if (!fresh && !fromSnapshot) return
+            nativeTurn = data.int("turn")
+            terminalConfirmed = false
             if (fresh) liveFailures?.beginTurn(conversationId)
             running = true
             compacting = false
             terminalPhase = AgentRunPhase.IDLE
-            turnStartedAtMs = event.long("timestamp") ?: System.currentTimeMillis()
+            turnStartedAtMs = event.long("timestamp") ?: event.long("time") ?: System.currentTimeMillis()
         }
         "context/compacting", "compaction/start", "compaction/started", "session/compacting" -> {
             compacting = true
@@ -199,6 +200,8 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
             compacting = false
         }
         "turn/end" -> {
+            val endedTurn = data.int("turn")
+            if ((!fresh && !fromSnapshot) || (endedTurn != null && nativeTurn != null && endedTurn != nativeTurn)) return
             running = false
             compacting = false
             val status = (data.str("status") ?: event.str("status"))?.lowercase()
@@ -206,15 +209,24 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
             if (fresh && failure != null) {
                 liveFailures?.recordDshFailure(conversationId, failure.message, "turn/end", seq, failure.code)
             }
+            val reason = data["reason"] as? JsonObject
             terminalPhase = when {
                 failure != null -> AgentRunPhase.FAILED
-                status == "cancelled" || status == "canceled" -> AgentRunPhase.CANCELED
-                status == "interrupted" || status == "aborted" -> AgentRunPhase.INTERRUPTED
-                else -> AgentRunPhase.COMPLETED
+                reason?.str("kind") == "completed" || status == "completed" -> AgentRunPhase.COMPLETED
+                status == "cancelled" || status == "canceled" ||
+                    (reason?.str("kind") == "aborted" && (reason["reason"] as? JsonObject)?.str("kind") == "user") ->
+                    AgentRunPhase.CANCELED
+                reason?.str("kind") in setOf("aborted", "blocked", "interrupted", "max-tokens") ||
+                    status == "interrupted" || status == "aborted" -> AgentRunPhase.INTERRUPTED
+                else -> AgentRunPhase.IDLE
             }
+            terminalConfirmed = fresh && nativeTurn != null && endedTurn == nativeTurn && terminalPhase.isTerminal
             clearDraft()
         }
         "turn/error", "session/error" -> {
+            val failedTurn = data.int("turn")
+            if ((!fresh && !fromSnapshot) || (failedTurn != null && nativeTurn != null && failedTurn != nativeTurn)) return
+            terminalConfirmed = fresh && nativeTurn != null && failedTurn == nativeTurn
             running = false
             compacting = false
             terminalPhase = AgentRunPhase.FAILED
@@ -400,6 +412,7 @@ internal fun DshTranscript.markInterruptedImpl() {
     running = false
     compacting = false
     terminalPhase = AgentRunPhase.INTERRUPTED
+    terminalConfirmed = false
     clearDraft()
     if (wasRunning) {
         invalidateDurableProjection()
@@ -418,9 +431,8 @@ internal fun DshTranscript.runSnapshotImpl(
     val phase = when {
         hasPendingApproval -> AgentRunPhase.WAITING_APPROVAL
         hasPendingQuestion -> AgentRunPhase.WAITING_INPUT
-        isCompactingOverride -> AgentRunPhase.COMPACTING
+        isCompactingOverride || compacting -> AgentRunPhase.COMPACTING
         !running -> terminalPhase
-        compacting -> AgentRunPhase.COMPACTING
         activeTool != null -> when (classifyToolType(activeTool)) {
             ToolType.MCP -> AgentRunPhase.CALLING_MCP
             ToolType.VIEW_FILE, ToolType.LIST_DIR -> AgentRunPhase.READING
@@ -440,7 +452,9 @@ internal fun DshTranscript.runSnapshotImpl(
         startedAtMs = turnStartedAtMs,
         updatedAtMs = System.currentTimeMillis(),
         pendingApprovalCount = pendingApprovalCount,
-        pendingInputCount = pendingInputCount
+        pendingInputCount = pendingInputCount,
+        turnId = nativeTurn?.toString(),
+        terminalConfirmed = phase.isTerminal && terminalConfirmed,
     )
 }
 

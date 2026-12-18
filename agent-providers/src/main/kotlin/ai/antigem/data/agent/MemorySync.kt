@@ -50,7 +50,7 @@ object MemorySync {
         if (started) return
         started = true
         scope.launch {
-            ChatCompletionMonitor.events.collect { conversation ->
+            ChatCompletionMonitor.events.collect { (conversation) ->
                 val turn = take(conversation.id) ?: return@collect
                 try {
                     syncConversation(source, conversation, turn)

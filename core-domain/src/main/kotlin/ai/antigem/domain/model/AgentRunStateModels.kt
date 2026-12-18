@@ -148,6 +148,10 @@ data class AgentRunSnapshot(
     val pendingApprovalCount: Int? = null,
     val pendingInputCount: Int? = null,
     val nativeFeedbackAtMs: Long? = null,
+    /** Native turn identity, or the identity of the single in-flight native request. */
+    val turnId: String? = null,
+    /** A terminal result was observed for [turnId], not inferred from idle, disconnect, or transcript history. */
+    val terminalConfirmed: Boolean = false,
 ) {
     val isActive: Boolean get() = phase.isActive
     val effectiveLabel: String get() = label.ifBlank { phase.defaultLabel() }

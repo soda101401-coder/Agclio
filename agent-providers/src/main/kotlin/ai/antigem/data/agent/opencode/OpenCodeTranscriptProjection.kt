@@ -419,7 +419,7 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
         }
         lastTurnOutcome == "failed" || trailingSteps.any { it.error != null } -> AgentRunPhase.FAILED
         lastTurnOutcome == "interrupted" -> AgentRunPhase.INTERRUPTED
-        allMsgs.any { it.role == "assistant" } -> AgentRunPhase.COMPLETED
+        lastTurnOutcome == "succeeded" -> AgentRunPhase.COMPLETED
         else -> AgentRunPhase.IDLE
     }
 
@@ -437,7 +437,14 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
         activeSubagentCount = activeSubagents,
         operationCounts = opCounts,
         retryAttempt = retries,
-        notice = noticeText
+        notice = noticeText,
+        turnId = executionTurnId,
+        terminalConfirmed = executionTurnId != null && when (phase) {
+            AgentRunPhase.COMPLETED -> nativeOutcome == "succeeded"
+            AgentRunPhase.FAILED -> nativeOutcome == "failed"
+            AgentRunPhase.INTERRUPTED -> nativeOutcome == "interrupted"
+            else -> false
+        },
     )
 }
 

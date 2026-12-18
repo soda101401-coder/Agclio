@@ -28,7 +28,7 @@ object UnifiedHistorySync {
         if (started) return
         started = true
         scope.launch {
-            ChatCompletionMonitor.events.collect { conversation ->
+            ChatCompletionMonitor.events.collect { (conversation) ->
                 if (AuthPreferences.isRemoteEndpoint()) return@collect
                 if (conversation.id.isBlank()) return@collect
                 try {

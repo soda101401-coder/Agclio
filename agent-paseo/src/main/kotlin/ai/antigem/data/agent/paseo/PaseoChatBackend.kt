@@ -104,7 +104,7 @@ class PaseoChatBackend(
     internal val _permissions = MutableStateFlow<Map<String, PaseoPermission>>(emptyMap())
     val permissions = _permissions.asStateFlow()
     internal val submittedPermissions = java.util.concurrent.ConcurrentHashMap<String, Any>()
-    internal val turnPhases = MutableStateFlow<Map<String, AgentRunPhase>>(emptyMap())
+    internal val turnPhases = MutableStateFlow<Map<String, AgentRunSnapshot>>(emptyMap())
     val isStreaming = combine(store.currentConversation, conversations, turnPhases) { conv, listed, phases ->
         conv?.takeIf { it.paseo }?.id?.let { id ->
             listed.firstOrNull { it.id == id }?.isRunning ?: (phases[id]?.isActive == true)
@@ -113,7 +113,8 @@ class PaseoChatBackend(
     val runStates = combine(conversations, permissions, turnPhases, connected) { conversations, permissions, phases, connected ->
         val awaitingPermission = permissions.values.mapTo(HashSet()) { it.agentId }
         conversations.associate { conversation ->
-            val turnPhase = phases[conversation.id] ?: when (conversation.runStatus) {
+            val turn = phases[conversation.id]
+            val turnPhase = turn?.phase?.takeUnless { it == AgentRunPhase.IDLE } ?: when (conversation.runStatus) {
                 "initializing" -> AgentRunPhase.WAITING_MODEL
                 "error" -> AgentRunPhase.FAILED
                 "closed" -> AgentRunPhase.INTERRUPTED
@@ -129,7 +130,10 @@ class PaseoChatBackend(
                 conversationId = conversation.id,
                 agent = conversation.agent,
                 phase = phase,
-                updatedAtMs = conversation.updatedAt
+                updatedAtMs = conversation.updatedAt,
+                turnId = turn?.turnId,
+                startedAtMs = turn?.startedAtMs,
+                terminalConfirmed = turn?.phase == phase && turn?.terminalConfirmed == true,
             )
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
@@ -256,16 +260,17 @@ class PaseoChatBackend(
                         _permissions.update { it - "$id:$requestId" }
                         client.serverId?.let { submittedPermissions.remove("$it:$id:$requestId") }
                     }
-                    "turn_started" -> applyTurnPhase(id, AgentRunPhase.GENERATING)
-                    "turn_completed" -> {
-                        finishTimelineTurn(id)
-                        applyTurnPhase(id, AgentRunPhase.COMPLETED)
-                        updateUsage(id, event.optJSONObject("usage"))
-                    }
-                    "turn_failed", "turn_canceled" -> {
-                        finishTimelineTurn(id)
-                        val phase = if (event.optString("type") == "turn_failed") AgentRunPhase.FAILED else AgentRunPhase.CANCELED
-                        applyTurnPhase(id, phase)
+                    "turn_started" -> applyTurnPhase(id, AgentRunPhase.GENERATING, event)
+                    "turn_completed", "turn_failed", "turn_canceled" -> {
+                        val phase = when (event.optString("type")) {
+                            "turn_failed" -> AgentRunPhase.FAILED
+                            "turn_canceled" -> AgentRunPhase.CANCELED
+                            else -> AgentRunPhase.COMPLETED
+                        }
+                        if (applyTurnPhase(id, phase, event)) {
+                            finishTimelineTurn(id)
+                            if (phase == AgentRunPhase.COMPLETED) updateUsage(id, event.optJSONObject("usage"))
+                        }
                     }
                 }
                 if (event?.optString("type") == "timeline" && store.currentConversation.value?.id == id) {
@@ -277,8 +282,8 @@ class PaseoChatBackend(
             submittedPermissions.clear()
             _permissions.value = emptyMap()
             turnPhases.update { phases ->
-                phases.mapValues { (_, phase) ->
-                    if (phase.isActive) AgentRunPhase.INTERRUPTED else phase
+                phases.mapValues { (_, snapshot) ->
+                    if (snapshot.isActive) snapshot.copy(phase = AgentRunPhase.RECONNECTING, terminalConfirmed = false) else snapshot
                 }
             }
             for (replica in timelineReplicas.values) synchronized(replica) {

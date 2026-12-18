@@ -414,6 +414,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         map { conversations -> conversations.any { it.isRunning } }.distinctUntilChanged()
 
     val hasAnyPendingApproval: StateFlow<Boolean> = combine(
+        dshBackend.pendingInteractions.map { it.hasPending }.distinctUntilChanged(),
         agyBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
         claudeBackend.pendingPermissions.map { it.isNotEmpty() }.distinctUntilChanged(),
         openCodeBackend.pendingPermissions.map { it.isNotEmpty() }.distinctUntilChanged(),

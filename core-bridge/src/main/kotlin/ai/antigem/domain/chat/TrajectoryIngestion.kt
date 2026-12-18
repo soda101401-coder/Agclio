@@ -358,7 +358,12 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
     _turns.value = result
     updateContextWindowState(update)
     updateSessionUsageSummary(result)
-    updateRunState(update, liveTerminationReason)
+    // Rehydration can carry earlier executions in the same trajectory. Match the native result
+    // to the currently observed turn's step boundary before calling it terminal.
+    val currentTermination = executorMeta?.takeIf {
+        !daemonRunning && daemonIdle && it.last_step_idx >= activeTurnStartStep
+    }?.termination_reason
+    updateRunState(update, currentTermination)
     return result
 }
 

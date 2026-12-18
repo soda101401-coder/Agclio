@@ -142,6 +142,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
     internal var lastEventUuid: String? = null
     internal var lastResultCost = 0.0
     internal var terminalPhase = AgentRunPhase.IDLE
+    internal var nativeResultTurnId: String? = null
 
     fun reset(convId: String) {
         conversationId = convId
@@ -159,6 +160,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
         lastEventUuid = null
         lastResultCost = 0.0
         terminalPhase = AgentRunPhase.IDLE
+        nativeResultTurnId = null
         sessionModel = null
         permissionMode = null
         cacheInfo = null
@@ -198,6 +200,9 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
             agent = AgentKind.CLAUDE,
             phase = phase,
             targetObject = tool?.name.takeIf { phase.isActive && !phase.needsAttention },
+            turnId = turn?.id ?: nativeResultTurnId,
+            terminalConfirmed = phase.isTerminal && turn == null && nativeResultTurnId != null,
+
         )
     }
 
@@ -272,6 +277,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
 
     internal fun beginAssistantTurn(): AssistantTurn {
         terminalPhase = AgentRunPhase.IDLE
+        nativeResultTurnId = null
         val lastUser = turns.lastOrNull { it is UserTurn } as? UserTurn
         val base = "claude_asst_${lastUser?.uuid ?: "start"}"
         var id = base

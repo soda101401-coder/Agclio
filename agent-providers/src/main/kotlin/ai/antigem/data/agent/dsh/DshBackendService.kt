@@ -22,7 +22,6 @@ import ai.antigem.protocol.dsh.DshActionCardResult
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshPermissionPreset
 import ai.antigem.protocol.dsh.DshQuestionAnswer
-import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshPromptImage
 import ai.antigem.protocol.dsh.DshSessionSummary
@@ -165,11 +164,8 @@ class DshBackendService(
     internal val _sessionUsage = MutableStateFlow(SessionUsageSummary.EMPTY)
     val sessionUsage: StateFlow<SessionUsageSummary> = _sessionUsage.asStateFlow()
 
-    internal val _pendingApprovals = MutableStateFlow<List<DshApprovalRequest>>(emptyList())
-    val pendingApprovals: StateFlow<List<DshApprovalRequest>> = _pendingApprovals.asStateFlow()
-
-    internal val _pendingQuestions = MutableStateFlow<List<DshUserQuestionRequest>>(emptyList())
-    val pendingQuestions: StateFlow<List<DshUserQuestionRequest>> = _pendingQuestions.asStateFlow()
+    internal val _pendingInteractions = MutableStateFlow(DshPendingInteractions())
+    val pendingInteractions = _pendingInteractions.asStateFlow()
 
     internal val _mcpServers = MutableStateFlow<List<DshMcpServerView>>(emptyList())
     val mcpServers: StateFlow<List<DshMcpServerView>> = _mcpServers.asStateFlow()

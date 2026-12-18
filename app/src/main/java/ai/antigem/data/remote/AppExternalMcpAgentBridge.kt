@@ -106,8 +106,8 @@ class AppExternalMcpAgentBridge(
         val conv = findConversation(vm, sessionId) ?: return null
         val snapshot = vm.activeRunStates.value[sessionId]
         val messages = loadMessagesFor(vm, conv)
-        val status = resolveSessionStatus(conv, snapshot, isCurrentRunning = isCurrentRunning(vm, sessionId))
-        val phase = (snapshot?.phase ?: conv.runPhase).name.lowercase()
+        val phase = resolveSessionPhase(conv, snapshot, isCurrentRunning(vm, sessionId))
+        val status = phase.sessionStatus()
         val latestReply = extractLatestAssistantReply(messages)
         val pendingPrompt = if (status == STATUS_WAITING_APPROVAL || status == STATUS_WAITING_INPUT) {
             extractPendingPrompt(messages, snapshot, conv)
@@ -121,7 +121,7 @@ class AppExternalMcpAgentBridge(
             title = conv.title.ifBlank { "New Chat" },
             agent = conv.agent.name.lowercase(),
             status = status,
-            phase = phase,
+            phase = phase.name.lowercase(),
             latestReply = latestReply,
             pendingPrompt = pendingPrompt,
             updatedAt = maxOf(conv.updatedAt, snapshot?.updatedAtMs ?: 0L),
@@ -171,7 +171,12 @@ class AppExternalMcpAgentBridge(
 
                 val targetConv = vm.currentConversation.value
                 val initialId = sessionId ?: targetConv?.id.orEmpty()
-                val resolvedAgent = (targetConv?.agent ?: requestedAgent ?: vm.newChatAgent.value).name.lowercase()
+                val agentKind = targetConv?.agent ?: requestedAgent ?: vm.newChatAgent.value
+                val resolvedAgent = agentKind.name.lowercase()
+                if (initialId.isEmpty() || targetConv?.id != initialId) {
+                    return@withContext DispatchOutcome(initialId, resolvedAgent, error = "The target chat is not available.")
+                }
+                val before = vm.activeRunStates.value[initialId]
                 val priorAssistantIds = vm.messages.value
                     .asSequence()
                     .filter { it.role == MessageRole.ASSISTANT && (initialId.isEmpty() || it.conversationId == initialId) }
@@ -186,9 +191,10 @@ class AppExternalMcpAgentBridge(
                     SendMessageResult.SUBMITTED,
                     SendMessageResult.QUEUED_FOR_UPLOAD,
                     SendMessageResult.QUEUED_FOR_CONNECTION -> DispatchOutcome(
-                        sessionId = vm.currentConversation.value?.id ?: initialId,
+                        sessionId = initialId,
                         agent = resolvedAgent,
-                        priorAssistantIds = priorAssistantIds
+                        priorAssistantIds = priorAssistantIds,
+                        observation = ExternalMcpTurnObservation(initialId, agentKind, before?.turnId)
                     )
                     SendMessageResult.REJECTED -> DispatchOutcome(
                         sessionId = initialId,
@@ -213,78 +219,47 @@ class AppExternalMcpAgentBridge(
             }
 
             val boundedWaitMs = waitSeconds.coerceIn(0, 25) * 1000L
-            var activeId = dispatch.sessionId
+            val observation = checkNotNull(dispatch.observation)
+            observation.followFirstPromptHandoff(vm.currentConversation.value)
             if (boundedWaitMs == 0L) {
-                return@runBlocking ExternalMcpRunResult(
-                    sessionId = activeId,
-                    agent = dispatch.agent,
-                    status = STATUS_RUNNING
-                )
+                return@runBlocking ExternalMcpRunResult(observation.conversationId, dispatch.agent, STATUS_RUNNING)
             }
 
-            val startMs = System.currentTimeMillis()
-            val deadlineMs = startMs + boundedWaitMs
-            var sawActive = false
-
+            val deadlineMs = System.currentTimeMillis() + boundedWaitMs
+            var latest: AgentRunPhase? = null
             while (System.currentTimeMillis() < deadlineMs) {
+                observation.followFirstPromptHandoff(vm.currentConversation.value)
+                val activeId = observation.conversationId
+                latest = observation.phase(vm.activeRunStates.value[activeId])
+                when (latest) {
+                    AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT, AgentRunPhase.FAILED -> {
+                        val detail = getSession(activeId)
+                        // The live phase may change while history loads. Only return details for the same turn.
+                        if (observation.phase(vm.activeRunStates.value[activeId]) != latest) continue
+                        return@runBlocking ExternalMcpRunResult(
+                            activeId, dispatch.agent, latest.sessionStatus(),
+                            pendingPrompt = detail?.pendingPrompt, error = detail?.error,
+                        )
+                    }
+                    AgentRunPhase.COMPLETED, AgentRunPhase.INTERRUPTED, AgentRunPhase.CANCELED -> {
+                        val reply = if (latest == AgentRunPhase.COMPLETED) {
+                            findConversation(vm, activeId)?.let { conv ->
+                                loadMessagesFor(vm, conv).lastOrNull {
+                                    it.role == MessageRole.ASSISTANT && !it.isStreaming &&
+                                        it.conversationId == activeId && it.id !in dispatch.priorAssistantIds
+                                }?.content?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_REPLY_CHARS)
+                            }
+                        } else null
+                        if (observation.phase(vm.activeRunStates.value[activeId]) != latest) continue
+                        return@runBlocking ExternalMcpRunResult(activeId, dispatch.agent, latest.sessionStatus(), reply)
+                    }
+                    else -> Unit
+                }
                 delay(POLL_INTERVAL_MS)
-                // Follow draft -> native session ID promotion for newly created chats.
-                if (sessionId == null) {
-                    vm.currentConversation.value?.id?.takeIf { it.isNotBlank() }?.let { activeId = it }
-                }
-                val conv = findConversation(vm, activeId)
-                val snapshot = vm.activeRunStates.value[activeId]
-                val status = if (conv != null) {
-                    resolveSessionStatus(conv, snapshot, isCurrentRunning = isCurrentRunning(vm, activeId))
-                } else if (isCurrentRunning(vm, activeId)) {
-                    STATUS_RUNNING
-                } else {
-                    STATUS_IDLE
-                }
-
-                if (status == STATUS_RUNNING) {
-                    sawActive = true
-                    continue
-                }
-
-                if (status == STATUS_WAITING_APPROVAL || status == STATUS_WAITING_INPUT || status == STATUS_FAILED) {
-                    val detail = getSession(activeId)
-                    return@runBlocking ExternalMcpRunResult(
-                        sessionId = activeId,
-                        agent = detail?.agent ?: dispatch.agent,
-                        status = status,
-                        reply = detail?.latestReply,
-                        pendingPrompt = detail?.pendingPrompt,
-                        error = detail?.error
-                    )
-                }
-
-                val currentMessages = if (conv != null) loadMessagesFor(vm, conv) else vm.messages.value
-                val newReply = currentMessages
-                    .lastOrNull { it.role == MessageRole.ASSISTANT && !it.isStreaming && it.id !in dispatch.priorAssistantIds }
-                    ?.content?.trim()?.takeIf { it.isNotEmpty() }
-                val elapsed = System.currentTimeMillis() - startMs
-
-                if (newReply != null || (sawActive && elapsed >= SETTLE_GRACE_MS)) {
-                    return@runBlocking ExternalMcpRunResult(
-                        sessionId = activeId,
-                        agent = conv?.agent?.name?.lowercase() ?: dispatch.agent,
-                        status = STATUS_IDLE,
-                        reply = (newReply ?: extractLatestAssistantReply(currentMessages))?.take(MAX_REPLY_CHARS)
-                    )
-                }
             }
-
-            // Still running after bounded wait window; return session_id for polling via agclio_get_session.
-            val detail = getSession(activeId)
-            ExternalMcpRunResult(
-                sessionId = activeId,
-                agent = detail?.agent ?: dispatch.agent,
-                status = detail?.status ?: STATUS_RUNNING,
-                reply = detail?.latestReply,
-                pendingPrompt = detail?.pendingPrompt,
-                error = detail?.error
-            )
+            // No result for this exact native turn: report what is known without returning a
+            // previous reply or following focus into another chat.
+            ExternalMcpRunResult(observation.conversationId, dispatch.agent, latest?.sessionStatus() ?: STATUS_UNKNOWN)
         }
     }
 
@@ -311,22 +286,30 @@ class AppExternalMcpAgentBridge(
     private fun isCurrentRunning(vm: ChatViewModel, sessionId: String): Boolean =
         vm.currentConversation.value?.id == sessionId && vm.isCurrentChatActivelyRunning.value
 
-    private fun resolveSessionStatus(
+    private fun resolveSessionStatus(conv: Conversation, snapshot: AgentRunSnapshot?, isCurrentRunning: Boolean): String =
+        resolveSessionPhase(conv, snapshot, isCurrentRunning).sessionStatus()
+
+    private fun resolveSessionPhase(
         conv: Conversation,
         snapshot: AgentRunSnapshot?,
         isCurrentRunning: Boolean
-    ): String {
-        val phase = snapshot?.phase ?: conv.runPhase
-        return when {
-            phase == AgentRunPhase.WAITING_APPROVAL ||
-                (snapshot?.pendingApprovalCount ?: 0) > 0 ||
-                conv.awaitingApproval -> STATUS_WAITING_APPROVAL
-            phase == AgentRunPhase.WAITING_INPUT ||
-                (snapshot?.pendingInputCount ?: 0) > 0 -> STATUS_WAITING_INPUT
-            phase == AgentRunPhase.FAILED -> STATUS_FAILED
-            phase.isActive || conv.isRunning || isCurrentRunning -> STATUS_RUNNING
-            else -> STATUS_IDLE
+    ): AgentRunPhase {
+        val observed = snapshot?.takeIf { it.conversationId == conv.id && it.agent == conv.agent }
+        when (val phase = observed?.phase) {
+            null, AgentRunPhase.IDLE -> Unit
+            AgentRunPhase.COMPLETED -> return if (observed.terminalConfirmed) phase else AgentRunPhase.IDLE
+            else -> return phase
         }
+        return if (conv.isRunning || isCurrentRunning) AgentRunPhase.GENERATING else AgentRunPhase.IDLE
+    }
+
+    private fun AgentRunPhase.sessionStatus(): String = when {
+        this == AgentRunPhase.WAITING_APPROVAL -> STATUS_WAITING_APPROVAL
+        this == AgentRunPhase.WAITING_INPUT -> STATUS_WAITING_INPUT
+        this == AgentRunPhase.FAILED -> STATUS_FAILED
+        this == AgentRunPhase.RECONNECTING -> STATUS_UNKNOWN
+        isActive -> STATUS_RUNNING
+        else -> STATUS_IDLE
     }
 
     private fun loadMessagesFor(vm: ChatViewModel, conv: Conversation): List<ChatMessage> {
@@ -385,6 +368,7 @@ class AppExternalMcpAgentBridge(
         val sessionId: String,
         val agent: String,
         val priorAssistantIds: Set<String> = emptySet(),
+        val observation: ExternalMcpTurnObservation? = null,
         val error: String? = null
     )
 
@@ -395,7 +379,7 @@ class AppExternalMcpAgentBridge(
         private const val STATUS_IDLE = "idle"
         private const val STATUS_FAILED = "failed"
         private const val POLL_INTERVAL_MS = 250L
-        private const val SETTLE_GRACE_MS = 600L
+        private const val STATUS_UNKNOWN = "unknown"
         private const val MAX_PREVIEW_CHARS = 240
         private const val MAX_REPLY_CHARS = 16_000
     }

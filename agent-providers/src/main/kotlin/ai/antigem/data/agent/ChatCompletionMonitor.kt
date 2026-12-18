@@ -32,12 +32,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/**
- * Notices when a chat stops working: it was shown as running in the sidebar or active run state and no longer is
- * (for a short settle time, so a flicker between steps does not count). Gives a subtle vibration, publishes completion
- * events, and exposes [liveRunStates] so notifications and Android Live Updates share a single consistent source of truth
- * driven by the unified frontend chat state (works uniformly across Native, ACP, Paseo, and future agents).
- */
+data class ChatTurnCompletion(val conversation: Conversation, val run: AgentRunSnapshot)
+
+/** Presents live activity and announces confirmed native turn outcomes, not loss of activity. */
 object ChatCompletionMonitor {
     // one thread: the monitor's state is only touched from here
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -78,12 +75,12 @@ object ChatCompletionMonitor {
             shizukuBypassAvailable = ShizukuHyperIslandBypass.isReady()
         ).allowed
 
-    private val _events = MutableSharedFlow<Conversation>(extraBufferCapacity = 8)
+    private val _events = MutableSharedFlow<ChatTurnCompletion>(extraBufferCapacity = 8)
     /** A chat that has just finished working. */
-    val events: SharedFlow<Conversation> = _events.asSharedFlow()
+    val events: SharedFlow<ChatTurnCompletion> = _events.asSharedFlow()
 
     private val _liveRunStates = MutableStateFlow<Map<String, AgentRunSnapshot>>(emptyMap())
-    /** Unified live run snapshots combining frontend chat state, backend run states, and conversation running flags. */
+    /** Live backend phases enriched with frontend presentation and native catalog activity. */
     val liveRunStates: StateFlow<Map<String, AgentRunSnapshot>> = _liveRunStates.asStateFlow()
 
     fun setVibrate(on: Boolean) {
@@ -111,10 +108,7 @@ object ChatCompletionMonitor {
         scope.launch { loop(source) }
     }
 
-    /**
-     * How long a chat must stay idle before it counts as finished. Claude's running flag is the turn itself (it only
-     * clears at the turn's result), so a short wait is enough; Antigravity's can blink off between steps.
-     */
+    // During this settle window a later native result for the same turn can correct the first observation.
     private fun settleMs(c: Conversation): Long = if (c.agent != AgentKind.AGY) 300L else 1200L
 
     private data class FrontendChatObservation(
@@ -125,22 +119,16 @@ object ChatCompletionMonitor {
     )
 
     private suspend fun loop(source: AgentRuntimeObservation) {
-        // all on one thread (see [scope]), so the maps need no locking
-        val busyState = HashMap<String, Boolean>()
-        val pending = HashMap<String, Job>()
-        val lastActiveSnapshot = HashMap<String, AgentRunSnapshot>()
+        val turns = HashMap<String, ChatCompletionTurns>()
+        val pending = HashMap<String, Pair<ChatCompletionTurns.Turn, Job>>()
+        var hasPostedActivity = false
 
-        fun activeSnapshotsForLiveUpdate(): List<AgentRunSnapshot> {
-            val byId = LinkedHashMap<String, AgentRunSnapshot>()
-            for ((id, snap) in _liveRunStates.value) {
-                if (snap.isActive) byId[id] = snap
+        fun updateLiveNotification() {
+            val active = _liveRunStates.value.values.filter { it.isActive }
+            if (active.isNotEmpty() || (hasPostedActivity && pending.isEmpty())) {
+                AgentLiveUpdateNotification.update(app, active, source.allConversations.value)
+                hasPostedActivity = active.isNotEmpty()
             }
-            for ((id, isBusy) in busyState) {
-                if (isBusy && id !in byId) {
-                    lastActiveSnapshot[id]?.let { byId[id] = it }
-                }
-            }
-            return byId.values.toList()
         }
 
         val frontendFlow = combine(
@@ -152,7 +140,6 @@ object ChatCompletionMonitor {
             FrontendChatObservation(currentConv, msgs, modelName, streaming)
         }
 
-        // reacts the moment the frontend chat state, running flag, or activeRunStates changes
         combine(
             source.allConversations,
             source.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged(),
@@ -162,9 +149,9 @@ object ChatCompletionMonitor {
         ) { convs, hubOnline, runStates, frontend, _ ->
             Quad(convs, hubOnline, runStates, frontend)
         }.collect { (convs, hubOnline, runStates, frontend) ->
-            val seen = HashSet<String>()
             val mergedStates = LinkedHashMap<String, AgentRunSnapshot>()
-            val convById = convs.associateBy { it.id }
+            val convById = convs.associateByTo(LinkedHashMap()) { it.id }
+            frontend.conversation?.let { convById.putIfAbsent(it.id, it) }
 
             val frontendConv = frontend.conversation
             val frontendSnapshot = frontendConv?.let { conv ->
@@ -176,20 +163,21 @@ object ChatCompletionMonitor {
                 )
             }
 
-            for (c in convs) {
-                seen += c.id
+            for (c in convById.values) {
                 val displayName = resolveDisplayName(
                     conversation = c,
                     foregroundModelName = if (c.id == frontendConv?.id) frontend.modelDisplayName else ""
                 )
-                val backendSnapshot = runStates[c.id]
+                val turn = turns.getOrPut(c.id) { ChatCompletionTurns() }
+                val native = runStates[c.id]?.takeIf { it.agent == c.agent }
+                turn.observe(native)
+                val backendSnapshot = native?.takeUnless {
+                    it.terminalConfirmed && !turn.matches(it)
+                }
                 val uiSnapshot = if (c.id == frontendConv?.id) frontendSnapshot else null
-                val merged = mergeSnapshots(c, backendSnapshot, uiSnapshot, displayName)
-
-                // the same signal the sidebar's running dot uses, unified with frontend & backend states
-                val convBusy = (c.isRunning && (hubOnline || c.agent != AgentKind.AGY)) ||
-                    (c.agent == AgentKind.AGY && hubOnline && c.notFullyIdle)
-                val busy = if (merged != null && merged.phase != AgentRunPhase.IDLE) merged.isActive else convBusy
+                val merged = mergeSnapshots(backendSnapshot, uiSnapshot, displayName)
+                val agyHub = c.agent == AgentKind.AGY && c.acpProvider == null && !c.paseo
+                val convBusy = if (agyHub) hubOnline && (c.isRunning || c.notFullyIdle) else c.isRunning
 
                 if (merged != null && (merged.isActive || merged.phase != AgentRunPhase.IDLE)) {
                     mergedStates[c.id] = merged
@@ -205,74 +193,46 @@ object ChatCompletionMonitor {
                     )
                 }
 
-                when {
-                    busy -> {
-                        busyState[c.id] = true
-                        mergedStates[c.id]?.takeIf { it.isActive }?.let { lastActiveSnapshot[c.id] = it }
-                        pending.remove(c.id)?.cancel()
-                    }
-                    busyState[c.id] == true && pending[c.id] == null -> {
-                        pending[c.id] = scope.launch {
+                val qualified = turn.candidate(backendSnapshot)
+                if (pending[c.id]?.first != qualified) {
+                    pending.remove(c.id)?.second?.cancel()
+                    if (qualified != null) {
+                        pending[c.id] = qualified to scope.launch {
                             delay(settleMs(c))
                             pending.remove(c.id)
-                            busyState[c.id] = false
-                            val finishedSnapshot = lastActiveSnapshot.remove(c.id)
-                            onFinished(c)
-                            val remaining = activeSnapshotsForLiveUpdate()
-                            if (remaining.isEmpty()) {
-                                val phase = merged?.phase?.takeIf { it.isTerminal }
-                                    ?: if (c.runStatus.contains("FAIL", ignoreCase = true) || c.runStatus.contains("ERROR", ignoreCase = true)) {
-                                        AgentRunPhase.FAILED
-                                    } else {
-                                        AgentRunPhase.COMPLETED
-                                    }
-                                AgentLiveUpdateNotification.showFinished(
-                                    app = app,
-                                    agent = c.agent,
-                                    phase = phase,
-                                    conversationId = c.id,
-                                    taskStartedAtMs = finishedSnapshot?.startedAtMs,
-                                    displayName = finishedSnapshot?.displayName?.ifBlank { displayName } ?: displayName
-                                )
-                            } else {
-                                AgentLiveUpdateNotification.update(app, remaining, source.allConversations.value)
+                            // Read the source, not the merged phase captured before the delay.
+                            val latest = source.activeRunStates.value[c.id]
+                            turn.observe(latest)
+                            val finished = turn.finish(qualified, latest)
+                            val conv = source.allConversations.value.firstOrNull { it.id == c.id }
+                                ?: source.currentConversation.value?.takeIf { it.id == c.id }
+                            if (finished != null && conv != null && finished.agent == conv.agent) {
+                                onFinished(ChatTurnCompletion(conv, finished))
+                                if (_liveRunStates.value.values.none { it.isActive }) {
+                                    AgentLiveUpdateNotification.showFinished(
+                                        app, finished.agent, finished.phase, c.id, finished.startedAtMs,
+                                        displayName.ifBlank { finished.displayName }
+                                    )
+                                    hasPostedActivity = false
+                                }
                             }
+                            updateLiveNotification()
                         }
                     }
-                    else -> busyState.putIfAbsent(c.id, false)
                 }
             }
 
-            // Preserve any active foreground chat not yet listed in allConversations (e.g., brand-new draft turn)
-            if (frontendConv != null && frontendConv.id !in mergedStates && frontendSnapshot?.isActive == true) {
-                seen += frontendConv.id
-                mergedStates[frontendConv.id] = frontendSnapshot
-                lastActiveSnapshot[frontendConv.id] = frontendSnapshot
-            }
-
-            // Preserve any active backend run snapshots not yet reflected in allConversations
             for ((id, snapshot) in runStates) {
-                if (id !in mergedStates && snapshot.isActive) {
-                    val conv = convById[id] ?: frontendConv?.takeIf { it.id == id }
-                    val displayName = conv?.let {
-                        resolveDisplayName(it, if (it.id == frontendConv?.id) frontend.modelDisplayName else "")
-                    }.orEmpty()
-                    val enriched = if (displayName.isNotBlank() && snapshot.displayName.isBlank()) {
-                        snapshot.copy(displayName = displayName)
-                    } else snapshot
-                    mergedStates[id] = enriched
-                    lastActiveSnapshot[id] = enriched
+                if (id !in convById && snapshot.isActive) {
+                    turns.getOrPut(id) { ChatCompletionTurns() }.observe(snapshot)
+                    if (id.isNotBlank()) mergedStates[id] = snapshot
                 }
             }
 
             _liveRunStates.value = mergedStates
-            pending.keys.filter { it !in seen }.forEach { pending.remove(it)?.cancel() }
-            busyState.keys.retainAll(seen)
-            lastActiveSnapshot.keys.retainAll { it in seen || mergedStates[it]?.isActive == true }
-            val activeNow = activeSnapshotsForLiveUpdate()
-            if (activeNow.isNotEmpty()) {
-                AgentLiveUpdateNotification.update(app, activeNow, convs)
-            }
+            pending.keys.filter { it !in convById }.forEach { pending.remove(it)?.second?.cancel() }
+            turns.keys.retainAll(convById.keys + runStates.keys)
+            updateLiveNotification()
         }
     }
 
@@ -292,7 +252,6 @@ object ChatCompletionMonitor {
     }
 
     private fun mergeSnapshots(
-        conversation: Conversation,
         backend: AgentRunSnapshot?,
         frontend: AgentRunSnapshot?,
         displayName: String
@@ -401,9 +360,9 @@ object ChatCompletionMonitor {
         else -> ToolSemanticCategory.OTHER
     }
 
-    private fun onFinished(c: Conversation) {
+    private fun onFinished(completion: ChatTurnCompletion) {
         if (_vibrate.value) buzz()
-        _events.tryEmit(c)
+        _events.tryEmit(completion)
     }
 
     @Suppress("DEPRECATION")

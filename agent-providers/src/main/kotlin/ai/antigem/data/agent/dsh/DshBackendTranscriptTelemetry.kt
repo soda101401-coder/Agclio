@@ -26,16 +26,12 @@ import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
 
 internal fun DshBackendService.refreshRunState(sessionId: String?) {
     val sid = sessionId?.takeIf { it.isNotBlank() } ?: return
-    val approvalsForSession = _pendingApprovals.value.count { it.sessionId.isBlank() || it.sessionId == sid }
-    val questionsForSession = _pendingQuestions.value.count { it.sessionId.isBlank() || it.sessionId == sid }
-    val transcript = activeTranscript
+    val transcript = activeTranscript?.takeIf { it.conversationId == sid }
     val compactingCommand = localCompactingSessionId == sid
     _runState.value = if (transcript != null) {
         transcript.runSnapshot(
-            hasPendingApproval = approvalsForSession > 0,
-            hasPendingQuestion = questionsForSession > 0,
-            pendingApprovalCount = approvalsForSession,
-            pendingInputCount = questionsForSession,
+            hasPendingApproval = false,
+            hasPendingQuestion = false,
             isCompactingOverride = compactingCommand
         ).let { snapshot ->
             val pending = pendingOptimisticMessage?.takeIf {
@@ -47,8 +43,6 @@ internal fun DshBackendService.refreshRunState(sessionId: String?) {
         }
     } else {
         val phase = when {
-            approvalsForSession > 0 -> AgentRunPhase.WAITING_APPROVAL
-            questionsForSession > 0 -> AgentRunPhase.WAITING_INPUT
             compactingCommand -> AgentRunPhase.COMPACTING
             _isStreaming.value -> AgentRunPhase.WAITING_MODEL
             else -> AgentRunPhase.IDLE
@@ -58,8 +52,6 @@ internal fun DshBackendService.refreshRunState(sessionId: String?) {
             agent = AgentKind.DSH,
             phase = phase,
             updatedAtMs = System.currentTimeMillis(),
-            pendingApprovalCount = approvalsForSession,
-            pendingInputCount = questionsForSession
         )
     }
 }

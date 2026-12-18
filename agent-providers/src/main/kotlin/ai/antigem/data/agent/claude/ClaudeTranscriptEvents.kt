@@ -270,6 +270,7 @@ private fun ClaudeTranscript.onResult(r: ClaudeResultEvent) {
         turn.isStreaming = false
         turn.responseDurationMs = r.duration_ms.takeIf { it > 0L }
         r.usage?.toTokenUsage(r.duration_ms, turnCost)?.let { turn.resultUsage = it }
+        nativeResultTurnId = turn.id
         val interrupted = r.terminal_reason?.startsWith("aborted") == true
         terminalPhase = when {
             interrupted -> AgentRunPhase.INTERRUPTED

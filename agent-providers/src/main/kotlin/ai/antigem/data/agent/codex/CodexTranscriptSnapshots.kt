@@ -134,7 +134,9 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
         totalSteps = totalSteps,
         activeSubagentCount = activeSubagents,
         operationCounts = opCounts,
-        notice = effectiveNotice
+        notice = effectiveNotice,
+        turnId = activeTurn?.id ?: targetTurn?.id?.takeUnless { phase.isActive },
+        terminalConfirmed = phase.isTerminal && targetTurn?.status in setOf("completed", "failed", "interrupted"),
     )
 }
 

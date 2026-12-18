@@ -504,7 +504,7 @@ object ExternalMcpGateway {
                     }
                     putJsonObject("wait_seconds") {
                         put("type", "integer")
-                        put("description", "Bounded wait in seconds (0-25, default 10) before returning running status for polling.")
+                        put("description", "Bounded wait in seconds (0-25, default 10). An unconfirmed turn returns unknown; poll agclio_get_session.")
                         put("minimum", 0)
                         put("maximum", MAX_WAIT_SECONDS)
                     }

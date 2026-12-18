@@ -474,11 +474,7 @@ internal suspend fun PaseoChatBackend.syncAgents(reconnect: Boolean = false, sta
             if (hasMore && cursor == null) error("Paseo Agent 目录分页缺少 nextCursor")
             _conversations.value = mergeAgentConversations(entries.values,
                 if (hasMore) _conversations.value else emptyList())
-            turnPhases.update { phases -> phases.filter { (id, phase) ->
-                val listed = entries[id]
-                if (listed != null) !listed.isRunning && !phase.isActive && listed.runStatus !in setOf("error", "closed")
-                else hasMore
-            } }
+            if (!hasMore) turnPhases.update { phases -> phases.filterKeys { it in entries } }
         }
         _sessionControls.update { controls -> controls.filterKeys { it in entries } }
         _teamDirectoryReady.value = true

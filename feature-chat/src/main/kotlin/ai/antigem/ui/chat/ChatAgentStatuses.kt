@@ -210,8 +210,12 @@ internal fun rememberChatAgentStatuses(
     val observedDshConnected by dshBackend.connected.collectAsStateWithLifecycle()
     val dshConnected = observedDshConnected && (dshRemote || observedDshRuntime.runtimeId == runtimeSelection.id)
     val dshError by dshBackend.conversationError.collectAsStateWithLifecycle()
-    val dshPendingApprovals = if (mode.isDsh) dshBackend.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
-    val dshPendingQuestions = if (mode.isDsh) dshBackend.pendingQuestions.collectAsStateWithLifecycle().value else emptyList()
+    val dshPending = if (mode.isDsh) {
+        val pending = dshBackend.pendingInteractions.collectAsStateWithLifecycle().value
+        currentConv?.id?.let(pending.sessions::get)
+    } else null
+    val dshPendingApprovals = dshPending?.approvals.orEmpty()
+    val dshPendingQuestions = dshPending?.questions.orEmpty()
 
     LaunchedEffect(currentConv?.id, mode.isCodex, mode.isOpenCode, mode.isDsh, runtimeSelection.id, runtimeSelection.isInstalled, dshRemote) {
         if (mode.isCodex) codexBackend.refreshModels()

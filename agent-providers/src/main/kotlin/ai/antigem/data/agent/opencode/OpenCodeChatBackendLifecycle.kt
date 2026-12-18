@@ -624,6 +624,15 @@ internal suspend fun OpenCodeChatBackend.handleEvent(e: JsonObject, scope: OpenC
         client.rememberSessionRuntime(sid, scope.runtimeId)
         if (client.sessionRuntimeId(sid) != scope.runtimeId) return
     } else if (!ownsFocusedSession(scope)) return
+    if (sid != null && sid == attachedId && type.startsWith("session.execution.")) {
+        val sequence = e.o("durable").long("seq")
+        if (sequence != null && transcript.executionSeq?.let { sequence <= it } == true) return
+        if (sequence != null) transcript.executionSeq = sequence
+        if (type == "session.execution.started") {
+            transcript.executionTurnId = e.str("id")?.takeIf { it.isNotBlank() }
+                ?: java.util.UUID.randomUUID().toString()
+        }
+    }
     when (type) {
         "server.connected" -> return
         "config.updated" -> { refreshConfig(); return }

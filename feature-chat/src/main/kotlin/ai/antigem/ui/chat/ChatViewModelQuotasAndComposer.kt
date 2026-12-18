@@ -31,13 +31,15 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.
         backendRegistry.nativeRunStates(),
         acpRunSnapshots,
         paseoBackend.runStates,
-    ) { native, acp, paseo ->
+        dshBackend.pendingInteractions,
+    ) { native, acp, paseo, dshPending ->
         buildMap {
             native.forEach { snapshot ->
                 if (snapshot.conversationId.isNotBlank() ||
                     (snapshot.agent == AgentKind.DSH && snapshot.phase == AgentRunPhase.WAITING_MODEL)
                 ) put(snapshot.conversationId, snapshot)
             }
+            dshPending.sessions.forEach { (id, requests) -> put(id, requests.runSnapshot(id, get(id))) }
             putAll(acp)
             putAll(paseo)
         }

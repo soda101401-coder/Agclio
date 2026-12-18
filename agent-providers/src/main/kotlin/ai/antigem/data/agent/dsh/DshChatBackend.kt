@@ -30,7 +30,6 @@ import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshPermissionPreset
 import ai.antigem.protocol.dsh.DshQuestionAnswer
-import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.protocol.dsh.DshMarketIndexSummary
@@ -109,8 +108,7 @@ class DshChatBackend(
     val accountManager: DshAccountManager get() = service.accountManager
     val runtimeStatus: StateFlow<DshLocalRuntime.Status> get() = service.runtimeStatus
     val accountState: StateFlow<DshAccountManager.State> get() = service.accountState
-    val pendingApprovals: StateFlow<List<DshApprovalRequest>> get() = service.pendingApprovals
-    val pendingQuestions: StateFlow<List<DshUserQuestionRequest>> get() = service.pendingQuestions
+    val pendingInteractions: StateFlow<DshPendingInteractions> get() = service.pendingInteractions
     val connected: StateFlow<Boolean> get() = service.connected
     val modelCatalog: StateFlow<DshModelCatalog> get() = service.modelCatalog
     val reasoningEffort: StateFlow<String> get() = service.reasoningEffort

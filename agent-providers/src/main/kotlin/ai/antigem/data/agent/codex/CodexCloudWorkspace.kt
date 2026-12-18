@@ -15,6 +15,7 @@ import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -195,16 +196,18 @@ object CodexCloudWorkspace {
             agent = AgentKind.CODEX,
             phase = AgentRunPhase.WAITING_MODEL,
             label = "连接 Codex 云端…",
+            turnId = assistantMsgId,
             startedAtMs = now,
             updatedAtMs = now,
         )
         onAccepted(convId)
 
         activeJobs.remove(convId)?.cancel()
-        val job = backend.backendScope.launch {
+        val job = backend.backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val runtime = RuntimeEnvironments.current(backend.application)
             if (!runtime.isInstalled || !runtime.supportsStdio) {
                 finishWithError(backend, convId, baseHistory, assistantMsgId, modelId, "本地 Linux 环境未就绪，无法运行 codex --cloud。")
+                activeJobs.remove(convId, coroutineContext.job)
                 return@launch
             }
             val argv = buildCloudExecArgv(prompt, envId, modelId, remoteThreadIds[convId])
@@ -213,8 +216,10 @@ object CodexCloudWorkspace {
             val toolCalls = LinkedHashMap<String, ToolCall>()
             val diffEntries = LinkedHashMap<String, FileDiffEntry>()
             val rawNonJson = StringBuilder()
+            val outcome = CodexCloudTurnOutcome()
 
             fun publish(streaming: Boolean, phase: AgentRunPhase, label: String = "") {
+                if (cloudMessages[convId]?.lastOrNull()?.id != assistantMsgId) return
                 val structured = if (diffEntries.isNotEmpty()) {
                     listOf(
                         StructuredBlock.FileDiff(
@@ -248,14 +253,17 @@ object CodexCloudWorkspace {
                         agent = AgentKind.CODEX,
                         phase = phase,
                         label = label,
-                        startedAtMs = if (phase.isActive) now else null,
+                        startedAtMs = now,
                         updatedAtMs = System.currentTimeMillis(),
+                        turnId = assistantMsgId,
+                        terminalConfirmed = phase.isTerminal && outcome.nativePhase == phase,
                     )
                 }
             }
 
             try {
                 val result = runtime.executeArgvLive(argv = argv, workingDir = runtime.homePath) { line ->
+                    if (cloudMessages[convId]?.lastOrNull()?.id != assistantMsgId) return@executeArgvLive
                     val trimmed = line.trim()
                     if (trimmed.isEmpty()) return@executeArgvLive
                     val obj = runCatching { json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
@@ -263,17 +271,19 @@ object CodexCloudWorkspace {
                         if (rawNonJson.length < 16_000) rawNonJson.appendLine(trimmed)
                         return@executeArgvLive
                     }
-                    when (obj.strField("type")) {
+                    val eventType = obj.strField("type") ?: return@executeArgvLive
+                    when (eventType) {
                         "thread.started" -> {
                             obj.strField("thread_id")?.let { setThreadId(convId, it) }
                             publish(true, AgentRunPhase.WAITING_MODEL, "Codex 云端已连接")
                         }
                         "turn.started" -> publish(true, AgentRunPhase.WAITING_MODEL)
+                        "turn.completed" -> outcome.observe("turn.completed")
                         "item.started", "item.updated", "item.completed" -> {
                             val item = obj["item"] as? JsonObject ?: return@executeArgvLive
                             val itemId = item.strField("id") ?: UUID.randomUUID().toString()
                             val itemType = item.strField("type").orEmpty()
-                            val done = obj.strField("type") == "item.completed"
+                            val done = eventType == "item.completed"
                             when (itemType) {
                                 "agent_message" -> {
                                     val t = item.strField("text").orEmpty()
@@ -322,32 +332,34 @@ object CodexCloudWorkspace {
                             }
                         }
                         "error", "turn.failed" -> {
+                            outcome.observe(eventType)
                             val errMsg = obj.strField("message")
                                 ?: (obj["error"] as? JsonObject)?.strField("message")
                                 ?: "Codex 云端执行失败"
-                            if (textParts.isEmpty()) textParts.add("错误：$errMsg")
+                            textParts.add("错误：$errMsg")
                             publish(false, AgentRunPhase.FAILED)
                         }
                     }
                 }
-                if (result.exitCode != 0 && textParts.isEmpty()) {
+                val terminal = outcome.onExit(result.exitCode)
+                if (terminal == AgentRunPhase.FAILED && outcome.nativePhase == null && result.exitCode != 0) {
                     val err = rawNonJson.toString().trim().ifBlank { "codex exec --cloud 退出码 ${result.exitCode}" }
-                    finishWithError(backend, convId, baseHistory, assistantMsgId, modelId, err)
-                } else {
-                    publish(false, AgentRunPhase.COMPLETED)
+                    textParts.add("错误：$err")
                 }
+                publish(false, terminal)
             } catch (_: CancellationException) {
-                publish(false, AgentRunPhase.CANCELED)
+                publish(false, outcome.nativePhase ?: AgentRunPhase.CANCELED)
             } catch (e: Exception) {
                 finishWithError(backend, convId, baseHistory, assistantMsgId, modelId, e.message ?: "Codex 云端执行出错")
             } finally {
-                activeJobs.remove(convId)
-                if (backend.store.currentConversation.value?.id == convId) {
+                activeJobs.remove(convId, coroutineContext.job)
+                if (cloudMessages[convId]?.lastOrNull()?.id == assistantMsgId && backend.store.currentConversation.value?.id == convId) {
                     backend._isStreaming.value = false
                 }
             }
         }
         activeJobs[convId] = job
+        job.start()
         return true
     }
 
@@ -359,6 +371,7 @@ object CodexCloudWorkspace {
         modelId: String,
         message: String,
     ) {
+        if (cloudMessages[convId]?.lastOrNull()?.id != assistantMsgId) return
         val msg = ChatMessage(
             id = assistantMsgId,
             conversationId = convId,

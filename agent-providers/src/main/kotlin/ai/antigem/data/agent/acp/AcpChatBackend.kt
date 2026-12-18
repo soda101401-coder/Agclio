@@ -124,6 +124,8 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         val error: String? = null,
         val approvals: List<Approval> = emptyList(),
         val turnPhase: AgentRunPhase = AgentRunPhase.IDLE,
+        val promptTurnId: String? = null,
+        val promptOutcome: AgentRunPhase? = null,
         val elicitations: List<Elicitation> = emptyList(),
         val nativeChildren: List<AcpNativeChildSession> = transcript.nativeChildrenHistory.map { it.disconnected() },
         val nativeSessionMessages: List<AcpSessionMessage> = transcript.nativeDirectedHistory,
@@ -311,6 +313,9 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
                 pendingApprovalCount = if (live) approvals.size else null,
                 pendingInputCount = if (live) elicitations.size else null,
                 nativeFeedbackAtMs = if (agy) nativeHookEvents.lastOrNull()?.observedAtMs else null,
+                turnId = promptTurnId,
+                terminalConfirmed = phase.isTerminal && phase == promptOutcome,
+
             )
         }
     }

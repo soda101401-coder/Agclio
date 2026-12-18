@@ -164,6 +164,9 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
     internal val compactionRecords = mutableListOf<ContextCompactionRecord>()
     internal var compactionBeforeTokens: Int? = null
     internal var lastTurnOutcome: String? = null
+    internal var executionTurnId: String? = null
+    internal var executionSeq: Long? = null
+    internal var nativeOutcome: String? = null
     internal var isRateLimited = false
     internal var retryStatusActive = false
 
@@ -193,6 +196,9 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
         compactionRecords.clear()
         compactionBeforeTokens = null
         lastTurnOutcome = null
+        executionTurnId = null
+        executionSeq = null
+        nativeOutcome = null
         isRateLimited = false
         retryStatusActive = false
     }
@@ -267,6 +273,7 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
     fun failLocalPrompt(id: String, title: String, message: String) {
         if (messages[id]?.pending == true) messages.remove(id)
         lastTurnOutcome = "failed"
+        nativeOutcome = null
         endTurn(null)
         addError(title, message)
     }

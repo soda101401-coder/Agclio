@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
 
             // In-app background Agent completion / approval notices when viewing another screen or chat.
             LaunchedEffect(chatViewModel) {
-                ai.antigem.data.agent.ChatCompletionMonitor.events.collect { conv ->
+                ai.antigem.data.agent.ChatCompletionMonitor.events.collect { (conv, run) ->
                     val viewingSameChat = activeMode == AppViewMode.CHAT &&
                         chatViewModel.currentConversation.value?.id == conv.id
                     if (!viewingSameChat) {
@@ -274,8 +274,7 @@ class MainActivity : ComponentActivity() {
                                 ai.antigem.domain.model.AgentKind.DSH -> "DSH"
                                 ai.antigem.domain.model.AgentKind.AGY -> "AGY"
                             }
-                        val failed = conv.runStatus.contains("FAIL", ignoreCase = true) ||
-                            conv.runStatus.contains("ERROR", ignoreCase = true)
+                        val failed = run.phase != ai.antigem.domain.model.AgentRunPhase.COMPLETED
                         val title = getString(
                             if (failed) R.string.agent_live_update_notice_interrupted else R.string.agent_live_update_notice_done,
                             agentLabel
@@ -288,7 +287,7 @@ class MainActivity : ComponentActivity() {
                             longDuration = true,
                             actionLabel = getString(if (failed) R.string.agent_live_update_action_details else R.string.agent_live_update_action_open),
                             showAppLogo = true,
-                            dedupeKey = "bg_agent_done:${conv.id}",
+                            dedupeKey = "bg_agent_done:${conv.id}:${run.turnId}",
                             onAction = {
                                 activeMode = AppViewMode.CHAT
                                 chatViewModel.selectConversation(conv.id)

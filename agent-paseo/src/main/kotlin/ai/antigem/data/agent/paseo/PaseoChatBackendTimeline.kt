@@ -10,6 +10,7 @@ import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
@@ -58,10 +59,27 @@ internal fun paseoTimelineItemPhase(item: JSONObject): AgentRunPhase? {
     }
 }
 
-internal fun PaseoChatBackend.applyTurnPhase(id: String, phase: AgentRunPhase) {
-    if (id.isBlank()) return
-    turnPhases.update { it + (id to phase) }
-    setAgentRunning(id, phase.isActive)
+internal fun PaseoChatBackend.applyTurnPhase(id: String, phase: AgentRunPhase, event: JSONObject): Boolean {
+    if (id.isBlank()) return false
+    val actualTurn = event.optString("turnId").takeIf { it.isNotBlank() }?.let { "native:$it" }
+    val previous = turnPhases.value[id]
+    val previousTurn = previous?.turnId
+    if (phase.isTerminal && actualTurn != null && previousTurn?.startsWith("native:") == true &&
+        actualTurn != previousTurn) return false
+    val nextTurnPending = event.optBoolean("nextTurnPending")
+    val visiblePhase = if (nextTurnPending) AgentRunPhase.GENERATING else phase
+    val startedAt = if (phase.isActive) System.currentTimeMillis() else previous?.startedAtMs
+    val turnId = if (phase.isActive) actualTurn ?: java.util.UUID.randomUUID().toString()
+        else previousTurn ?: actualTurn
+    turnPhases.update { it + (id to AgentRunSnapshot(
+        conversationId = id,
+        phase = visiblePhase,
+        turnId = turnId,
+        startedAtMs = startedAt,
+        terminalConfirmed = phase.isTerminal && !nextTurnPending && turnId != null,
+    )) }
+    setAgentRunning(id, visiblePhase.isActive)
+    return true
 }
 
 internal fun PaseoChatBackend.draftControlsKey(conv: Conversation?, config: PaseoConnectionConfig): DraftControlsKey? {
@@ -370,17 +388,23 @@ internal fun PaseoChatBackend.acceptTimelineEvent(id: String, payload: JSONObjec
                             val responding = _conversations.value.firstOrNull { it.id == id }?.isRunning == true
                             if (responding) {
                                 turnPhases.update { current ->
-                                    if (current[id] == AgentRunPhase.COMPACTING) current - id else current
+                                    current[id]?.takeIf { it.phase == AgentRunPhase.COMPACTING }?.let {
+                                        current + (id to it.copy(phase = AgentRunPhase.IDLE))
+                                    } ?: current
                                 }
                             } else {
                                 turnPhases.update { current ->
-                                    if (current[id]?.isActive == true) current + (id to AgentRunPhase.IDLE) else current
+                                    current[id]?.takeIf { it.isActive }?.let {
+                                        current + (id to it.copy(phase = AgentRunPhase.IDLE))
+                                    } ?: current
                                 }
                                 setAgentRunning(id, false)
                             }
                         } else {
                             turnPhases.update { current ->
-                                if (current[id]?.isActive == true) current + (id to nextPhase) else current
+                                current[id]?.takeIf { it.isActive }?.let {
+                                    current + (id to it.copy(phase = nextPhase))
+                                } ?: current
                             }
                         }
                     }
@@ -580,8 +604,10 @@ internal fun PaseoChatBackend.applySnapshot(agent: JSONObject) {
     turnPhases.update { phases ->
         val previous = phases[conv.id]
         when {
-            conv.isRunning || conv.runStatus in setOf("error", "closed") -> phases - conv.id
-            previous?.isActive == true -> phases - conv.id
+            previous?.isActive == true && !conv.isRunning ->
+                phases + (conv.id to previous.copy(phase = AgentRunPhase.IDLE))
+            previous?.phase?.isTerminal == true && conv.isRunning ->
+                phases + (conv.id to previous.copy(phase = AgentRunPhase.IDLE, terminalConfirmed = false))
             else -> phases
         }
     }

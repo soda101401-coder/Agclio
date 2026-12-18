@@ -454,6 +454,7 @@ internal fun TrajectoryEngine.updateRunState(
 ) {
     val now = System.currentTimeMillis()
     val sortedActiveSteps = activeStepsMap.toSortedMap()
+    val turnId = trajectoryId.takeIf { it.isNotBlank() }?.let { "$it:$activeTurnStartStep" }
 
     val activeBgTasks = backgroundTasks.filter { task ->
         val isDaemon = task.task_snapshot?.is_daemon == true
@@ -633,16 +634,18 @@ internal fun TrajectoryEngine.updateRunState(
                 ?: snap?.tool_name?.takeIf { it.isNotBlank() }
         }
         else -> {
-            phase = when (liveTerminationReason) {
-                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_USER_CANCELED ->
-                    if (hadActiveRunInSession) AgentRunPhase.CANCELED else AgentRunPhase.IDLE
+            val previousResult = _runState.value.takeIf { it.turnId == turnId && it.terminalConfirmed }?.phase
+            phase = if (!hadActiveRunInSession) AgentRunPhase.IDLE else when (liveTerminationReason) {
+                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_USER_CANCELED -> AgentRunPhase.CANCELED
                 ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_ERROR,
                 ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_MAX_INVOCATIONS,
                 ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_MAX_FORCED_INVOCATIONS,
-                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_MAX_TOKEN_BUDGET_EXCEEDED ->
-                    if (hadActiveRunInSession) AgentRunPhase.FAILED else AgentRunPhase.IDLE
-                else ->
-                    if (hadActiveRunInSession) AgentRunPhase.COMPLETED else AgentRunPhase.IDLE
+                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_MAX_TOKEN_BUDGET_EXCEEDED -> AgentRunPhase.FAILED
+                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_NO_TOOL_CALL,
+                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_TERMINAL_STEP_TYPE,
+                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_TERMINAL_CUSTOM_HOOK,
+                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_INJECTED_RESPONSE -> AgentRunPhase.COMPLETED
+                else -> previousResult ?: AgentRunPhase.IDLE
             }
         }
     }
@@ -653,14 +656,16 @@ internal fun TrajectoryEngine.updateRunState(
         phase = phase,
         label = label,
         targetObject = targetObject,
-        startedAtMs = if (phase.isActive) activeTurnStartedAtMs else null,
+        startedAtMs = activeTurnStartedAtMs ?: _runState.value.startedAtMs.takeIf { _runState.value.turnId == turnId },
         updatedAtMs = now,
         completedSteps = completedSteps,
         activeSubagentCount = activeSubagentCount,
         operationCounts = operationCounts,
         retryAttempt = retryAttempt,
         maxRetries = maxRetries,
-        notice = bgNotice
+        notice = bgNotice,
+        turnId = turnId,
+        terminalConfirmed = phase.isTerminal && turnId != null,
     )
 
     if (!phase.isActive) {

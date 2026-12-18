@@ -16,6 +16,27 @@ import org.junit.Test
 
 class DshTranscriptTest {
     @Test
+    fun onlyMatchingNativeTurnEndConfirmsDshExecution() {
+        val transcript = DshTranscript("session")
+        fun frame(json: String) = transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement(json))
+        fun state() = transcript.runSnapshot(hasPendingApproval = false, hasPendingQuestion = false)
+        frame("""{"type":"event","event":{"seq":1,"type":"turn/start","data":{"turn":1}}}""")
+        frame("""{"type":"projection","running":false}""")
+        assertEquals(AgentRunPhase.IDLE, state().phase)
+        assertFalse(state().terminalConfirmed)
+        frame("""{"type":"event","event":{"seq":2,"type":"turn/end","data":{"turn":1,"reason":{"kind":"error","error":{"message":"Failure"}}}}}""")
+        assertEquals(AgentRunPhase.FAILED, state().phase)
+        assertTrue(state().terminalConfirmed)
+        frame("""{"type":"event","event":{"seq":3,"type":"turn/start","data":{"turn":2}}}""")
+        frame("""{"type":"event","event":{"seq":4,"type":"turn/end","data":{"turn":1,"reason":{"kind":"completed"}}}}""")
+        assertEquals("2", state().turnId)
+        assertTrue(state().isActive)
+        frame("""{"type":"event","event":{"seq":5,"type":"turn/end","data":{"turn":2,"reason":{"kind":"completed"}}}}""")
+        assertEquals(AgentRunPhase.COMPLETED, state().phase)
+        assertTrue(state().terminalConfirmed)
+    }
+
+    @Test
     fun userEchoKeepsTheRpcIdentityWithoutChangingItsNativeActionId() {
         val transcript = DshTranscript("session")
         transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
@@ -133,7 +154,7 @@ class DshTranscriptTest {
         )
         transcript.applyFollowFrame(
             DshProtocol.json.parseToJsonElement(
-                """{"type":"event","event":{"seq":3,"type":"turn/end"}}"""
+                """{"type":"event","event":{"seq":3,"type":"turn/end","data":{"reason":{"kind":"completed"}}}}"""
             )
         )
 

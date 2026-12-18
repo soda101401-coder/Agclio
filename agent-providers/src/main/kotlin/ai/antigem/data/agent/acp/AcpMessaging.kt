@@ -144,6 +144,8 @@ internal fun AcpChatBackend.sendImpl(
                     generating = true,
                     error = null,
                     turnPhase = AgentRunPhase.WAITING_MODEL,
+                    promptTurnId = optimisticUser.id,
+                    promptOutcome = null,
                     openCodeCompactionId = null,
                     transcript = it.transcript.copy(
                         messages = if (firstPrompt == null) {
@@ -388,6 +390,7 @@ internal fun AcpChatBackend.sendImpl(
             userRetained = { !guardedInitialSend || firstWritten },
         ) { submitNative(blocks) } else submitNative(blocks)
     }
+    if (executors[id] !== executor || stateOrNull(id)?.promptTurnId != optimisticUser.id) return@run
     // ACP v1 ends the foreground turn when session/prompt returns.
     // An exact native response is terminal evidence; merely writing a prompt is not.
     localTeamOwner(id)?.nativeStopReason = result.str("stopReason")
@@ -464,6 +467,7 @@ internal fun AcpChatBackend.sendImpl(
     val explicitOutcome = if (current.provider.id == "agy")
         AgyNativeOutcomeReader.stop(result.str("stopReason"), result["error"], System.currentTimeMillis()) else null
     change(id) {
+        if (it.promptTurnId != optimisticUser.id || executors[id] !== executor) return@change it
         val hookOutcome = if (current.provider.id == "agy" && it.nativeHooksLive)
             it.nativeHookEvents.lastOrNull { event ->
                 event.nativeSessionId == it.transcript.conversation.sessionId &&
@@ -484,6 +488,7 @@ internal fun AcpChatBackend.sendImpl(
             canSteer = false,
             error = nativeOutcome?.takeUnless { outcome -> outcome.kind == AgyFailureKind.CANCELLED }?.notice() ?: it.error,
             turnPhase = nextPhase,
+            promptOutcome = nextPhase.takeIf { phase -> phase.isTerminal },
             openCodeCompactionId = if (nextPhase.isTerminal || nextPhase == AgentRunPhase.IDLE) null else it.openCodeCompactionId,
         )
     }

@@ -23,6 +23,7 @@ import ai.antigem.protocol.dsh.DshSessionRefCandidate
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import android.util.Log
 import ai.antigem.protocol.dsh.DshModelSelection
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -621,13 +622,23 @@ internal suspend fun DshBackendService.stopStreamingImpl() {
     refreshRunState(sessionId)
 }
 
+private fun DshBackendService.removePendingInteraction(eventId: String) {
+    _pendingInteractions.update { state ->
+        state.copy(
+            approvals = state.approvals.filterNot { it.eventId == eventId },
+            questions = state.questions.filterNot { it.eventId == eventId },
+        )
+    }
+    refreshConversationBadges()
+    refreshRunState(_currentConversation.value?.id)
+}
+
 internal suspend fun DshBackendService.respondApprovalImpl(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = withRpc { client ->
     client.respondApproval(
         eventId = eventId,
         decision = if (allow) "allowed-once" else "rejected"
     )
-    _pendingApprovals.value = _pendingApprovals.value.filterNot { it.eventId == eventId }
-    refreshConversationBadges()
+    if (rpc === client) removePendingInteraction(eventId)
 }
 
 /** Approves the current call once and switches the session permission preset (e.g. `auto`). */
@@ -637,8 +648,7 @@ internal suspend fun DshBackendService.approveAndSwitchPermissionPresetImpl(
     preset: String = "auto"
 ): Result<Unit> = withRpc { client ->
     client.respondApproval(eventId = eventId, decision = "allowed-once")
-    _pendingApprovals.value = _pendingApprovals.value.filterNot { it.eventId == eventId }
-    refreshConversationBadges()
+    if (rpc === client) removePendingInteraction(eventId)
     val sid = sessionId.ifBlank { _currentConversation.value?.id.orEmpty() }
     if (sid.isNotBlank()) {
         runCatching {
@@ -667,14 +677,12 @@ internal suspend fun DshBackendService.answerQuestionImpl(
             throw e
         }
     }
-    _pendingQuestions.value = _pendingQuestions.value.filterNot { it.eventId == request.eventId }
-    refreshConversationBadges()
+    if (rpc === client) removePendingInteraction(request.eventId)
 }
 
 internal suspend fun DshBackendService.rejectQuestionImpl(request: DshUserQuestionRequest): Result<Unit> = withRpc { client ->
     runCatching { client.rejectUserQuestionWaterfall(eventId = request.eventId) }
-    _pendingQuestions.value = _pendingQuestions.value.filterNot { it.eventId == request.eventId }
-    refreshConversationBadges()
+    if (rpc === client) removePendingInteraction(request.eventId)
 }
 
 internal suspend fun DshBackendService.renameSessionImpl(sessionId: String, title: String): Result<String> = withRpc { client ->

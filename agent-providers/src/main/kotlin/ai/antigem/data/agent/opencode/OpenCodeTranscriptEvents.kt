@@ -181,33 +181,44 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
     when (type) {
         "session.execution.started" -> {
             isTurnActive = true
+            nativeOutcome = null
             retryNotice = null
             retries = 0
             lastTurnOutcome = null
             isRateLimited = false
             retryStatusActive = false
         }
-        "session.execution.succeeded" -> { lastTurnOutcome = "succeeded"; endTurn(null) }
+        "session.execution.succeeded" -> {
+            lastTurnOutcome = "succeeded"
+            nativeOutcome = lastTurnOutcome
+            endTurn(null)
+        }
         "session.idle" -> {
             // Legacy idle is a liveness signal, not a new execution result.
             val hasUnsettledState = compacting || retryStatusActive || pendingPermissions.isNotEmpty() || pendingForms.isNotEmpty()
             if (!isTurnActive && !hasUnsettledState) return false
-            if (isTurnActive) lastTurnOutcome = lastTurnOutcome ?: "succeeded"
             compacting = false
             retryStatusActive = false
             retryNotice = null
             isRateLimited = false
             endTurn(null)
         }
-        "session.execution.interrupted" -> { lastTurnOutcome = "interrupted"; endTurn(null) }
-        "session.execution.failed" -> { lastTurnOutcome = "failed"; endTurn(d.o("error")) }
+        "session.execution.interrupted" -> {
+            lastTurnOutcome = "interrupted"
+            nativeOutcome = lastTurnOutcome
+            endTurn(null)
+        }
+        "session.execution.failed" -> {
+            lastTurnOutcome = "failed"
+            nativeOutcome = lastTurnOutcome
+            endTurn(d.o("error"))
+        }
         "session.status" -> {
             val status = d.o("status") ?: d
             when (status.str("type")) {
                 "idle" -> {
                     val hasUnsettledState = compacting || retryStatusActive || pendingPermissions.isNotEmpty() || pendingForms.isNotEmpty()
                     if (!isTurnActive && !hasUnsettledState) return false
-                    if (isTurnActive) lastTurnOutcome = lastTurnOutcome ?: "succeeded"
                     compacting = false
                     retryStatusActive = false
                     retryNotice = null
@@ -215,6 +226,10 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
                     endTurn(null)
                 }
                 "busy" -> {
+                    if (!isTurnActive && nativeOutcome != null) {
+                        executionTurnId = null
+                        nativeOutcome = null
+                    }
                     isTurnActive = true
                     retryNotice = null
                     lastTurnOutcome = null

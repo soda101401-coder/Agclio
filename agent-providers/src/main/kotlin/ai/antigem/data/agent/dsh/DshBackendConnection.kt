@@ -353,8 +353,7 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     _contextState.value = ContextWindowState.EMPTY
     _sessionUsage.value = SessionUsageSummary.EMPTY
     _trajectory.value = DshTrajectorySnapshot()
-    _pendingApprovals.value = emptyList()
-    _pendingQuestions.value = emptyList()
+    _pendingInteractions.value = DshPendingInteractions()
     _queuedMessages.value = emptyList()
     _permissionPresets.value = emptyList()
     if (stopLocalEngine || stagedPermissionPreset?.origin != currentCacheOrigin()) stagedPermissionPreset = null
@@ -408,14 +407,12 @@ internal fun DshBackendService.startWatchingSessionStatus(rpcClient: DshRpcClien
 }
 
 internal fun DshBackendService.applySessionBadges(list: List<Conversation>): List<Conversation> {
-    val approvalSids = (_pendingApprovals.value.map { it.sessionId } + _pendingQuestions.value.map { it.sessionId })
-        .filter { it.isNotBlank() }
-        .toSet()
+    val pendingBySession = _pendingInteractions.value.sessions
     val currentId = _currentConversation.value?.id
     return list.map { conv ->
         val readState = sessionReadStates[conv.id]
         val unread = readState?.isUnread == true && conv.id != currentId
-        val awaiting = conv.id in approvalSids
+        val awaiting = pendingBySession[conv.id]?.approvals?.isNotEmpty() == true
         if (conv.hasUnread == unread && conv.awaitingApproval == awaiting) conv
         else conv.copy(hasUnread = unread, awaitingApproval = awaiting)
     }
@@ -603,10 +600,9 @@ internal fun DshBackendService.observeHostEvents(muxClient: DshMuxClient) {
                         )
                     }
                 }
-                _pendingApprovals.value = approvals
-                _pendingQuestions.value = questions
+                if (mux !== muxClient) return@collect
+                _pendingInteractions.value = DshPendingInteractions(approvals, questions)
                 refreshConversationBadges()
-                refreshRunState(_currentConversation.value?.id)
             }
         }
         muxClient.hostEvents.collect { ev ->

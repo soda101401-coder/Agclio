@@ -58,6 +58,8 @@ class DshTranscript(
     internal val attemptStartTimes = HashMap<String, Long>()
     internal val attemptFirstTokenTimes = HashMap<String, Long>()
     internal var turnStartedAtMs: Long? = null
+    internal var nativeTurn: Int? = null
+    internal var terminalConfirmed = false
     internal var terminalPhase: AgentRunPhase = AgentRunPhase.IDLE
     internal var contextWindowTokens: Int? = null
     internal var contextPressureTokens: Int? = null
