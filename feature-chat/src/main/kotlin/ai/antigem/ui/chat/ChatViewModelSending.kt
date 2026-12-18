@@ -57,18 +57,20 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         val runtimeKey = localRuntimeId ?: "external"
         "${AuthPreferences.currentRemoteMode}:${AuthPreferences.currentHubUrl}:${AuthPreferences.currentBridgeHttpUrl}:$runtimeKey"
     }
+    val cloudRoute = if (conv?.isCloud == true && conv.agent == AgentKind.AGY) agyCloudExecutionRoute() else ""
     return SendOrigin(
         conversationId = conv?.id,
         agent = conv?.agent,
         acpProvider = conv?.acpProvider,
         paseo = paseo,
         // An upload/connection started in one profile must never dispatch into the next.
-        hostKey = hostKey + ":" + ai.antigem.data.local.AgentPersistentStorage.activeProfile(app),
+        hostKey = hostKey + ":" + ai.antigem.data.local.AgentPersistentStorage.activeProfile(app) + ":" + cloudRoute,
         localRuntimeId = localRuntimeId,
         workspaceUri = conv?.workspaceUri,
         cloud = conv?.isCloud == true,
         terminalBoundary = terminalBoundary,
-        attachmentIds = _attachments.value.map { it.id }.toSet()
+        attachmentIds = _attachments.value.map { it.id }.toSet(),
+        cloudProjectId = conv?.cloudProjectId,
     )
 }
 

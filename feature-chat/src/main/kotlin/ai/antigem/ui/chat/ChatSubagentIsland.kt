@@ -738,6 +738,7 @@ internal fun ChatTopBarWorkspaceButton(
     panelHeight: Dp,
     onOpenTerminal: () -> Unit,
     onSelectWorktree: ((path: String, name: String) -> Unit)? = null,
+    onOpenGitWorkbench: (path: String, openWorktrees: Boolean) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -844,8 +845,7 @@ internal fun ChatTopBarWorkspaceButton(
                                             },
                                             onOpenWorkbench = { openWorktrees ->
                                                 expanded = false
-                                                ChatGitWorkbenchState.openWorktrees = openWorktrees
-                                                ChatGitWorkbenchState.activePath = gitPath
+                                                onOpenGitWorkbench(gitPath, openWorktrees)
                                             },
                                         )
                                     }

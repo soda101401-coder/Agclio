@@ -506,7 +506,7 @@ fun ChatScreen(
         onOpenClaudeLogin = statuses.openClaudeChatLogin,
         onOpenCloudProjects = { dialogs.showCloudProjects = true },
         onOpenCloudPreview = { dialogs.showCloudPreview = true },
-        onOpenCloudRunCommand = { dialogs.showCloudRunCommand = true },
+        onOpenCloudRunCommand = { viewModel.openChatCloudCommand(currentConv) },
         onOpenModelSelector = { dialogs.showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
         onRetainBackgroundTurn = retainBackgroundTurn,

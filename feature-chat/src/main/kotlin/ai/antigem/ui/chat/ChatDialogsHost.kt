@@ -209,7 +209,7 @@ internal fun PendingAgyLoginDialogsHost(
 /**
  * Hosts chat utility, confirmation, picker, preview, and overlay dialogs outside [ChatScreen].
  * Subscribes directly to dialog-only flows ([ChatViewModel.terminatedToolDialog],
- * [ChatViewModel.sharedConversationPreview], [ChatViewModel.isSharedConversationLoading],
+ * [ChatViewModel.sharedChatImports],
  * [ChatViewModel.incomingMarkdownPreview]) so [ChatScreen] does not retain them.
  */
 @Composable
@@ -410,18 +410,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    ChatGitWorkbenchState.activePath?.let { path ->
-        ai.antigem.ui.git.GitWorkbenchSheet(
-            workspacePath = path,
-            openWorktreesInitially = ChatGitWorkbenchState.openWorktrees,
-            onSelectWorkspace = { targetPath, targetName ->
-                viewModel.selectChatWorkspace(ProjectItem(targetName, targetPath))
-                ChatGitWorkbenchState.activePath = null
-            },
-            onDismiss = { ChatGitWorkbenchState.activePath = null },
-        )
-    }
-
     if (showGitCloneDialog) {
         ai.antigem.ui.components.GitCloneDialog(
             onCloned = { clonedProj ->
@@ -574,8 +562,7 @@ private fun ChatPreviewDialogs(
 ) {
     val scope = rememberCoroutineScope()
     val incomingMarkdownPreview by viewModel.incomingMarkdownPreview.collectAsStateWithLifecycle()
-    val sharedConversationPreview by viewModel.sharedConversationPreview.collectAsStateWithLifecycle()
-    val isSharedConversationLoading by viewModel.isSharedConversationLoading.collectAsStateWithLifecycle()
+    val sharedChatImport by viewModel.sharedChatImports.state.collectAsStateWithLifecycle()
     fun openMarkdownInIde(path: String, fallbackContent: String, dismiss: () -> Unit) {
         dismiss()
         scope.launch {
@@ -608,24 +595,15 @@ private fun ChatPreviewDialogs(
         )
     }
 
-    // Shared Conversation Viewer Modal (.antigem / .jsonl shared chats)
-    sharedConversationPreview?.let { previewData ->
-        SharedChatViewerModal(
-            data = previewData,
-            onDismiss = { viewModel.dismissSharedConversation() }
-        )
+    when (val state = sharedChatImport) {
+        is SharedChatImport.Loading -> key(state) {
+            SharedChatLoadingDialog(onCancel = { viewModel.cancelSharedConversationLoading(state) })
+        }
+        is SharedChatImport.Ready -> key(state.load) {
+            SharedChatViewerModal(data = state.data, onDismiss = { viewModel.sharedChatImports.clear(state) })
+        }
+        null -> Unit
     }
-
-    if (isSharedConversationLoading) {
-        SharedChatLoadingDialog(
-            onCancel = { viewModel.cancelSharedConversationLoading() }
-        )
-    }
-}
-
-internal object ChatGitWorkbenchState {
-    var activePath by mutableStateOf<String?>(null)
-    var openWorktrees by mutableStateOf(false)
 }
 
 /** One workspace selection path shared by the inline composer and other entry points. */
@@ -760,7 +738,7 @@ internal fun ChatWorkspacePicker(
                         count = 1,
                     ) {
                         onDismissProjectPicker()
-                        ChatGitWorkbenchState.activePath = activeLocalGitPath
+                        viewModel.openChatGitWorkbench(currentConv, activeLocalGitPath)
                     }
                 }
             }

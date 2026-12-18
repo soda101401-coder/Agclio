@@ -540,10 +540,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val workspaceUri: String?,
         val cloud: Boolean,
         val terminalBoundary: Long,
-        val attachmentIds: Set<String>
+        val attachmentIds: Set<String>,
+        val cloudProjectId: String? = null,
     ) {
         fun snapshot() = SendOriginSnapshot(conversationId, agent?.name, paseo, hostKey,
-            workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds)
+            workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds, cloudProjectId)
     }
 
     internal val recallSendGate = Mutex()
@@ -640,11 +641,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     override val currentConversation: StateFlow<Conversation?> = store.currentConversation.asStateFlow()
 
-    internal val _sharedConversationPreview = MutableStateFlow<ai.antigem.ui.components.SharedConversationData?>(null)
-    val sharedConversationPreview: StateFlow<ai.antigem.ui.components.SharedConversationData?> = _sharedConversationPreview.asStateFlow()
-
-    internal val _isSharedConversationLoading = MutableStateFlow(false)
-    val isSharedConversationLoading: StateFlow<Boolean> = _isSharedConversationLoading.asStateFlow()
+    internal val chatBoundActions = ChatBoundActionSlot()
+    internal val sharedChatImports = SharedChatImportSlot<ai.antigem.ui.components.SharedConversationData>()
 
     internal val _incomingMarkdownPreview = MutableStateFlow<Pair<String, String>?>(null)
     val incomingMarkdownPreview: StateFlow<Pair<String, String>?> = _incomingMarkdownPreview.asStateFlow()
@@ -794,8 +792,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     internal var sharedConversationLoadJob: Job? = null
     fun loadSharedConversationFromUri(context: Context, uri: Uri) = loadSharedConversationFromUriImpl(context, uri)
-    fun cancelSharedConversationLoading() = cancelSharedConversationLoadingImpl()
-    fun dismissSharedConversation() = dismissSharedConversationImpl()
+    internal fun cancelSharedConversationLoading(load: SharedChatImport.Loading) {
+        if (sharedChatImports.clear(load)) sharedConversationLoadJob?.cancel()
+    }
     fun dismissIncomingMarkdownPreview() = dismissIncomingMarkdownPreviewImpl()
     fun loadMarkdownFromUri(context: Context, uri: Uri) = loadMarkdownFromUriImpl(context, uri)
     fun openFileInIdeDirectly(context: Context, uri: Uri) = openFileInIdeDirectlyImpl(context, uri)

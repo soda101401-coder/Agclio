@@ -452,8 +452,9 @@ internal fun ChatTopBar(
                             panelHeight = panelHeight,
                             onOpenTerminal = onOpenTerminal,
                             onSelectWorktree = { path, name ->
-                                viewModel.selectChatWorkspace(ai.antigem.data.daemon.ProjectItem(name, path))
+                                viewModel.selectChatGitWorktree(currentConv, activeLocalWsPath.orEmpty(), path, name)
                             },
+                            onOpenGitWorkbench = { path, worktrees -> viewModel.openChatGitWorkbench(currentConv, path, worktrees) },
                             workspacePicker = workspacePicker,
                         )
                     } else {

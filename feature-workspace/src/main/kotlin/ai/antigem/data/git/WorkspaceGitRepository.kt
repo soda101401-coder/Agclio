@@ -151,8 +151,10 @@ object WorkspaceGitRepository {
         )
     }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun fileDiff(context: Context, repoRoot: String, change: GitFileChange): Result<String> = runCatching {
-        val runtime = RuntimeEnvironments.current(context)
+    suspend fun fileDiff(
+        context: Context, repoRoot: String, change: GitFileChange,
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
+    ): Result<String> = runCatching {
         if (change.untracked) {
             val res = runtime.executeArgv(listOf("head", "-c", "32768", "--", change.path), timeoutSeconds = 10, workingDir = repoRoot)
             val body = res.output.lines().joinToString("\n") { "+$it" }
@@ -165,8 +167,10 @@ object WorkspaceGitRepository {
         }
     }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun discardFile(context: Context, repoRoot: String, change: GitFileChange): Result<Unit> = runCatching {
-        val runtime = RuntimeEnvironments.current(context)
+    suspend fun discardFile(
+        context: Context, repoRoot: String, change: GitFileChange,
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
+    ): Result<Unit> = runCatching {
         if (change.untracked) {
             val res = runtime.executeArgv(listOf("git", "clean", "-f", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
             if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_delete_untracked_failed) })
@@ -179,10 +183,12 @@ object WorkspaceGitRepository {
         }
     }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun commit(context: Context, repoRoot: String, message: String, push: Boolean): Result<String> = runCatching {
+    suspend fun commit(
+        context: Context, repoRoot: String, message: String, push: Boolean,
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
+    ): Result<String> = runCatching {
         val cleanMsg = message.trim()
         require(cleanMsg.isNotEmpty()) { context.getString(R.string.agclio_git_workbench_commit_message_required) }
-        val runtime = RuntimeEnvironments.current(context)
         val addRes = runtime.executeArgv(listOf("git", "add", "-A"), timeoutSeconds = 20, workingDir = repoRoot)
         if (addRes.exitCode != 0) error(addRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_add_failed) })
         val commitRes = runtime.executeArgv(listOf("git", "commit", "-m", cleanMsg), timeoutSeconds = 30, workingDir = repoRoot)
@@ -202,12 +208,14 @@ object WorkspaceGitRepository {
         context.getString(R.string.agclio_git_workbench_pushed, cleanMsg)
     }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun createWorktree(context: Context, repoRoot: String, branchName: String): Result<GitWorktreeEntry> = runCatching {
+    suspend fun createWorktree(
+        context: Context, repoRoot: String, branchName: String,
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
+    ): Result<GitWorktreeEntry> = runCatching {
         val branch = branchName.trim()
         require(isValidBranchName(branch)) { context.getString(R.string.agclio_git_workbench_invalid_branch) }
         val targetPath = siblingWorktreePath(repoRoot, branch)
         require(!File(targetPath).exists()) { context.getString(R.string.agclio_git_workbench_target_exists, targetPath) }
-        val runtime = RuntimeEnvironments.current(context)
         val existsRes = runtime.executeArgv(listOf("git", "show-ref", "--verify", "--quiet", "refs/heads/$branch"), timeoutSeconds = 10, workingDir = repoRoot)
         val argv = if (existsRes.exitCode == 0) {
             listOf("git", "worktree", "add", targetPath, branch)
@@ -225,8 +233,10 @@ object WorkspaceGitRepository {
         )
     }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun removeWorktree(context: Context, repoRoot: String, worktreePath: String): Result<Unit> = runCatching {
-        val runtime = RuntimeEnvironments.current(context)
+    suspend fun removeWorktree(
+        context: Context, repoRoot: String, worktreePath: String,
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
+    ): Result<Unit> = runCatching {
         val res = runtime.executeArgv(listOf("git", "worktree", "remove", worktreePath), timeoutSeconds = 30, workingDir = repoRoot)
         if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_worktree_remove_failed) })
     }.onFailure { if (it is CancellationException) throw it }

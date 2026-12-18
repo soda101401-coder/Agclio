@@ -26,6 +26,7 @@ internal fun FileExplorerOverlays(
             onSelectWorkspace = { path, _ ->
                 state.gitWorkbenchOpen = false
                 state.go(path)
+                true
             },
             onDismiss = { state.gitWorkbenchOpen = false },
         )

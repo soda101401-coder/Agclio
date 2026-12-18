@@ -148,9 +148,6 @@ internal fun ChatCloudDialogsHost(
     cloudPreviewInApp: Pair<String, Int>?,
     onOpenCloudPreviewInApp: (Pair<String, Int>) -> Unit,
     onDismissCloudPreviewInApp: () -> Unit,
-    showCloudRunCommand: Boolean,
-    onDismissCloudRunCommand: () -> Unit,
-    onRunCloudCommand: (String) -> Unit
 ) {
     val context = LocalContext.current
     if (showCloudProjects || showCloudCreate) {
@@ -198,12 +195,6 @@ internal fun ChatCloudDialogsHost(
             suggestedPorts = previewPorts,
             initialPort = port,
             onDismiss = onDismissCloudPreviewInApp
-        )
-    }
-    if (showCloudRunCommand) {
-        ai.antigem.ui.cloud.CloudRunCommandDialog(
-            onRun = onRunCloudCommand,
-            onDismiss = onDismissCloudRunCommand
         )
     }
 }

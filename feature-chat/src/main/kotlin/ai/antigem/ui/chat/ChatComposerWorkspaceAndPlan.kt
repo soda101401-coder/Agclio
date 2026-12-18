@@ -160,6 +160,7 @@ internal fun ChatComposerWorkspaceControl(
     onAnchorChange: (IntRect?) -> Unit,
     onOpenTerminal: () -> Unit,
     onSelectWorktree: ((path: String, name: String) -> Unit)? = null,
+    onOpenGitWorkbench: (path: String, openWorktrees: Boolean) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -361,8 +362,7 @@ internal fun ChatComposerWorkspaceControl(
                                                     },
                                                     onOpenWorkbench = { openWorktrees ->
                                                         onExpandedChange(false)
-                                                        ChatGitWorkbenchState.openWorktrees = openWorktrees
-                                                        ChatGitWorkbenchState.activePath = gitPath
+                                                        onOpenGitWorkbench(gitPath, openWorktrees)
                                                     },
                                                 )
                                             }

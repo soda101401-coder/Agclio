@@ -40,7 +40,6 @@ internal class ChatScreenDialogState(
     showCloudCreateState: MutableState<Boolean>,
     showCloudPreviewState: MutableState<Boolean>,
     cloudPreviewInAppState: MutableState<Pair<String, Int>?>,
-    showCloudRunCommandState: MutableState<Boolean>,
     paseoDelegateParentState: MutableState<String?>,
     showRawPayloadDialogState: MutableState<String?>,
     showSessionStatsState: MutableState<Boolean>,
@@ -77,7 +76,6 @@ internal class ChatScreenDialogState(
     var showCloudCreate by showCloudCreateState
     var showCloudPreview by showCloudPreviewState
     var cloudPreviewInApp by cloudPreviewInAppState
-    var showCloudRunCommand by showCloudRunCommandState
     var paseoDelegateParent by paseoDelegateParentState
     var showRawPayloadDialog by showRawPayloadDialogState
     var showSessionStats by showSessionStatsState
@@ -126,7 +124,6 @@ internal fun rememberChatScreenDialogState(
     val showCloudCreateState = remember { mutableStateOf(false) }
     val showCloudPreviewState = remember { mutableStateOf(false) }
     val cloudPreviewInAppState = remember { mutableStateOf<Pair<String, Int>?>(null) }
-    val showCloudRunCommandState = remember { mutableStateOf(false) }
     val paseoDelegateParentState = remember { mutableStateOf<String?>(null) }
     val showRawPayloadDialogState = remember(currentConv?.id) { mutableStateOf<String?>(null) }
     val showSessionStatsState = remember(currentConv?.id, newChatAgent) { mutableStateOf(false) }
@@ -166,7 +163,6 @@ internal fun rememberChatScreenDialogState(
         showCloudCreateState = showCloudCreateState,
         showCloudPreviewState = showCloudPreviewState,
         cloudPreviewInAppState = cloudPreviewInAppState,
-        showCloudRunCommandState = showCloudRunCommandState,
         paseoDelegateParentState = paseoDelegateParentState,
         showRawPayloadDialogState = showRawPayloadDialogState,
         showSessionStatsState = showSessionStatsState,
@@ -316,13 +312,8 @@ internal fun BoxScope.ChatScreenDialogsHost(
         cloudPreviewInApp = dialogs.cloudPreviewInApp,
         onOpenCloudPreviewInApp = { dialogs.cloudPreviewInApp = it },
         onDismissCloudPreviewInApp = { dialogs.cloudPreviewInApp = null },
-        showCloudRunCommand = dialogs.showCloudRunCommand,
-        onDismissCloudRunCommand = { dialogs.showCloudRunCommand = false },
-        onRunCloudCommand = { cmd ->
-            viewModel.sendMessage(ai.antigem.ui.cloud.cloudRunCommandPrompt(cmd))
-            scrollState.onUserSentMessage()
-        }
     )
+    ChatBoundActionDialogs(viewModel, onUserSentMessage = scrollState.onUserSentMessage)
     dialogs.projectContextWorkspace?.let { workspace ->
         ai.antigem.ui.settings.ProjectContextSheet(
             workspace = workspace,

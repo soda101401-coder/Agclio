@@ -497,8 +497,9 @@ internal fun ChatComposerArea(
                     onAnchorChange = { workspaceAnchor = it },
                     onOpenTerminal = callbacks.onOpenTerminal,
                     onSelectWorktree = { path, name ->
-                        viewModel.selectChatWorkspace(ai.antigem.data.daemon.ProjectItem(name, path))
+                        viewModel.selectChatGitWorktree(state.currentConv, activeLocalWsPath.orEmpty(), path, name)
                     },
+                    onOpenGitWorkbench = { path, worktrees -> viewModel.openChatGitWorkbench(state.currentConv, path, worktrees) },
                     workspacePicker = workspacePicker,
                 )
             }

@@ -468,32 +468,34 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
 
 
 internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, uri: Uri) {
+    val load = sharedChatImports.begin()
     sharedConversationLoadJob?.cancel()
-    _isSharedConversationLoading.value = true
     sharedConversationLoadJob = viewModelScope.launch(Dispatchers.IO) {
         try {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (!sharedChatImports.owns(load) || !isActive) return@launch
             if (bytes != null && bytes.isNotEmpty()) {
                 // The restore is done by the local server (bridge) alone, but at app launch it may not be up yet:
                 // retry while it is unreachable. An HTTP answer (e.g. not an archive) is final.
                 var restoreRes = agyBridgeService.restoreConversationArchive(bytes)
                 val giveUpAt = System.currentTimeMillis() + 60_000
                 var told = false
-                while (restoreRes.isFailure && restoreRes.exceptionOrNull()?.message?.startsWith("HTTP ") != true &&
+                while (sharedChatImports.owns(load) && restoreRes.isFailure && restoreRes.exceptionOrNull()?.message?.startsWith("HTTP ") != true &&
                     System.currentTimeMillis() < giveUpAt && isActive
                 ) {
                     if (!told) {
                         told = true
                         withContext(Dispatchers.Main) {
+                            if (!sharedChatImports.owns(load)) return@withContext
                             ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.main_ui_waiting_for_the_local_server_to_restore), ai.antigem.ui.components.ChatToastType.INFO)
                         }
                     }
                     delay(1_500)
+                    if (!sharedChatImports.owns(load)) return@launch
                     restoreRes = agyBridgeService.restoreConversationArchive(bytes)
                 }
                 if (restoreRes.isSuccess) {
                     val restored = restoreRes.getOrThrow()
-                    if (!isActive) return@launch
                     val newConv = ai.antigem.domain.model.Conversation(
                         id = restored.id,
                         title = restored.title,
@@ -501,17 +503,18 @@ internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, u
                         createdAt = System.currentTimeMillis(),
                         stepCount = restored.stepsCount
                     )
-                    _conversations.value = listOf(newConv) + _conversations.value.filter { it.id != restored.id }
-                    val hubReady = systemConnectionState.value.isReady
-                    withContext(Dispatchers.Main) {
+                    val accepted = withContext(Dispatchers.Main) {
+                        if (!sharedChatImports.clear(load)) return@withContext false
+                        _conversations.value = listOf(newConv) + _conversations.value.filter { it.id != restored.id }
+                        val hubReady = systemConnectionState.value.isReady
                         ai.antigem.ui.components.AppToastHelper.showToast(
                             if (hubReady) getApplication<Application>().getString(R.string.main_ui_chat_restored, restored.title)
                             else getApplication<Application>().getString(R.string.main_ui_chat_restored_it_opens_once_antigravity_has, restored.title),
                             ai.antigem.ui.components.ChatToastType.SUCCESS
                         )
+                        true
                     }
-                    _isSharedConversationLoading.value = false
-                    openRestoredWhenAgyReady(restored.id)
+                    if (accepted) openRestoredWhenAgyReady(restored.id)
                     return@launch
                 }
 
@@ -520,9 +523,8 @@ internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, u
                     throw restoreRes.exceptionOrNull() ?: IllegalStateException("Native archive restore failed")
                 }
                 val parsed = ai.antigem.ui.components.ConversationShareHelper.parseSharedConversation(bytes.inputStream())
-                if (!isActive) return@launch
-                _sharedConversationPreview.value = parsed
                 withContext(Dispatchers.Main) {
+                    if (!sharedChatImports.show(load, parsed)) return@withContext
                     ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.main_ui_loaded_shared_chat, parsed.title), ai.antigem.ui.components.ChatToastType.SUCCESS)
                 }
             }
@@ -530,10 +532,11 @@ internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, u
             if (e is kotlinx.coroutines.CancellationException) return@launch
             Log.e("ChatViewModel", "Failed to load shared conversation from uri $uri: ${e.message}", e)
             withContext(Dispatchers.Main) {
+                if (!sharedChatImports.owns(load)) return@withContext
                 ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.main_ui_failed_to_load_shared_chat_file), ai.antigem.ui.components.ChatToastType.ERROR)
             }
         } finally {
-            _isSharedConversationLoading.value = false
+            sharedChatImports.clear(load)
         }
     }
 }
@@ -556,19 +559,6 @@ internal suspend fun ChatViewModel.openRestoredWhenAgyReady(id: String) {
     val userMovedOn = now != null && now.id != before && now.title != "New Chat"
     if (userMovedOn) return
     withContext(Dispatchers.Main) { selectConversation(id) }
-}
-
-
-internal fun ChatViewModel.cancelSharedConversationLoadingImpl() {
-    sharedConversationLoadJob?.cancel()
-    sharedConversationLoadJob = null
-    _isSharedConversationLoading.value = false
-    _sharedConversationPreview.value = null
-}
-
-
-internal fun ChatViewModel.dismissSharedConversationImpl() {
-    _sharedConversationPreview.value = null
 }
 
 
