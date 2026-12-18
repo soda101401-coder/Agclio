@@ -332,6 +332,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         var verifiedAgyGeneration = -1L
         var authRevision = 0L
         var connectionRevision = 0L
+        val legacyModeOrder = AcpLegacyModeOrder()
         var lastCheckpoint = 0L
         var backgroundMessageId: String? = null
         var pendingSessionUpdates: List<JsonObject>? = null

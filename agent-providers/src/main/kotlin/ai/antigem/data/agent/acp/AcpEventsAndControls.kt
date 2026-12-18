@@ -165,34 +165,6 @@ internal fun AcpChatBackend.runControl(id: String, block: suspend (Executor, Acp
     }
 }
 
-internal fun AcpChatBackend.setLegacyOptionImpl(id: String, model: Boolean, value: String) = runControl(id) { executor, client ->
-    val current = state(id)
-    val record = current.transcript
-    val live = current.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY))
-    val offered = if (model) live.modelOption == null && live.controls.models.any { it.id == value }
-        else live.controls.options.any { it.id == LEGACY_MODE && it.choices.any { choice -> choice.id == value } }
-    if (!offered) {
-        controlNotice("原生配置已变化，请重新选择。")
-        return@runControl
-    }
-    check(model || record.provider.id != "agy" || value != "auto" || ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)) {
-        "AGY 自动模式需要终端沙箱，请在 AGY 权限设置中开启终端沙箱后再切换。"
-    }
-    val sessionId = record.conversation.sessionId
-    val key = if (model) "models" else "modes"
-    val selection = if (model) "currentModelId" else "currentModeId"
-    if (model) client.setModel(sessionId, value) else client.setMode(sessionId, value)
-    if (executors[id] !== executor || executor.client !== client) return@runControl
-    change(id, persist = true) { state ->
-        val transcript = state.transcript
-        if (transcript.conversation.sessionId != sessionId) return@change state
-        val setup = transcript.setup ?: return@change state
-        val options = setup.obj(key) ?: return@change state
-        val next = JsonObject(setup + (key to JsonObject(options + (selection to JsonPrimitive(value)))))
-        state.copy(transcript = transcript.copy(setup = next, selectedMode = if (model) transcript.selectedMode else value))
-    }
-}
-
 internal fun AcpChatBackend.setOptionImpl(id: String, configId: String, value: JsonPrimitive) = runControl(id) { executor, client ->
     val current = state(id)
     // Connection recovery and account checks can suspend. Reuse the current native mapping,
@@ -581,10 +553,11 @@ internal fun AcpChatBackend.update(id: String, executor: Executor, envelope: Jso
             "config_option_update" -> transcript.setup.updatedAcpConfigOptions(update) ?: transcript.setup
             "current_mode_update" -> {
                 val mode = update.str("currentModeId")
-                val modes = transcript.setup?.obj("modes")
-                if (mode != null && modes != null) JsonObject(transcript.setup.orEmpty() +
-                    ("modes" to JsonObject(modes + ("currentModeId" to JsonPrimitive(mode)))))
-                else transcript.setup
+                val legacy = transcript.setup?.takeIf { mode != null && it.obj("modes") != null && it.modeOption() == null }
+                if (legacy != null && mode != null) {
+                    executor.legacyModeOrder.onNativeUpdate()
+                    legacy.withLegacyCurrentMode(mode)
+                } else transcript.setup
             }
             else -> transcript.setup
         }

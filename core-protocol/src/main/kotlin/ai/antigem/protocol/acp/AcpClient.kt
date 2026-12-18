@@ -250,11 +250,13 @@ class AcpClient private constructor(
             put("modelId", modelId)
         })
 
-    suspend fun setMode(sessionId: String, modeId: String) =
-        requestObject("session/set_mode", buildJsonObject {
-            put("sessionId", sessionId)
-            put("modeId", modeId)
-        })
+    suspend fun setMode(
+        sessionId: String, modeId: String,
+        beforeWrite: (() -> Unit)? = null, onResponse: (suspend (JsonObject) -> Unit)? = null,
+    ) = requestObject("session/set_mode", buildJsonObject {
+        put("sessionId", sessionId)
+        put("modeId", modeId)
+    }, onResponse = onResponse, beforeWrite = beforeWrite)
 
     private suspend fun requestObject(
         method: String,
