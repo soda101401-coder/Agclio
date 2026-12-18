@@ -21,7 +21,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsOverlayVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,6 +49,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
 
@@ -282,17 +282,18 @@ internal fun ChatScreenScaffold(
                     val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
                         !isReadOnlyChat && !isTopWorkspaceCard
                     val hasActiveExecutionPlan = latestPlan != null
-                    // System insets already animate. Tween only changes to the composer itself.
                     val composerPadding = with(density) { composerContentHeight.toDp() }
-                    val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !hasActiveExecutionPlan && !petEnabled) {
-                        (composerPadding - 38.dp).coerceAtLeast(12.dp)
-                    } else {
-                        composerPadding + 10.dp
-                    }
-                    val scrollButtonBottom by animateDpAsState(
-                        targetValue = scrollButtonBottomTarget,
+                    val alignScrollButtonWithWorkspace = hasSeparateWorkspaceRow && !hasActiveExecutionPlan && !petEnabled
+                    // The composer height already moves with its layout. Animate only changes in button alignment.
+                    val scrollButtonWorkspaceFraction by animateFloatAsState(
+                        targetValue = if (alignScrollButtonWithWorkspace) 1f else 0f,
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
                         label = "scroll_to_bottom_offset"
+                    )
+                    val scrollButtonBottom = lerp(
+                        start = composerPadding + 10.dp,
+                        stop = (composerPadding - 38.dp).coerceAtLeast(12.dp),
+                        fraction = scrollButtonWorkspaceFraction
                     )
                     val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
                     Box(
