@@ -90,6 +90,7 @@ internal fun AgentTeamManagementScreen(
     var isSyncing by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<TeamFeedbackBanner?>(null) }
     var editorTarget by remember(repository) { mutableStateOf<RoleEditorTarget?>(null) }
+    var editorOperationFailed by remember(editorTarget) { mutableStateOf(false) }
     var showDepthSheet by remember { mutableStateOf(false) }
 
     fun triggerSync() {
@@ -361,8 +362,10 @@ internal fun AgentTeamManagementScreen(
                 existingRole = null,
                 rolesDirectoryPath = repository.rolesDirectoryPath,
                 teamModelCatalog = teamModelCatalog,
+                operationFailed = editorOperationFailed,
                 onDismiss = { editorTarget = null },
                 onSave = { idInput, name, summary, agentKind, acpProviderId, modelId, enabled, markdown ->
+                    editorOperationFailed = false
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
@@ -389,10 +392,7 @@ internal fun AgentTeamManagementScreen(
                                 tone = DsStatusTone.SUCCESS,
                             )
                         }.onFailure { _ ->
-                            feedback = TeamFeedbackBanner(
-                                message = resources.getString(R.string.agent_team_feedback_error),
-                                tone = DsStatusTone.DANGER,
-                            )
+                            editorOperationFailed = true
                         }
                     }
                 },
@@ -406,8 +406,10 @@ internal fun AgentTeamManagementScreen(
                 existingRole = currentRecord,
                 rolesDirectoryPath = repository.rolesDirectoryPath,
                 teamModelCatalog = teamModelCatalog,
+                operationFailed = editorOperationFailed,
                 onDismiss = { editorTarget = null },
                 onSave = { _, name, summary, agentKind, acpProviderId, modelId, enabled, markdown ->
+                    editorOperationFailed = false
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
@@ -434,20 +436,18 @@ internal fun AgentTeamManagementScreen(
                                 tone = DsStatusTone.SUCCESS,
                             )
                         }.onFailure { _ ->
-                            feedback = TeamFeedbackBanner(
-                                message = resources.getString(R.string.agent_team_feedback_error),
-                                tone = DsStatusTone.DANGER,
-                            )
+                            editorOperationFailed = true
                         }
                     }
                 },
                 onDelete = if (!currentRecord.config.builtIn) {
                     {
+                        editorOperationFailed = false
                         scope.launch {
                             val deleted = withContext(Dispatchers.IO) {
                                 runCatching { repository.deleteCustomRole(currentRecord.id) }.getOrDefault(false)
                             }
-                            if (!deleted) feedback = TeamFeedbackBanner(resources.getString(R.string.agent_team_feedback_error), DsStatusTone.DANGER)
+                            if (!deleted) editorOperationFailed = true
                             if (deleted) {
                                 editorTarget = null
                                 feedback = TeamFeedbackBanner(
@@ -463,11 +463,12 @@ internal fun AgentTeamManagementScreen(
                 } else null,
                 onResetBuiltIn = if (currentRecord.config.builtIn) {
                     {
+                        editorOperationFailed = false
                         scope.launch {
                             val restored = withContext(Dispatchers.IO) {
                                 runCatching { repository.resetBuiltInRole(currentRecord.id) }.getOrNull()
                             }
-                            if (restored == null) feedback = TeamFeedbackBanner(resources.getString(R.string.agent_team_feedback_error), DsStatusTone.DANGER)
+                            if (restored == null) editorOperationFailed = true
                             if (restored != null) {
                                 editorTarget = null
                                 feedback = TeamFeedbackBanner(

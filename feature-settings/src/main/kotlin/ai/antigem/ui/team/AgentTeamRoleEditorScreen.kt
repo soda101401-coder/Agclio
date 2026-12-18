@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -70,6 +71,7 @@ internal fun AgentTeamRoleEditorScreen(
     existingRole: TeamRoleRecord?,
     rolesDirectoryPath: String,
     teamModelCatalog: (AgentKind, String?) -> List<AiModel> = { _, _ -> emptyList() },
+    operationFailed: Boolean,
     onDismiss: () -> Unit,
     onSave: (
         idInput: String,
@@ -160,37 +162,46 @@ internal fun AgentTeamRoleEditorScreen(
             insets = WindowInsets.safeDrawing,
             overlayHeader = true,
             header = {
-                DsTopBar(
-                    title = if (isNew) {
-                        stringResource(R.string.agent_team_editor_new_title)
-                    } else {
-                        existingRole!!.config.displayName.ifBlank {
-                            stringResource(R.string.agent_team_editor_edit_title)
-                        }
-                    },
-                    navigationIcon = DsRoundedIcons.Back,
-                    navigationDescription = stringResource(R.string.agent_approval_panel_back),
-                    onNavigateBack = onDismiss,
-                    scrolled = scrollState.value > 0,
-                ) {
-                    DsButton(
-                        text = stringResource(R.string.agent_team_editor_save),
-                        onClick = {
-                            onSave(
-                                resolvedSlug,
-                                displayName.trim(),
-                                summary.trim(),
-                                agentKind,
-                                acpProviderId,
-                                modelId.trim(),
-                                enabled,
-                                markdownContent,
-                            )
+                Column {
+                    DsTopBar(
+                        title = if (isNew) {
+                            stringResource(R.string.agent_team_editor_new_title)
+                        } else {
+                            existingRole!!.config.displayName.ifBlank {
+                                stringResource(R.string.agent_team_editor_edit_title)
+                            }
                         },
-                        kind = DsButtonKind.PRIMARY,
-                        size = DsButtonSize.COMPACT,
-                        enabled = canSave,
-                    )
+                        navigationIcon = DsRoundedIcons.Back,
+                        navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                        onNavigateBack = onDismiss,
+                        scrolled = scrollState.value > 0,
+                    ) {
+                        DsButton(
+                            text = stringResource(R.string.agent_team_editor_save),
+                            onClick = {
+                                onSave(
+                                    resolvedSlug,
+                                    displayName.trim(),
+                                    summary.trim(),
+                                    agentKind,
+                                    acpProviderId,
+                                    modelId.trim(),
+                                    enabled,
+                                    markdownContent,
+                                )
+                            },
+                            kind = DsButtonKind.PRIMARY,
+                            size = DsButtonSize.COMPACT,
+                            enabled = canSave,
+                        )
+                    }
+                    if (operationFailed) {
+                        DsHintBanner(
+                            text = stringResource(R.string.agent_team_feedback_error),
+                            modifier = Modifier.padding(horizontal = ai.antigem.ui.settings.SettingsDesign.PageGutter),
+                            tone = DsStatusTone.DANGER,
+                        )
+                    }
                 }
             },
         ) {
