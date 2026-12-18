@@ -3,6 +3,8 @@ package ai.antigem.ui.files
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.components.AttachmentTypeBadge
+import ai.antigem.ui.components.attachmentThumbnailChrome
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -298,11 +300,31 @@ private fun IncomingPreview(item: IncomingItem) {
     ) {
         val kind = item.kind
         val tint = FileKinds.color(kind, item.name, MaterialTheme.colorScheme.primary)
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-            val icon: @Composable () -> Unit = { Icon(fileKindIcon(kind, item.name), null, tint = tint, modifier = Modifier.size(23.dp)) }
-            if (kind == FileKind.IMAGE && item.uri != null) {
-                SubcomposeAsyncImage(model = item.uri, contentDescription = null, contentScale = ContentScale.Crop, loading = { icon() }, error = { icon() }, modifier = Modifier.fillMaxSize())
-            } else icon()
+        if (kind == FileKind.IMAGE && item.uri != null) {
+            Box(
+                modifier = Modifier.size(44.dp).attachmentThumbnailChrome(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val icon: @Composable () -> Unit = {
+                    Icon(fileKindIcon(kind, item.name), null, tint = tint, modifier = Modifier.size(23.dp))
+                }
+                SubcomposeAsyncImage(
+                    model = item.uri,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    loading = { icon() }, error = { icon() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            AttachmentTypeBadge(
+                name = item.name,
+                uri = item.uri?.toString().orEmpty(),
+                isAudio = kind == FileKind.AUDIO,
+                isVideo = kind == FileKind.VIDEO,
+                isFolder = kind == FileKind.FOLDER,
+                size = 44.dp,
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

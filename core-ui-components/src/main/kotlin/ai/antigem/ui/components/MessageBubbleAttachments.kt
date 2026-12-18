@@ -3,32 +3,24 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -65,12 +57,9 @@ private fun UserMessageImageItem(
         buildAgclioImageRequest(context, canonicalSource, crossfade = false)
     }
 
-    val thumbShape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
-            .clip(thumbShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thumbShape)
+            .attachmentThumbnailChrome(cornerRadius = 16.dp)
             .clickable(enabled = canonicalSource.isNotBlank()) {
                 onImageClick(canonicalSource)
             },
@@ -214,29 +203,7 @@ private fun UserMessageDocumentRow(
         onClick = ::openAttachment,
         onLongClick = onLongClick,
         leading = {
-            val isDark = isAppInDarkTheme()
-            val badgeTint = fileTypeIconColor(
-                targetPath = iconTarget,
-                isDir = isDirectoryReference(iconTarget),
-                isDark = isDark,
-                fallback = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                    .background(badgeTint.copy(alpha = if (isDark) 0.18f else 0.13f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = artifactTypeTag(displayName, iconTarget),
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = badgeTint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            AttachmentTypeBadge(name = displayName, uri = iconTarget)
         },
         trailing = {
             Icon(
@@ -258,16 +225,7 @@ internal fun UserMessageDocumentsCard(
     modifier: Modifier = Modifier,
 ) {
     if (attachments.isEmpty()) return
-    val scheme = MaterialTheme.colorScheme
-    val isDark = isAppInDarkTheme()
-    Surface(
-        modifier = modifier.widthIn(max = 310.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = dsGroupedCardColor(),
-        contentColor = scheme.onSurface,
-        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
-    ) {
+    AttachmentCardFrame(modifier = modifier, maxWidth = 310.dp) {
         Column {
             if (attachments.size > 1) {
                 Row(
@@ -283,7 +241,7 @@ internal fun UserMessageDocumentsCard(
                         text = stringResource(R.string.agclio_delivery_files_count, attachments.size),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -309,15 +267,10 @@ internal fun UserMessageDocumentItem(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = isAppInDarkTheme()
-    Surface(
+    AttachmentCardFrame(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        color = dsGroupedCardColor(),
-        contentColor = scheme.onSurface,
-        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)),
-        shadowElevation = 0.dp,
+        cornerRadius = AgclioDesign.radii.md,
+        elevated = false,
     ) {
         UserMessageDocumentRow(
             attachment = attachment,

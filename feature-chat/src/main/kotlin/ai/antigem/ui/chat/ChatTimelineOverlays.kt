@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.components.AttachmentTypeBadge
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsExpandableContent
 
@@ -362,9 +363,13 @@ internal fun BoxScope.TimelineMentionSuggestions(
                         ai.antigem.ui.designsystem.DsCompactRow(
                             title = file.name, subtitle = file.path,
                             leading = {
-                                Icon(if (file.isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
-                                    null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(DsRoundedIcons.messageSize))
+                                AttachmentTypeBadge(
+                                    name = file.name,
+                                    uri = file.path,
+                                    isFolder = file.isDir,
+                                    size = 28.dp,
+                                    cornerRadius = AgclioDesign.radii.xs,
+                                )
                             },
                             onClick = {
                                 val raw = inputState.text.toString()

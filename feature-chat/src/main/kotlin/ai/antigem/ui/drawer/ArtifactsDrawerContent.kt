@@ -1,6 +1,8 @@
 package ai.antigem.ui.drawer
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.components.AttachmentTypeBadge
+import ai.antigem.ui.components.attachmentThumbnailChrome
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.ArtifactDownloadHelper
@@ -279,17 +281,10 @@ private fun ArtifactObjectRow(
             if (isImage) {
                 val rawUri = artifact.absoluteUri.ifBlank { artifact.name }
                 val resolvedModel = if (rawUri.startsWith("file://")) File(rawUri.removePrefix("file://")) else rawUri
-                val thumbShape = RoundedCornerShape(12.dp)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(thumbShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(
-                            AgclioDesign.borders.hairline,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            thumbShape
-                        ),
+                        .attachmentThumbnailChrome(),
                     contentAlignment = Alignment.Center
                 ) {
                     val fallback: @Composable () -> Unit = {
@@ -313,26 +308,30 @@ private fun ArtifactObjectRow(
                     )
                 }
             } else {
-                val icon = if (isPlan) DsRoundedIcons.Agent else DsRoundedIcons.File
-                val iconShape = RoundedCornerShape(12.dp)
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(iconShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(
-                            AgclioDesign.borders.hairline,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            iconShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                if (isPlan) {
+                    val icon = DsRoundedIcons.Agent
+                    val iconShape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(iconShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                AgclioDesign.borders.hairline,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                iconShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else {
+                    AttachmentTypeBadge(name = artifact.name, uri = artifact.absoluteUri, size = 44.dp)
                 }
             }
 

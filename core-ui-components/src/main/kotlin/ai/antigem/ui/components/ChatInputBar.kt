@@ -428,11 +428,7 @@ fun ChatInputBar(
                                     }
                                 }
 
-                                Surface(
-                                    shape = RoundedCornerShape(AgclioDesign.radii.md),
-                                    color = MaterialTheme.colorScheme.background,
-                                    border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                ) {
+                                AttachmentCardFrame(cornerRadius = AgclioDesign.radii.md, elevated = false) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -461,7 +457,7 @@ fun ChatInputBar(
                                                 Box(
                                                     modifier = Modifier
                                                         .size(36.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .attachmentThumbnailChrome()
                                                 ) {
                                                     AsyncImage(
                                                         model = imgSource,
@@ -470,19 +466,12 @@ fun ChatInputBar(
                                                         modifier = Modifier.fillMaxSize()
                                                     )
                                                 }
-                                            } else if (att.isAudio) {
-                                                Icon(
-                                                    imageVector = DsRoundedIcons.Mic,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp).padding(start = 4.dp)
-                                                )
                                             } else {
-                                                Icon(
-                                                    imageVector = DsRoundedIcons.File,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp).padding(start = 4.dp)
+                                                AttachmentTypeBadge(
+                                                    name = att.name,
+                                                    uri = att.path,
+                                                    isAudio = att.isAudio,
+                                                    size = 28.dp,
                                                 )
                                             }
                                             Spacer(modifier = Modifier.width(6.dp))
