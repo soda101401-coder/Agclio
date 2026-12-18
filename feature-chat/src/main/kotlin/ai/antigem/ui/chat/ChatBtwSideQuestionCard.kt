@@ -185,7 +185,7 @@ internal fun ChatBtwSideQuestionCard(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .size(16.dp)
-                            .graphicsLayer { rotationZ = chevronRotation },
+                            .graphicsLayer { rotationZ = chevronRotation.value },
                     )
                     DsCircleIconButton(
                         icon = DsRoundedIcons.Close,

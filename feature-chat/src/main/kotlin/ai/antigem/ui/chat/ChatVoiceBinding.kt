@@ -8,7 +8,6 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
-import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
@@ -99,7 +98,7 @@ internal fun rememberChatVoiceBinding(
             else viewModel.agyBackend.activeHubUrl(cid)
         } else {
             val framed = AuthPreferences.currentFramedHeader
-            val cachedCsrf = AgyCsrfManager.token.takeIf { it.isNotBlank() }
+            val cachedCsrf = AgyHubClient.cachedCsrfToken().takeIf { it.isNotBlank() }
             if (cachedCsrf != null) headers[framed] = cachedCsrf
             AuthPreferences.edgeHeader()?.let { (name, value) -> headers[name] = value }
             viewModel.agyBackend.activeHubUrl(cid)

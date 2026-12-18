@@ -479,7 +479,7 @@ private fun extractStepTouchedPaths(step: Step): List<String> {
     val rawPaths = mutableListOf<String>()
     step.code_action?.action_spec?.let { spec ->
         listOfNotNull(
-            spec.command?.file,
+            spec.command?.file_,
             spec.create_file?.path,
             spec.delete_file?.path,
             spec.sed?.path

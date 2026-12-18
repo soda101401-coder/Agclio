@@ -57,6 +57,7 @@ class AgyHubClient {
     private val mcpService = AgyMcpService.instance
     private val pluginService = AgyPluginService.instance
 
+    fun cachedCsrfToken(): String = AgyCsrfManager.token
     fun clearCsrfToken() = AgyCsrfManager.clearToken()
 
     // ==================== AUTHENTICATION & USER PROFILE ====================
