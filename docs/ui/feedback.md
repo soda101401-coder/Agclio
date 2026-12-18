@@ -34,4 +34,4 @@
 ### 状态标签、数字角标与运行态文字流光（已确认）
 
 - **稳态状态与数字角标**：统一用中性胶囊 `DsStatusPill`（`numeric = true` 启用等宽数字 `tnum`），计数随真实值增长；连接/运行/异常等稳态标签由文字配语义图标或静态圆点（`lifecycleDot = true`）表达，不能只靠颜色。
-- **活跃运行态文案（替代呼吸圆点）**：聊天、Agent 执行、侧栏运行胶囊、计划与开发工具中的实时运行态文案统一使用共享水平文字流光（`agentLabelShimmer`，`AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE` + `BlendMode.SrcIn`，减弱动效下静止），不再使用闪烁/呼吸圆点。行为与结果不混淆，Agent 专项见[聊天](chat.md#聊天内容语义色已确认)。
+- **活跃运行态文案与尾栏四角星**：聊天、Agent 执行、侧栏运行胶囊、计划与开发工具中的实时运行态文案统一使用共享水平文字流光（`agentLabelShimmer`，`AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE` + `BlendMode.SrcIn`，减弱动效下静止）；时间线底部单一实时运行行（`AgentWorkingSpinner`）在左侧配 Gemini 风格四角星（`AgentWorkingSpark`，`AppMotion.Durations.AGENT_SPARK_CYCLE` 弹性 90° 轻转与微绽放），展开态当前 `RUNNING` / `isStreaming` 的执行矢量图标叠加同频斜向描边扫光（`agentIconShimmer`，本体不缩放不晃动）。行为与结果不混淆，Agent 专项见[聊天](chat.md#聊天内容语义色已确认)。

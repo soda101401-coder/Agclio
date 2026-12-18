@@ -23,7 +23,7 @@
 ### 输入框上方子任务与计划运行态（强制规范）
 
 - **单一入口，禁止叠放**：当前会话的计划与子任务运行态在输入框上方只允许存在一个入口——要么走底栏右侧 `ChatComposerExecutionPlanSlot`，要么走悬浮状态卡 `ChatComposerAttachedStatusCard`。严禁在其上方再叠放旧版 `ClaudeSubagentsControl` 胶囊或其他独立子任务条；有真实原生计划或子任务数据时才显示，不把普通工具步骤当任务清单，Codex 原生目标留原入口。
-- **语义色与共享状态指示，禁用实心黑点/呼吸点**：禁止使用 `primary` / `onSurface` 实心黑点或任何呼吸点动画；运行中、等待审批/输入、完成、失败与中性态统一取自 `chatContentColors()` 语义色，并复用共享状态图标、`DsActivityIndicator` 或 `Modifier.agentLabelShimmer` 扫光。
+- **语义色与共享状态指示，禁用实心黑点/呼吸点**：禁止使用 `primary` / `onSurface` 实心黑点或任何呼吸点动画；运行中、等待审批/输入、完成、失败与中性态统一取自 `chatContentColors()` 语义色，并复用共享状态图标、`DsActivityIndicator`、`Modifier.agentLabelShimmer` / `Modifier.agentIconShimmer` 扫光，以及尾部实时状态行专属的四角星 `AgentWorkingSpark`。
 - **统一液态玻璃容器与镜面描边**：悬浮状态卡（`ChatComposerAttachedStatusCard`）与底栏状态胶囊须对齐 `DsMaterial` 液态玻璃表面（`dsMaterialBackdrop`，无背板回退 `dsSubtleSpecularHighlight`）及统一镜面描边 `dsFloatingControlBorder()`，等待关注态仅在描边与图标使用警告语义色。
 - **向上展开时底栏切换汇总标题**：悬浮状态卡向上展开后，底部触发条必须切换为精简汇总标题（如计划/子任务总览与计数），禁止继续复读展开列表第一行的步骤或子任务详情。
 
@@ -43,7 +43,7 @@
 
 - 用 `AgentExecutionGroup`、`AgentToolCallCard`、`AgentThinkingDisclosure`、`ThinkingAccordion`。常规记录默认收起；普通记录不套叠卡，审批、计划、产物、失败等可独立成卡。
 - **轮次顶部锚定与扁平执行记录**：标准与简洁模式下，同一助手轮次的执行步骤统一由 `TurnExecutionSummaryCard` 扁平聚合并**锚定在轮次顶部**（紧随非补充用户消息边界），正文、审批、提问、媒体与错误保持原序紧随其后，避免流式中途胶囊跳动或分裂。`TurnExecutionSummaryCard` 使用无边框低对比度全宽嵌入条，点击原位展开明细；标题只概括步骤与未通过数量，不加玻璃高光、不重复播报实时运行文案。补充指令不另起一轮；单项失败不等于整轮失败，命令、路径和日志保留原文。
-- **单一尾部实时运行行与共享扫光**：普通运行文案只在时间线尾部由 `AgentWorkingSpinner` 单行展示（审批、提问时交由原有交互），使用 `chatContentColors()` 语义色与共享 `Modifier.agentLabelShimmer` 扫光替代呼吸点；等待审批/输入或开启减少动效时停止扫光。
+- **单一尾部实时运行行与上静下动分工**：收起态历史胶囊（`TurnExecutionSummaryCard`）保持静稳记录累计步数，展开后仅当前 `RUNNING` / `isStreaming` 行矢量图标叠加 `Modifier.agentIconShimmer` 斜向描边扫光；时间线尾部由 `AgentWorkingSpinner` 单行承载当前动作，使用 `chatContentColors()` 语义色、`AgentWorkingSpark` 四角星与 `Modifier.agentLabelShimmer` 扫光（等待审批/输入或开启减少动效时静止），且上方历史胶囊仅统计已完成步骤（进行中的思考与工具不提前计入次数），确保上层报历史完成数、下层报当前实时动作，不隐藏正在思考的状态。
 - **纯思考过程**：标准模式下，只有思考的过程从流式到完成沿用同一个原位折叠胶囊（`AgentThinkingDisclosure` 实色、细描边、标准圆角，不叠加玻璃高光）。实时入场只播一次，完成后停止活跃着色，回看不重播；默认收起，手动选择优先。混合工具记录仍由轮次顶部 `TurnExecutionSummaryCard` 统一展示，不嵌套胶囊。
 - **执行与思考前导图标（动作语义）**：`AgentThinkingDisclosure` 统一使用 `16.dp` `DsRoundedIcons.Reasoning`（流式态取 `chatContentColors().activity`，完成后回落 `onSurfaceVariant`，不得回退到 `AgentExecutionGroup` 默认 `Terminal` 图标）。`AgentToolCallCard` 在运行中与成功态保留工具动作语义图标（`16.dp`：写/改代码 `Edit`、命令 `Terminal`、读文件 `File`、列目录 `FolderOpen`、代码搜索 `Search`、联网搜索 `Globe`、读取网页 `Link`、生图 `Image`、MCP `Mcp`、计算 `Code`、系统通知 `Notifications`、其他工具 `Wrench`），着色沿用 `executionResultColor`（运行中取行为语义色，成功转为 `success` 语义色）；仅在失败（`ExecutionFailed`）、终止（`Stop`）、拒绝/取消（`Close`）及排队/等待审批/等待输入（`Clock`）时切换为状态图标。
 - **文件改动 Diff 展示**：非详细模式下，同轮 `FileDiff` 合并为轮次底部默认收起的 `TurnFileDiffSummaryBar`（`14.dp` 圆角、`0.5.dp` 描边，展示文件数及 `+added / -removed` 语义色统计，缺失行统计时从 `diffPreview` 兜底解析）；展开为无嵌套卡的扁平列表 `CompactFileDiffList`（默认展示前 6 项），点击打开 `FileDiffPreviewSheet` 查看完整差异、切换文件、按行号跳转或打开原文件/Diff。详细模式与独立块使用 `FileDiffCard`。

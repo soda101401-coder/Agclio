@@ -163,13 +163,15 @@ class ChatDisplayPolicyTest {
         val live = display(listOf(thought, running, notice), ChatDisplayMode.STANDARD)
         val group = live.single() as ChatFeedItem.CompletedTools
         assertTrue(group.isRunning)
-        assertEquals(3, group.count)
+        assertEquals(2, group.count)
         assertEquals(1, group.thinkingCount)
         assertEquals(1, group.noticeCount)
-        assertEquals(1, group.categoryCounts.sumOf { it.count })
+        assertEquals(0, group.categoryCounts.sumOf { it.count })
         val completed = display(listOf(thought, tool(0), notice), ChatDisplayMode.STANDARD)
         val finished = completed.single() as ChatFeedItem.CompletedTools
         assertEquals(group.key, finished.key)
+        assertEquals(3, finished.count)
+        assertEquals(1, finished.categoryCounts.sumOf { it.count })
         assertFalse(finished.isRunning)
         val expanded = display(listOf(thought, tool(0), notice), ChatDisplayMode.STANDARD, expanded = setOf(group.firstBlockKey))
         assertEquals(listOf(thought, tool(0), notice), (expanded.single() as ChatFeedItem.CompletedTools).records)

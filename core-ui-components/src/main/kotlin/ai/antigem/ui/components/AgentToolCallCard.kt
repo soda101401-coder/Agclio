@@ -203,7 +203,9 @@ fun AgentToolCallCard(
                         imageVector = leadingIcon,
                         contentDescription = null,
                         tint = statusColor,
-                        modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                        modifier = Modifier
+                            .size(AgclioDesign.sizes.agentExecutionIcon)
+                            .agentIconShimmer(active = isRunning, color = statusColor)
                     )
                 }
 

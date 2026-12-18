@@ -437,7 +437,7 @@ internal fun ChatTimeline(
                                         }
                                         is ChatFeedItem.CompletedTools -> {
                                             val isExpanded = feedItem.expanded || feedItem.firstBlockKey in expandedToolRuns
-                                            Box(
+                                            if (feedItem.count > 0 || isExpanded) Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 16.dp, vertical = 4.dp)

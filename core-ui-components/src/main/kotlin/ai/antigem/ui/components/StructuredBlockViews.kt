@@ -14,6 +14,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -336,26 +337,27 @@ fun TurnExecutionSummaryCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                 ) {
-                    Text(
+                    DsRollingText(
                         text = primaryTitle,
-                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Medium,
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (!secondaryCount.isNullOrBlank()) {
-                        Text(
+                        DsRollingText(
                             text = "· $secondaryCount",
-                            style = AgclioDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
                             color = scheme.onSurfaceVariant,
                             maxLines = 1
                         )
                     }
                     if (!statusSuffix.isNullOrBlank()) {
-                        Text(
+                        DsRollingText(
                             text = "· $statusSuffix",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Medium,
                             color = statusColor,
                             maxLines = 1,

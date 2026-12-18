@@ -120,7 +120,7 @@ class ChatTailWorkingRowTest {
         }
     }
 
-    @Test fun workingRowHidesDuplicateThinkingWhenLiveThinkingRowIsVisible() {
+    @Test fun workingRowAlwaysShowsLiveThinkingAndCapsuleDefersLiveStepsFromCounts() {
         val user = message("u1")
         val reply = message("reply", MessageRole.ASSISTANT).copy(isStreaming = true)
         val liveThought = ChatFeedItem.AssistantThinking("reply", "reasoning...", null, isStreaming = true)
@@ -128,8 +128,37 @@ class ChatTailWorkingRowTest {
         val thinking = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.THINKING)
         val waiting = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.WAITING_MODEL)
         val reading = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.READING, label = "Reading")
-        assertEquals(null, chatTailWorkingSnapshot(listOf(user, reply), thinking, true, feed, false))
-        assertEquals(null, chatTailWorkingSnapshot(listOf(user, reply), waiting, true, feed, false))
+        assertEquals(thinking, chatTailWorkingSnapshot(listOf(user, reply), thinking, true, feed, false))
+        assertEquals(waiting, chatTailWorkingSnapshot(listOf(user, reply), waiting, true, feed, false))
         assertEquals(reading, chatTailWorkingSnapshot(listOf(user, reply), reading, true, feed, false))
+
+        // Concise mode keeps the disclosure slot stable while reporting 0 completed steps until thinking finishes.
+        val conciseLiveOnly = applyDisplayPolicyAndFolding(
+            listOf(ChatFeedItem.User(user), liveThought),
+            ChatDisplayPolicy.forMode(ChatDisplayMode.CONCISE),
+            expandedKeys = emptySet()
+        )
+        val liveCapsule = conciseLiveOnly.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(0, liveCapsule.count)
+        assertEquals(0, liveCapsule.thinkingCount)
+        assertTrue(liveCapsule.isRunning)
+
+        // Once thinking finishes and a tool starts running, the capsule counts ONLY the completed thought.
+        val doneThought = liveThought.copy(durationMs = 1200L, isStreaming = false)
+        val runningEdit = StructuredBlock.ToolExecution(
+            id = "e1", toolCallId = "e1", nativeEventId = "e1",
+            toolCall = ToolCall(id = "e1", toolType = ToolType.EDIT_FILE, status = "RUNNING")
+        )
+        val mixedFeed = applyDisplayPolicyAndFolding(
+            listOf(ChatFeedItem.User(user), doneThought) + ChatFeedCache.getOrParse(
+                reply.copy(structuredBlocks = listOf(runningEdit))
+            ),
+            ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD),
+            expandedKeys = emptySet()
+        )
+        val capsule = mixedFeed.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(1, capsule.thinkingCount)
+        assertEquals(0, capsule.categoryCounts.sumOf { it.count })
+        assertTrue(capsule.isRunning)
     }
 }

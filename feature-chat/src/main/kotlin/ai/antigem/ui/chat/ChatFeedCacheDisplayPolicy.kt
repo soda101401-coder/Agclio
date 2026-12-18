@@ -201,15 +201,16 @@ internal fun foldCompletedTools(
     omitPureThinking: Boolean = false
 ): List<ChatFeedItem> = buildList {
     forEachFoldRun(items, minimum, omitPureThinking = omitPureThinking, onPlain = { addAll(it) }) { firstKey, slice ->
+        val completed = slice.filterNot { it.isLiveProcess() }
         val group = ChatFeedItem.CompletedTools(
             firstBlockKey = firstKey,
-            count = slice.size,
+            count = completed.size,
             expanded = firstKey in expandedKeys,
-            categoryCounts = summarizeCategories(slice),
+            categoryCounts = summarizeCategories(completed),
             isRunning = slice.any { it.isLiveProcess() },
-            thinkingCount = slice.count { it.isThinkingStep() },
-            noticeCount = slice.count { it.isSystemNotice() },
-            failureCount = slice.count { it.isFailedExecutionRecord() },
+            thinkingCount = completed.count { it.isThinkingStep() },
+            noticeCount = completed.count { it.isSystemNotice() },
+            failureCount = completed.count { it.isFailedExecutionRecord() },
             records = slice.toList()
         )
         add(group)

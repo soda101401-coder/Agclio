@@ -284,7 +284,9 @@ fun AgentThinkingDisclosure(
                 imageVector = DsRoundedIcons.Reasoning,
                 contentDescription = null,
                 tint = foreground,
-                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                modifier = Modifier
+                    .size(AgclioDesign.sizes.agentExecutionIcon)
+                    .agentIconShimmer(active = isStreaming, color = foreground)
             )
         },
         compact = true,
