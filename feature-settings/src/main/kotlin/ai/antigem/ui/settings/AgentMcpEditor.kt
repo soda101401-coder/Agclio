@@ -30,22 +30,6 @@ internal data class McpDraft(
     val disabled: Boolean? = null
 )
 
-internal fun splitMcpCommand(text: String): List<String> {
-    val out = mutableListOf<String>()
-    val cur = StringBuilder()
-    var quote: Char? = null
-    for (c in text.trim()) {
-        when {
-            quote != null && c == quote -> quote = null
-            quote == null && (c == '"' || c == '\'') -> quote = c
-            quote == null && c.isWhitespace() -> if (cur.isNotEmpty()) { out.add(cur.toString()); cur.setLength(0) }
-            else -> cur.append(c)
-        }
-    }
-    if (cur.isNotEmpty()) out.add(cur.toString())
-    return out
-}
-
 private enum class McpInput { REMOTE, LOCAL, JSON }
 
 @Composable
@@ -68,7 +52,7 @@ internal fun AgentMcpServerEditor(
         McpInput.JSON -> parsed?.takeIf { sharedNames != null && !duplicate }
             ?.let { McpDraft(name = it.name, url = it.url) }
         McpInput.REMOTE -> d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
-        McpInput.LOCAL -> d.takeIf { nameOk && splitMcpCommand(it.command).isNotEmpty() }
+        McpInput.LOCAL -> d.takeIf { nameOk && !splitMcpCommand(it.command).firstOrNull().isNullOrBlank() }
     }
     val modeOptions = buildList {
         add(DsSegmentOption(McpInput.REMOTE, stringResource(R.string.codex_mcp_page_remote_http)))

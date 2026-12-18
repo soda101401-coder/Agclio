@@ -362,7 +362,7 @@ internal fun SharedMcpContent(
                                         remote = activeDef.remote,
                                         url = if (oldPhoneAddress) phone?.url ?: activeDef.url else activeDef.url,
                                         headers = activeDef.headers.entries.joinToString("\n") { it.key + ": " + it.value },
-                                        command = activeDef.command.joinToString(" ") { "'" + it.replace("'", "'\"'\"'") + "'" },
+                                        command = formatMcpCommand(activeDef.command),
                                         env = activeDef.env.entries.joinToString("\n") { it.key + "=" + it.value },
                                         isNew = false
                                     )

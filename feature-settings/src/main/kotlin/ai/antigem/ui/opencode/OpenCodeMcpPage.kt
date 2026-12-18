@@ -32,6 +32,7 @@ import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.McpDraft
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsTopBarActions
+import ai.antigem.ui.settings.formatMcpCommand
 import ai.antigem.ui.settings.splitMcpCommand
 
 import ai.antigem.theme.AppColors
@@ -314,7 +315,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                                         val c = srv.config
                                         draft = if (c?.str("type") == "local") McpDraft(
                                             name = srv.name, remote = false,
-                                            command = c.a("command").orEmpty().joinToString(" ") { e -> (e as? JsonPrimitive)?.content.orEmpty().let { if (it.contains(' ')) "\"$it\"" else it } },
+                                            command = formatMcpCommand(c.a("command").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() }),
                                             env = c.o("environment")?.entries?.joinToString("\n") { "${it.key}=${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
                                             isNew = false, disabled = c.bool("disabled") == true
                                         ) else McpDraft(
@@ -493,7 +494,7 @@ private fun OpenCodeMcpExpandCard(
     val candidate = if (d.remote) {
         d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
     } else {
-        d.takeIf { nameOk && splitMcpCommand(it.command).isNotEmpty() }
+        d.takeIf { nameOk && !splitMcpCommand(it.command).firstOrNull().isNullOrBlank() }
     }
 
     DsTopBarExpandCard(

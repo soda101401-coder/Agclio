@@ -23,6 +23,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.settings.McpDraft
+import ai.antigem.ui.settings.formatMcpCommand
 import ai.antigem.ui.settings.splitMcpCommand
 import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -212,8 +213,7 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                                         menuOpen = false
                                         draft = if (c.str("url") == null) McpDraft(
                                             name = srv.name, remote = false,
-                                            command = (listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() })
-                                                .joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it },
+                                            command = formatMcpCommand(listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() }),
                                             env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
                                             isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
                                         ) else McpDraft(
@@ -320,7 +320,7 @@ private fun CodexMcpExpandCard(
     val candidate = if (d.remote) {
         d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
     } else {
-        d.takeIf { nameOk && splitMcpCommand(it.command).isNotEmpty() }
+        d.takeIf { nameOk && !splitMcpCommand(it.command).firstOrNull().isNullOrBlank() }
     }
 
     DsTopBarExpandCard(
