@@ -314,7 +314,7 @@ class AppExternalMcpAgentBridge(
 
     private fun loadMessagesFor(vm: ChatViewModel, conv: Conversation): List<ChatMessage> {
         if (vm.currentConversation.value?.id == conv.id) {
-            val live = vm.messages.value
+            val live = vm.messages.value.filter { it.conversationId == conv.id }
             if (live.isNotEmpty()) return live
         }
         val loaded = runBlocking(Dispatchers.IO) {
