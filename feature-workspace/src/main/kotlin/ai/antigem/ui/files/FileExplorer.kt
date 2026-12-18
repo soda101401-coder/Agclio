@@ -175,10 +175,11 @@ private fun FileExplorerBody(
         onConfirmFolderAt = onConfirmFolderAt
     )
 
+    val openingRequestedFolder = ExplorerNav.request.value?.first == stateKey
     LaunchedEffect(isVisible) {
         if (!isVisible) return@LaunchedEffect
-        // a pending "open this folder" request does the first load itself
-        if (!state.loaded && ExplorerNav.request.value?.first == stateKey) return@LaunchedEffect
+        // The explicit jump owns this entry, even if its effect has consumed the request already.
+        if (openingRequestedFolder || ExplorerNav.request.value?.first == stateKey) return@LaunchedEffect
         if (!state.loaded) {
             if (!state.load(state.path, null) && state.path != "~") {
                 // the remembered folder is gone: start at home and say why
