@@ -28,21 +28,24 @@ private fun Conversation.toSubagentExecutionState(): ExecutionState {
     }
 }
 
+internal fun hubSubagentConversations(
+    parentId: String?,
+    conversations: List<Conversation>,
+): List<Conversation> = if (parentId.isNullOrBlank()) emptyList()
+    else conversations.filter { conv ->
+        !conv.archived &&
+            conv.parentConversationId == parentId &&
+            (conv.subagentRole != null || conv.subagentTypeName != null)
+    }
+
 /**
  * Overlays live AGY Hub child-conversation states onto turn-projected subagent entries and keeps
  * still-running background child conversations visible across follow-up user turns.
  */
 internal fun mergeHubSubagentConversations(
-    parentId: String?,
     projected: List<StructuredBlock.SubagentActivity>,
-    conversations: List<Conversation>,
+    children: List<Conversation>,
 ): List<StructuredBlock.SubagentActivity> {
-    if (parentId.isNullOrBlank()) return projected
-    val children = conversations.filter { conv ->
-        !conv.archived &&
-            conv.parentConversationId == parentId &&
-            (conv.subagentRole != null || conv.subagentTypeName != null)
-    }
     if (children.isEmpty()) return projected
     val childById = children.associateBy { it.id }
     val seenIds = HashSet<String>()

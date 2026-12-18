@@ -77,8 +77,19 @@ class ChatChromeStatusTest {
                 subagentRole = "Other",
                 isRunning = true,
             ),
+            Conversation(
+                id = "archived-child",
+                parentConversationId = "parent",
+                subagentRole = "Archived",
+                isRunning = true,
+                archived = true,
+            ),
+            Conversation(id = "ordinary-chat", parentConversationId = "parent", isRunning = true),
         )
-        val merged = mergeHubSubagentConversations("parent", projected, conversations)
+        val children = hubSubagentConversations("parent", conversations)
+        assertEquals(listOf("child-1", "child-2", "child-done"), children.map { it.id })
+        assertTrue(hubSubagentConversations(null, conversations).isEmpty())
+        val merged = mergeHubSubagentConversations(projected, children)
         assertEquals(listOf("child-1", "child-2"), merged.map { it.childConversationId })
         assertEquals(ExecutionState.RUNNING, merged[0].status)
         assertEquals(100L, merged[0].timestampMs)
