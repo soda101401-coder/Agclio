@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import ai.antigem.data.adb.ShizukuHyperIslandBypass
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -73,7 +74,9 @@ object ChatCompletionMonitor {
             Build.BRAND.equals("Redmi", ignoreCase = true)
 
     fun isXiaomiFocusAuthorized(context: Context): Boolean =
-        AgentLiveUpdateLayout(context).focusPresentation().allowed
+        AgentLiveUpdateLayout(context).focusPresentation(
+            shizukuBypassAvailable = ShizukuHyperIslandBypass.isReady()
+        ).allowed
 
     private val _events = MutableSharedFlow<Conversation>(extraBufferCapacity = 8)
     /** A chat that has just finished working. */

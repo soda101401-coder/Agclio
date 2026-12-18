@@ -55,26 +55,39 @@ object ShizukuHyperIslandBypass {
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
-    fun dispatchWithXmsfBlocked(context: Context, action: () -> Unit) {
+    fun dispatchWithXmsfBlocked(
+        context: Context,
+        onBlockedFailed: (() -> Unit)? = null,
+        action: () -> Unit,
+    ) {
         val appContext = context.applicationContext
         scope.launch {
             dispatchMutex.withLock {
                 if (!isReady()) {
-                    runCatching(action).onFailure { Log.w(TAG, "Direct notification dispatch failed", it) }
+                    runCatching(onBlockedFailed ?: action).onFailure {
+                        Log.w(TAG, "Direct notification dispatch failed", it)
+                    }
                     return@withLock
                 }
                 restoreJob?.cancel()
                 restoreJob = null
                 val blocked = setXmsfNetworkingEnabled(appContext, enabled = false)
-                if (blocked) delay(PRE_NOTIFY_DELAY_MS)
-                runCatching(action).onFailure { Log.w(TAG, "Bypassed notification dispatch failed", it) }
                 if (blocked) {
+                    delay(PRE_NOTIFY_DELAY_MS)
+                    runCatching(action).onFailure {
+                        Log.w(TAG, "Bypassed notification dispatch failed", it)
+                    }
                     restoreJob = scope.launch {
                         delay(RESTORE_DELAY_MS)
                         dispatchMutex.withLock {
                             if (!isActive) return@withLock
                             setXmsfNetworkingEnabled(appContext, enabled = true)
                         }
+                    }
+                } else {
+                    Log.w(TAG, "XMSF firewall block failed; falling back to native notification")
+                    runCatching(onBlockedFailed ?: action).onFailure {
+                        Log.w(TAG, "Fallback notification dispatch failed", it)
                     }
                 }
             }

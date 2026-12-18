@@ -225,48 +225,52 @@ internal object AgentLiveUpdateNotification {
             val openPendingIntent = buildOpenConversationIntent(app, primary?.conversationId)
 
             // ui-native: promoted notifications must use system templates; the OEM owns expansion and size.
-            val builder = Notification.Builder(app, CHANNEL_ID)
-                .setSmallIcon(actionIconOf(displayPhase))
-                .setColor(badgeColor)
-                .apply {
-                    if (focus?.mode != AgentLiveUpdateLayout.FocusMode.CUSTOM) {
-                        setLargeIcon(layout.brandLargeIcon(actionIconOf(displayPhase), badgeColor))
+            fun buildLiveNotification(requestNativePromotion: Boolean): Notification =
+                Notification.Builder(app, CHANNEL_ID)
+                    .setSmallIcon(actionIconOf(displayPhase))
+                    .setColor(badgeColor)
+                    .apply {
+                        if (subText.isNotBlank()) setSubText(subText)
                     }
-                    if (subText.isNotBlank()) setSubText(subText)
-                }
-                .setContentTitle(styledTitle)
-                .setContentText(contentText)
-                .apply {
-                    // HyperOS 3/4 routes PROMOTED_ONGOING notifications through its native Live Update
-                    // FakeBigIsland bridge (miui.focus.pic_liveupdate), overriding miui.focus.param
-                    // and custom DIY island views. Only request native promotion when Xiaomi focus
-                    // payloads are not active (non-Xiaomi, denied/unavailable, plans, or multi-task).
-                    if (useNativePromoted) {
-                        setShortCriticalText(chipText)
-                        setRequestPromotedOngoing(true)
-                    }
-                }
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setWhen(startedAt)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
-                .setDeleteIntent(deleteIntent)
-                .apply {
-                    applyLiveUpdateStyle(this, active, contentText, island)
-                    openPendingIntent?.let { pi ->
-                        setContentIntent(pi)
-                        // A live snapshot identifies a chat, not the original permission request.
-                        // Review the current request in the conversation rather than answering it here.
-                        if (displayPhase?.needsAttention == true) {
-                            val actionLabel = app.getString(R.string.agent_live_update_action_review)
-                            addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                    .setContentTitle(styledTitle)
+                    .setContentText(contentText)
+                    .apply {
+                        // HyperOS 3/4 routes PROMOTED_ONGOING notifications through its native Live Update
+                        // FakeBigIsland bridge (miui.focus.pic_liveupdate), overriding miui.focus.param
+                        // and custom DIY island views. Only request native promotion when Xiaomi focus
+                        // payloads are not active (non-Xiaomi, denied/unavailable, plans, or multi-task).
+                        if (requestNativePromotion) {
+                            setShortCriticalText(chipText)
+                            setRequestPromotedOngoing(true)
                         }
                     }
-                }
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setWhen(startedAt)
+                    .setShowWhen(true)
+                    .setUsesChronometer(true)
+                    .setDeleteIntent(deleteIntent)
+                    .apply {
+                        applyLiveUpdateStyle(this, active, contentText, island)
+                        openPendingIntent?.let { pi ->
+                            setContentIntent(pi)
+                            // A live snapshot identifies a chat, not the original permission request.
+                            // Review the current request in the conversation rather than answering it here.
+                            if (displayPhase?.needsAttention == true) {
+                                val actionLabel = app.getString(R.string.agent_live_update_action_review)
+                                addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                            }
+                        }
+                    }
+                    .build()
 
-            val notification = builder.build()
+            val fallbackNativePromoted = shouldRequestNativePromotion(
+                islandEnabled = island,
+                sdkInt = Build.VERSION.SDK_INT,
+                xiaomiFocusActive = false
+            )
+            var notification = buildLiveNotification(useNativePromoted)
             // ui-native: OEM standard + DIY extras are optional; explicit plans retain native progress.
             val focusReady = if (primary != null && focus?.allowed == true) {
                 val needsAttn = displayPhase?.needsAttention == true
@@ -280,9 +284,19 @@ internal object AgentLiveUpdateNotification {
                 }.onFailure { Log.w(TAG, "Focus payload unavailable; native notification retained", it) }
                     .getOrDefault(false)
             } else true
+            if (focus?.allowed == true && !focusReady && !useNativePromoted && fallbackNativePromoted) {
+                notification = buildLiveNotification(requestNativePromotion = true)
+            }
             if (focus?.usedShizukuBypass == true && focusReady) {
+                val fallbackNotification = buildLiveNotification(fallbackNativePromoted)
                 lastPostedWithShizukuBypass = true
-                ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(app) {
+                ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(
+                    context = app,
+                    onBlockedFailed = {
+                        lastPostedWithShizukuBypass = false
+                        manager.notify(NOTIFICATION_ID, fallbackNotification)
+                    },
+                ) {
                     manager.notify(NOTIFICATION_ID, notification)
                 }
             } else {
@@ -347,35 +361,38 @@ internal object AgentLiveUpdateNotification {
                 sdkInt = Build.VERSION.SDK_INT,
                 xiaomiFocusActive = useXiaomiFocus
             )
-            val builder = Notification.Builder(app, CHANNEL_ID)
-                .setSmallIcon(actionIconOf(phase))
-                .setColor(finColor)
-                .apply {
-                    if (focus?.mode != AgentLiveUpdateLayout.FocusMode.CUSTOM) {
-                        setLargeIcon(finLayout.brandLargeIcon(actionIconOf(phase), finColor))
-                    }
-                }
-                .setSubText(listOfNotNull(displayName.ifBlank { agentShortLabel(agent) }, elapsed).joinToString(" · "))
-                .setContentTitle(buildSemanticContent(phase, phaseLabel))
-                .setContentText(finishedText)
-                .apply { if (useNativePromoted) setShortCriticalText(phaseLabel) }
-                .setOngoing(false)
-                .setAutoCancel(true)
-                .setOnlyAlertOnce(true)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setShowWhen(false)
-                .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 20_000L else 8_000L)
-                .apply {
-                    buildOpenConversationIntent(app, conversationId)?.let { pi ->
-                        setContentIntent(pi)
-                        if (phase == AgentRunPhase.FAILED) {
-                            val actionLabel = app.getString(R.string.agent_live_update_action_details)
-                            addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+            fun buildFinishedNotification(requestNativePromotion: Boolean): Notification =
+                Notification.Builder(app, CHANNEL_ID)
+                    .setSmallIcon(actionIconOf(phase))
+                    .setColor(finColor)
+                    .setSubText(listOfNotNull(displayName.ifBlank { agentShortLabel(agent) }, elapsed).joinToString(" · "))
+                    .setContentTitle(buildSemanticContent(phase, phaseLabel))
+                    .setContentText(finishedText)
+                    .apply { if (requestNativePromotion) setShortCriticalText(phaseLabel) }
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setShowWhen(false)
+                    .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 20_000L else 8_000L)
+                    .apply {
+                        buildOpenConversationIntent(app, conversationId)?.let { pi ->
+                            setContentIntent(pi)
+                            if (phase == AgentRunPhase.FAILED) {
+                                val actionLabel = app.getString(R.string.agent_live_update_action_details)
+                                addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                            }
                         }
                     }
-                }
-            val notification = builder.build()
-            if (focus?.allowed == true) {
+                    .build()
+
+            val fallbackNativePromoted = shouldRequestNativePromotion(
+                islandEnabled = island,
+                sdkInt = Build.VERSION.SDK_INT,
+                xiaomiFocusActive = false
+            )
+            var notification = buildFinishedNotification(useNativePromoted)
+            val focusReady = if (focus?.allowed == true) {
                 runCatching {
                     finLayout.addFocusExtras(
                         notification, focus, phaseLabel, finishedText, phaseLabel,
@@ -388,11 +405,19 @@ internal object AgentLiveUpdateNotification {
                         statusTag = phaseLabel, statusTagColor = finColor, frozenChronometer = true
                     )
                 }.onFailure { Log.w(TAG, "Finished focus payload skipped", it) }
+                    .getOrDefault(false)
+            } else true
+            if (focus?.allowed == true && !focusReady && !useNativePromoted && fallbackNativePromoted) {
+                notification = buildFinishedNotification(requestNativePromotion = true)
             }
             val needsShizukuDispatch = (focus?.usedShizukuBypass == true || lastPostedWithShizukuBypass) && shizukuBypassReady
             lastPostedWithShizukuBypass = false
             if (needsShizukuDispatch) {
-                ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(app) {
+                val fallbackNotification = buildFinishedNotification(fallbackNativePromoted)
+                ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(
+                    context = app,
+                    onBlockedFailed = { manager.notify(NOTIFICATION_ID, fallbackNotification) },
+                ) {
                     manager.notify(NOTIFICATION_ID, notification)
                 }
             } else {
@@ -629,18 +654,7 @@ internal object AgentLiveUpdateNotification {
             return if (attentionCount > 0) app.getString(R.string.live_agent_pending, attentionCount)
             else app.getString(R.string.agent_live_update_chip_count, active.size)
         }
-        val snap = active[0]
-        val compact = snap.phase.liveLabel(app)
-        val total = snap.totalSteps?.takeIf { it > 0 }
-        if (total != null && !snap.phase.needsAttention) {
-            val step = "${snap.completedSteps.coerceIn(0, total)}/$total"
-            return if (compact.length + 1 + step.length <= 9) "$compact $step" else step
-        }
-        val totalOps = snap.operationCounts.sumOf { it.count }
-        if (totalOps > 0 && !snap.phase.needsAttention) {
-            return "$compact · $totalOps"
-        }
-        return compact
+        return active[0].phase.liveLabel(app)
     }
 
     private fun actionIconOf(phase: AgentRunPhase?): Int = when (phase) {

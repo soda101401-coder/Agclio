@@ -329,9 +329,9 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
                 DsSettingsRow(
                     title = "小米澎湃自定义灵动岛",
                     subtitle = if (xiaomiFocusAuthorized) {
-                        "已获得系统焦点权限，开启后使用自定义液态玻璃卡片（默认走安卓原生）"
+                        "已获得焦点权限或 Shizuku 通道，开启后使用澎湃自定义卡片（失败自动回退安卓原生）"
                     } else {
-                        "需额外安装并启用焦点通知解锁模块获取系统权限；未授权时自动回退安卓原生"
+                        "需系统焦点权限或授权 Shizuku 通道；未授权或阻断失败时自动回退安卓原生"
                     },
                     icon = DsRoundedIcons.Notifications,
                     enabled = island,
