@@ -1,5 +1,6 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.PopupMotionStyle
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -94,7 +96,7 @@ fun DsTopBarExpandButton(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = contentDescription,
+                contentDescription = if (expanded) stringResource(R.string.accounts_ui_close) else contentDescription,
                 tint = tint,
                 modifier = Modifier
                     .size(20.dp)
