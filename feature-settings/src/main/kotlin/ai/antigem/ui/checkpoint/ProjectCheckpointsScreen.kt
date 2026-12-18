@@ -151,8 +151,7 @@ private fun ProjectCheckpointsScopedScreen(
                         if (managing) R.string.settings_checkpoint_manage
                         else R.string.settings_section_project_checkpoints_title
                     ),
-                    onBack = leavePage,
-                    scrolled = activeScroll.value > 0
+                    onBack = leavePage
                 )
             }
         ) {

@@ -281,7 +281,7 @@ fun SettingsSubPage(
             // 顶栏叠加在内容之上：滚动时内容从顶栏下方淡出，而不是被硬边切断。
             overlayHeader = true,
             header = {
-                SettingsTopBar(title, onBack, scrolled = scrollState.value > 0, titleLeading = titleLeading) {
+                SettingsTopBar(title, onBack, titleLeading = titleLeading) {
                     actions?.invoke(this)
                     if (onSave != null) DsButton(
                         text = stringResource(R.string.claude_providers_page_save),
