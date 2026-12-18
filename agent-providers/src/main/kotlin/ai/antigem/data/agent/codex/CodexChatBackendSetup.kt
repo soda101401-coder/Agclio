@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.agent.codex.CodexChatBackend.AppCommand
 import ai.antigem.data.agent.codex.CodexChatBackend.EventStream
-import ai.antigem.data.agent.codex.CodexChatBackend.NativeServiceTier
 import ai.antigem.data.agent.codex.CodexChatBackend.PersistentModeSelection
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
@@ -85,11 +84,6 @@ internal fun CodexChatBackend.createChatRateLimits(): StateFlow<CodexRateLimits?
         if (owner == null || owner == defaultAccountScope()) defaults
         else focused?.takeIf { it.first == conv?.id }?.second?.limits
     }.stateIn(backendScope, SharingStarted.Eagerly, null)
-
-internal fun CodexChatBackend.serviceTierOptionsImpl(tiers: List<NativeServiceTier>?): List<NativeServiceTier> =
-    if (tiers.isNullOrEmpty()) emptyList() else listOf(
-        NativeServiceTier("default", application.getString(R.string.agent_control_standard), "")
-    ) + tiers
 
 internal fun CodexChatBackend.createPersistentMode(): Flow<PersistentModeSelection?> =
     combine(efforts, effort, selectedModelId) { _, current, modelId ->
@@ -224,6 +218,7 @@ internal fun CodexChatBackend.detachImpl() {
     requestedPermission.value = "inherit"
     _nativeServiceTierChoice.value = null
     _nativeServiceTiers.value = emptyMap()
+    threadServiceTier.value = null
     nativeModePresets.value = emptyList()
     wantedId = null
     _isStreaming.value = false

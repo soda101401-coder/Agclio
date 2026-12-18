@@ -604,7 +604,7 @@ internal suspend fun CodexChatBackend.handleNotification(method: String, p: Json
         "thread/settings/updated" -> if (tid != null) {
             val settings = p.o("threadSettings")
             observeThreadControls(tid, settings)
-            recordEffectivePermission(tid, settings, fromSettings = true, binding = binding)
+            recordSessionSettings(tid, settings, fromSettings = true, binding = binding)
         }
         "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { conversationCatalog.rename(tid, it) }
         "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { limits ->

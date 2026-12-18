@@ -100,15 +100,14 @@ class CodexChatBackend(
 
     internal val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
-    data class NativeServiceTier(val id: String, val name: String, val description: String)
+    data class NativeServiceTier(val id: String, val name: String, val description: String, val catalogDefault: Boolean = false)
     data class NativeServiceTierChoice(val conversationId: String, val modelId: String, val tierId: String)
     internal val _nativeServiceTiers = MutableStateFlow<Map<String, List<NativeServiceTier>>>(emptyMap())
     val nativeServiceTiers: StateFlow<Map<String, List<NativeServiceTier>>> = _nativeServiceTiers.asStateFlow()
     internal val _nativeServiceTierChoice = MutableStateFlow<NativeServiceTierChoice?>(null)
     val nativeServiceTierChoice: StateFlow<NativeServiceTierChoice?> = _nativeServiceTierChoice.asStateFlow()
 
-    /** Shared service-tier choices for the full model picker and next-turn controls. */
-    fun serviceTierOptions(tiers: List<NativeServiceTier>?): List<NativeServiceTier> = serviceTierOptionsImpl(tiers)
+    internal val threadServiceTier = MutableStateFlow<CodexThreadServiceTier?>(null)
 
     internal val _modelsError = MutableStateFlow<String?>(null)
     val modelsError: StateFlow<String?> = _modelsError.asStateFlow()

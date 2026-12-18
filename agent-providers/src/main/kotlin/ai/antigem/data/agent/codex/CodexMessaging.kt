@@ -263,7 +263,7 @@ internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean
         _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
         return CodexHistoryReload.NOT_APPLIED
     }
-    recordEffectivePermission(id, JsonObject(read + readResponse), fromSettings = false, binding = binding)
+    recordSessionSettings(id, JsonObject(read + readResponse), fromSettings = false, binding = binding)
     if (attachedId != id || wantedId != id) return CodexHistoryReload.NOT_APPLIED
     if (completedTurnId != null) {
         if (transcript.isTurnActive || turnStartedAt > reloadStartedAt) return CodexHistoryReload.NOT_APPLIED
@@ -541,7 +541,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             threadId = tid
             client.rememberThreadBinding(tid, binding)
             remap(conv.id, tid, firstPromptClientId = clientId)
-            recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false, binding = binding)
+            recordSessionSettings(tid, r.getOrNull().obj(), fromSettings = false, binding = binding)
         }
         running.add(threadId)
         sentTo.add(threadId)
@@ -946,7 +946,7 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
     conversationCatalog.localRows[conv.id] = conv
     client.rememberThreadBinding(tid, newSessionBinding)
     remap(conv.id, tid)
-    recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false, binding = newSessionBinding)
+    recordSessionSettings(tid, r.getOrNull().obj(), fromSettings = false, binding = newSessionBinding)
     return tid
 }
 

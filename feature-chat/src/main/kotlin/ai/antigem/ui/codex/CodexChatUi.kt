@@ -237,7 +237,7 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
             if (activeTiers != null) {
                 item("native-tier-slider") {
                     val choice = tierChoice?.takeIf { it.conversationId == conversationId && it.modelId == selected }
-                    val options = backend.serviceTierOptions(activeTiers)
+                    val options = activeTiers
                     val selectedId = choice?.tierId
                     val selectedOption = options.firstOrNull { it.id == selectedId }
                     val isWarning = selectedId != null && selectedId.isNotBlank() && selectedId != "default" && selectedId != "flex"

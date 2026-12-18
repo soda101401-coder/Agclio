@@ -34,9 +34,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import ai.antigem.data.agent.codex.CodexChatBackend.*
 
-internal fun CodexChatBackend.recordEffectivePermission(threadId: String, raw: JsonObject?, fromSettings: Boolean,
+internal fun CodexChatBackend.recordSessionSettings(threadId: String, raw: JsonObject?, fromSettings: Boolean,
         binding: RustCodexRuntime.Binding?) {
     if (threadId != wantedId || threadId != store.currentConversation.value?.id || raw == null) return
+    rememberThreadServiceTier(threadId, raw, binding)
     val sandboxKey = if (fromSettings) "sandboxPolicy" else "sandbox"
     if (!raw.containsKey("activePermissionProfile") && !raw.containsKey("approvalPolicy") &&
         !raw.containsKey(sandboxKey)) return
@@ -108,13 +109,7 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
             }, description = descriptions[e].orEmpty())
         }, category = "thought_level")
     }
-    val speed = combine(focused, nativeServiceTiers, nativeServiceTierChoice) { target, tiers, selected ->
-        if (target == null) null else AgentControl("speed", application.getString(R.string.codex_control_next_turn_speed),
-            selected?.takeIf { it.conversationId == target.first && it.modelId == modelId }?.tierId,
-            serviceTierOptions(tiers[modelId]).map { option ->
-                AgentControlChoice(option.id, option.name, option.description)
-            }, category = "speed")
-    }
+    val speed = observeQuickSpeed(modelId)
     // Read the native policy once per focused service/workspace, not on each local choice.
     val permissions = combine(focused, hostGeneration, state) { target, generation, status ->
         Triple(target, generation, status)
@@ -217,8 +212,7 @@ internal fun CodexChatBackend.selectChatOptionImpl(conversationId: String?, mode
         "persistent" -> if (conv != null && !conv.readOnly) {
             choiceId.toBooleanStrictOrNull()?.let { setPersistentMode(conv.id, modelId, it) }
         }
-        "speed" -> if (serviceTierOptions(nativeServiceTiers.value[modelId]).any { it.id == choiceId })
-            selectNativeServiceTier(choiceId.ifBlank { null })
+        "speed" -> selectNativeServiceTier(choiceId.takeUnless { it == CODEX_FOLLOW_TIER })
         "permission" -> setPermissionMode(choiceId, conversationId)
         "permission-profile" -> if (choiceId == "inherit") setPermissionMode(choiceId, conversationId)
             else if (conversationId != null) backendScope.launch {
@@ -294,7 +288,7 @@ internal fun CodexChatBackend.publishNativeServiceTiers(catalog: Map<String, Lis
     _nativeServiceTiers.value = catalog
     val choice = _nativeServiceTierChoice.value ?: return
     val options = catalog[choice.modelId]
-    if (serviceTierOptions(options).none { it.id == choice.tierId }) {
+    if (options.orEmpty().none { it.id == choice.tierId }) {
         if (_nativeServiceTierChoice.compareAndSet(choice, null))
             _toasts.tryEmit(application.getString(R.string.composer_codex_tier_unavailable))
     }
@@ -313,6 +307,7 @@ internal suspend fun CodexChatBackend.readNativeServiceTiers(models: List<JsonOb
         (response.str("supportsIndependentSpeedModes") == "true" || required.str("fast_mode") != "false")
     return advertised.mapNotNull { model ->
         val id = model.str("id") ?: return@mapNotNull null
+        val defaultId = model["defaultServiceTier"]
         val tiers = model.a("serviceTiers").orEmpty().mapNotNull { item ->
             val raw = item.obj()
             val tier = raw.str("id") ?: return@mapNotNull null
@@ -320,9 +315,12 @@ internal suspend fun CodexChatBackend.readNativeServiceTiers(models: List<JsonOb
             if (!allowed || tier == "default") null else NativeServiceTier(tier,
                 if (tier in setOf("fast", "priority")) application.getString(R.string.agent_control_fast) else raw.str("name") ?: tier,
                 if (tier in setOf("fast", "priority")) application.getString(R.string.codex_control_fast_description)
-                else raw.str("description").orEmpty())
+                else raw.str("description").orEmpty(), codexTierMatches(defaultId, tier))
         }.distinctBy { it.id }
-        id to tiers
+        id to if (tiers.isEmpty()) emptyList() else listOf(NativeServiceTier(
+            "default", application.getString(R.string.agent_control_standard), "",
+            defaultId == JsonNull || codexTierMatches(defaultId, "default")
+        )) + tiers
     }.toMap()
 }
 
@@ -333,7 +331,7 @@ internal fun CodexChatBackend.selectNativeServiceTierImpl(tier: String?) {
     }
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
     val model = _selectedModelId.value
-    if (serviceTierOptions(_nativeServiceTiers.value[model]).none { it.id == tier }) return
+    if (_nativeServiceTiers.value[model].orEmpty().none { it.id == tier }) return
     _nativeServiceTierChoice.value = NativeServiceTierChoice(conv.id, model, tier)
 }
 
