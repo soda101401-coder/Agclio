@@ -272,13 +272,26 @@ fun AgentThinkingDisclosure(
     standalone: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val foreground = agentThinkingForeground(isStreaming)
+    val foreground = if (isStreaming) agentThinkingForeground(true) else MaterialTheme.colorScheme.onSurface
+    val elapsedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val elapsedText = summary?.takeIf { it.isNotBlank() }
+    val elapsedSlot: (@Composable () -> Unit)? = if (elapsedText != null) {
+        {
+            DsRollingText(
+                text = elapsedText,
+                style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
+                color = elapsedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    } else null
     AgentExecutionGroup(
         title = title,
         expanded = expanded,
         onToggle = onToggle,
         modifier = modifier,
-        summary = summary,
+        summaryContent = elapsedSlot,
         leading = {
             Icon(
                 imageVector = DsRoundedIcons.Reasoning,

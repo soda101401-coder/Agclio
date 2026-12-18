@@ -400,6 +400,7 @@ fun ChatScreen(
         dockedQuestionId = dockedQuestionId,
         showToolResults = chatDisplayPolicy.showToolResults,
         backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount,
+        backgroundTaskSummary = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskSummary,
         speakingMessageId = voice.speakingId
     )
     val timelineCallbacks = ChatTimelineCallbacks(

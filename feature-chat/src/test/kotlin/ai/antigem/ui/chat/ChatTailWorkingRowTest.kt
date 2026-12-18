@@ -249,15 +249,15 @@ class ChatTailWorkingRowTest {
             liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 1, bashTool)), thinkingSnap, "运行中")
         )
 
-        // 3. Streaming thought headline when model exposes thoughtText
+        // 3. Streaming thought does not leak raw/English thinking text into the live trace headline
         val thought = ChatFeedItem.AssistantThinking(
             messageId = "a1",
-            thoughtText = "**分析状态流转**\n**优化界面预览方案以提升视觉层次**",
+            thoughtText = "The pill eats horizontal drags, so we need to fix gesture handling",
             durationMs = null,
             isStreaming = true
         )
         assertEquals(
-            "优化界面预览方案以提升视觉层次",
+            "思考中",
             liveTraceHeadline(listOf(thought), thinkingSnap, "运行中")
         )
 

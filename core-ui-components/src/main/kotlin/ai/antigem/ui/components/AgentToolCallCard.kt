@@ -176,8 +176,20 @@ fun AgentToolCallCard(
     val attention = isPendingApproval || isWaitingInput || isTerminated || isRejected || isImageOutput
     val reportedTitle = toolCall.actionTitle?.trim()?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
     val locationSummary = toolCall.reportedLocationSummary()
+    val bashCommandPreview = if (isBash) {
+        toolCall.command.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+            ?.let { line ->
+                val stripped = line.replace(Regex("""^cd\s+\S+\s*&&\s*"""), "").ifBlank { line }
+                if (stripped.length > 42) stripped.take(41) + "…" else stripped
+            }
+    } else null
     val semanticTitle = if (mode != ToolCallDetailMode.LOGS && !attention && !isFailed && !isCanceled && !isSystemNotice) {
-        reportedTitle ?: locationSummary?.let { "$actionPrefix · $it" } ?: actionPrefix
+        reportedTitle
+            ?: locationSummary?.let { "$actionPrefix · $it" }
+            ?: bashCommandPreview?.let { "$actionPrefix · $it" }
+            ?: actionPrefix
     } else actionPrefix
     val highlighted = isPendingApproval || isWaitingInput || isImageOutput
     val container = if (highlighted) modifier
@@ -459,138 +471,295 @@ fun AgentToolCallCard(
 
         // Expanded Terminal / Tool Output
         ai.antigem.ui.designsystem.DsExpandableContent(isExpanded) {
-            Column {
-                ai.antigem.ui.designsystem.DsHairlineDivider(
-                    modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md)
-                )
+            val exitCode = toolCall.exitCode
+            val showNonZeroExit = exitCode != null && exitCode != 0 && !state.isActive && !isRejected && !isCanceled && !isTerminated
+            val distinctFilePaths = toolCall.filePaths.distinct().filter { it.isNotBlank() }
+            val useUnifiedBashBlock = isBash && mode.showInput
+            val useCompactFileDetail = (isViewFile || isEditFile || isListDir) && mode.showInput && distinctFilePaths.isNotEmpty()
+            val showEmptyOutputNotice = state.isActive || isFailed || isPendingApproval || isWaitingInput || !mode.showInput
+            val emptyMessage = when {
+                isQueued -> stringResource(R.string.agclio_execution_state_queued)
+                isPendingApproval -> stringResource(R.string.agclio_execution_state_waiting_approval)
+                isWaitingInput -> stringResource(R.string.agclio_execution_state_waiting_input)
+                isRunning -> stringResource(R.string.agclio_chat_tool_output_wait)
+                isCanceled -> stringResource(R.string.agclio_chat_tool_output_cancelled)
+                isTerminated -> stringResource(R.string.agclio_chat_tool_output_stopped)
+                isRejected -> stringResource(R.string.agclio_chat_tool_output_rejected)
+                isFailed -> stringResource(R.string.agclio_chat_tool_output_failed)
+                else -> stringResource(R.string.agclio_chat_tool_output_empty)
+            }
+
+            if (useUnifiedBashBlock) {
+                ai.antigem.ui.designsystem.DsInsetBlock(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = AgclioDesign.spacing.md,
+                            end = AgclioDesign.spacing.sm,
+                            top = AgclioDesign.spacing.xxs,
+                            bottom = AgclioDesign.spacing.xs
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                        ) {
+                            androidx.compose.foundation.text.selection.SelectionContainer(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "$ ${toolCall.command.trim()}",
+                                    style = AgclioDesign.typography.codeBlock,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                )
+                            }
+                            if (showNonZeroExit) {
+                                Text(
+                                    text = "exit $exitCode",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = contentColors.error,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                            val copyPayload = buildString {
+                                append(toolCall.command.trim())
+                                if (mode.showOutput && toolCall.output.isNotBlank()) {
+                                    append("\n\n")
+                                    append(toolCall.output)
+                                }
+                            }
+                            if (copyPayload.isNotBlank()) {
+                                MessageContentActionBar(
+                                    text = copyPayload,
+                                    quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
+                                    copyLabel = R.string.code_block_copy_code,
+                                    fillWidth = false
+                                )
+                            }
+                        }
+                        if (mode.showOutput && (toolCall.output.isNotEmpty() || showEmptyOutputNotice)) {
+                            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                            if (toolCall.output.isEmpty()) {
+                                Text(
+                                    text = emptyMessage,
+                                    style = AgclioDesign.typography.codeBlock,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Text(
+                                        text = rememberLinkedOutput(toolCall.output),
+                                        style = AgclioDesign.typography.codeBlock,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState())
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (useCompactFileDetail) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(AgclioDesign.spacing.md)
+                        .padding(
+                            start = AgclioDesign.spacing.md,
+                            end = AgclioDesign.spacing.sm,
+                            top = AgclioDesign.spacing.xxs,
+                            bottom = AgclioDesign.spacing.xs
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                 ) {
-                    // Technical failure metadata belongs to the expanded detail, not the compact status row.
-                    if (isFailed && !isSystemNotice && toolCall.name.isNotBlank()) {
-                        Text(
-                            text = toolCall.name,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = neutralColor,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                    }
-                    val exitCode = toolCall.exitCode
-                    if (exitCode != null && !state.isActive && !isRejected && !isCanceled && !isTerminated) {
-                        Text(
-                            text = stringResource(R.string.agent_tool_call_card_exit, exitCode.toString()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (exitCode == 0) neutralColor else contentColors.error
-                        )
-                        Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                    }
-                    // Use existing expanded content labels and code headers for actions, never an extra footer.
-                    val commandHasCodeBlock = '\n' in toolCall.command || toolCall.command.length > 120
-                    val commandPrefix = when {
-                        !mode.showInput -> stringResource(R.string.agclio_execution_tool_output)
-                        commandHasCodeBlock -> stringResource(R.string.agclio_execution_tool_input)
-                        isSystemNotice -> stringResource(R.string.agclio_chat_tool_input_notice, toolCall.command)
-                        isSearch -> stringResource(R.string.agclio_chat_tool_input_query, toolCall.command)
-                        isReader -> stringResource(R.string.agclio_chat_tool_input_url, toolCall.command)
-                        isMath -> stringResource(R.string.agclio_chat_tool_input_cas, toolCall.command)
-                        isViewFile || isEditFile -> stringResource(R.string.agclio_chat_tool_input_file, toolCall.command)
-                        isListDir -> stringResource(R.string.agclio_chat_tool_input_directory, toolCall.command)
-                        isGrep -> stringResource(R.string.agclio_chat_tool_input_grep, toolCall.command)
-                        isFind -> stringResource(R.string.agclio_chat_tool_input_find, toolCall.command)
-                        isGenImg -> stringResource(R.string.agclio_chat_tool_input_prompt, toolCall.command)
-                        isMcp -> stringResource(R.string.agclio_chat_tool_input_mcp, toolCall.command)
-                        else -> if (isBash) "$ ${toolCall.command}" else toolCall.command
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
-                            fontFamily = if (mode.showInput && (isBash || isMcp)) FontFamily.Monospace else FontFamily.Default,
-                            style = AgclioDesign.typography.sectionTitle,
-                            color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (mode.showInput && toolCall.command.isNotBlank() && !commandHasCodeBlock) {
-                            MessageContentActionBar(text = toolCall.command, copyLabel = R.string.code_block_copy_code, fillWidth = false)
-                        } else if (!mode.showInput && toolCall.output.isNotBlank()) {
-                            MessageContentActionBar(text = toolCall.output,
-                                quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
-                                copyLabel = R.string.agent_tool_call_card_copy_output, fillWidth = false)
+                    val commandLineRange = Regex("\\(lines?\\s+([^)]+)\\)", RegexOption.IGNORE_CASE)
+                        .find(toolCall.command)
+                        ?.groupValues
+                        ?.getOrNull(1)
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { "L$it" }
+                    distinctFilePaths.forEach { path ->
+                        val lineNum = toolCall.fileLineNumbers[path]
+                        val pathDisplay = when {
+                            lineNum != null -> "$path:$lineNum"
+                            commandLineRange != null && distinctFilePaths.size == 1 -> "$path · $commandLineRange"
+                            else -> path
                         }
-                    }
-
-                    if (mode.showInput) {
-                        if (commandHasCodeBlock) {
-                            CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
-                        }
-                        Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
-                        val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
-                        if (input != null) {
-                            var showInput by remember(toolCall.id) { mutableStateOf(false) }
-                            ai.antigem.ui.designsystem.DsDisclosureHeader(
-                                title = stringResource(R.string.agclio_execution_tool_input),
-                                expanded = showInput, onToggle = { showInput = !showInput }, compact = true
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                                .clickable { links.onOpenFile(path) }
+                                .padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.xxs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                        ) {
+                            Text(
+                                text = pathDisplay,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = contentColors.linkMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
-                            ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
-                                val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
-                                CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
+                            Icon(
+                                imageVector = DsRoundedIcons.Right,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                            )
+                        }
+                    }
+                    if (mode.showOutput && toolCall.output.isNotBlank()) {
+                        ai.antigem.ui.designsystem.DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                    text = rememberLinkedOutput(toolCall.output),
+                                    style = AgclioDesign.typography.codeBlock,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)
+                                )
                             }
                         }
-                        toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
-                            ai.antigem.ui.designsystem.DsCompactRow(
-                                title = path.substringAfterLast('/').ifBlank { path },
-                                subtitle = toolCall.fileLineNumbers[path]?.let { "$path:$it" } ?: path,
-                                titleColor = contentColors.linkMuted,
-                                onClick = { links.onOpenFile(path) },
-                                leading = { Icon(DsRoundedIcons.File, null, tint = contentColors.linkMuted, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
-                                trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
-                            )
-                        }
                     }
-                    val showEmptyOutputNotice = state.isActive || isFailed || isPendingApproval || isWaitingInput || !mode.showInput
-                    if (mode.showOutput && (toolCall.output.isNotEmpty() || showEmptyOutputNotice)) {
-                        if (mode.showInput) {
-                            Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                            ai.antigem.ui.designsystem.DsHairlineDivider()
-                            Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                }
+            } else {
+                Column {
+                    ai.antigem.ui.designsystem.DsHairlineDivider(
+                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(AgclioDesign.spacing.md)
+                    ) {
+                        if (isFailed && !isSystemNotice && toolCall.name.isNotBlank()) {
+                            Text(
+                                text = toolCall.name,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = neutralColor,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                        }
+                        if (showNonZeroExit) {
+                            Text(
+                                text = stringResource(R.string.agent_tool_call_card_exit, exitCode.toString()),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = contentColors.error
+                            )
+                            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                        }
+                        val commandHasCodeBlock = '\n' in toolCall.command || toolCall.command.length > 120
+                        val hideRedundantCodeHeader = mode.showInput && commandHasCodeBlock
+                        val commandPrefix = when {
+                            !mode.showInput -> stringResource(R.string.agclio_execution_tool_output)
+                            commandHasCodeBlock -> stringResource(R.string.agclio_execution_tool_input)
+                            isSystemNotice -> stringResource(R.string.agclio_chat_tool_input_notice, toolCall.command)
+                            isSearch -> stringResource(R.string.agclio_chat_tool_input_query, toolCall.command)
+                            isReader -> stringResource(R.string.agclio_chat_tool_input_url, toolCall.command)
+                            isMath -> stringResource(R.string.agclio_chat_tool_input_cas, toolCall.command)
+                            isViewFile || isEditFile -> stringResource(R.string.agclio_chat_tool_input_file, toolCall.command)
+                            isListDir -> stringResource(R.string.agclio_chat_tool_input_directory, toolCall.command)
+                            isGrep -> stringResource(R.string.agclio_chat_tool_input_grep, toolCall.command)
+                            isFind -> stringResource(R.string.agclio_chat_tool_input_find, toolCall.command)
+                            isGenImg -> stringResource(R.string.agclio_chat_tool_input_prompt, toolCall.command)
+                            isMcp -> stringResource(R.string.agclio_chat_tool_input_mcp, toolCall.command)
+                            else -> toolCall.command
+                        }
+                        if (!hideRedundantCodeHeader) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                if (toolCall.output.isNotBlank()) {
+                                Text(
+                                    text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
+                                    fontFamily = if (mode.showInput && isMcp) FontFamily.Monospace else FontFamily.Default,
+                                    style = AgclioDesign.typography.sectionTitle,
+                                    color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (mode.showInput && toolCall.command.isNotBlank() && !commandHasCodeBlock) {
+                                    MessageContentActionBar(text = toolCall.command, copyLabel = R.string.code_block_copy_code, fillWidth = false)
+                                } else if (!mode.showInput && toolCall.output.isNotBlank()) {
                                     MessageContentActionBar(text = toolCall.output,
                                         quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
                                         copyLabel = R.string.agent_tool_call_card_copy_output, fillWidth = false)
                                 }
                             }
                         }
-                        if (toolCall.output.isEmpty()) {
-                            val emptyMessage = when {
-                                isQueued -> stringResource(R.string.agclio_execution_state_queued)
-                                isPendingApproval -> stringResource(R.string.agclio_execution_state_waiting_approval)
-                                isWaitingInput -> stringResource(R.string.agclio_execution_state_waiting_input)
-                                isRunning -> stringResource(R.string.agclio_chat_tool_output_wait)
-                                isCanceled -> stringResource(R.string.agclio_chat_tool_output_cancelled)
-                                isTerminated -> stringResource(R.string.agclio_chat_tool_output_stopped)
-                                isRejected -> stringResource(R.string.agclio_chat_tool_output_rejected)
-                                isFailed -> stringResource(R.string.agclio_chat_tool_output_failed)
-                                else -> stringResource(R.string.agclio_chat_tool_output_empty)
+
+                        if (mode.showInput) {
+                            if (commandHasCodeBlock) {
+                                CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
                             }
-                            Text(
-                                text = emptyMessage,
-                                style = AgclioDesign.typography.codeBlock,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            val sourceLanguage = if (isViewFile) toolCall.filePaths.singleOrNull()?.let(CodeSyntax::fileLanguage) else null
-                            if (sourceLanguage != null || toolCall.output.count { it == '\n' } >= CODE_PREVIEW_LINES || toolCall.output.length > 600) {
-                                CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null, showInlineCopy = false)
+                            val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
+                            if (input != null) {
+                                Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
+                                var showInput by remember(toolCall.id) { mutableStateOf(false) }
+                                ai.antigem.ui.designsystem.DsDisclosureHeader(
+                                    title = stringResource(R.string.agclio_execution_tool_input),
+                                    expanded = showInput, onToggle = { showInput = !showInput }, compact = true
+                                )
+                                ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
+                                    val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
+                                    CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
+                                }
+                            }
+                            distinctFilePaths.forEach { path ->
+                                ai.antigem.ui.designsystem.DsCompactRow(
+                                    title = path.substringAfterLast('/').ifBlank { path },
+                                    subtitle = toolCall.fileLineNumbers[path]?.let { "$path:$it" } ?: path,
+                                    titleColor = contentColors.linkMuted,
+                                    onClick = { links.onOpenFile(path) },
+                                    leading = { Icon(DsRoundedIcons.File, null, tint = contentColors.linkMuted, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
+                                    trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
+                                )
+                            }
+                        }
+                        if (mode.showOutput && (toolCall.output.isNotEmpty() || showEmptyOutputNotice)) {
+                            if (mode.showInput) {
+                                Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                                ai.antigem.ui.designsystem.DsHairlineDivider()
+                                Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                    if (toolCall.output.isNotBlank()) {
+                                        MessageContentActionBar(text = toolCall.output,
+                                            quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
+                                            copyLabel = R.string.agent_tool_call_card_copy_output, fillWidth = false)
+                                    }
+                                }
+                            }
+                            if (toolCall.output.isEmpty()) {
+                                Text(
+                                    text = emptyMessage,
+                                    style = AgclioDesign.typography.codeBlock,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             } else {
-                                androidx.compose.foundation.text.selection.SelectionContainer {
-                                    Text(text = rememberLinkedOutput(toolCall.output), style = AgclioDesign.typography.codeBlock,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
+                                val sourceLanguage = if (isViewFile) toolCall.filePaths.singleOrNull()?.let(CodeSyntax::fileLanguage) else null
+                                if (sourceLanguage != null || toolCall.output.count { it == '\n' } >= CODE_PREVIEW_LINES || toolCall.output.length > 600) {
+                                    CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null, showInlineCopy = false)
+                                } else {
+                                    androidx.compose.foundation.text.selection.SelectionContainer {
+                                        Text(text = rememberLinkedOutput(toolCall.output), style = AgclioDesign.typography.codeBlock,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
+                                    }
                                 }
                             }
                         }

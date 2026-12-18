@@ -89,7 +89,6 @@ internal fun executionRecordRenderer(
                 MarkdownBlockView(
                     block = record.block,
                     toolDetailMode = when (tab) {
-                        ExecutionDetailTab.STEPS -> ToolCallDetailMode.STEPS
                         ExecutionDetailTab.LOGS -> ToolCallDetailMode.LOGS
                         else -> ToolCallDetailMode.FULL
                     },
@@ -185,8 +184,8 @@ internal fun ExecutionRecordDetails(
         buildList {
             if (hasPlan) add(ExecutionDetailTab.PLAN)
             if (records.isNotEmpty() || !hasPlan) {
-                if (records.isEmpty() || records.any { !it.isTechnicalLogOnly() }) add(ExecutionDetailTab.STEPS)
-                for (tab in listOf(ExecutionDetailTab.DIFF, ExecutionDetailTab.LOGS, ExecutionDetailTab.AGENTS)) {
+                add(ExecutionDetailTab.STEPS)
+                for (tab in listOf(ExecutionDetailTab.DIFF, ExecutionDetailTab.AGENTS)) {
                     if (records.any { tab in it.executionDetailTabs() }) add(tab)
                 }
             }
@@ -221,7 +220,7 @@ internal fun ExecutionRecordDetails(
                 options = tabOptions,
                 selected = tab,
                 onSelect = { selected = it },
-                style = DsSlidingSelectorStyle.HighContrast,
+                style = DsSlidingSelectorStyle.Soft,
                 size = DsSlidingSelectorSize.Compact,
                 modifier = Modifier.padding(bottom = AgclioDesign.spacing.xxs)
             )
@@ -242,7 +241,7 @@ internal fun ExecutionRecordDetails(
                     }
                 } else {
                     val visible = remember(records, currentTab) {
-                        val rawVisible = if (currentTab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
+                        val rawVisible = if (currentTab == ExecutionDetailTab.STEPS) records
                             else records.filter { currentTab in it.executionDetailTabs() }
                         if (currentTab == ExecutionDetailTab.DIFF) mergeTurnFileDiffs(rawVisible) else rawVisible
                     }

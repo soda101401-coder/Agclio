@@ -147,38 +147,63 @@ private fun ExecutionNoticeRow(
     }
 }
 
-/** Existing background task destination, using the same compact execution surface. */
+/** Quiet borderless inline row for active background/daemon tasks, aligned with AgentWorkingSpinner. */
 @Composable
-fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifier = Modifier) {
-    AgentExecutionSurface(active = true, modifier = modifier) {
-        Row(
+fun BackgroundTaskStatusCard(
+    count: Int,
+    onOpen: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+) {
+    val cleanSummary = summary?.trim()?.takeIf { it.isNotBlank() }
+    val label = if (cleanSummary != null) "后台观察中 · $cleanSummary" else "后台观察中"
+    val foreground = chatContentColors().execution
+    val isAnimating = !AgclioDesign.reducedMotion
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+            .heightIn(min = AgclioDesign.sizes.agentExecutionCompactRow)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    ) {
+        Icon(
+            imageVector = DsRoundedIcons.Terminal,
+            contentDescription = null,
+            tint = foreground,
             modifier = Modifier
-                .fillMaxWidth()
-                .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
-                .heightIn(min = if (onOpen != null) AgclioDesign.sizes.touchTarget else AgclioDesign.sizes.agentExecutionCompactRow)
-                .padding(horizontal = AgclioDesign.spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            Icon(
-                imageVector = DsRoundedIcons.Agent,
-                contentDescription = null,
-                tint = chatContentColors().collaboration,
-                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
-            )
+                .size(AgclioDesign.sizes.agentExecutionIcon)
+                .agentIconShimmer(active = isAnimating, color = foreground)
+        )
+        DsRollingText(
+            text = label,
+            style = AgclioDesign.typography.rowSubtitle.copy(
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            ),
+            color = foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .agentLabelShimmer(active = isAnimating, color = foreground)
+        )
+        if (count > 1) {
             Text(
-                text = "后台任务 · $count",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = chatContentColors().collaboration,
-                modifier = Modifier.weight(1f)
-            )
-            if (onOpen != null) Icon(
-                imageVector = DsRoundedIcons.Right,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                text = "$count 项",
+                style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
+        if (onOpen != null) Icon(
+            imageVector = DsRoundedIcons.Right,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+        )
     }
 }
 

@@ -144,6 +144,8 @@ data class AgentRunSnapshot(
     val foregroundActive: Boolean? = null,
     val allTasksIdle: Boolean? = null,
     val backgroundTaskCount: Int? = null,
+    /** Primary active background task summary (tool_summary or description) for silent observation. */
+    val backgroundTaskSummary: String? = null,
     val activeSubagentCountKnown: Boolean? = null,
     val pendingApprovalCount: Int? = null,
     val pendingInputCount: Int? = null,

@@ -92,6 +92,15 @@ internal fun TrajectoryEngine.activeBackgroundTasks(): List<BackgroundTask> = ba
     !isDaemon && !isStepFinished
 }
 
+/** Includes unfinished daemon/watcher background tasks so silent background builds remain visible in UI. */
+internal fun TrajectoryEngine.allActiveBackgroundTasks(): List<BackgroundTask> = backgroundTasks.filter { task ->
+    val stepStatus = task.step?.status
+    val isStepFinished = stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_DONE ||
+        stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_ERROR ||
+        stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED
+    !isStepFinished
+}
+
 internal fun TrajectoryEngine.projectQueuedMessages(): List<QueuedEntry> = pendingAgentMessages.mapNotNull { m ->
     if (m.id.isBlank() || m.hide_from_user) return@mapNotNull null
     val step = runCatching { Step.ADAPTER.decode(m.step_payload) }.getOrNull()

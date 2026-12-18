@@ -20,13 +20,12 @@ fun ThinkingAccordion(
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by rememberSaveable(detailed) { mutableStateOf(detailed) }
-    val title = when {
-        isStreaming -> stringResource(R.string.thinking_accordion_thinking)
-        durationMs != null && durationMs > 0 ->
-            stringResource(R.string.thinking_accordion_thought_for, formatDuration(durationMs).toString())
-        else -> stringResource(R.string.agclio_execution_thinking)
+    val title = if (isStreaming) {
+        stringResource(R.string.thinking_accordion_thinking)
+    } else {
+        stringResource(R.string.agclio_execution_thinking)
     }
-    val liveElapsed = if (isStreaming && durationMs != null && durationMs > 0L) {
+    val liveElapsed = if (durationMs != null && durationMs > 0L) {
         formatDuration(durationMs)
     } else {
         null

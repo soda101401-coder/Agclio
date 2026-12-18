@@ -542,8 +542,11 @@ internal fun TrajectoryEngine.updateRunState(
     val sortedActiveSteps = activeStepsMap.toSortedMap()
     val turnId = trajectoryId.takeIf { it.isNotBlank() }?.let { "$it:$activeTurnStartStep" }
 
-    val activeBgTasks = activeBackgroundTasks()
+    val activeBgTasks = allActiveBackgroundTasks()
     val activeBgCount = activeBgTasks.size
+    val primaryBgSummary = activeBgTasks.lastOrNull()?.task_snapshot?.let { snap ->
+        snap.tool_summary.takeIf { it.isNotBlank() } ?: snap.description.takeIf { it.isNotBlank() }
+    }
 
     if (isRunning || isCanceling || isWaitingInteraction || activeBgCount > 0) {
         hadActiveRunInSession = true
@@ -710,16 +713,16 @@ internal fun TrajectoryEngine.updateRunState(
         activeBgCount > 0 -> {
             val primaryTask = activeBgTasks.last()
             val snap = primaryTask.task_snapshot
+            val isDaemonWatcher = snap?.is_daemon == true
             val isSubagentTask = primaryTask.step?.type == CortexStepType.CORTEX_STEP_TYPE_INVOKE_SUBAGENT ||
                 primaryTask.step?.type == CortexStepType.CORTEX_STEP_TYPE_BROWSER_SUBAGENT ||
                 snap?.tool_name?.contains("subagent", ignoreCase = true) == true
             phase = if (isSubagentTask) AgentRunPhase.DELEGATING else AgentRunPhase.RUNNING_COMMAND
-            label = if (activeBgCount == 1) {
-                snap?.tool_summary?.takeIf { it.isNotBlank() }
-                    ?: snap?.description?.takeIf { it.isNotBlank() }
-                    ?: "后台任务运行中"
-            } else {
-                "后台任务运行中 ($activeBgCount)"
+            label = when {
+                isDaemonWatcher && activeBgCount == 1 -> primaryBgSummary?.let { "后台观察中 · $it" } ?: "后台观察中"
+                isDaemonWatcher -> "后台观察中 ($activeBgCount)"
+                activeBgCount == 1 -> primaryBgSummary ?: "后台任务运行中"
+                else -> "后台任务运行中 ($activeBgCount)"
             }
             targetObject = snap?.description?.takeIf { it.isNotBlank() && it != label }
                 ?: snap?.tool_name?.takeIf { it.isNotBlank() }
@@ -760,6 +763,8 @@ internal fun TrajectoryEngine.updateRunState(
         retryAttempt = retryAttempt,
         maxRetries = maxRetries,
         notice = bgNotice,
+        backgroundTaskCount = activeBgCount.takeIf { it > 0 },
+        backgroundTaskSummary = primaryBgSummary,
         turnId = turnId,
         terminalConfirmed = phase.isTerminal && turnId != null,
         retryAtEpochMs = retryAtEpochMs,

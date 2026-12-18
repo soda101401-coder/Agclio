@@ -104,6 +104,7 @@ internal data class ChatTimelineUiState(
     val isUserDragging: Boolean,
     val showScrollButton: Boolean,
     val backgroundTaskCount: Int? = null,
+    val backgroundTaskSummary: String? = null,
     val workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null,
     val dockedQuestionId: String? = null,
     val showToolResults: Boolean = true,
@@ -710,7 +711,12 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (showTailWorkingSpinner && workingSnapshot != null) {
+                                    val backgroundCount = state.backgroundTaskCount
+                                    val hasBackgroundTasks = backgroundCount != null && backgroundCount > 0
+                                    val isSilentBackgroundSpinner = hasBackgroundTasks &&
+                                        workingSnapshot?.label?.startsWith("后台观察中") == true
+
+                                    if (showTailWorkingSpinner && workingSnapshot != null && !isSilentBackgroundSpinner) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             val workingEnter = userEnterTracker.workingRowEnterSpec(workingSnapshot.phase)
                                             val workingModifier = if (workingEnter != null) {
@@ -730,13 +736,13 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    val backgroundCount = state.backgroundTaskCount
-                                    if (backgroundCount != null && backgroundCount > 0) {
+                                    if (hasBackgroundTasks) {
                                         item(key = "background_task_status", contentType = "background_task_status") {
                                             ai.antigem.ui.components.BackgroundTaskStatusCard(
                                                 count = backgroundCount,
                                                 onOpen = callbacks.onOpenBackgroundTasks,
-                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                summary = state.backgroundTaskSummary,
                                             )
                                         }
                                     }
@@ -889,22 +895,6 @@ internal fun liveTraceHeadline(
             ToolType.MCP -> "调用 ${runningTool.name.ifBlank { "MCP 工具" }}"
             ToolType.GENERATE_IMAGE -> "生成图片"
             else -> target ?: ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
-        }
-    }
-
-    val streamingThought = records.asReversed().firstNotNullOfOrNull { item ->
-        (item as? ChatFeedItem.AssistantThinking)?.takeIf { it.isStreaming }?.thoughtText
-    }
-    if (!streamingThought.isNullOrBlank()) {
-        val headline = streamingThought.lineSequence()
-            .map { line ->
-                line.trim()
-                    .trimStart('#', '*', '-', '>', ' ')
-                    .trimEnd('*', ' ')
-            }
-            .lastOrNull { it.isNotBlank() }
-        if (!headline.isNullOrBlank()) {
-            return if (headline.length > 36) headline.take(35) + "…" else headline
         }
     }
 
