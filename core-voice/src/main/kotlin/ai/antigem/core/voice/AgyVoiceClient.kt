@@ -9,6 +9,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import java.io.ByteArrayOutputStream
+import java.net.Proxy
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
@@ -67,7 +68,12 @@ class AgyVoiceClient(
     ) {
         disconnect()
         val request = buildWebSocketRequest(target, sampleRate)
-        webSocket = httpClient.newWebSocket(
+        val client = if (isLoopbackHost(request.url.host)) {
+            httpClient.newBuilder().proxy(Proxy.NO_PROXY).build()
+        } else {
+            httpClient
+        }
+        webSocket = client.newWebSocket(
             request,
             object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -302,6 +308,11 @@ class AgyVoiceClient(
                 WIRE_FIXED32 -> if (pos + 4 <= end) { pos += 4; true } else false
                 else -> false
             }
+        }
+
+        internal fun isLoopbackHost(host: String): Boolean {
+            val h = host.trim().lowercase()
+            return h == "127.0.0.1" || h == "localhost" || h == "::1" || h == "[::1]"
         }
 
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()

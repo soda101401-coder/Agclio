@@ -161,12 +161,15 @@ class VoiceDictationController(
                 reportError("Invalid offline speech language. Use a language tag such as zh-CN or en-US.")
                 return@post
             }
-            if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+            val useOnDevice = SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+            if (!useOnDevice && !SpeechRecognizer.isRecognitionAvailable(appContext)) {
                 reportError("System speech recognition is unavailable on this device.")
                 return@post
             }
-            val recognizer = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext) }
-                .getOrElse { reportError("Offline recognition unavailable."); return@post }
+            val recognizer = runCatching {
+                if (useOnDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+                else SpeechRecognizer.createSpeechRecognizer(appContext)
+            }.getOrElse { reportError("System speech recognition unavailable."); return@post }
             speechRecognizer = recognizer
 
             recognizer.setRecognitionListener(object : RecognitionListener {
@@ -230,7 +233,9 @@ class VoiceDictationController(
                 }
             })
 
-            val intent = offlineSpeechIntent(language)
+            val intent = offlineSpeechIntent(language).apply {
+                if (!useOnDevice) removeExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE)
+            }
             runCatching { recognizer.startListening(intent) }
                 .onFailure { err ->
                     cleanupRecognizer()

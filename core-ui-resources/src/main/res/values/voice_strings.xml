@@ -18,6 +18,7 @@
     <string name="voice_mode_end">End voice session</string>
     <string name="voice_read_aloud">Read aloud</string>
     <string name="voice_stop_reading">Stop reading</string>
+    <string name="voice_engine_auto">Auto (follow current agent)</string>
     <string name="voice_engine_cascaded">Agent Cascaded</string>
     <string name="voice_engine_agy_native">AGY Native</string>
     <string name="voice_engine_codex_native">Codex Native (Beta)</string>

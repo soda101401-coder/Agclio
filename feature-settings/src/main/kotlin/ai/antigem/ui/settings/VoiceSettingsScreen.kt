@@ -90,6 +90,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
         DsSegmentOption(TtsProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_settings_provider_openai_compatible))
     )
     val voiceModeEngineOptions = listOf(
+        DsSegmentOption(VoiceModeEngine.AUTO, stringResource(R.string.voice_engine_auto)),
         DsSegmentOption(VoiceModeEngine.AGENT_CASCADED, stringResource(R.string.voice_engine_cascaded)),
         DsSegmentOption(VoiceModeEngine.AGY_NATIVE, stringResource(R.string.voice_engine_agy_native)),
         DsSegmentOption(VoiceModeEngine.CODEX_NATIVE, stringResource(R.string.voice_engine_codex_native)),
@@ -346,6 +347,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     )
                 }
                 when (settings.voiceModeEngine) {
+                    VoiceModeEngine.AUTO,
                     VoiceModeEngine.AGY_NATIVE -> {
                         add {
                             DsAnchoredChoiceRow(
@@ -539,7 +541,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         }
                     )
                 }
-                if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED) add {
+                if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED || settings.voiceModeEngine == VoiceModeEngine.AUTO) add {
                     DsSettingsRow(
                         title = stringResource(R.string.voice_settings_concise_prompt),
                         subtitle = stringResource(R.string.voice_settings_concise_prompt_desc),
@@ -553,7 +555,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         }
                     )
                 }
-                if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED) add {
+                if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED || settings.voiceModeEngine == VoiceModeEngine.AUTO) add {
                     DsSettingsRow(
                         title = stringResource(R.string.voice_settings_auto_send_silence),
                         subtitle = stringResource(R.string.voice_settings_auto_send_silence_desc),

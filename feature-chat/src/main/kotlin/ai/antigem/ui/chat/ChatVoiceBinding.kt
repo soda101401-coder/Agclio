@@ -77,6 +77,20 @@ internal fun rememberChatVoiceBinding(
         viewModel.attachments.value.isEmpty() && viewModel.pendingThreadContexts.value.isEmpty() &&
         !viewModel.isCurrentChatActivelyRunning.value
 
+    fun resolveEffectiveVoiceEngine(configured: VoiceModeEngine): VoiceModeEngine {
+        if (configured != VoiceModeEngine.AUTO) return configured
+        val snap = origin ?: viewModel.currentSendOrigin().snapshot()
+        if (snap.paseo || snap.acpProvider != null) return VoiceModeEngine.AGENT_CASCADED
+        val conv = viewModel.currentConversation.value
+        val agent = conv?.agent ?: viewModel.newChatAgent.value
+        val tid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
+        return when (agent) {
+            AgentKind.AGY -> VoiceModeEngine.AGY_NATIVE
+            AgentKind.CODEX -> if (tid.isNotBlank()) VoiceModeEngine.CODEX_NATIVE else VoiceModeEngine.AGENT_CASCADED
+            else -> VoiceModeEngine.AGENT_CASCADED
+        }
+    }
+
     val controller = remember(viewModel, lifecycle) {
         VoiceModeSessionController(
             context.applicationContext, scope,
@@ -94,6 +108,7 @@ internal fun rememberChatVoiceBinding(
                 }
             },
             onInterruptAgent = { if (atOrigin() && beforeTurn != null) viewModel.stopStreaming() },
+            resolveAutoEngine = { resolveEffectiveVoiceEngine(VoiceModeEngine.AUTO) },
             resolveAgyVoiceTarget = {
                 val snap = origin ?: viewModel.currentSendOrigin().snapshot()
                 val conv = viewModel.currentConversation.value
@@ -108,6 +123,27 @@ internal fun rememberChatVoiceBinding(
                         conversationId = cid,
                         planModelNumber = AgyHubClient.resolveModelNumber(modelId),
                         voiceName = VoicePreferences.settings.value.agyVoiceName
+                    )
+                }
+            },
+            prepareAgyVoiceTarget = {
+                val snap = origin ?: viewModel.currentSendOrigin().snapshot()
+                val conv = viewModel.currentConversation.value
+                val agent = conv?.agent ?: viewModel.newChatAgent.value
+                if (snap.paseo || snap.acpProvider != null || agent != AgentKind.AGY) {
+                    Result.failure(IllegalStateException("AGY native voice requires an active AGY Hub chat."))
+                } else {
+                    val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
+                    val startedCid = viewModel.agyBackend.ensureCascadeStartedForVoice(cid)
+                        .getOrElse { return@VoiceModeSessionController Result.failure(it) }
+                    val modelId = viewModel.agyBackend.modelOfChat(startedCid)
+                    Result.success(
+                        AgyVoiceTarget(
+                            hubUrl = viewModel.agyBackend.activeHubUrl(startedCid),
+                            conversationId = startedCid,
+                            planModelNumber = AgyHubClient.resolveModelNumber(modelId),
+                            voiceName = VoicePreferences.settings.value.agyVoiceName
+                        )
                     )
                 }
             },
@@ -245,7 +281,7 @@ internal fun rememberChatVoiceBinding(
     }
     fun startSession() {
         withMicrophone {
-            if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED && !canSendVoice()) {
+            if (resolveEffectiveVoiceEngine(settings.voiceModeEngine) == VoiceModeEngine.AGENT_CASCADED && !canSendVoice()) {
                 AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
             } else {
                 pauseChatMediaForVoice()

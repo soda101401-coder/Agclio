@@ -509,6 +509,61 @@ class AgyChatBackend(
 
     fun startPersistentStream(conversationId: String) = startPersistentStreamImpl(conversationId)
 
+    /** Ensures [conversationId] exists on the AGY daemon before connecting `/voice/ws` (avoids gRPC NOT_FOUND on new chats). */
+    suspend fun ensureCascadeStartedForVoice(conversationId: String): Result<String> {
+        val cid = conversationId.trim()
+        if (cid.isBlank()) return Result.failure(IllegalStateException("Open or create an AGY chat before starting native voice."))
+        val conv = _currentConversation.value?.takeIf { it.id == cid }
+            ?: _conversations.value.firstOrNull { it.id == cid }
+        val isKnownOnDaemon = knownDaemonCascadeIds.contains(cid) ||
+            (conv != null && cid !in unstartedCascadeIds && conv.stepCount > 0)
+        if (isKnownOnDaemon) return Result.success(cid)
+
+        val target = if (conv != null) nativeRuntimeId(cid) else null
+        val pinned = runCatching {
+            if (conv != null) {
+                checkCascadeOwner(conv, newAllowed = cid in unstartedCascadeIds && cid !in knownDaemonCascadeIds, runtimeId = target)
+            }
+            ai.antigem.data.remote.services.AgyHubPinnedOperation.capture(target)
+        }.getOrElse { return Result.failure(it) }
+
+        val hubUrl = activeHubUrl(cid)
+        val modelId = modelOfChat(cid)
+        val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(modelId)
+        val convWorkspace = conv?.workspaceUri.orEmpty()
+        val workspaceUri = if (convWorkspace.isBlank() || conv?.isCloud == true) "" else {
+            val path = convWorkspace.removePrefix("file://")
+            val runtime = pinned.runtimeId?.let {
+                ai.antigem.data.local.RuntimeEnvironments.byId(application, it)
+            }
+            val mapped = if (runtime == null) path else
+                ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, runtime, path)
+            "file://$mapped"
+        }
+
+        val startRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO + pinned) {
+            agyHubClient.startCascade(
+                cascadeId = cid,
+                modelEnum = modelEnum,
+                workspaceUri = workspaceUri,
+                hubUrl = hubUrl,
+                cloudProjectId = conv?.cloudProjectId
+            )
+        }
+        if (startRes.isFailure && !isAlreadyOnHub(startRes.exceptionOrNull()?.message)) {
+            return Result.failure(startRes.exceptionOrNull() ?: IllegalStateException("Failed to start AGY conversation for voice."))
+        }
+        if (conv?.isCloud != true && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+            runCatching {
+                pinned.verify()
+                rememberCascadeOwner(cid, pinned.runtimeId)
+            }
+        }
+        knownDaemonCascadeIds.add(cid)
+        unstartedCascadeIds.remove(cid)
+        return Result.success(cid)
+    }
+
     override fun deleteConversation(id: String) = deleteConversationImpl(id)
 
     /** Renames a chat: the daemon stores the title in its annotations and the summaries stream pushes it back. */

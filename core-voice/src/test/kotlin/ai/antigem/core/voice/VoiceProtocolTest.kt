@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -230,5 +231,14 @@ class VoiceProtocolTest {
 
         assertEquals("hi", formatCascadedVoicePrompt("hi", conciseEnabled = false))
         assertTrue(formatCascadedVoicePrompt("hi", conciseEnabled = true).startsWith("[Voice mode:"))
+    }
+
+    @Test
+    fun voiceSettingsDefaultsToAutoAndAgyLoopbackDetectionWorks() {
+        assertEquals(VoiceModeEngine.AUTO, VoiceSettings().voiceModeEngine)
+        assertTrue(AgyVoiceClient.isLoopbackHost("127.0.0.1"))
+        assertTrue(AgyVoiceClient.isLoopbackHost("localhost"))
+        assertTrue(AgyVoiceClient.isLoopbackHost("::1"))
+        assertFalse(AgyVoiceClient.isLoopbackHost("hub.example.com"))
     }
 }

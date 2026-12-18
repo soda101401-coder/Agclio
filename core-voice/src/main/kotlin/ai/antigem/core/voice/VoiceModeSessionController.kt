@@ -23,7 +23,9 @@ class VoiceModeSessionController(
     private val scope: CoroutineScope,
     private val onDispatchAgentPrompt: (String) -> Boolean,
     private val onInterruptAgent: () -> Unit,
+    private val resolveAutoEngine: () -> VoiceModeEngine = { VoiceModeEngine.AGENT_CASCADED },
     private val resolveAgyVoiceTarget: () -> AgyVoiceTarget? = { null },
+    private val prepareAgyVoiceTarget: (suspend () -> Result<AgyVoiceTarget>)? = null,
     private val onAgyConversationBound: (String) -> Unit = {},
     private val resolveCodexTransport: () -> CodexRealtimeTransport? = { null },
     private val onExecuteAgentTask: (suspend (String) -> String)? = null,
@@ -50,6 +52,7 @@ class VoiceModeSessionController(
     private var amplitudeCollectorJob: Job? = null
 
     private var activeSettings: VoiceSettings = VoiceSettings()
+    private var activeEngine: VoiceModeEngine = VoiceModeEngine.AGENT_CASCADED
     private var spokenSentenceCount = 0
     @Volatile private var sessionActive = false
     @Volatile private var generation = 0L
@@ -67,16 +70,24 @@ class VoiceModeSessionController(
         sessionActive = true
         spokenSentenceCount = 0
 
+        val resolvedEngine = when (settings.voiceModeEngine) {
+            VoiceModeEngine.AUTO -> resolveAutoEngine().takeIf { it != VoiceModeEngine.AUTO }
+                ?: VoiceModeEngine.AGENT_CASCADED
+            else -> settings.voiceModeEngine
+        }
+        activeEngine = resolvedEngine
+
         _state.value = VoiceSessionState(
             phase = VoiceSessionPhase.CONNECTING,
-            engine = settings.voiceModeEngine,
+            engine = resolvedEngine,
             isMuted = false,
-            manualSend = settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED && !settings.autoSendOnSilence,
-            statusDetail = "Starting ${settings.voiceModeEngine.name.lowercase().replace('_', ' ')}..."
+            manualSend = resolvedEngine == VoiceModeEngine.AGENT_CASCADED && !settings.autoSendOnSilence,
+            statusDetail = "Starting ${resolvedEngine.name.lowercase().replace('_', ' ')}..."
         )
 
         runCatching {
-            when (settings.voiceModeEngine) {
+            when (resolvedEngine) {
+                VoiceModeEngine.AUTO,
                 VoiceModeEngine.AGENT_CASCADED -> startCascadedSession(settings)
                 VoiceModeEngine.AGY_NATIVE -> startAgyNativeSession(settings)
                 VoiceModeEngine.CODEX_NATIVE -> startCodexNativeSession(settings)
@@ -120,7 +131,7 @@ class VoiceModeSessionController(
 
         _state.value = VoiceSessionState(
             phase = VoiceSessionPhase.IDLE,
-            engine = activeSettings.voiceModeEngine
+            engine = activeEngine
         )
     }
 
@@ -133,7 +144,7 @@ class VoiceModeSessionController(
         )
         duplexEngine?.setMuted(nextMuted)
 
-        if (activeSettings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED) {
+        if (activeEngine == VoiceModeEngine.AGENT_CASCADED) {
             if (nextMuted) {
                 pendingTranscript = null
                 dictationController.cancel()
@@ -145,7 +156,8 @@ class VoiceModeSessionController(
 
     fun interrupt() {
         if (!sessionActive) return
-        when (activeSettings.voiceModeEngine) {
+        when (activeEngine) {
+            VoiceModeEngine.AUTO,
             VoiceModeEngine.AGENT_CASCADED -> {
                 readAloudController.stop()
                 ttsConsumerJob?.cancel()
@@ -186,7 +198,7 @@ class VoiceModeSessionController(
     }
 
     fun onAgentStreamingText(fullText: String, isStreaming: Boolean) {
-        if (!sessionActive || !awaitingAnswer || activeSettings.voiceModeEngine != VoiceModeEngine.AGENT_CASCADED) return
+        if (!sessionActive || !awaitingAnswer || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
 
         val filtered = SpeakableTextFilter.toSpeakableText(
             raw = fullText,
@@ -222,7 +234,7 @@ class VoiceModeSessionController(
         startCascadedTtsConsumer(settings)
         amplitudeCollectorJob = scope.launch {
             dictationController.state.collect { dState ->
-                if (sessionActive && activeSettings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED) {
+                if (sessionActive && activeEngine == VoiceModeEngine.AGENT_CASCADED) {
                     _state.value = _state.value.copy(inputAmplitude = dState.amplitude)
                 }
             }
@@ -234,7 +246,7 @@ class VoiceModeSessionController(
 
     fun submitTranscript() {
         if (!sessionActive || _state.value.isMuted || _state.value.phase != VoiceSessionPhase.LISTENING ||
-            activeSettings.voiceModeEngine != VoiceModeEngine.AGENT_CASCADED) return
+            activeEngine != VoiceModeEngine.AGENT_CASCADED) return
         val text = pendingTranscript
         if (text == null) {
             confirmed = true
@@ -495,8 +507,35 @@ class VoiceModeSessionController(
     }
 
     private fun startAgyNativeSession(settings: VoiceSettings) {
+        val ticket = generation
+        val preparer = prepareAgyVoiceTarget
+        if (preparer != null) {
+            scope.launch(Dispatchers.IO) {
+                val target = preparer().getOrElse { err ->
+                    if (sessionActive && generation == ticket) {
+                        failSession(err.message ?: "AGY native voice requires an active AGY Hub chat.")
+                    }
+                    return@launch
+                }
+                if (!sessionActive || generation != ticket) return@launch
+                connectAgyVoiceTarget(target, settings, ticket)
+            }
+            return
+        }
         val target = resolveAgyVoiceTarget()
         if (target == null || target.hubUrl.isBlank()) {
+            failSession("AGY native voice requires an active AGY Hub chat.")
+            return
+        }
+        if (target.conversationId.isBlank()) {
+            failSession("Open or create an AGY chat before starting native voice.")
+            return
+        }
+        connectAgyVoiceTarget(target, settings, ticket)
+    }
+
+    private fun connectAgyVoiceTarget(target: AgyVoiceTarget, settings: VoiceSettings, ticket: Long) {
+        if (target.hubUrl.isBlank()) {
             failSession("AGY native voice requires an active AGY Hub chat.")
             return
         }
@@ -511,7 +550,6 @@ class VoiceModeSessionController(
             agyVoiceClient.sendAudioPcm(pcm)
         } ?: return
 
-        val ticket = generation
         agyVoiceClient.connect(
             target = target.copy(voiceName = settings.agyVoiceName.ifBlank { target.voiceName }),
             sampleRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,

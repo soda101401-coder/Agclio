@@ -156,10 +156,17 @@ class VoiceReadAloudController(
 
     private suspend fun speakViaSystemTts(sentences: List<String>, speed: Float) {
         val engine = ensureSystemTts()
-        val localVoice = engine.voices.orEmpty().filterNot { it.isNetworkConnectionRequired }
-            .firstOrNull { it.locale.language == Locale.getDefault().language }
-        check(localVoice != null && engine.setVoice(localVoice) == TextToSpeech.SUCCESS &&
-            engine.voice?.isNetworkConnectionRequired == false) { "No offline voice is installed for this language." }
+        val targetLang = Locale.getDefault().language
+        val allVoices = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
+        val preferredVoice = allVoices
+            .filterNot { it.isNetworkConnectionRequired }
+            .firstOrNull { it.locale.language == targetLang }
+            ?: allVoices.firstOrNull { it.locale.language == targetLang }
+        if (preferredVoice != null) {
+            runCatching { engine.setVoice(preferredVoice) }
+        } else {
+            runCatching { engine.language = Locale.getDefault() }
+        }
         engine.setSpeechRate(speed.coerceIn(0.25f, 4.0f))
 
         for (sentence in sentences) {

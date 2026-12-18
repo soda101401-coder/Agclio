@@ -17,6 +17,7 @@ enum class TtsProviderKind {
 
 @Serializable
 enum class VoiceModeEngine {
+    AUTO,
     AGENT_CASCADED,
     AGY_NATIVE,
     CODEX_NATIVE,
@@ -56,7 +57,7 @@ data class VoiceSettings(
     val ttsVoice: String = "marin",
     val ttsSpeed: Float = 1.0f,
     val speakableCodeFilterEnabled: Boolean = true,
-    val voiceModeEngine: VoiceModeEngine = VoiceModeEngine.AGENT_CASCADED,
+    val voiceModeEngine: VoiceModeEngine = VoiceModeEngine.AUTO,
     val voiceModeSttProvider: SttProviderKind = SttProviderKind.SYSTEM_OFFLINE,
     val voiceModeSttBaseUrl: String = "https://api.openai.com/v1",
     val voiceModeSttModel: String = "gpt-transcribe",
