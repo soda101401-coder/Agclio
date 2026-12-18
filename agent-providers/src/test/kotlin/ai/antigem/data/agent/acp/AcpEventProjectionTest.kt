@@ -143,6 +143,12 @@ class AcpEventProjectionTest {
         val next = projectAcpBlocks(result, result,
             event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed"}"""))
         assertEquals(diff, next.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single())
+        for (replacement in listOf("[]", """[{"type":"content","content":{"type":"text","text":"No changes"}}]""")) {
+            val cleared = projectAcpBlocks(next, next,
+                event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","content":$replacement}"""))
+            assertTrue(cleared.structuredBlocks.none { it is StructuredBlock.FileDiff })
+            assertEquals("t", cleared.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().single().toolCallId)
+        }
     }
 
     @Test

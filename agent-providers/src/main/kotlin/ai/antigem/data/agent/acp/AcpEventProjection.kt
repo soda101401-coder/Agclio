@@ -343,6 +343,8 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
             if (diffs.isNotEmpty()) {
                 put(StructuredBlock.FileDiff(diffId, sequence = previous?.sequence ?: blocks.size,
                     nativeEventId = id, status = ExecutionState.fromLegacyStatus(tool.status), entries = diffs))
+            } else if (previous != null && referenceContent != null) {
+                blocks.remove(previous)
             } else if (previous != null) {
                 // A terminal update can omit the original diff content.
                 put(previous.copy(status = ExecutionState.fromLegacyStatus(tool.status)))
