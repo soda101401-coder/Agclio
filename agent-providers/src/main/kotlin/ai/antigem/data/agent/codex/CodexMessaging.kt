@@ -14,7 +14,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.FirstPromptHandoff
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
@@ -44,14 +43,14 @@ internal fun CodexChatBackend.startNewChatImpl() {
         ?: draftCatalog.firstOrNull { it.isDefault }?.id.orEmpty()
     _effort.value = prefs.effort.value
         .takeIf { _selectedModelId.value.isNotBlank() && !isCodexPersistentEffort(it) }.orEmpty()
-    syncEfforts()
+    syncEfforts(useDraftDefault = true)
     val workspace = ai.antigem.data.agent.nativeDraftWorkspace(application, client.runtimeIdForThread(id))
     val draftConv = Conversation(
         id = id, title = "New Chat", modelId = _selectedModelId.value, sessionId = id,
         agent = AgentKind.CODEX
     ).withDraftWorkspace(workspace)
     val savedPermission = prefs.permissionMode.value
-    val restoredPermission = if (savedPermission in CodexPreferences.MODES || CodexPreferences.nativeProfileId(savedPermission) != null) {
+    val restoredPermission = if (savedPermission in CodexPreferences.MODES) {
         runCatching { permissionScope(draftConv) }.getOrNull()?.let { scope ->
             sessionPermissionChoices[id] = ScopedNativePermission(savedPermission, scope)
             savedPermission
@@ -60,8 +59,8 @@ internal fun CodexChatBackend.startNewChatImpl() {
         "inherit"
     }
     requestedPermission.value = restoredPermission
-    store.currentConversation.value = draftConv
     _planMode.value = null
+    store.currentConversation.value = draftConv
     submittedControls = controlRevisions()
     wantedId = id
     _conversationError.value = null
@@ -182,12 +181,14 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
     _nativeServiceTierChoice.value = null
     val conv = _conversations.value.find { it.id == id }
         ?: focused ?: Conversation(id = id, title = "Codex 聊天", sessionId = id, agent = AgentKind.CODEX)
+    if (focused?.id != id) _planMode.value = null
     store.currentConversation.value = conv.copy(firstPromptHandoff = focused?.firstPromptHandoff)
     restorePermissionChoice(conv)
+    if (focused == null || _selectedModelId.value != conv.modelId) {
+        _effort.value = observedCodexControls(id)?.effort.orEmpty()
+    }
     _selectedModelId.value = conv.modelId
-    _effort.value = ""
     syncEfforts()
-    _planMode.value = null
     submittedControls = controlRevisions()
     wantedId = id
     _conversationError.value = null
@@ -234,7 +235,6 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
 internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean = false, completedTurnId: String? = null): CodexHistoryReload {
     val effortRevisionAtStart = effortSelectionRevision.get()
     val modelRevisionAtStart = modelSelectionRevision.get()
-    val planRevisionAtStart = planSelectionRevision.get()
     val nativeRevisionAtStart = nativeControlsRevision
     val reloadStartedAt = System.nanoTime()
     val binding = try {
@@ -263,7 +263,9 @@ internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean
         _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
         return CodexHistoryReload.NOT_APPLIED
     }
-    recordSessionSettings(id, JsonObject(read + readResponse), fromSettings = false, binding = binding)
+    val settings = JsonObject(read + readResponse)
+    if (nativeControlsRevision == nativeRevisionAtStart) rememberCodexSessionControls(id, settings, binding)
+    recordSessionSettings(id, settings, fromSettings = false, binding = binding)
     if (attachedId != id || wantedId != id) return CodexHistoryReload.NOT_APPLIED
     if (completedTurnId != null) {
         if (transcript.isTurnActive || turnStartedAt > reloadStartedAt) return CodexHistoryReload.NOT_APPLIED
@@ -287,13 +289,8 @@ internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean
         // A thread read can finish after the user has chosen the effort for the next turn.
         if (modelSelectionRevision.get() == submittedControls.first &&
             effortSelectionRevision.get() == effortRevisionAtStart && effortRevisionAtStart == submittedControls.second) {
-            (read.str("reasoningEffort") ?: readResponse.str("reasoningEffort") ?: last?.effort)?.takeIf { it.isNotBlank() }?.let { _effort.value = it }
-        }
-        if (planSelectionRevision.get() == planRevisionAtStart && planRevisionAtStart == submittedControls.third) {
-            when ((read.o("collaborationMode") ?: readResponse.o("collaborationMode")).str("mode")) {
-                "plan" -> _planMode.value = true
-                "default" -> _planMode.value = false
-            }
+            val reported = mergeCodexSessionControls(observedCodexControls(id), settings)
+            _effort.value = reported?.effort.orEmpty()
         }
         _efforts.value = modelEfforts[_selectedModelId.value].orEmpty()
     }
@@ -340,7 +337,11 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         return false
     }
     val selectedMode = requestedPermission.value
-    permissionScopeError(conv, selectedMode)?.let {
+    val selectedPermissionScope = sessionPermissionChoices[conv.id]?.scope
+    val selectedPermissionRevision = permissionSelectionRevision.get()
+    fun permissionError(threadId: String) =
+        permissionDispatchError(threadId, selectedMode, selectedPermissionScope, selectedPermissionRevision)
+    permissionError(conv.id)?.let {
         _toasts.tryEmit(it)
         return false
     }
@@ -349,8 +350,12 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
     val expectedHost = AuthPreferences.currentBridgeHttpUrl
     if (planPrompt != null && !selectCodexMode(conv.id, "plan")) return false
     val selectedModel = _selectedModelId.value
-    val selectedEffort = _effort.value
-    val selectedPlanMode = _planMode.value
+    val requestedEffort = _effort.value
+    val preferredEffort = prefs.effort.value
+    val useDraftDefaults = isCodexDraftId(conv.id)
+    val selectedEffort = effectiveCodexEffort(requestedEffort, preferredEffort,
+        modelDefaultEffort[selectedModel], modelEfforts[selectedModel].orEmpty(), useDraftDefaults).orEmpty()
+    val selectedPlanMode = stagedCodexPlan(conv.id)
     if (selectedPlanMode == true && focusedCodexModePresets()?.none { it.codexModeId() == "plan" } == true) {
         _toasts.tryEmit(application.getString(R.string.codex_mode_unavailable))
         return false
@@ -423,7 +428,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         if (attachedId != conv.id) switchTo(conv.id)
         val busy = !isNew && transcript.isTurnActive
         val requestedMode = selectedMode
-        permissionScopeError(conv, requestedMode)?.let {
+        permissionError(conv.id)?.let {
             restoreBeforeSend(it)
             return@launch
         }
@@ -439,7 +444,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             return@launch
         }
         if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id ||
-            permissionScopeError(conv, requestedMode) != null) {
+            permissionError(conv.id) != null) {
             restoreBeforeSend("会话、权限或服务已切换，消息未发送。")
             return@launch
         }
@@ -466,7 +471,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
                 if (selectedPlanMode != null) controls.collaborationMode?.let { put("collaborationMode", it) }
             }
             if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id ||
-                permissionScopeError(conv, requestedMode) != null) {
+                permissionError(conv.id) != null) {
                 restoreBeforeSend("Codex 会话或权限已切换，消息未加入队列。")
                 return@launch
             }
@@ -480,8 +485,9 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
                     return@launch
                 }
             }
-            if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id) {
-                restoreBeforeSend("Codex 会话已切换，消息未加入队列。")
+            if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id ||
+                permissionError(conv.id) != null) {
+                restoreBeforeSend("Codex 会话或权限已切换，消息未加入队列。")
                 return@launch
             }
             // Codex is working on this chat: the message waits in Codex's queue and runs after the current turn
@@ -510,9 +516,9 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             return@launch
         }
         if (!isNew) {
-            resumeColdThreadWithPhoneRead(conv, binding, cwd, requestedMode)
+            resumeColdThreadWithPhoneRead(conv, binding, cwd, requestedMode) { permissionError(conv.id) }
             if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id ||
-                permissionScopeError(conv, requestedMode) != null) {
+                permissionError(conv.id) != null) {
                 restoreBeforeSend("会话、权限或服务已切换，消息未发送。")
                 return@launch
             }
@@ -527,6 +533,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         emitNow()
         var threadId = conv.id
         var turnModel = selectedModel
+        var turnEffort = selectedEffort
         if (isNew) {
             conversationCatalog.localRows[conv.id] = updated
             conversationCatalog.publish()
@@ -541,7 +548,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
                 selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                 threadPermParams.forEach { (k, v) -> put(k, v) }
                 put("serviceName", "Agclio")
-            })
+            }) { permissionError(conv.id) }
             val started = r.getOrNull().obj()
             val tid = started.o("thread").str("id")
             if (tid == null) {
@@ -551,8 +558,13 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             }
             threadId = tid
             turnModel = codexStartedModel(selectedModel, started)
+            if (turnModel != selectedModel || selectedEffort.isBlank()) {
+                turnEffort = effectiveCodexEffort(requestedEffort.ifBlank { started.str("reasoningEffort").orEmpty() },
+                    preferredEffort, modelDefaultEffort[turnModel], modelEfforts[turnModel].orEmpty(), useDraftDefaults).orEmpty()
+            }
             client.rememberThreadBinding(tid, binding)
             remap(conv.id, tid, firstPromptClientId = clientId)
+            rememberCodexSessionControls(tid, started, binding)
             recordSessionSettings(tid, started, fromSettings = false, binding = binding)
         }
         running.add(threadId)
@@ -568,17 +580,17 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             mode = mode,
             forTurn = true,
             model = turnModel,
-            effort = selectedEffort,
+            effort = turnEffort,
             planMode = selectedPlanMode
         ).getOrElse { err ->
             onNotSent(threadId)
             fail(clientId, "无法解析 Codex 权限参数", err)
             return@launch
         }
-        if (!sameService()) {
+        val stopReason = if (!sameService()) "Codex 服务已切换，消息未发送" else permissionError(threadId)
+        if (stopReason != null) {
             onNotSent(threadId)
-            if (attachedId == threadId && wantedId == threadId)
-                fail(clientId, "Codex 服务已切换，消息未发送", null)
+            if (attachedId == threadId && wantedId == threadId) fail(clientId, stopReason, null)
             else running.remove(threadId)
             return@launch
         }
@@ -590,7 +602,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             put("input", input)
             put("clientUserMessageId", clientId)
             turnModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
-            selectedEffort.takeIf { it.isNotBlank() }?.let { put("effort", it) }
+            turnEffort.takeIf { it.isNotBlank() }?.let { put("effort", it) }
             // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
             put("summary", "detailed")
             requestedTier?.tierId?.let { put("serviceTierForTurn", it) }
@@ -639,38 +651,6 @@ internal fun CodexChatBackend.switchTo(id: String?) {
     transcript = id?.let { shadows.remove(it) } ?: CodexTranscript(id.orEmpty(), application)
     transcript.threadId = id.orEmpty()
     attachedId = id
-}
-
-/** A new chat got its thread id: the app's temporary id is replaced everywhere (on [worker]). */
-internal fun CodexChatBackend.remap(tempId: String, threadId: String, firstPromptClientId: String? = null) {
-    created.add(threadId)
-    client.forgetDraftRuntime(tempId)
-    val local = conversationCatalog.localRows.remove(tempId)
-    if (attachedId == tempId) {
-        attachedId = threadId
-        transcript.threadId = threadId
-    }
-    if (wantedId == tempId) wantedId = threadId
-    persistentRestore?.takeIf { it.conversationId == tempId }?.let {
-        persistentRestore = it.copy(conversationId = threadId)
-    }
-    sessionPermissionChoices.remove(tempId)?.let {
-        sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
-    }
-    val cur = store.currentConversation.value
-    val firstPrompt = firstPromptClientId?.let { FirstPromptHandoff(tempId, threadId, it) }
-    store.currentConversation.update { current ->
-        if (current?.id == tempId) current.copy(id = threadId, sessionId = threadId, firstPromptHandoff = firstPrompt)
-        else current
-    }
-    if (firstPrompt != null && store.currentConversation.value?.firstPromptHandoff == firstPrompt) emitNow()
-    conversationCatalog.localRows[threadId] = (local ?: cur ?: Conversation(id = threadId, agent = AgentKind.CODEX)).copy(id = threadId, sessionId = threadId)
-    conversationCatalog.localRows[threadId]?.let { saveWorkingDirectory(it) }
-    // thread/start only creates the thread. Delivery is confirmed by turn/start.
-    ai.antigem.data.context.GlobalContext.forget(tempId)
-    // files copied for the first message were kept under the temporary id
-    ai.antigem.data.files.AttachedFiles.moveCopies(application, tempId, threadId)
-    conversationCatalog.publish()
 }
 
 internal suspend fun CodexChatBackend.attachmentInput(a: ChatAttachment, project: String, inputs: MutableList<JsonObject>, notes: MutableList<String>,
@@ -920,6 +900,10 @@ internal suspend fun CodexChatBackend.loadMessagesImpl(id: String) : List<ChatMe
 
 /** Creates the thread of the fresh chat [conv] now (on [worker]); its id, or null after a toast. */
 internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: RustCodexRuntime.Binding? = null) : String? {
+    val selected = sessionPermissionChoices[conv.id]
+    val mode = selected?.mode ?: "inherit"
+    val revision = permissionSelectionRevision.get()
+    fun permissionError() = permissionDispatchError(conv.id, mode, selected?.scope, revision)
     val newSessionBinding = binding ?: try {
         client.bindForNewSession(conv.id)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -932,8 +916,7 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
         _toasts.tryEmit(it)
         return null
     }
-    val mode = requestedPermission.value
-    permissionScopeError(conv, mode)?.let {
+    permissionError()?.let {
         _toasts.tryEmit(it)
         return null
     }
@@ -949,7 +932,7 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
         _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
         threadPermParams.forEach { (k, v) -> put(k, v) }
         put("serviceName", "Agclio")
-    })
+    }) { permissionError() }
     val tid = r.getOrNull().obj().o("thread").str("id")
     if (tid == null) {
         _toasts.tryEmit("无法启动 Codex 聊天：${r.exceptionOrNull()?.message}")
@@ -958,7 +941,9 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
     conversationCatalog.localRows[conv.id] = conv
     client.rememberThreadBinding(tid, newSessionBinding)
     remap(conv.id, tid)
-    recordSessionSettings(tid, r.getOrNull().obj(), fromSettings = false, binding = newSessionBinding)
+    val started = r.getOrNull().obj()
+    rememberCodexSessionControls(tid, started, newSessionBinding)
+    recordSessionSettings(tid, started, fromSettings = false, binding = newSessionBinding)
     return tid
 }
 

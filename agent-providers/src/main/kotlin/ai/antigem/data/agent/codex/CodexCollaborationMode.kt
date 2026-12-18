@@ -4,9 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.opencode.str
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 internal fun JsonObject.codexModeId(): String? = when (str("mode")) {
     "default" -> "build"
@@ -25,10 +23,16 @@ internal fun codexModeChoices(id: String?, plan: Boolean?, presets: List<JsonObj
 
 internal fun CodexChatBackend.projectCodexModeControl(id: String?, plan: Boolean?, presets: List<JsonObject>?): AgentControl {
     val ids = codexModeChoices(id, plan, presets)
+    val modes = if (plan == null && ids.isNotEmpty()) listOf("inherit") + ids else ids
     return AgentControl("mode", application.getString(R.string.agent_control_mode),
-        (if (plan == true) "plan" else "build").takeIf { it in ids },
-        ids.map {
-            AgentControlChoice(it, application.getString(if (it == "plan") R.string.quick_permission_plan else R.string.codex_control_execute),
+        codexModeSelection(plan).takeIf { it in modes },
+        modes.map {
+            val label = when (it) {
+                "plan" -> R.string.quick_permission_plan
+                "build" -> R.string.codex_control_execute
+                else -> R.string.agclio_native_chat_codex_follow_session
+            }
+            AgentControlChoice(it, application.getString(label),
                 if (it == "plan" && presets == null) application.getString(R.string.composer_applies_on_send) else "")
         },
         category = "mode")
@@ -40,7 +44,7 @@ internal fun CodexChatBackend.selectCodexMode(expectedId: String?, choice: Strin
     val presets = focusedCodexModePresets()
     val preset = presets?.firstOrNull { it.codexModeId() == choice }
     val model = preset.str("model")?.takeIf { it.isNotBlank() }
-    val selectable = choice == "inherit" || choice == "build" && choice in codexModeChoices(conv.id, _planMode.value, presets) ||
+    val selectable = choice == "inherit" || choice == "build" && choice in codexModeChoices(conv.id, currentCodexPlan(conv.id), presets) ||
         choice == "plan" && codexCanStagePlan(conv.id, presets)
     if (!selectable ||
         (model != null && model != _selectedModelId.value && availableModels.value.none { it.id == model })) {
@@ -49,26 +53,29 @@ internal fun CodexChatBackend.selectCodexMode(expectedId: String?, choice: Strin
     }
     if (currentConversation.value?.id != conv.id) return false
     if (model != null && model != _selectedModelId.value) selectModelImpl(model, persistPreference = false)
-    if (preset?.containsKey("reasoning_effort") == true) {
-        val effort = preset["reasoning_effort"]
-        val id = _selectedModelId.value
-        val value = when {
-            effort == JsonNull -> ""
-            effort is JsonPrimitive && (id.isBlank() || effort.content in modelEfforts[id].orEmpty()) -> effort.content
-            else -> null
-        }
-        if (value != null) {
-            effortSelectionRevision.incrementAndGet()
-            _effort.value = value
-        }
+    val id = _selectedModelId.value
+    codexPresetEffort(preset, id, modelEfforts[id].orEmpty())?.let {
+        effortSelectionRevision.incrementAndGet()
+        _effort.value = it
     }
     planSelectionRevision.incrementAndGet()
-    _planMode.value = when (choice) { "plan" -> true; "build" -> false; else -> null }
+    _planMode.value = if (choice == "inherit") null
+        else CodexPlanChoice(conv.id, sessionControlsKey(conv.id)?.owner, choice == "plan")
     return true
 }
 
 internal fun CodexChatBackend.focusedCodexModePresets(): List<JsonObject>? =
     nativeModePresets.value.takeIf { modelCatalogOwner?.first == modelCatalogScope() }
+
+internal fun codexModeSelection(plan: Boolean?): String = when (plan) {
+    true -> "plan"
+    false -> "build"
+    null -> "inherit"
+}
+
+// Native Option<Option<Effort>> serializes an absent mask as JSON null, not as an App-side reset.
+internal fun codexPresetEffort(preset: JsonObject?, model: String, allowed: List<String>): String? =
+    preset.str("reasoning_effort")?.takeIf { it.isNotBlank() && (model.isBlank() || it in allowed) }
 
 internal fun codexPlanPrompt(command: String): String? =
     command.takeIf { it.startsWith("/plan", ignoreCase = true) && (it.length == 5 || it[5].isWhitespace()) }

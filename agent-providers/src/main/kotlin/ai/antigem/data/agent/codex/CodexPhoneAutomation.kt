@@ -98,12 +98,13 @@ private suspend fun CodexChatBackend.phoneReadPlan(
 
 internal suspend fun CodexChatBackend.startThreadWithPhoneRead(
     conversation: Conversation, binding: RustCodexRuntime.Binding?, params: JsonObject,
+    validatePermission: () -> String? = { null },
 ): Result<JsonElement> {
     val plan = if (conversation.isCloud || conversation.paseo || conversation.acpProvider != null) null
         else phoneReadPlan(binding, params, params.str("cwd"))
-    if (plan == null) return localTeam.start(conversation, binding, withManagedPhoneMcp(conversation, binding, params))
+    if (plan == null) return localTeam.start(conversation, binding, withManagedPhoneMcp(conversation, binding, params), validatePermission)
     try {
-        val result = localTeam.start(conversation, binding, plan.params)
+        val result = localTeam.start(conversation, binding, plan.params, validatePermission)
         val id = result.getOrNull().obj()?.get("thread").obj().str("id")
         if (id.isNullOrBlank()) plan.scope.discard() else plan.scope.bind(id)
         return result
@@ -116,6 +117,7 @@ internal suspend fun CodexChatBackend.startThreadWithPhoneRead(
 /** Do not reload other conversations or change settings of an already-loaded native thread. */
 internal suspend fun CodexChatBackend.resumeColdThreadWithPhoneRead(
     conversation: Conversation, binding: RustCodexRuntime.Binding?, cwd: String?, requestedMode: String,
+    validatePermission: () -> String? = { null },
 ) {
     if (binding == null || conversation.isCloud || conversation.paseo || conversation.acpProvider != null ||
         AndroidPhoneReadScope.hasActiveScope(conversation.id) || !phoneReadEligible(binding) || !threadOnBinding(conversation.id, binding)) return
@@ -133,13 +135,13 @@ internal suspend fun CodexChatBackend.resumeColdThreadWithPhoneRead(
     val plan = phoneReadPlan(binding, params, cwd) ?: return
     try {
         if (wantedId != conversation.id || store.currentConversation.value?.id != conversation.id ||
-            !phoneReadEligible(binding)) {
+            !phoneReadEligible(binding) || validatePermission() != null) {
             plan.scope.discard()
             return
         }
         val reply = client.rpc("thread/resume", plan.params, timeoutMs = 5_000, binding = binding)
         if (reply.getOrNull().obj()?.get("thread").obj().str("id") == conversation.id) {
-            rememberThreadServiceTier(conversation.id, reply.getOrNull().obj(), binding)
+            rememberCodexSessionControls(conversation.id, reply.getOrNull().obj(), binding)
             plan.scope.bind(conversation.id)
         } else plan.scope.discard()
     } catch (cancelled: CancellationException) {

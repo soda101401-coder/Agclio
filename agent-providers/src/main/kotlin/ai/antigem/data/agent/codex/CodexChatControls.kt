@@ -37,7 +37,6 @@ import ai.antigem.data.agent.codex.CodexChatBackend.*
 internal fun CodexChatBackend.recordSessionSettings(threadId: String, raw: JsonObject?, fromSettings: Boolean,
         binding: RustCodexRuntime.Binding?) {
     if (threadId != wantedId || threadId != store.currentConversation.value?.id || raw == null) return
-    rememberThreadServiceTier(threadId, raw, binding)
     val sandboxKey = if (fromSettings) "sandboxPolicy" else "sandbox"
     if (!raw.containsKey("activePermissionProfile") && !raw.containsKey("approvalPolicy") &&
         !raw.containsKey(sandboxKey)) return
@@ -86,18 +85,23 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
     val modes = combine(planMode, nativeModePresets, focused) { plan, presets, target ->
         projectCodexModeControl(target?.first, plan, presets)
     }
-    val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
+    val reasoning = combine(efforts, effort, selectedModelId, prefs.effort, focused) { choices, selected, activeModel, preferred, target ->
         if (activeModel != modelId || isCodexPersistentEffort(selected)) return@combine null
         val advertised = CodexPersistentModeOptions(choices)
         val descriptions = modelEffortDescriptions[modelId].orEmpty()
-        val resolvedEffort = advertised.regularEffort(selected, prefs.effort.value, modelDefaultEffort[modelId])
-        AgentControl("reasoning", application.getString(R.string.agent_control_reasoning), resolvedEffort, advertised.regularEfforts.map { e ->
+        if (advertised.regularEfforts.isEmpty()) return@combine null
+        val resolvedEffort = effectiveCodexEffort(selected, preferred, modelDefaultEffort[modelId], choices,
+            useDraftDefault = isCodexDraftId(target?.first))
+        val advertisedChoices = advertised.regularEfforts.map { e ->
             AgentControlChoice(e, when {
                 e.equals("medium", true) -> "Med"
                 e.equals("xhigh", true) -> "XHigh"
                 else -> e.replaceFirstChar { it.uppercase() }
             }, description = descriptions[e].orEmpty())
-        }, category = "thought_level")
+        }
+        val follow = AgentControlChoice("inherit", application.getString(R.string.agclio_native_chat_codex_follow_session))
+        AgentControl("reasoning", application.getString(R.string.agent_control_reasoning), resolvedEffort ?: follow.id,
+            if (resolvedEffort == null) listOf(follow) + advertisedChoices else advertisedChoices, category = "thought_level")
     }
     val speed = observeQuickSpeed(modelId)
     // Read the native policy once per focused service/workspace, not on each local choice.
@@ -350,12 +354,11 @@ internal fun CodexChatBackend.observeThreadControls(threadId: String, settings: 
     if (followModel && effortSelectionRevision.get() == submitted.second && settings.containsKey("effort")) {
         _effort.value = settings.str("effort").orEmpty()
     }
-    if (planSelectionRevision.get() == submitted.third) {
-        when (settings.o("collaborationMode").str("mode")) {
-            "plan", "default" -> {
-                _planMode.value = settings.o("collaborationMode").str("mode") == "plan"
-            }
-        }
+    val confirmedPlan = settings.codexNativePlan()
+    val pendingPlan = _planMode.value
+    if (confirmedPlan != null && pendingPlan != null && planSelectionRevision.get() == submitted.third &&
+        pendingPlan.forSession(threadId, sessionControlsKey(threadId)?.owner) == confirmedPlan) {
+        _planMode.compareAndSet(pendingPlan, null)
     }
 }
 

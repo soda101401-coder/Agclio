@@ -14,17 +14,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-
-internal data class CodexThreadServiceTier(val thread: String, val owner: String, val tier: JsonElement)
-
-internal fun CodexChatBackend.rememberThreadServiceTier(id: String, raw: JsonObject?, binding: RustCodexRuntime.Binding?) {
-    val tier = raw?.get("serviceTier") ?: return
-    if (currentConversation.value?.id != id) return
-    threadServiceTier.value = CodexThreadServiceTier(id, binding?.bindingId ?: modelCatalogScope(), tier)
-}
 
 /** Reads only: a session/config default displayed here must never become a one-turn override. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -32,8 +23,7 @@ internal fun CodexChatBackend.observeQuickSpeed(model: String) = combine(
     currentConversation.map { it?.takeIf(::isFocusedNativeChat)?.let { c -> Triple(c.id, c.workingDirectory, c.workspaceUri) } }.distinctUntilChanged(),
     nativeServiceTiers.map { it[model].orEmpty() }.distinctUntilChanged(), RustCodexRuntime.bindingRevision
 ) { target, options, _ ->
-    val scope = modelCatalogScope()
-    Triple(target, options, if (client.usesRustRuntime()) RustCodexRuntime.existingBinding(application, scope)?.bindingId else scope)
+    Triple(target, options, target?.first?.let(::sessionControlsKey)?.owner)
 }.distinctUntilChanged().flatMapLatest { (target, options, owner) ->
     if (target == null || options.isEmpty() || owner == null) return@flatMapLatest flowOf(null as AgentControl?)
     val id = target.first
@@ -58,9 +48,9 @@ internal fun CodexChatBackend.observeQuickSpeed(model: String) = combine(
     val choices = options.map { AgentControlChoice(it.id, it.name, it.description) }
     val ids = choices.map { it.id }
     val defaultId = options.firstOrNull { it.catalogDefault }?.id
-    combine(configured, nativeServiceTierChoice, threadServiceTier) { config, choice, session ->
+    combine(configured, nativeServiceTierChoice, sessionControls) { config, choice, sessions ->
         val override = choice?.takeIf { it.conversationId == id && it.modelId == model }?.tierId
-        val inherited = if (isDraft) config else session?.takeIf { it.thread == id && it.owner == owner }?.tier
+        val inherited = if (isDraft) config else sessions[CodexSessionControlsKey(id, owner)]?.tier
         val inheritedId = codexQuickTier(inherited, defaultId, ids)
         val follow = AgentControlChoice(CODEX_FOLLOW_TIER, application.getString(R.string.agclio_native_chat_codex_follow_session))
         AgentControl("speed", application.getString(R.string.codex_control_next_turn_speed),

@@ -448,14 +448,14 @@ internal fun CodexChatBackend.refreshModelsImpl() {
     }
 }
 
-/** The effort list of the selected model; blank or unsupported effort falls back to saved/default. */
-internal fun CodexChatBackend.syncEfforts() {
+/** A new draft may apply its configured default; history inherits unreported native settings. */
+internal fun CodexChatBackend.syncEfforts(useDraftDefault: Boolean = isCodexDraftId(currentConversation.value?.id)) {
     val model = _selectedModelId.value
     val list = modelEfforts[model].orEmpty()
     _efforts.value = list
-    if (model in modelEfforts && list.isNotEmpty() && (_effort.value.isBlank() || _effort.value !in list)) {
-        _effort.value = CodexPersistentModeOptions(list)
-            .regularEffort(prefs.effort.value, modelDefaultEffort[model]).orEmpty()
+    if (model in modelEfforts) {
+        _effort.value = effectiveCodexEffort(_effort.value, prefs.effort.value, modelDefaultEffort[model],
+            list, useDraftDefault).orEmpty()
     }
 }
 

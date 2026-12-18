@@ -1,0 +1,78 @@
+package ai.antigem.data.agent.codex
+
+import ai.antigem.data.agent.opencode.o
+import ai.antigem.data.agent.opencode.str
+import ai.antigem.data.local.RustCodexRuntime
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+internal data class CodexSessionControlsKey(val thread: String, val owner: String)
+internal data class CodexSessionControls(val plan: Boolean?, val tier: JsonElement?, val effort: String? = null)
+internal class CodexPlanChoice(val thread: String, val owner: String?, val plan: Boolean) {
+    fun forSession(id: String, activeOwner: String?): Boolean? =
+        plan.takeIf { thread == id && (owner == null || owner == activeOwner) }
+}
+
+internal fun JsonObject?.codexNativePlan(): Boolean? = when (o("collaborationMode").str("mode")) {
+    "plan" -> true
+    "default" -> false
+    else -> null
+}
+
+internal fun mergeCodexSessionControls(prior: CodexSessionControls?, raw: JsonObject?): CodexSessionControls? {
+    val plan = raw.codexNativePlan()
+    val tier = raw?.get("serviceTier")
+    val effortKey = when {
+        raw?.containsKey("effort") == true -> "effort"
+        raw?.containsKey("reasoningEffort") == true -> "reasoningEffort"
+        else -> null
+    }
+    if (plan == null && tier == null && effortKey == null) return prior
+    val effort = if (effortKey == null) prior?.effort else raw.str(effortKey)?.takeIf(String::isNotBlank)
+    return CodexSessionControls(plan ?: prior?.plan, tier ?: prior?.tier, effort)
+}
+
+internal fun CodexChatBackend.sessionControlsKey(threadId: String): CodexSessionControlsKey? {
+    val owner = if (client.usesRustRuntime()) {
+        val runtime = nativeRuntimeId(threadId) ?: return null
+        RustCodexRuntime.existingBinding(application, runtime)?.bindingId ?: return null
+    } else historyKeyImpl(null)
+    return CodexSessionControlsKey(threadId, owner)
+}
+
+internal fun CodexChatBackend.stagedCodexPlan(threadId: String): Boolean? =
+    _planMode.value?.forSession(threadId, sessionControlsKey(threadId)?.owner)
+
+internal fun CodexChatBackend.currentCodexPlan(threadId: String): Boolean? =
+    stagedCodexPlan(threadId) ?: observedCodexPlan(threadId)
+
+internal fun CodexChatBackend.observedCodexPlan(threadId: String): Boolean? =
+    observedCodexControls(threadId)?.plan
+
+internal fun CodexChatBackend.observedCodexControls(threadId: String): CodexSessionControls? =
+    sessionControlsKey(threadId)?.let { sessionControls.value[it] }
+
+internal fun CodexChatBackend.rememberCodexSessionControls(
+    threadId: String, raw: JsonObject?, binding: RustCodexRuntime.Binding?,
+) {
+    if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return
+    val key = CodexSessionControlsKey(threadId, binding?.bindingId ?: historyKeyImpl(null))
+    sessionControls.update { active ->
+        val next = mergeCodexSessionControls(active[key], raw)
+        if (next == null || next == active[key]) active
+        // Keep recent confirmations, never reuse them after the owning service binding changes.
+        else ((active - key).entries.toList().takeLast(63).associate { it.toPair() }) + (key to next)
+    }
+}
+
+/** Resolve exactly the value the selector shows and the next turn applies. */
+internal fun effectiveCodexEffort(
+    selected: String, preferred: String, modelDefault: String?, supported: List<String>, useDraftDefault: Boolean,
+): String? {
+    if (selected.isNotBlank() && (supported.isEmpty() || selected in supported)) return selected
+    if (!useDraftDefault) return null
+    return CodexPersistentModeOptions(supported).regularEffort(preferred, modelDefault)
+}
+
+internal fun isCodexDraftId(id: String?): Boolean = id?.startsWith("codex-new-") == true

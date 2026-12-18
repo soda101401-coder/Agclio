@@ -218,7 +218,7 @@ internal fun CodexChatBackend.detachImpl() {
     requestedPermission.value = "inherit"
     _nativeServiceTierChoice.value = null
     _nativeServiceTiers.value = emptyMap()
-    threadServiceTier.value = null
+    _planMode.value = null
     nativeModePresets.value = null
     wantedId = null
     _isStreaming.value = false

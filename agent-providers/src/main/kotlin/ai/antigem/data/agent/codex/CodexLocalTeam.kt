@@ -54,7 +54,12 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
         conversation: Conversation,
         binding: RustCodexRuntime.Binding?,
         params: JsonObject,
+        validatePermission: () -> String? = { null },
     ): Result<JsonElement> {
+        suspend fun startNative(input: JsonObject): Result<JsonElement> {
+            validatePermission()?.let { return Result.failure(IllegalStateException(it)) }
+            return codex.client.rpc("thread/start", input, binding = binding)
+        }
         val app = codex.application
         val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') }
         val cwd = params.str("cwd")
@@ -65,14 +70,14 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
             workspace == null || cwd == null || teamKey in config || !RustCodexRuntime.managesLocal(app) ||
             (AgentPreferences.hasChosenSync(app) && !runtime.hasEnabledMemberKind(AgentPreferences.enabledSync(app)))
         ) {
-            return codex.client.rpc("thread/start", params, binding = binding)
+            return startNative(params)
         }
 
         val bound = TeamRuntimeBinding(binding.runtime, workspace, cwd, AgentPersistentStorage.activeProfile(app)) {
             RustCodexRuntime.isActiveBinding(app, binding)
         }
         val enrollment = runtime.enroll(binding.session)
-            ?: return codex.client.rpc("thread/start", params, binding = binding)
+            ?: return startNative(params)
         var registered = false
         try {
             val teamConfig = buildJsonObject {
@@ -81,8 +86,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
                     enrollment.endpoint.headers.forEach { (name, value) -> put(name, value) }
                 })
             }
-            val response = codex.client.rpc("thread/start",
-                JsonObject(params + ("config" to JsonObject(config + (teamKey to teamConfig)))), binding = binding)
+            val response = startNative(JsonObject(params + ("config" to JsonObject(config + (teamKey to teamConfig)))))
             response.onFailure { if (it is CancellationException) throw it }
             val id = response.getOrNull().obj().o("thread").str("id") ?: return response
             val queue = codex.client.rpc("thread/queue/list", buildJsonObject { put("threadId", id) }, binding = binding)
@@ -108,7 +112,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
 
     private fun canDispatch(id: String): Boolean {
         val permission = codex.effectivePermission.value?.takeIf { it.threadId == id } ?: return false
-        return codex.planMode.value != true &&
+        return codex.currentCodexPlan(id) != true && codex.observedCodexPlan(id) != true &&
             codex.permissionMode.value !in setOf("read-only", ":read-only") &&
             permission.sandboxType in setOf("workspaceWrite", "dangerFullAccess")
     }

@@ -110,7 +110,7 @@ class CodexChatBackend(
     internal val _nativeServiceTierChoice = MutableStateFlow<NativeServiceTierChoice?>(null)
     val nativeServiceTierChoice: StateFlow<NativeServiceTierChoice?> = _nativeServiceTierChoice.asStateFlow()
 
-    internal val threadServiceTier = MutableStateFlow<CodexThreadServiceTier?>(null)
+    internal val sessionControls = MutableStateFlow<Map<CodexSessionControlsKey, CodexSessionControls>>(emptyMap())
 
     internal val _modelsError = MutableStateFlow<String?>(null)
     val modelsError: StateFlow<String?> = _modelsError.asStateFlow()
@@ -162,9 +162,15 @@ class CodexChatBackend(
     val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
 
     internal val nativeModePresets = MutableStateFlow<List<JsonObject>?>(null)
-    internal val _planMode = MutableStateFlow<Boolean?>(null)
-    /** Null follows the native thread's collaboration mode without overriding it. */
-    val planMode: StateFlow<Boolean?> = _planMode.asStateFlow()
+    internal val _planMode = MutableStateFlow<CodexPlanChoice?>(null)
+    /** Local choice describes the next submission; otherwise show trustworthy session readback. */
+    val planMode: StateFlow<Boolean?> = combine(
+        currentConversation, _planMode, sessionControls, RustCodexRuntime.bindingRevision
+    ) { conversation, plan, controls, _ ->
+        val thread = conversation?.id ?: return@combine null
+        val key = sessionControlsKey(thread)
+        plan?.forSession(thread, key?.owner) ?: key?.let { controls[it]?.plan }
+    }.stateIn(backendScope, SharingStarted.Eagerly, null)
 
     override fun observeChatOptions(modelId: String) : Flow<List<AgentControl>> = observeChatOptionsImpl(modelId)
 
