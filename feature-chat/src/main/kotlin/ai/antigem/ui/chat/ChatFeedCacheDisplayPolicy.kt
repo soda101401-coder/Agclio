@@ -112,9 +112,10 @@ internal fun applyDisplayPolicyAndFolding(
     )
 }
 
-/** Provider message IDs are fragments, not turns. Keep narration in order and
- * put a single disclosure at the first step. Never move steps across a prompt,
- * an approval, a question or an error that needs attention. */
+/** Provider message IDs are fragments, not turns. Anchor each assistant turn's
+ * execution disclosure deterministically at the top of the turn (immediately after
+ * the turn boundary) so narration, approvals, questions, inline media, and errors
+ * stay in order without teleporting or splitting/merging the capsule mid-turn. */
 private inline fun forEachFoldRun(
     items: List<ChatFeedItem>,
     minimum: Int,
@@ -124,16 +125,23 @@ private inline fun forEachFoldRun(
 ) {
     var start = 0
     while (start < items.size) {
-        val anchor = (items.getOrNull(start - 1) as? ChatFeedItem.User)?.key
+        if (items[start].isTurnBoundary()) {
+            onPlain(items.subList(start, start + 1))
+            start++
+            continue
+        }
+        val anchor = (items.getOrNull(start - 1) as? ChatFeedItem.User)
+            ?.takeUnless { it.message.isSupplement }
+            ?.key
         var end = start
         var firstStep = -1
         val records = mutableListOf<ChatFeedItem>()
-        while (end < items.size) {
+        while (end < items.size && !items[end].isTurnBoundary()) {
             val item = items[end]
             if (item.isExecutionStep()) {
                 if (firstStep < 0) firstStep = end
                 records.add(item)
-            } else if (item.isExecutionBoundary()) break
+            }
             end++
         }
         // In Standard, thought-only runs use the same timeline rows while streaming
@@ -141,37 +149,41 @@ private inline fun forEachFoldRun(
         val pureThinking = records.isNotEmpty() && records.all { it.isThinkingStep() }
         if (pureThinking && (!omitPureThinking || records.none { it.isLiveProcess() })) {
             if (omitPureThinking) {
-                var plainStart = start
-                for (index in start until end) {
-                    if (!items[index].isExecutionStep()) continue
-                    if (plainStart < index) onPlain(items.subList(plainStart, index))
-                    plainStart = index + 1
-                }
-                start = plainStart
+                emitNonExecutionItems(items, start, end, onPlain)
+            } else {
+                onPlain(items.subList(start, end))
             }
         } else if (records.isNotEmpty() && (records.size >= minimum || records.any { it.isLiveProcess() || it.isSystemNotice() })) {
-            var plainStart = start
-            for (index in start until end) {
-                val item = items[index]
-                if (!item.isExecutionStep()) continue
-                if (plainStart < index) onPlain(items.subList(plainStart, index))
-                if (index == firstStep) onGroup(anchor ?: item.key, records)
-                plainStart = index + 1
-            }
-            start = plainStart
+            onGroup(anchor ?: items[firstStep].key, records)
+            emitNonExecutionItems(items, start, end, onPlain)
+        } else {
+            onPlain(items.subList(start, end))
         }
-        if (end < items.size) end++
-        if (start < end) onPlain(items.subList(start, end))
         start = end
     }
 }
 
-private fun ChatFeedItem.isExecutionBoundary(): Boolean = when (this) {
+private inline fun emitNonExecutionItems(
+    items: List<ChatFeedItem>,
+    start: Int,
+    end: Int,
+    onPlain: (List<ChatFeedItem>) -> Unit
+) {
+    var plainStart = start
+    for (index in start until end) {
+        if (!items[index].isExecutionStep()) continue
+        if (plainStart < index) onPlain(items.subList(plainStart, index))
+        plainStart = index + 1
+    }
+    if (plainStart < end) onPlain(items.subList(plainStart, end))
+}
+
+/** Turn-level boundaries that separate distinct assistant turns. Mid-turn approvals,
+ * questions, inline media tools, and errors stay in-place in the turn body without
+ * splitting the turn's single execution capsule. */
+private fun ChatFeedItem.isTurnBoundary(): Boolean = when (this) {
     is ChatFeedItem.User -> !message.isSupplement
     is ChatFeedItem.Summary, is ChatFeedItem.Divider -> true
-    is ChatFeedItem.AssistantBlock -> block is MarkdownBlock.AgentTool || block is MarkdownBlock.AgentError
-    is ChatFeedItem.Structured -> block.status == ExecutionState.WAITING_APPROVAL ||
-        block.status == ExecutionState.WAITING_INPUT || block.status == ExecutionState.FAILED
     else -> false
 }
 
@@ -389,8 +401,7 @@ internal fun mergeTurnFileDiffsInFeed(
         val editToolItems = mutableListOf<Pair<ChatFeedItem.AssistantBlock, ToolCall>>()
         while (end < items.size) {
             val item = items[end]
-            if (end > index && ((item is ChatFeedItem.User && !item.message.isSupplement) ||
-                    item is ChatFeedItem.Summary || item is ChatFeedItem.Divider)) break
+            if (end > index && item.isTurnBoundary()) break
             if (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff) {
                 diffIndices.add(end)
             } else if (item is ChatFeedItem.AssistantBlock) {

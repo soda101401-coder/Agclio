@@ -9,9 +9,11 @@ internal class DshFileLinkOrigins(private val sessionDirectory: String?) {
     private data class LocalRun(val runtimeId: String, val connection: Any)
     private val prompts = mutableMapOf<String, LocalRun>()
     private val replies = mutableMapOf<Int, Pair<JsonObject, DshFileLinkOrigin>>()
+    private val turnReplies = mutableMapOf<Int, Int>()
     private var cwd = sessionDirectory
     private var awaitingPrompt = false
     private var turn: LocalRun? = null
+    private var turnStartSeq: Int? = null
 
     @Synchronized fun sent(requestId: String, runtimeId: String, connection: Any) {
         prompts[requestId] = LocalRun(runtimeId, connection)
@@ -23,9 +25,11 @@ internal class DshFileLinkOrigins(private val sessionDirectory: String?) {
 
     @Synchronized fun snapshot(records: Map<Int, JsonObject>, directory: String?) {
         replies.entries.removeAll { (seq, entry) -> records[seq] != entry.first }
+        turnReplies.entries.removeAll { (_, replySeq) -> replySeq !in replies }
         cwd = directory ?: sessionDirectory
         awaitingPrompt = false
         turn = null
+        turnStartSeq = null
     }
 
     @Synchronized fun observe(seq: Int, event: JsonObject, runtimeId: String?, connection: Any?) {
@@ -35,6 +39,7 @@ internal class DshFileLinkOrigins(private val sessionDirectory: String?) {
             "turn/start" -> {
                 awaitingPrompt = runtimeId != null
                 turn = null
+                turnStartSeq = seq
             }
             "user/message" -> {
                 val requestId = (data["source"] as? JsonObject)?.str("rpcId")
@@ -49,17 +54,24 @@ internal class DshFileLinkOrigins(private val sessionDirectory: String?) {
                 awaitingPrompt = false
                 turn?.takeIf { it.runtimeId == runtimeId && it.connection === connection }?.let {
                     replies[seq] = event to DshFileLinkOrigin(it.runtimeId, cwd)
+                    turnStartSeq?.let { startSeq -> turnReplies[startSeq] = seq }
                 }
             }
             "turn/end" -> {
                 awaitingPrompt = false
                 turn = null
+                turnStartSeq = null
             }
         }
     }
 
-    @Synchronized fun forMessage(messageId: String): DshFileLinkOrigin? {
-        if (!messageId.startsWith("dsh-a-")) return null
-        return messageId.removePrefix("dsh-a-").toIntOrNull()?.let { replies[it]?.second }
+    @Synchronized fun forMessage(messageId: String): DshFileLinkOrigin? = when {
+        messageId.startsWith("dsh-a-") ->
+            messageId.removePrefix("dsh-a-").toIntOrNull()?.let { replies[it]?.second }
+        messageId.startsWith("dsh-turn-") ->
+            messageId.removePrefix("dsh-turn-").toIntOrNull()?.let { anchorSeq ->
+                turnReplies[anchorSeq]?.let { replies[it]?.second } ?: replies[anchorSeq]?.second
+            }
+        else -> null
     }
 }

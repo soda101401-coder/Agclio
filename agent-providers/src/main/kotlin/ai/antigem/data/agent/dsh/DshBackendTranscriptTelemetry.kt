@@ -191,11 +191,32 @@ internal fun DshBackendService.publishFollowTranscript(
     val pendingOpt = pendingOptimisticMessage
     val msgs = if (pendingOpt != null && (pendingOpt.sessionId.isBlank() || pendingOpt.sessionId == sessionId)) {
         val newUsers = enrichedMsgs.asSequence().filter { it.role == MessageRole.USER }.drop(pendingOpt.baseUserCount)
+        val pendingClientId = pendingOpt.message.renderClientId
         // Older DSH hosts may omit source.rpcId. Keep their count-based acknowledgement.
-        val echoed = newUsers.any { it.renderClientId == pendingOpt.message.renderClientId || it.renderClientId == null }
+        val echoed = newUsers.any { it.renderClientId == pendingClientId || it.renderClientId == null }
         if (echoed) {
             pendingOptimisticMessage = null
-            enrichedMsgs
+            if (pendingClientId.isNullOrBlank() ||
+                enrichedMsgs.any { it.role == MessageRole.USER && it.renderClientId == pendingClientId }
+            ) {
+                enrichedMsgs
+            } else {
+                val echoedIdx = enrichedMsgs.indices
+                    .asSequence()
+                    .filter { enrichedMsgs[it].role == MessageRole.USER }
+                    .drop(pendingOpt.baseUserCount)
+                    .firstOrNull { enrichedMsgs[it].renderClientId == null }
+                val echoedMsg = echoedIdx?.let(enrichedMsgs::get)
+                val echoedSeq = echoedMsg?.sequence
+                if (echoedIdx != null && echoedMsg != null && echoedSeq != null) {
+                    transcript.bindUserRenderClientId(echoedSeq, pendingClientId)
+                    enrichedMsgs.toMutableList().also { list ->
+                        list[echoedIdx] = echoedMsg.copy(renderClientId = pendingClientId)
+                    }
+                } else {
+                    enrichedMsgs
+                }
+            }
         } else {
             enrichedMsgs + pendingOpt.message.copy(conversationId = sessionId)
         }

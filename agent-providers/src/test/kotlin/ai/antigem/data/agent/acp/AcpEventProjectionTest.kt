@@ -321,4 +321,35 @@ class AcpEventProjectionTest {
         assertEquals(path, java.net.URI(block.getValue("uri").toString().trim('"')).path)
     }
 
+    @Test
+    fun acpAssistantTurnIdsAreDeterministicAndPreservedAcrossReconcile() {
+        val convId = "acp-conv-1"
+        val user0 = ChatMessage(conversationId = convId, role = MessageRole.USER, content = "hi")
+        val turn0Id = acpNextAssistantTurnId(convId, listOf(user0))
+        assertEquals("acp-turn-acp-conv-1-0", turn0Id)
+        assertEquals(turn0Id, acpDeterministicTurnId(convId, 0))
+
+        val asst0 = ChatMessage(
+            conversationId = convId,
+            role = MessageRole.ASSISTANT,
+            content = "hello",
+            nativeTurnId = turn0Id
+        )
+        val user1 = ChatMessage(conversationId = convId, role = MessageRole.USER, content = "next")
+        val turn1Id = acpNextAssistantTurnId(convId, listOf(user0, asst0, user1))
+        assertEquals("acp-turn-acp-conv-1-1", turn1Id)
+
+        // Legacy cached message without nativeTurnId gets upgraded from replayed deterministic nativeTurnId.
+        val legacyLocal = ChatMessage(conversationId = convId, role = MessageRole.ASSISTANT, content = "hello")
+        val replayed = ChatMessage(
+            conversationId = convId,
+            role = MessageRole.ASSISTANT,
+            content = "hello",
+            nativeTurnId = turn0Id
+        )
+        val reconciled = reconcileAcpHistory(listOf(legacyLocal), listOf(replayed)).single()
+        assertEquals(legacyLocal.id, reconciled.id)
+        assertEquals(turn0Id, reconciled.nativeTurnId)
+    }
+
 }

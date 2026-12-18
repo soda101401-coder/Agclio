@@ -99,6 +99,7 @@ private fun restoreMessage(local: ChatMessage, remote: ChatMessage): ChatMessage
     toolCalls = remote.toolCalls.ifEmpty { local.toolCalls },
     structuredBlocks = if (remote.structuredBlocks.isNotEmpty()) remote.structuredBlocks
         else local.structuredBlocks.takeIf { local.content == remote.content }.orEmpty(),
+    nativeTurnId = remote.nativeTurnId ?: local.nativeTurnId,
     nativeEventId = remote.nativeEventId ?: local.nativeEventId?.takeUnless {
         ai.antigem.protocol.acp.isAgyForkStepId(it) && local.content != remote.content
     },

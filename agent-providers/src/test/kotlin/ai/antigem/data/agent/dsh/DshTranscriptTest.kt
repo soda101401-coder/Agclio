@@ -1,11 +1,13 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.protocol.dsh.DshProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -55,15 +57,18 @@ class DshTranscriptTest {
           ]
         }"""))
         val inProgress = transcript.toChatMessages()
-        assertNull(inProgress[0].replyDurationMs)
-        assertEquals(1000L, inProgress[1].replyDurationMs)
-        assertEquals(3, inProgress[1].tokenUsage?.cacheCreationTokens)
-        assertNull(inProgress[2].replyDurationMs)
+        assertEquals(2, inProgress.size)
+        assertEquals(1000L, inProgress[0].replyDurationMs)
+        assertEquals(30, inProgress[0].tokenUsage?.promptTokens)
+        assertEquals(7, inProgress[0].tokenUsage?.outputTokens)
+        assertEquals(3, inProgress[0].tokenUsage?.cacheCreationTokens)
+        assertNull(inProgress[1].replyDurationMs)
         assertNull(transcript.lastCompletedTurnAssistantId)
         transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{"type":"event","event":{"seq":7,"type":"turn/end","time":2600}}"""))
         val completed = transcript.toChatMessages()
-        assertEquals(500L, completed[2].replyDurationMs)
-        assertEquals(completed[2].id, transcript.lastCompletedTurnAssistantId)
+        assertEquals(2, completed.size)
+        assertEquals(500L, completed[1].replyDurationMs)
+        assertEquals(completed[1].id, transcript.lastCompletedTurnAssistantId)
     }
 
     @Test
@@ -214,10 +219,20 @@ class DshTranscriptTest {
 
         val settled = transcript.toChatMessages()
         assertEquals(2, settled.size)
-        assertFalse(settled[1].isStreaming)
+        assertTrue(settled[1].isStreaming)
+        assertEquals(live[1].id, settled[1].id)
         assertEquals(1, settled[1].toolCalls.size)
         assertEquals("call-1", settled[1].toolCalls[0].id)
         assertEquals("官方协议会话", transcript.sessionTitle)
+
+        transcript.applyFollowFrame(
+            DshProtocol.json.parseToJsonElement(
+                """{"type":"event","event":{"seq":3,"type":"turn/end","time":1700000000400}}"""
+            )
+        )
+        val finished = transcript.toChatMessages()
+        assertEquals(2, finished.size)
+        assertFalse(finished[1].isStreaming)
     }
 
     @Test
@@ -520,7 +535,7 @@ class DshTranscriptTest {
         assertTrue(transcript.durableProjectionRevision > revBeforeEvent)
         val afterEnd = transcript.toChatMessages()
         assertEquals(2, transcript.durableProjectionBuildCount)
-        assertEquals("dsh-a-3", transcript.lastCompletedTurnAssistantId)
+        assertEquals("dsh-turn-1", transcript.lastCompletedTurnAssistantId)
         assertEquals(600L, afterEnd[1].replyDurationMs)
 
         val freshAfterEnd = DshTranscript("cache-invalidate")
@@ -587,5 +602,166 @@ class DshTranscriptTest {
         // Subsequent reads reuse the hydrated cache.
         assertEquals(hydrated, transcript.toChatMessages())
         assertEquals(2, transcript.durableProjectionBuildCount)
+    }
+
+    @Test
+    fun multiStepTurnFoldsIntoSingleStableMessageWithContinuousStreamingAndChronologicalOrder() {
+        val transcript = DshTranscript("multi-step")
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot",
+          "projections":{"values":{"running":true}},
+          "events":[
+            {"seq":1,"type":"turn/start","time":1000},
+            {"seq":2,"type":"user/message","time":1010,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"帮我检查文件"}]}}
+          ]
+        }"""))
+
+        // Attempt 1 streaming: Text -> Tool -> Reasoning (must preserve exact arrival order)
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement(
+            """{"type":"assistant-stream","attemptId":"att-1","chunk":{"type":"text-delta","delta":"先读取文件"}} """
+        ))
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement(
+            """{"type":"assistant-stream","attemptId":"att-1","chunk":{"type":"tool-call-delta","callId":"c1","name":"read_file","argumentsDelta":"{\"path\":\"a.kt\"}"}} """
+        ))
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement(
+            """{"type":"assistant-stream","attemptId":"att-1","chunk":{"type":"reasoning-delta","delta":"分析中"}} """
+        ))
+
+        val step1Draft = transcript.toChatMessages()
+        assertEquals(2, step1Draft.size)
+        val draftAsst = step1Draft[1]
+        assertEquals("dsh-turn-1", draftAsst.id)
+        assertEquals("dsh-turn-1", draftAsst.nativeTurnId)
+        assertTrue(draftAsst.isStreaming)
+        assertEquals(3, draftAsst.structuredBlocks.size)
+        assertEquals(listOf(0, 1, 2), draftAsst.structuredBlocks.map { it.sequence })
+        assertTrue(draftAsst.structuredBlocks[0] is StructuredBlock.Text)
+        assertTrue((draftAsst.structuredBlocks[0] as StructuredBlock.Text).isIntermediate)
+        assertTrue(draftAsst.structuredBlocks[1] is StructuredBlock.ToolExecution)
+        assertEquals("c1", (draftAsst.structuredBlocks[1] as StructuredBlock.ToolExecution).nativeEventId)
+        assertTrue(draftAsst.structuredBlocks[2] is StructuredBlock.Thinking)
+
+        // Durable assistant/message arrives (clears draft) while turn is still running: ZERO isStreaming=false gap!
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"event",
+          "event":{
+            "seq":3,
+            "type":"assistant/message",
+            "time":1200,
+            "data":{
+              "content":[
+                {"type":"text","text":"先读取文件"},
+                {"type":"tool-call","callId":"c1","name":"read_file","arguments":"{\"path\":\"a.kt\"}"},
+                {"type":"reasoning","text":"分析中"}
+              ]
+            }
+          }
+        }"""))
+        val midTurnSettled = transcript.toChatMessages()
+        assertEquals(2, midTurnSettled.size)
+        assertEquals("dsh-turn-1", midTurnSettled[1].id)
+        assertEquals("dsh-turn-1", midTurnSettled[1].nativeTurnId)
+        assertTrue(midTurnSettled[1].isStreaming)
+        assertEquals(listOf(0, 1, 2), midTurnSettled[1].structuredBlocks.map { it.sequence })
+        assertEquals("c1", (midTurnSettled[1].structuredBlocks[1] as StructuredBlock.ToolExecution).nativeEventId)
+
+        // Tool result + Attempt 2 streaming: folds into the SAME ChatMessage
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"event",
+          "event":{"seq":4,"type":"tool/result","time":1300,"data":{"callId":"c1","parts":[{"type":"text","text":"ok"}]}}
+        }"""))
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement(
+            """{"type":"assistant-stream","attemptId":"att-2","chunk":{"type":"text-delta","delta":"检查完成。"}} """
+        ))
+        val step2Draft = transcript.toChatMessages()
+        assertEquals(2, step2Draft.size)
+        val combined = step2Draft[1]
+        assertEquals("dsh-turn-1", combined.id)
+        assertEquals("dsh-turn-1", combined.nativeTurnId)
+        assertTrue(combined.isStreaming)
+        assertEquals(4, combined.structuredBlocks.size)
+        assertEquals(listOf(0, 1, 2, 3), combined.structuredBlocks.map { it.sequence })
+        assertTrue((combined.structuredBlocks[0] as StructuredBlock.Text).isIntermediate)
+        assertEquals("ok", (combined.structuredBlocks[1] as StructuredBlock.ToolExecution).toolCall.output)
+        assertEquals("c1", (combined.structuredBlocks[1] as StructuredBlock.ToolExecution).nativeEventId)
+        assertFalse((combined.structuredBlocks[3] as StructuredBlock.Text).isIntermediate)
+        assertEquals("检查完成。", (combined.structuredBlocks[3] as StructuredBlock.Text).markdown)
+
+        // Durable attempt 2 + turn/end
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"event",
+          "event":{"seq":5,"type":"assistant/message","time":1500,"data":{"content":[{"type":"text","text":"检查完成。"}]}}
+        }"""))
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"event",
+          "event":{"seq":6,"type":"turn/end","time":1600}
+        }"""))
+        val finished = transcript.toChatMessages()
+        assertEquals(2, finished.size)
+        val finalMsg = finished[1]
+        assertEquals("dsh-turn-1", finalMsg.id)
+        assertFalse(finalMsg.isStreaming)
+        assertEquals(listOf(0, 1, 2, 3), finalMsg.structuredBlocks.map { it.sequence })
+        val firstText = finalMsg.structuredBlocks[0] as StructuredBlock.Text
+        val lastText = finalMsg.structuredBlocks[3] as StructuredBlock.Text
+        assertTrue(firstText.isIntermediate)
+        assertFalse(firstText.isFinal)
+        assertFalse(lastText.isIntermediate)
+        assertTrue(lastText.isFinal)
+    }
+
+    @Test
+    fun workflowBlocksStayAttachedToOwningTurnWithMonotonicSequence() {
+        val transcript = DshTranscript("wf-turn")
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot",
+          "projections":{"values":{"running":true}},
+          "events":[
+            {"seq":1,"type":"turn/start","time":1000},
+            {"seq":2,"type":"tool-workflow/run-start","time":1010,"data":{"runId":"r1","name":"Review"}},
+            {"seq":3,"type":"tool-workflow/agent-start","time":1020,"data":{"runId":"r1","childId":"ch1","label":"Auditor"}}
+          ]
+        }"""))
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement(
+            """{"type":"assistant-stream","attemptId":"att-1","chunk":{"type":"text-delta","delta":"汇总中"}} """
+        ))
+        val live = transcript.toChatMessages()
+        assertEquals(1, live.size)
+        assertEquals("dsh-turn-1", live[0].id)
+        assertEquals(listOf(0, 1), live[0].structuredBlocks.map { it.sequence })
+        val wf = live[0].structuredBlocks[0] as StructuredBlock.SubagentActivity
+        assertEquals(ExecutionState.RUNNING, wf.status)
+        assertEquals("r1", wf.nativeEventId)
+
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"event",
+          "event":{"seq":4,"type":"tool-workflow/agent-end","time":1050,"data":{"runId":"r1","childId":"ch1","outcome":"completed"}}
+        }"""))
+        val updated = transcript.toChatMessages()
+        assertEquals(1, updated.size)
+        assertEquals("dsh-turn-1", updated[0].id)
+        assertEquals(ExecutionState.SUCCESS, (updated[0].structuredBlocks[0] as StructuredBlock.SubagentActivity).status)
+    }
+
+    @Test
+    fun userMessageCarriesRenderClientIdAcrossEchoAndFallbackBinding() {
+        val transcript = DshTranscript("user-render-id")
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot",
+          "events":[
+            {"seq":1,"type":"user/message","time":1000,"data":{"source":{"kind":"user","rpcId":"client-uuid-1"},"content":[{"type":"text","text":"第一条"}]}},
+            {"seq":2,"type":"user/message","time":2000,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"第二条"}]}}
+          ]
+        }"""))
+
+        val initial = transcript.toChatMessages()
+        assertEquals(2, initial.size)
+        assertEquals("client-uuid-1", initial[0].renderClientId)
+        assertNull(initial[1].renderClientId)
+
+        transcript.bindUserRenderClientId(2, "client-uuid-2")
+        val bound = transcript.toChatMessages()
+        assertNotNull(bound[1].renderClientId)
+        assertEquals("client-uuid-2", bound[1].renderClientId)
     }
 }

@@ -135,7 +135,7 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
-    fun capsuleStaysAtFirstStepAfterAnUpdateAndSupplement() {
+    fun capsuleAnchorsAtTopOfTurnEvenAfterAnUpdateAndSupplement() {
         val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
             role = MessageRole.USER, content = "Inspect"))
         val update = tool(0).copy(block = MarkdownBlock.Paragraph("Checking"), isIntermediate = true)
@@ -147,7 +147,7 @@ class ChatDisplayPolicyTest {
         assertEquals(before, parser.applyDisplayPolicy(before, policy, emptySet(), 1))
         val visible = withoutCurrentTurnPlans(parser.applyDisplayPolicy(before + steps, policy, emptySet(), 1))
         val capsule = visible.filterIsInstance<ChatFeedItem.CompletedTools>().single()
-        assertEquals(before + capsule, visible)
+        assertEquals(listOf(prompt, capsule, update, extra), visible)
         assertEquals(prompt.key, capsule.firstBlockKey)
         assertEquals(steps, capsule.records)
         assertTrue(capsule.isRunning)
@@ -199,20 +199,20 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
-    fun approvalsAndFinalTextStayVisibleWhileFailedToolsRemainInExecutionGroup() {
+    fun approvalsAndFinalTextStayVisibleWhileFailedToolsRemainInSingleExecutionGroup() {
         val approval = tool(1, status = "PENDING_APPROVAL")
         val failure = tool(2, status = "FAILED")
         val image = tool(3, ToolType.GENERATE_IMAGE)
         val text = ChatFeedItem.AssistantBlock("reply", 4, MarkdownBlock.Paragraph("Final answer"), false, true)
         val input = listOf(tool(0), approval, failure, image, text)
         val result = display(input, ChatDisplayMode.CONCISE)
-        assertTrue(result.first() is ChatFeedItem.CompletedTools)
-        assertEquals(approval, result[1])
-        val failedGroup = result[2] as ChatFeedItem.CompletedTools
-        assertEquals(1, failedGroup.failureCount)
-        assertEquals(listOf(image, text), result.drop(3))
-        val expanded = display(input, ChatDisplayMode.CONCISE, expanded = setOf(failedGroup.firstBlockKey))
-        assertEquals(listOf(failure), (expanded[2] as ChatFeedItem.CompletedTools).records)
+        val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(group, result.first())
+        assertEquals(1, group.failureCount)
+        assertEquals(listOf(tool(0), failure), group.records)
+        assertEquals(listOf(approval, image, text), result.drop(1))
+        val expanded = display(input, ChatDisplayMode.CONCISE, expanded = setOf(group.firstBlockKey))
+        assertEquals(listOf(tool(0), failure), (expanded.first() as ChatFeedItem.CompletedTools).records)
     }
 
     @Test
@@ -624,5 +624,113 @@ class ChatDisplayPolicyTest {
         val error = hidden.copy(structuredBlocks = listOf(StructuredBlock.ErrorDetail("err", userMessage = "Failed")))
         val item = ChatFeedCache.getOrParse(error).single() as ChatFeedItem.AssistantBlock
         assertTrue(item.block is MarkdownBlock.AgentError)
+    }
+
+    @Test
+    fun capsuleAnchorsAtTopOfTurnAcrossProseBeforeAndAfterTools() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Check repo"))
+        val text1 = ChatFeedItem.AssistantBlock("reply", 0, MarkdownBlock.Paragraph("Let me inspect."), true, false)
+        val tool1 = tool(1, status = "RUNNING")
+        val text2 = ChatFeedItem.AssistantBlock("reply", 2, MarkdownBlock.Paragraph("Found it."), false, true)
+        val tool2 = tool(3, status = "SUCCESS")
+
+        val onlyText = display(listOf(prompt, text1), ChatDisplayMode.STANDARD)
+        assertEquals(listOf(prompt, text1), onlyText)
+
+        val withTool1 = display(listOf(prompt, text1, tool1), ChatDisplayMode.STANDARD)
+        val capsule1 = withTool1.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, capsule1, text1), withTool1)
+        assertEquals(prompt.key, capsule1.firstBlockKey)
+        assertEquals(listOf(tool1), capsule1.records)
+
+        val withText2 = display(listOf(prompt, text1, tool1, text2), ChatDisplayMode.STANDARD)
+        val capsule2 = withText2.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, capsule2, text1, text2), withText2)
+        assertEquals(capsule1.key, capsule2.key)
+
+        val withTool2 = display(listOf(prompt, text1, tool1, text2, tool2), ChatDisplayMode.STANDARD)
+        val capsule3 = withTool2.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, capsule3, text1, text2), withTool2)
+        assertEquals(capsule1.key, capsule3.key)
+        assertEquals(listOf(tool1, tool2), capsule3.records)
+    }
+
+    @Test
+    fun pureThinkingTransitionToToolKeepsTopOfTurnSlotWithoutTeleportingAcrossProse() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Analyze"))
+        val liveThought = ChatFeedItem.AssistantThinking("reply", "thinking...", null, isStreaming = true)
+        val doneThought = liveThought.copy(durationMs = 500L, isStreaming = false)
+        val text1 = ChatFeedItem.AssistantBlock("reply", 0, MarkdownBlock.Paragraph("Initial note"), true, false)
+        val tool1 = tool(1, status = "RUNNING")
+        val tool2 = tool(2, status = "SUCCESS")
+
+        // STANDARD: pure thinking sits at slot 1 before prose; once a tool arrives,
+        // CompletedTools replaces it in the exact same slot 1 without jumping across text1.
+        val beforeTool = display(listOf(prompt, liveThought, text1), ChatDisplayMode.STANDARD)
+        assertEquals(listOf(prompt, liveThought, text1), beforeTool)
+
+        val afterTool1 = display(listOf(prompt, doneThought, text1, tool1), ChatDisplayMode.STANDARD)
+        val capsule1 = afterTool1.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, capsule1, text1), afterTool1)
+        assertEquals(prompt.key, capsule1.firstBlockKey)
+        assertEquals(listOf(doneThought, tool1), capsule1.records)
+
+        val afterTool2 = display(listOf(prompt, doneThought, text1, tool1, tool2), ChatDisplayMode.STANDARD)
+        val capsule2 = afterTool2.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, capsule2, text1), afterTool2)
+        assertEquals(capsule1.key, capsule2.key)
+
+        // CONCISE: live pure thinking already occupies top-of-turn CompletedTools with the same key.
+        val conciseLive = display(listOf(prompt, liveThought, text1), ChatDisplayMode.CONCISE)
+        val conciseCapsule1 = conciseLive.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, conciseCapsule1, text1), conciseLive)
+        assertEquals(prompt.key, conciseCapsule1.firstBlockKey)
+
+        val conciseWithTool = display(listOf(prompt, doneThought, text1, tool1), ChatDisplayMode.CONCISE)
+        val conciseCapsule2 = conciseWithTool.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, conciseCapsule2, text1), conciseWithTool)
+        assertEquals(conciseCapsule1.key, conciseCapsule2.key)
+
+        // Even if prose arrived before thinking, once a tool joins the turn the capsule stays fixed at top-of-turn.
+        val proseFirst = display(listOf(prompt, text1, doneThought, tool1), ChatDisplayMode.STANDARD)
+        val proseFirstCapsule = proseFirst.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, proseFirstCapsule, text1), proseFirst)
+        assertEquals(prompt.key, proseFirstCapsule.firstBlockKey)
+    }
+
+    @Test
+    fun midTurnApprovalQuestionErrorAndMediaKeepSingleUnifiedCapsule() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Deploy"))
+        val tool1 = tool(0, status = "SUCCESS")
+        val pending = tool(1, status = "PENDING_APPROVAL")
+        val tool2 = tool(2, status = "SUCCESS")
+
+        // While approval is pending, tool1 and tool2 stay in ONE top-of-turn capsule; pending renders in-place.
+        val whilePending = display(listOf(prompt, tool1, pending, tool2), ChatDisplayMode.STANDARD)
+        val pendingCapsule = whilePending.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, pendingCapsule, pending), whilePending)
+        assertEquals(prompt.key, pendingCapsule.firstBlockKey)
+        assertEquals(listOf(tool1, tool2), pendingCapsule.records)
+
+        // Once approved, the same single capsule absorbs the approved tool with the same key and slot.
+        val approved = tool(1, status = "SUCCESS")
+        val afterApproval = display(listOf(prompt, tool1, approved, tool2), ChatDisplayMode.STANDARD)
+        val approvedCapsule = afterApproval.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, approvedCapsule), afterApproval)
+        assertEquals(pendingCapsule.key, approvedCapsule.key)
+        assertEquals(listOf(tool1, approved, tool2), approvedCapsule.records)
+
+        // Questions, errors, and inline media also stay in-place without spawning a second capsule.
+        val question = tool(3, type = ToolType.ASK_CHOICE, status = "AWAITING_CHOICE")
+        val error = ChatFeedItem.AssistantBlock("reply", 4, MarkdownBlock.AgentError(title = "Warn", userMessage = "Retrying"), false, false)
+        val image = tool(5, type = ToolType.GENERATE_IMAGE, status = "SUCCESS")
+        val mixed = display(listOf(prompt, tool1, question, error, image, tool2), ChatDisplayMode.STANDARD)
+        val mixedCapsule = mixed.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, mixedCapsule, question, error, image), mixed)
+        assertEquals(prompt.key, mixedCapsule.firstBlockKey)
+        assertEquals(listOf(tool1, tool2), mixedCapsule.records)
     }
 }

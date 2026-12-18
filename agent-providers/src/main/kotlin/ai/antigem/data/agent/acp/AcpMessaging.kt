@@ -146,7 +146,10 @@ internal fun AcpChatBackend.sendImpl(
                     turnPhase = AgentRunPhase.WAITING_MODEL,
                     transcript = it.transcript.copy(
                         messages = if (firstPrompt == null) {
-                            it.transcript.messages + listOf(optimisticUser, optimisticAssistant)
+                            val stagedAssistant = optimisticAssistant.copy(
+                                nativeTurnId = acpNextAssistantTurnId(id, it.transcript.messages)
+                            )
+                            it.transcript.messages + listOf(optimisticUser, stagedAssistant)
                         } else it.transcript.messages
                     )
                 )
@@ -319,8 +322,7 @@ internal fun AcpChatBackend.sendImpl(
     fun retainSubmittedUser() {
         change(id, persist = true) {
             val conversation = it.transcript.conversation
-            val assistant = it.transcript.messages.firstOrNull { message -> message.id == optimisticAssistant.id }
-                ?: optimisticAssistant
+            val existingAssistant = it.transcript.messages.firstOrNull { message -> message.id == optimisticAssistant.id }
             val withoutOptimistic = it.transcript.messages.filterNot { message -> message.id in optimisticIds }
             // A native wake may have emitted narration while attachments were prepared.
             // Close that presentation segment without terminating its native tools.
@@ -328,6 +330,10 @@ internal fun AcpChatBackend.sendImpl(
                 if (message.id == executor.backgroundMessageId) finishAcpMessage(message, terminateUnfinishedWork = false)
                 else message
             } else withoutOptimistic
+            val assistant = (existingAssistant ?: optimisticAssistant).let { msg ->
+                if (!msg.nativeTurnId.isNullOrBlank()) msg
+                else msg.copy(nativeTurnId = acpNextAssistantTurnId(id, history))
+            }
             it.copy(transcript = it.transcript.copy(
                 conversation = conversation.copy(
                     title = if (conversation.title == "New Chat") text.take(60).ifBlank { "ACP" } else conversation.title,
@@ -364,7 +370,9 @@ internal fun AcpChatBackend.sendImpl(
                 }
                 // Queued sends do not have an optimistic assistant yet.
                 change(id) { state -> state.copy(transcript = state.transcript.copy(
-                    messages = state.transcript.messages + optimisticAssistant
+                    messages = state.transcript.messages + optimisticAssistant.copy(
+                        nativeTurnId = acpNextAssistantTurnId(id, state.transcript.messages)
+                    )
                 )) }
             },
             onDispatched = {

@@ -64,6 +64,7 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
         val eventObj = (recObj["event"] as? JsonObject) ?: recObj
         recordDurableEvent(eventObj, fromSnapshot = true)
     }
+    boundUserRenderClientIds.keys.retainAll(durableEvents.keys)
     val currentDirectory = durableEvents.values.lastOrNull { it.str("type") == "working-directory/change" }
         ?.let { (it["data"] as? JsonObject ?: it).str("cwd") }
         ?.takeIf { it.startsWith("/") }
@@ -235,19 +236,50 @@ private fun DshTranscript.applyInboxSplice(data: JsonObject) {
     }
 }
 
+private fun DshTranscript.appendDraftText(delta: String) {
+    if (delta.isEmpty()) return
+    val last = draftParts.lastOrNull()
+    if (last is DraftPart.Text) {
+        last.text.append(delta)
+    } else {
+        draftParts += DraftPart.Text(StringBuilder(delta))
+    }
+}
+
+private fun DshTranscript.appendDraftReasoning(delta: String) {
+    if (delta.isEmpty()) return
+    val last = draftParts.lastOrNull()
+    if (last is DraftPart.Reasoning) {
+        last.text.append(delta)
+    } else {
+        draftParts += DraftPart.Reasoning(StringBuilder(delta))
+    }
+}
+
+private fun DshTranscript.getOrCreateDraftTool(callId: String, name: String): DraftPart.ToolCallDraft {
+    val existing = draftToolCallsById[callId]
+    if (existing != null) {
+        if (name.isNotBlank() && existing.name == "tool") existing.name = name
+        return existing
+    }
+    val created = DraftPart.ToolCallDraft(callId, name)
+    draftToolCallsById[callId] = created
+    draftParts += created
+    return created
+}
+
 private fun DshTranscript.applyCompactAssistantStreamRecord(record: JsonObject) {
     when (record.str("type")) {
         "text-chunks" -> (record["texts"] as? JsonArray)?.forEach { el ->
-            (el as? JsonPrimitive)?.contentOrNull?.let(draftText::append)
+            (el as? JsonPrimitive)?.contentOrNull?.let(::appendDraftText)
         }
         "reasoning-chunks" -> (record["texts"] as? JsonArray)?.forEach { el ->
-            (el as? JsonPrimitive)?.contentOrNull?.let(draftReasoning::append)
+            (el as? JsonPrimitive)?.contentOrNull?.let(::appendDraftReasoning)
         }
         "tool-call-chunks" -> {
             val callId = record.str("id") ?: record.str("callId") ?: record.int("index")?.let { "idx-$it" } ?: return
             val name = record.str("name") ?: "tool"
-            val entry = draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
-            if (name.isNotBlank() && entry.name == "tool") entry.name = name
+            val entry = getOrCreateDraftTool(callId, name)
             (record["args"] as? JsonArray)?.forEach { el ->
                 (el as? JsonPrimitive)?.contentOrNull?.let(entry.args::append)
             }
@@ -311,21 +343,20 @@ private fun DshTranscript.applyAssistantStream(frame: JsonObject) {
 
 private fun DshTranscript.applyAssistantChunk(chunk: JsonObject) {
     when (chunk.str("type")) {
-        "text-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(draftText::append)
-        "reasoning-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(draftReasoning::append)
+        "text-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(::appendDraftText)
+        "reasoning-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(::appendDraftReasoning)
         "tool-call-delta" -> {
             val callId = chunk.str("callId") ?: chunk.str("id") ?: chunk.int("index")?.let { "idx-$it" } ?: return
             val name = chunk.str("name") ?: "tool"
             val delta = chunk.str("argumentsDelta") ?: chunk.str("delta") ?: ""
-            val entry = draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
-            if (name.isNotBlank() && entry.name == "tool") entry.name = name
+            val entry = getOrCreateDraftTool(callId, name)
             entry.args.append(delta)
         }
         "block-start" -> {
             if (chunk.str("blockType") == "tool-call") {
                 val callId = chunk.str("callId") ?: chunk.str("id") ?: chunk.int("index")?.let { "idx-$it" } ?: return
                 val name = chunk.str("name") ?: "tool"
-                draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
+                getOrCreateDraftTool(callId, name)
             }
         }
     }
@@ -350,6 +381,7 @@ internal fun DshTranscript.runSnapshotImpl(
     isCompactingOverride: Boolean = false
 ): AgentRunSnapshot {
     val activeTool = activeToolName()
+    val lastDraftPart = draftParts.lastOrNull()
     val phase = when {
         hasPendingApproval -> AgentRunPhase.WAITING_APPROVAL
         hasPendingQuestion -> AgentRunPhase.WAITING_INPUT
@@ -362,8 +394,8 @@ internal fun DshTranscript.runSnapshotImpl(
             ToolType.EDIT_FILE -> AgentRunPhase.EDITING
             else -> AgentRunPhase.RUNNING_COMMAND
         }
-        draftReasoning.isNotEmpty() && draftText.isEmpty() -> AgentRunPhase.THINKING
-        draftText.isNotEmpty() -> AgentRunPhase.GENERATING
+        lastDraftPart is DraftPart.Reasoning -> AgentRunPhase.THINKING
+        lastDraftPart is DraftPart.Text -> AgentRunPhase.GENERATING
         else -> AgentRunPhase.WAITING_MODEL
     }
     return AgentRunSnapshot(
@@ -379,7 +411,9 @@ internal fun DshTranscript.runSnapshotImpl(
 }
 
 private fun DshTranscript.activeToolName(): String? {
-    draftToolCalls.values.lastOrNull()?.name?.takeIf { it.isNotBlank() }?.let { return it }
+    draftParts.asReversed().firstNotNullOfOrNull {
+        (it as? DraftPart.ToolCallDraft)?.name?.takeIf(String::isNotBlank)
+    }?.let { return it }
     if (!running) return null
     val finishedCallIds = HashSet<String>()
     for (event in durableEvents.values) {
@@ -433,7 +467,6 @@ internal fun DshTranscript.queuedMessagesImpl(): List<QueuedMessage> {
 
 private fun DshTranscript.clearDraft() {
     draftAttemptId = null
-    draftText.setLength(0)
-    draftReasoning.setLength(0)
-    draftToolCalls.clear()
+    draftParts.clear()
+    draftToolCallsById.clear()
 }

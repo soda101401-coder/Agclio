@@ -624,7 +624,12 @@ internal fun AcpChatBackend.update(id: String, executor: Executor, envelope: Jso
                 // Do not reopen or overwrite its completed prompt/usage.
                 val last = transcript.messages.lastOrNull()
                 val existing = last?.takeIf { it.role == MessageRole.ASSISTANT && it.id == executor.backgroundMessageId }
-                val target = existing ?: ChatMessage(conversationId = id, role = MessageRole.ASSISTANT, content = "")
+                val target = existing ?: ChatMessage(
+                    conversationId = id,
+                    role = MessageRole.ASSISTANT,
+                    content = "",
+                    nativeTurnId = acpNextAssistantTurnId(id, transcript.messages),
+                )
                 executor.backgroundMessageId = target.id
                 val next = reduceMessage(target.copy(isStreaming = true), update, knownChild, transcript.provider.id).copy(isStreaming = false)
                 if (existing == null) transcript.messages + next else transcript.messages.dropLast(1) + next
@@ -802,7 +807,14 @@ internal fun AcpChatBackend.replay(id: String, history: MutableList<ChatMessage>
         else -> return
     }
     if (startNew || history.lastOrNull()?.role != role) {
-        history += ChatMessage(conversationId = id, role = role, content = "", isStreaming = role == MessageRole.ASSISTANT)
+        val turnId = if (role == MessageRole.ASSISTANT) acpNextAssistantTurnId(id, history) else null
+        history += ChatMessage(
+            conversationId = id,
+            role = role,
+            content = "",
+            isStreaming = role == MessageRole.ASSISTANT,
+            nativeTurnId = turnId,
+        )
     }
     if (role == MessageRole.USER) {
         val last = history.last()

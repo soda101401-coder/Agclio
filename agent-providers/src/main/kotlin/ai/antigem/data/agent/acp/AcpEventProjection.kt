@@ -213,7 +213,8 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
         }
         before.toolCalls.forEach { tool ->
             blocks += StructuredBlock.ToolExecution("${before.id}:tool:${tool.id}", sequence = blocks.size,
-                status = ExecutionState.fromLegacyStatus(tool.status), toolCallId = tool.id, toolCall = tool)
+                nativeEventId = tool.id, status = ExecutionState.fromLegacyStatus(tool.status),
+                toolCallId = tool.id, toolCall = tool)
         }
     }
     fun key() = "${before.id}:${blocks.size}"
@@ -420,6 +421,13 @@ internal fun removeAcpSessionPlans(
     }
     return result ?: messages
 }
+
+/** Deterministic turn identity for ACP assistant messages so tool keys survive reconnect/replay. */
+internal fun acpDeterministicTurnId(conversationId: String, assistantTurnIndex: Int): String =
+    "acp-turn-$conversationId-$assistantTurnIndex"
+
+internal fun acpNextAssistantTurnId(conversationId: String, existingMessages: List<ChatMessage>): String =
+    acpDeterministicTurnId(conversationId, existingMessages.count { it.role == MessageRole.ASSISTANT })
 
 /** A preparing request has no foreground assistant; native wake-ups still own their updates. */
 internal fun acpHasForegroundAssistant(messages: List<ChatMessage>): Boolean =

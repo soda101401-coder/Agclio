@@ -23,8 +23,10 @@ class DshFileLinkOriginsTest {
         sources.observe(4, event("turn/start"), "B", b)
         val source = sources.forMessage("dsh-a-3")
         assertEquals(DshFileLinkOrigin("A", "/work/a"), source)
+        assertEquals(DshFileLinkOrigin("A", "/work/a"), sources.forMessage("dsh-turn-1"))
         assertEquals("file from A", sameGuestPath[source?.runtimeId])
         assertNull(sources.forMessage("dsh-a-4"))
+        assertNull(sources.forMessage("dsh-turn-4"))
     }
 
     @Test fun oldReplayForeignPromptAndReconnectAreNotOriginProof() {

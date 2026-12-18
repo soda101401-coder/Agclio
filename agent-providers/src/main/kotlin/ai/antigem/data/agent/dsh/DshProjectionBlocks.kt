@@ -1,41 +1,68 @@
 package ai.antigem.data.agent.dsh
 
-import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ExecutionState
-import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.ToolCall
 
-internal fun findLatestAssistantIndex(messages: List<ChatMessage>, turnStartIndex: Int?): Int {
-    val start = turnStartIndex ?: 0
-    for (index in messages.lastIndex downTo start) {
-        val message = messages[index]
-        if (message.role == MessageRole.ASSISTANT) return index
-        if (message.role == MessageRole.USER && !message.isSupplement) break
-    }
-    return -1
-}
+internal fun buildToolExecutionBlock(
+    tool: ToolCall,
+    timestampMs: Long,
+    sequence: Int = 0
+): StructuredBlock.ToolExecution = StructuredBlock.ToolExecution(
+    id = tool.id,
+    sequence = sequence,
+    timestampMs = timestampMs,
+    status = ExecutionState.fromLegacyStatus(tool.status),
+    nativeEventId = tool.id,
+    toolCallId = tool.id,
+    toolCall = tool,
+    argumentsRaw = tool.inputRaw?.takeIf { it.isNotBlank() }
+)
 
-internal fun wrapAssistantStructuredBlocks(message: ChatMessage): ChatMessage {
-    if (message.role != MessageRole.ASSISTANT) return message
-    val sequence = message.sequence ?: 0
-    val time = message.createdAt
-    val state = if (message.isStreaming) ExecutionState.RUNNING else ExecutionState.SUCCESS
-    val blocks = buildList<StructuredBlock> {
-        message.thoughtText?.takeIf { it.isNotBlank() }?.let {
-            add(StructuredBlock.Thinking("${message.id}-thought", sequence, time, state,
-                text = it, isStreaming = message.isStreaming))
+/**
+ * Preserves exact chronological block order across an entire DSH assistant turn,
+ * assigns monotonically increasing [StructuredBlock.sequence] numbers, and computes
+ * [StructuredBlock.Text.isIntermediate] / [StructuredBlock.Text.isFinal] based on
+ * whether any tool or subagent execution follows that text block in the turn.
+ */
+internal fun finalizeTurnStructuredBlocks(
+    blocks: List<StructuredBlock>,
+    isTurnStreaming: Boolean
+): List<StructuredBlock> {
+    if (blocks.isEmpty()) return emptyList()
+    var lastToolIdx = -1
+    var lastTextIdx = -1
+    for (idx in blocks.indices) {
+        when (blocks[idx]) {
+            is StructuredBlock.ToolExecution, is StructuredBlock.SubagentActivity -> lastToolIdx = idx
+            is StructuredBlock.Text -> lastTextIdx = idx
+            else -> Unit
         }
-        if (message.content.isNotBlank()) {
-            add(StructuredBlock.Text("${message.id}-text", sequence, time, state,
-                markdown = message.content, isIntermediate = message.toolCalls.isNotEmpty(),
-                isStreaming = message.isStreaming))
-        }
-        for (tool in message.toolCalls) {
-            if (message.structuredBlocks.any { it is StructuredBlock.SubagentActivity && it.id == tool.id }) continue
-            add(StructuredBlock.ToolExecution(tool.id, sequence, time,
-                ExecutionState.fromLegacyStatus(tool.status), toolCallId = tool.id, toolCall = tool))
-        }
-        addAll(message.structuredBlocks)
     }
-    return message.copy(structuredBlocks = blocks)
+    return blocks.mapIndexed { idx, block ->
+        when (block) {
+            is StructuredBlock.Thinking -> block.copy(sequence = idx)
+            is StructuredBlock.Text -> {
+                val hasFollowingTool = lastToolIdx > idx
+                block.copy(
+                    sequence = idx,
+                    isIntermediate = hasFollowingTool,
+                    isFinal = !isTurnStreaming && !hasFollowingTool && idx == lastTextIdx
+                )
+            }
+            is StructuredBlock.ToolExecution -> block.copy(
+                sequence = idx,
+                nativeEventId = block.nativeEventId ?: block.toolCallId
+            )
+            is StructuredBlock.SubagentActivity -> block.copy(sequence = idx)
+            is StructuredBlock.PlanProgress -> block.copy(sequence = idx)
+            is StructuredBlock.ArtifactDelivery -> block.copy(sequence = idx)
+            is StructuredBlock.ErrorDetail -> block.copy(sequence = idx)
+            is StructuredBlock.FileDiff -> block.copy(sequence = idx)
+            is StructuredBlock.InteractionRequest -> block.copy(sequence = idx)
+            is StructuredBlock.CompactionEvent -> block.copy(sequence = idx)
+            is StructuredBlock.ModelSwitchEvent -> block.copy(sequence = idx)
+            else -> block
+        }
+    }
 }

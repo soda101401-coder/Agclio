@@ -18,61 +18,171 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 
-// ChatMessage projection, workflow/subagent blocks, attachments, tools, usage, todos, and action cards.
+// ChatMessage projection, turn folding, workflow/subagent blocks, attachments, tools, usage, todos, and action cards.
+
+private class DshTurnAccumulator(
+    val anchorSeq: Int,
+    val turnId: String,
+    val createdAt: Long,
+    val sequence: Int
+) {
+    var modelId: String? = null
+    val textParts = ArrayList<String>()
+    val thoughtParts = ArrayList<String>()
+    val toolCalls = ArrayList<ToolCall>()
+    val toolCallIds = HashSet<String>()
+    val blocks = ArrayList<StructuredBlock>()
+    var tokenUsage: TokenUsage? = null
+
+    fun isEmpty(): Boolean =
+        textParts.isEmpty() && thoughtParts.isEmpty() && toolCalls.isEmpty() && blocks.isEmpty()
+
+    fun mergeUsage(next: TokenUsage) {
+        val prev = tokenUsage
+        tokenUsage = if (prev == null) {
+            next.copy(requestCount = next.requestCount.coerceAtLeast(1))
+        } else {
+            TokenUsage(
+                promptTokens = prev.promptTokens + next.promptTokens,
+                outputTokens = prev.outputTokens + next.outputTokens,
+                cachedTokens = prev.cachedTokens + next.cachedTokens,
+                cacheCreationTokens = prev.cacheCreationTokens + next.cacheCreationTokens,
+                reasoningTokens = prev.reasoningTokens + next.reasoningTokens,
+                durationMs = prev.durationMs + next.durationMs,
+                totalTokens = prev.totalTokens + next.totalTokens,
+                requestCount = prev.requestCount.coerceAtLeast(1) + next.requestCount.coerceAtLeast(1),
+                updatedAtMs = maxOf(prev.updatedAtMs, next.updatedAtMs),
+                model = next.model ?: prev.model
+            )
+        }
+    }
+
+    fun toSnapshot(): OpenTurnSnapshot = OpenTurnSnapshot(
+        anchorSeq = anchorSeq,
+        turnId = turnId,
+        createdAt = createdAt,
+        sequence = sequence,
+        modelId = modelId,
+        textParts = textParts.toList(),
+        thoughtParts = thoughtParts.toList(),
+        toolCalls = toolCalls.toList(),
+        blocks = blocks.toList(),
+        tokenUsage = tokenUsage
+    )
+
+    fun toChatMessage(
+        conversationId: String,
+        isStreaming: Boolean,
+        responseDurationMs: Long? = null
+    ): ChatMessage = ChatMessage(
+        id = turnId,
+        conversationId = conversationId,
+        role = MessageRole.ASSISTANT,
+        content = textParts.joinToString("\n\n"),
+        thoughtText = thoughtParts.joinToString("\n\n").takeIf { it.isNotBlank() },
+        toolCalls = toolCalls.toList(),
+        structuredBlocks = finalizeTurnStructuredBlocks(blocks, isTurnStreaming = isStreaming),
+        isStreaming = isStreaming,
+        tokenUsage = tokenUsage,
+        createdAt = createdAt,
+        modelId = modelId,
+        responseDurationMs = responseDurationMs,
+        nativeTurnId = turnId,
+        nativeEventId = turnId,
+        sequence = sequence
+    )
+}
 
 internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
     val cached = resolveDurableProjectionCache()
     lastCompletedTurnAssistantId = cached.lastCompletedTurnAssistantId
 
-    val hasDraft = draftText.isNotEmpty() || draftReasoning.isNotEmpty() || draftToolCalls.isNotEmpty()
-    val workflowBlocks = cached.workflowBlocks
-    val result = ArrayList<ChatMessage>(cached.messages.size + 1)
-    result.addAll(cached.messages)
+    if (draftParts.isEmpty()) {
+        return cached.messagesWithoutDraft
+    }
 
-    if (hasDraft) {
-        val liveTools = draftToolCalls.values.map { td ->
-            val argsText = td.args.toString()
-            ToolCall(
-                id = td.callId,
-                name = formatToolName(td.name),
-                toolType = classifyToolType(td.name),
-                command = argsText,
-                status = "RUNNING",
-                output = "",
-                inputRaw = argsText
-            )
+    val openTurn = cached.openTurn
+    val anchorSeq = openTurn?.anchorSeq ?: cached.openTurnAnchorSeq ?: (cursorSeq.coerceAtLeast(0) + 1)
+    val turnId = openTurn?.turnId ?: "dsh-turn-$anchorSeq"
+    val draftTs = turnStartedAtMs ?: System.currentTimeMillis()
+    val attemptTag = draftAttemptId ?: "live"
+
+    val textParts = ArrayList<String>(openTurn?.textParts.orEmpty())
+    val thoughtParts = ArrayList<String>(openTurn?.thoughtParts.orEmpty())
+    val toolCalls = ArrayList<ToolCall>(openTurn?.toolCalls.orEmpty())
+    val seenToolIds = toolCalls.mapTo(HashSet()) { it.id }
+    val combinedBlocks = ArrayList<StructuredBlock>(openTurn?.blocks.orEmpty())
+
+    for ((draftIdx, part) in draftParts.withIndex()) {
+        when (part) {
+            is DraftPart.Reasoning -> {
+                val text = part.text.toString()
+                if (text.isNotBlank()) {
+                    thoughtParts += text
+                    val blockId = "dsh-draft-thought-$attemptTag-$draftIdx"
+                    combinedBlocks += StructuredBlock.Thinking(
+                        id = blockId,
+                        timestampMs = draftTs,
+                        status = ExecutionState.RUNNING,
+                        nativeEventId = blockId,
+                        text = text,
+                        isStreaming = true
+                    )
+                }
+            }
+            is DraftPart.Text -> {
+                val cleaned = stripActionCardFences(part.text.toString(), "draft", 0).first
+                if (cleaned.isNotBlank()) {
+                    textParts += cleaned
+                    val blockId = "dsh-draft-text-$attemptTag-$draftIdx"
+                    combinedBlocks += StructuredBlock.Text(
+                        id = blockId,
+                        timestampMs = draftTs,
+                        status = ExecutionState.RUNNING,
+                        nativeEventId = blockId,
+                        markdown = cleaned,
+                        isStreaming = true
+                    )
+                }
+            }
+            is DraftPart.ToolCallDraft -> {
+                val argsText = part.args.toString()
+                val tool = ToolCall(
+                    id = part.callId,
+                    name = formatToolName(part.name),
+                    toolType = classifyToolType(part.name),
+                    command = argsText,
+                    status = "RUNNING",
+                    output = "",
+                    inputRaw = argsText
+                )
+                if (seenToolIds.add(tool.id)) {
+                    toolCalls += tool
+                    combinedBlocks += buildToolExecutionBlock(tool, draftTs)
+                }
+            }
         }
-        val draftMessage = ChatMessage(
-            id = "dsh-draft-${draftAttemptId ?: "live"}",
+    }
+
+    val result = ArrayList<ChatMessage>(cached.prefixMessages.size + 1)
+    result.addAll(cached.prefixMessages)
+    if (combinedBlocks.isNotEmpty() || textParts.isNotEmpty() || thoughtParts.isNotEmpty() || toolCalls.isNotEmpty()) {
+        result += ChatMessage(
+            id = turnId,
             conversationId = conversationId,
             role = MessageRole.ASSISTANT,
-            content = stripActionCardFences(draftText.toString(), "draft", 0).first,
-            thoughtText = draftReasoning.toString().takeIf { it.isNotBlank() },
-            toolCalls = liveTools,
-            structuredBlocks = workflowBlocks,
-            isStreaming = true
+            content = textParts.joinToString("\n\n"),
+            thoughtText = thoughtParts.joinToString("\n\n").takeIf { it.isNotBlank() },
+            toolCalls = toolCalls,
+            structuredBlocks = finalizeTurnStructuredBlocks(combinedBlocks, isTurnStreaming = true),
+            isStreaming = true,
+            tokenUsage = openTurn?.tokenUsage,
+            createdAt = openTurn?.createdAt ?: draftTs,
+            modelId = openTurn?.modelId,
+            nativeTurnId = turnId,
+            nativeEventId = turnId,
+            sequence = openTurn?.sequence ?: anchorSeq
         )
-        result += wrapAssistantStructuredBlocks(draftMessage)
-    } else if (workflowBlocks.isNotEmpty()) {
-        val lastAssistantIdx = findLatestAssistantIndex(result, cached.turnStartIndex)
-        if (lastAssistantIdx >= 0) {
-            val existing = result[lastAssistantIdx]
-            result[lastAssistantIdx] = existing.copy(
-                structuredBlocks = existing.structuredBlocks + workflowBlocks
-            )
-        } else {
-            result += wrapAssistantStructuredBlocks(
-                ChatMessage(
-                    id = "dsh-wf-summary",
-                    conversationId = conversationId,
-                    role = MessageRole.ASSISTANT,
-                    content = "",
-                    structuredBlocks = workflowBlocks,
-                    createdAt = System.currentTimeMillis(),
-                    sequence = cursorSeq.coerceAtLeast(0)
-                )
-            )
-        }
     }
     return result
 }
@@ -91,12 +201,17 @@ private fun DshTranscript.resolveDurableProjectionCache(): DurableProjectionCach
 
 private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache {
     durableProjectionBuildCount += 1
-    val result = ArrayList<ChatMessage>(durableEvents.size + 1)
+    val prefixMessages = ArrayList<ChatMessage>(durableEvents.size + 1)
     var completedTurnAssistantId: String? = null
-    var turnStartIndex: Int? = null
+    var activeTurnStartSeq: Int? = null
     var turnStartTime: Long? = null
+    var lastUserSeq: Int? = null
+    var activeTurn: DshTurnAccumulator? = null
     val unresolvedImageIds = ArrayList<String>()
     val toolResults = HashMap<String, Pair<String, Boolean>>() // callId -> (output, ok)
+    val workflowRunNames = HashMap<String, String>()
+    val workflowBlockOwners = HashMap<String, Pair<DshTurnAccumulator, String>>() // key -> (turn, blockId)
+    val workflowRunKeys = HashMap<String, MutableList<String>>() // runId -> keys
 
     for (event in durableEvents.values) {
         if (event.str("type") == "tool/result") {
@@ -110,6 +225,56 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
         }
     }
 
+    fun ensureActiveTurn(fallbackSeq: Int, fallbackTs: Long): DshTurnAccumulator {
+        activeTurn?.let { return it }
+        val anchorSeq = activeTurnStartSeq ?: lastUserSeq ?: fallbackSeq
+        return DshTurnAccumulator(
+            anchorSeq = anchorSeq,
+            turnId = "dsh-turn-$anchorSeq",
+            createdAt = fallbackTs,
+            sequence = fallbackSeq
+        ).also { activeTurn = it }
+    }
+
+    fun flushActiveTurn(
+        isTurnStreaming: Boolean,
+        durationMs: Long? = null,
+        markCompleted: Boolean = false
+    ) {
+        val turn = activeTurn ?: return
+        activeTurn = null
+        if (turn.isEmpty()) return
+        val msg = turn.toChatMessage(
+            conversationId = conversationId,
+            isStreaming = isTurnStreaming,
+            responseDurationMs = durationMs
+        )
+        if (markCompleted && (msg.content.isNotBlank() || msg.structuredBlocks.isNotEmpty())) {
+            completedTurnAssistantId = msg.id
+        }
+        prefixMessages += msg
+    }
+
+    fun updateWorkflowBlockStatus(key: String, newState: ExecutionState, onlyIfRunning: Boolean = false) {
+        val (ownerTurn, blockId) = workflowBlockOwners[key] ?: return
+        if (ownerTurn === activeTurn) {
+            val idx = ownerTurn.blocks.indexOfFirst { it.id == blockId }
+            val existing = ownerTurn.blocks.getOrNull(idx) as? StructuredBlock.SubagentActivity ?: return
+            if (onlyIfRunning && existing.status != ExecutionState.RUNNING) return
+            ownerTurn.blocks[idx] = existing.copy(status = newState)
+            return
+        }
+        val msgIdx = prefixMessages.indexOfLast { it.id == ownerTurn.turnId }
+        if (msgIdx < 0) return
+        val existingMsg = prefixMessages[msgIdx]
+        val blkIdx = existingMsg.structuredBlocks.indexOfFirst { it.id == blockId }
+        val existingBlk = existingMsg.structuredBlocks.getOrNull(blkIdx) as? StructuredBlock.SubagentActivity ?: return
+        if (onlyIfRunning && existingBlk.status != ExecutionState.RUNNING) return
+        val updatedBlocks = existingMsg.structuredBlocks.toMutableList()
+        updatedBlocks[blkIdx] = existingBlk.copy(status = newState)
+        prefixMessages[msgIdx] = existingMsg.copy(structuredBlocks = updatedBlocks)
+    }
+
     for ((seq, event) in durableEvents) {
         val type = event.str("type") ?: continue
         val data = (event["data"] as? JsonObject) ?: event
@@ -117,25 +282,36 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
         val ts = nativeTime ?: System.currentTimeMillis()
         when (type) {
             "turn/start" -> {
+                flushActiveTurn(isTurnStreaming = false)
                 completedTurnAssistantId = null
-                turnStartIndex = result.size
+                activeTurnStartSeq = seq
                 turnStartTime = nativeTime
             }
             "user/message" -> {
-                val source = data["source"] as? JsonObject
-                val sourceKind = source?.str("kind")
+                val sourceObj = data["source"] as? JsonObject
+                val sourceKind = sourceObj?.str("kind")
                 if (sourceKind != null && sourceKind != "user") continue
                 val parts = (data["content"] as? JsonArray) ?: ((data["message"] as? JsonObject)?.get("content") as? JsonArray)
                 val rawText = extractPartsByType(parts, "text")
                 val (text, refAttachments) = ai.antigem.data.files.AttachedFiles.extract(rawText, "dsh-u-$seq")
                 val attachments = extractAttachments(parts, seq) + refAttachments
                 if (text.isBlank() && attachments.isEmpty()) continue
+                if (activeTurn != null && !activeTurn!!.isEmpty()) {
+                    flushActiveTurn(isTurnStreaming = false)
+                    activeTurnStartSeq = null
+                }
                 for (att in attachments) {
                     if (att.isImage && att.localUri.isNullOrBlank()) {
                         unresolvedImageIds += att.id
                     }
                 }
-                result += ChatMessage(
+                val renderClientId = (
+                    data.str("clientId")
+                        ?: sourceObj?.str("clientId")
+                        ?: sourceObj?.str("rpcId")
+                    )?.takeIf { it.isNotBlank() }
+                    ?: boundUserRenderClientIds[seq]
+                prefixMessages += ChatMessage(
                     id = "dsh-u-$seq",
                     conversationId = conversationId,
                     role = MessageRole.USER,
@@ -144,21 +320,88 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                     attachments = attachments,
                     createdAt = ts,
                     sequence = seq,
-                    renderClientId = source?.str("rpcId")?.takeIf(String::isNotBlank),
+                    renderClientId = renderClientId
                 )
+                lastUserSeq = seq
             }
             "assistant/message" -> {
+                val turn = ensureActiveTurn(seq, ts)
                 val msgObj = (data["message"] as? JsonObject) ?: data
                 val contentArr = msgObj["content"] as? JsonArray
-                val rawText = extractPartsByType(contentArr, "text")
                 val msgId = msgObj.str("id")?.takeIf { it.isNotBlank() } ?: "dsh-a-$seq"
-                val (text, inlineCard) = stripActionCardFences(rawText, msgId, data.int("turn") ?: 0)
-                if (inlineCard != null && inlineCard.cardId !in actionCardProposals) {
-                    actionCardProposals[inlineCard.cardId] = inlineCard
+                val turnNum = data.int("turn") ?: 0
+                (data.str("model") ?: msgObj.str("model"))?.takeIf { it.isNotBlank() }?.let {
+                    turn.modelId = it
                 }
-                val reasoning = extractPartsByType(contentArr, "reasoning").takeIf { it.isNotBlank() }
-                val calls = extractToolCalls(contentArr, toolResults)
-                val subagentBlocks = extractSubagentBlocks(contentArr, toolResults, seq, ts)
+                if (contentArr != null) {
+                    for ((partIdx, el) in contentArr.withIndex()) {
+                        val obj = el as? JsonObject ?: continue
+                        when (obj.str("type")) {
+                            "reasoning" -> {
+                                val reasoningText = obj.str("text")
+                                if (!reasoningText.isNullOrBlank()) {
+                                    turn.thoughtParts += reasoningText
+                                    val blockId = "dsh-thought-$seq-$partIdx"
+                                    turn.blocks += StructuredBlock.Thinking(
+                                        id = blockId,
+                                        timestampMs = ts,
+                                        status = ExecutionState.SUCCESS,
+                                        nativeEventId = blockId,
+                                        text = reasoningText,
+                                        isStreaming = false
+                                    )
+                                }
+                            }
+                            "text" -> {
+                                val rawText = obj.str("text").orEmpty()
+                                val (cleaned, inlineCard) = stripActionCardFences(rawText, msgId, turnNum)
+                                if (inlineCard != null && inlineCard.cardId !in actionCardProposals) {
+                                    actionCardProposals[inlineCard.cardId] = inlineCard
+                                }
+                                if (cleaned.isNotBlank()) {
+                                    turn.textParts += cleaned
+                                    val blockId = "dsh-text-$seq-$partIdx"
+                                    turn.blocks += StructuredBlock.Text(
+                                        id = blockId,
+                                        timestampMs = ts,
+                                        status = ExecutionState.SUCCESS,
+                                        nativeEventId = blockId,
+                                        markdown = cleaned,
+                                        isStreaming = false
+                                    )
+                                }
+                            }
+                            "tool-call" -> {
+                                val callId = obj.str("callId") ?: obj.str("id") ?: continue
+                                val name = obj.str("name") ?: "tool"
+                                val rawArgs = obj.str("arguments") ?: obj["input"]?.toString() ?: ""
+                                val res = toolResults[callId]
+                                val tool = ToolCall(
+                                    id = callId,
+                                    name = formatToolName(name),
+                                    toolType = classifyToolType(name),
+                                    command = rawArgs,
+                                    status = when {
+                                        res == null -> if (running) "RUNNING" else "SUCCESS"
+                                        res.second -> "SUCCESS"
+                                        else -> "FAILED"
+                                    },
+                                    output = res?.first.orEmpty(),
+                                    inputRaw = rawArgs
+                                )
+                                if (turn.toolCallIds.add(callId)) {
+                                    turn.toolCalls += tool
+                                    val lower = name.lowercase()
+                                    if (lower in SUBAGENT_TOOL_NAMES || lower.contains("subagent")) {
+                                        turn.blocks += buildSubagentBlock(obj, callId, name, res, seq, ts)
+                                    } else {
+                                        turn.blocks += buildToolExecutionBlock(tool, ts)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 val rawUsage = data["usage"] as? JsonObject
                 val usage = parseUsage(rawUsage)?.let { parsed ->
                     // Only native DSH counters are disjoint. Never price a restored message at refresh time.
@@ -166,36 +409,17 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                         rawUsage.int("outputTokens") != null
                     ) parsed.copy(updatedAtMs = nativeTime) else parsed
                 }
-                result += ChatMessage(
-                    id = "dsh-a-$seq",
-                    conversationId = conversationId,
-                    role = MessageRole.ASSISTANT,
-                    content = text,
-                    thoughtText = reasoning,
-                    toolCalls = calls,
-                    structuredBlocks = subagentBlocks,
-                    isStreaming = false,
-                    tokenUsage = usage,
-                    createdAt = ts,
-                    modelId = data.str("model") ?: msgObj.str("model"),
-                    sequence = seq
-                )
+                if (usage != null) {
+                    turn.mergeUsage(usage)
+                }
             }
             "turn/end" -> {
-                val startIndex = turnStartIndex
                 val startTime = turnStartTime
-                if (startIndex != null) {
-                    val finalIndex = result.indexOfLast {
-                        it.role == MessageRole.ASSISTANT && (it.content.isNotBlank() || it.structuredBlocks.isNotEmpty())
-                    }
-                    if (finalIndex >= startIndex) {
-                        completedTurnAssistantId = result[finalIndex].id
-                        if (startTime != null && nativeTime != null && nativeTime > startTime) {
-                            result[finalIndex] = result[finalIndex].copy(responseDurationMs = nativeTime - startTime)
-                        }
-                    }
-                }
-                turnStartIndex = null
+                val durationMs = if (startTime != null && nativeTime != null && nativeTime > startTime) {
+                    nativeTime - startTime
+                } else null
+                flushActiveTurn(isTurnStreaming = false, durationMs = durationMs, markCompleted = true)
+                activeTurnStartSeq = null
                 turnStartTime = null
                 val reason = data["reason"] as? JsonObject
                 val kind = reason?.str("kind")
@@ -205,7 +429,7 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                     val msg = failure.message
                     val detail = dshSaveFailure("dsh-err-$seq", msg, code)?.safeSaveCard()
                         ?: StructuredBlock.ErrorDetail("dsh-err-$seq", title = code?.let { "执行失败（$it）" } ?: "执行失败", userMessage = msg)
-                    result += ChatMessage(
+                    prefixMessages += ChatMessage(
                         id = "dsh-err-$seq",
                         conversationId = conversationId,
                         role = MessageRole.SYSTEM,
@@ -215,7 +439,7 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                         sequence = seq
                     )
                 } else if (kind == "max-tokens") {
-                    result += ChatMessage(
+                    prefixMessages += ChatMessage(
                         id = "dsh-max-$seq",
                         conversationId = conversationId,
                         role = MessageRole.SYSTEM,
@@ -227,9 +451,58 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                     )
                 }
             }
-            "tool-workflow/run-start", "tool-workflow/agent-start",
-            "tool-workflow/agent-end", "tool-workflow/run-end" -> {
-                // Folded below into workflow blocks on assistant messages.
+            "tool-workflow/run-start" -> {
+                val runId = data.str("runId") ?: continue
+                workflowRunNames[runId] = data.str("name") ?: data.str("workflowName") ?: "Workflow"
+            }
+            "tool-workflow/agent-start" -> {
+                val runId = data.str("runId") ?: continue
+                val childId = data.str("childId") ?: data.str("sessionId")
+                val key = "$runId:${childId ?: seq}"
+                val blockId = "dsh-wf-$runId-${childId ?: seq}"
+                val runName = workflowRunNames[runId] ?: "Workflow"
+                val phasePrefix = data.str("phase")?.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
+                val label = data.str("label") ?: data.str("role") ?: data.str("name") ?: "工作流成员"
+                val turn = ensureActiveTurn(seq, ts)
+                val wfBlock = StructuredBlock.SubagentActivity(
+                    id = blockId,
+                    sequence = seq,
+                    timestampMs = event.long("timestamp") ?: event.long("ts") ?: ts,
+                    status = ExecutionState.RUNNING,
+                    nativeEventId = runId,
+                    childConversationId = childId,
+                    role = "$phasePrefix$label",
+                    agentType = "Workflow · $runName",
+                    taskPrompt = label
+                )
+                val existingIdx = turn.blocks.indexOfFirst { it.id == blockId }
+                if (existingIdx >= 0) turn.blocks[existingIdx] = wfBlock else turn.blocks += wfBlock
+                workflowBlockOwners[key] = turn to blockId
+                workflowRunKeys.getOrPut(runId) { mutableListOf() }.add(key)
+            }
+            "tool-workflow/agent-end" -> {
+                val runId = data.str("runId") ?: continue
+                val childId = data.str("childId") ?: data.str("sessionId")
+                val key = "$runId:${childId ?: seq}"
+                val outcome = data.str("outcome") ?: data.str("status") ?: "completed"
+                val state = when (outcome.lowercase()) {
+                    "completed", "ok", "success" -> ExecutionState.SUCCESS
+                    "cancelled", "interrupted" -> ExecutionState.CANCELED
+                    else -> ExecutionState.FAILED
+                }
+                updateWorkflowBlockStatus(key, state, onlyIfRunning = false)
+            }
+            "tool-workflow/run-end" -> {
+                val runId = data.str("runId") ?: continue
+                val reason = data.str("stopReason") ?: data.str("status") ?: "completed"
+                val fallback = when (reason.lowercase()) {
+                    "completed", "ok", "success" -> ExecutionState.SUCCESS
+                    "cancelled", "interrupted" -> ExecutionState.CANCELED
+                    else -> ExecutionState.FAILED
+                }
+                workflowRunKeys[runId].orEmpty().forEach { key ->
+                    updateWorkflowBlockStatus(key, fallback, onlyIfRunning = true)
+                }
             }
             "deliverables/presented" -> {
                 val files = (data["files"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
@@ -256,23 +529,8 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                     )
                 }
                 if (files.isNotEmpty()) {
-                    val lastAssistantIdx = findLatestAssistantIndex(result, turnStartIndex)
-                    if (lastAssistantIdx >= 0) {
-                        val existing = result[lastAssistantIdx]
-                        result[lastAssistantIdx] = existing.copy(
-                            structuredBlocks = existing.structuredBlocks + files
-                        )
-                    } else {
-                        result += ChatMessage(
-                            id = "dsh-deliv-msg-$seq",
-                            conversationId = conversationId,
-                            role = MessageRole.ASSISTANT,
-                            content = "",
-                            structuredBlocks = files,
-                            createdAt = ts,
-                            sequence = seq
-                        )
-                    }
+                    val turn = ensureActiveTurn(seq, ts)
+                    turn.blocks.addAll(files)
                 }
             }
             "todo/write" -> {
@@ -283,30 +541,18 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                     ts = ts,
                     steps = steps
                 )
-                val lastAssistantIdx = findLatestAssistantIndex(result, turnStartIndex)
-                if (lastAssistantIdx >= 0) {
-                    val existing = result[lastAssistantIdx]
-                    result[lastAssistantIdx] = existing.copy(
-                        structuredBlocks = existing.structuredBlocks + planBlock
-                    )
-                } else if (steps.isNotEmpty()) {
-                    result += ChatMessage(
-                        id = "dsh-todo-msg-$seq",
-                        conversationId = conversationId,
-                        role = MessageRole.ASSISTANT,
-                        content = "",
-                        structuredBlocks = listOf(planBlock),
-                        createdAt = ts,
-                        sequence = seq
-                    )
+                if (activeTurn != null || steps.isNotEmpty()) {
+                    val turn = ensureActiveTurn(seq, ts)
+                    turn.blocks += planBlock
                 }
             }
             "turn/error", "session/error" -> {
+                flushActiveTurn(isTurnStreaming = false)
                 val failure = requireNotNull(event.dshFailure())
                 val msg = failure.message
                 val detail = dshSaveFailure("dsh-err-$seq", msg, failure.code)?.safeSaveCard()
                     ?: StructuredBlock.ErrorDetail("dsh-err-$seq", title = "执行失败", userMessage = msg)
-                result += ChatMessage(
+                prefixMessages += ChatMessage(
                     id = "dsh-err-$seq",
                     conversationId = conversationId,
                     role = MessageRole.SYSTEM,
@@ -321,118 +567,106 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
 
     // If the session snapshot holds active todos from before the loaded window, attach them so
     // Agclio's existing ExecutionPlanCapsule displays them immediately on open.
-    if (snapshotTodos.isNotEmpty() && result.none { msg -> msg.structuredBlocks.any { it is StructuredBlock.PlanProgress } }) {
+    val hasPlanProgress = prefixMessages.any { msg -> msg.structuredBlocks.any { it is StructuredBlock.PlanProgress } } ||
+        activeTurn?.blocks?.any { it is StructuredBlock.PlanProgress } == true
+    if (snapshotTodos.isNotEmpty() && !hasPlanProgress) {
+        val planSeq = (durableEvents.lastKeyOrNull() ?: 0) + 1
         val planBlock = buildPlanProgressBlock(
             id = "dsh-todo-snapshot",
-            seq = (durableEvents.lastKeyOrNull() ?: 0) + 1,
+            seq = planSeq,
             ts = System.currentTimeMillis(),
             steps = snapshotTodos
         )
-        val lastAssistantIdx = findLatestAssistantIndex(result, turnStartIndex)
-        if (lastAssistantIdx >= 0) {
-            val existing = result[lastAssistantIdx]
-            result[lastAssistantIdx] = existing.copy(
-                structuredBlocks = existing.structuredBlocks + planBlock
-            )
+        val currentTurn = activeTurn
+        if (currentTurn != null) {
+            currentTurn.blocks += planBlock
         } else {
-            result += ChatMessage(id = "dsh-todo-snapshot", conversationId = conversationId,
-                role = MessageRole.ASSISTANT, content = "", structuredBlocks = listOf(planBlock),
-                createdAt = planBlock.timestampMs, sequence = planBlock.sequence)
+            val lastAssistantIdx = prefixMessages.indexOfLast { it.role == MessageRole.ASSISTANT }
+            if (lastAssistantIdx >= 0) {
+                val existing = prefixMessages[lastAssistantIdx]
+                prefixMessages[lastAssistantIdx] = existing.copy(
+                    structuredBlocks = finalizeTurnStructuredBlocks(
+                        existing.structuredBlocks + planBlock,
+                        isTurnStreaming = existing.isStreaming
+                    )
+                )
+            } else {
+                val turnId = "dsh-turn-$planSeq"
+                prefixMessages += ChatMessage(
+                    id = "dsh-todo-snapshot",
+                    conversationId = conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = "",
+                    structuredBlocks = finalizeTurnStructuredBlocks(listOf(planBlock), isTurnStreaming = false),
+                    createdAt = planBlock.timestampMs,
+                    nativeTurnId = turnId,
+                    nativeEventId = "dsh-todo-snapshot",
+                    sequence = planBlock.sequence
+                )
+            }
         }
     }
 
-    val workflowBlocks = buildWorkflowBlocks()
-
-    // The renderer consumes structured blocks exclusively once a plan, artifact
-    // or child activity is present. Project the other parts of that same message too.
-    for (index in result.indices) {
-        result[index] = wrapAssistantStructuredBlocks(result[index])
+    val openTurnSnapshot: OpenTurnSnapshot?
+    val messagesWithoutDraft: List<ChatMessage>
+    val trailingTurn = activeTurn?.takeUnless { it.isEmpty() }
+    if (trailingTurn != null) {
+        if (running) {
+            openTurnSnapshot = trailingTurn.toSnapshot()
+            val openMsg = trailingTurn.toChatMessage(conversationId = conversationId, isStreaming = true)
+            messagesWithoutDraft = ArrayList<ChatMessage>(prefixMessages.size + 1).apply {
+                addAll(prefixMessages)
+                add(openMsg)
+            }
+        } else {
+            prefixMessages += trailingTurn.toChatMessage(conversationId = conversationId, isStreaming = false)
+            openTurnSnapshot = null
+            messagesWithoutDraft = prefixMessages
+        }
+    } else {
+        openTurnSnapshot = null
+        messagesWithoutDraft = prefixMessages
     }
 
     return DurableProjectionCache(
         revision = durableProjectionRevision,
         running = running,
-        messages = result,
+        prefixMessages = prefixMessages,
+        messagesWithoutDraft = messagesWithoutDraft,
+        openTurn = openTurnSnapshot,
+        openTurnAnchorSeq = activeTurnStartSeq ?: lastUserSeq,
         lastCompletedTurnAssistantId = completedTurnAssistantId,
-        turnStartIndex = turnStartIndex,
-        workflowBlocks = workflowBlocks,
         unresolvedImageIds = unresolvedImageIds
     )
 }
 
-private fun DshTranscript.buildWorkflowBlocks(): List<StructuredBlock.SubagentActivity> {
-    data class WfMember(
-        val runId: String,
-        val runName: String,
-        val phase: String?,
-        val label: String,
-        val childId: String?,
-        var status: ExecutionState,
-        val seq: Int,
-        val ts: Long
+private fun DshTranscript.buildSubagentBlock(
+    obj: JsonObject,
+    callId: String,
+    name: String,
+    res: Pair<String, Boolean>?,
+    seq: Int,
+    ts: Long
+): StructuredBlock.SubagentActivity {
+    val argsObj = (obj["input"] as? JsonObject)
+        ?: obj.str("arguments")?.let { runCatching { DshProtocol.json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+    val state = when {
+        res == null -> if (running) ExecutionState.RUNNING else ExecutionState.SUCCESS
+        res.second -> ExecutionState.SUCCESS
+        else -> ExecutionState.FAILED
+    }
+    return StructuredBlock.SubagentActivity(
+        id = callId,
+        sequence = seq,
+        timestampMs = ts,
+        status = state,
+        nativeEventId = callId,
+        childConversationId = argsObj?.str("sessionId") ?: argsObj?.str("agentId"),
+        role = argsObj?.str("description") ?: argsObj?.str("role") ?: argsObj?.str("subagent_type") ?: name,
+        agentType = argsObj?.str("subagent_type") ?: argsObj?.str("agentPreset") ?: "DSH Subagent",
+        taskPrompt = argsObj?.str("prompt") ?: argsObj?.str("task") ?: argsObj?.str("description").orEmpty(),
+        resultSummary = res?.first?.take(240).orEmpty()
     )
-    val runNames = HashMap<String, String>()
-    val members = LinkedHashMap<String, WfMember>()
-    for ((seq, event) in durableEvents) {
-        val type = event.str("type") ?: continue
-        val data = (event["data"] as? JsonObject) ?: event
-        val runId = data.str("runId") ?: continue
-        val ts = event.long("timestamp") ?: event.long("ts") ?: 0L
-        when (type) {
-            "tool-workflow/run-start" -> {
-                runNames[runId] = data.str("name") ?: data.str("workflowName") ?: "Workflow"
-            }
-            "tool-workflow/agent-start" -> {
-                val childId = data.str("childId") ?: data.str("sessionId")
-                val key = "$runId:${childId ?: seq}"
-                members[key] = WfMember(
-                    runId = runId,
-                    runName = runNames[runId] ?: "Workflow",
-                    phase = data.str("phase"),
-                    label = data.str("label") ?: data.str("role") ?: data.str("name") ?: "工作流成员",
-                    childId = childId,
-                    status = ExecutionState.RUNNING,
-                    seq = seq,
-                    ts = ts
-                )
-            }
-            "tool-workflow/agent-end" -> {
-                val childId = data.str("childId") ?: data.str("sessionId")
-                val key = "$runId:${childId ?: seq}"
-                val outcome = data.str("outcome") ?: data.str("status") ?: "completed"
-                val state = when (outcome.lowercase()) {
-                    "completed", "ok", "success" -> ExecutionState.SUCCESS
-                    "cancelled", "interrupted" -> ExecutionState.CANCELED
-                    else -> ExecutionState.FAILED
-                }
-                members[key]?.status = state
-            }
-            "tool-workflow/run-end" -> {
-                val reason = data.str("stopReason") ?: data.str("status") ?: "completed"
-                val fallback = when (reason.lowercase()) {
-                    "completed", "ok", "success" -> ExecutionState.SUCCESS
-                    "cancelled", "interrupted" -> ExecutionState.CANCELED
-                    else -> ExecutionState.FAILED
-                }
-                members.values.filter { it.runId == runId && it.status == ExecutionState.RUNNING }
-                    .forEach { it.status = fallback }
-            }
-        }
-    }
-    return members.values.map { m ->
-        val phasePrefix = m.phase?.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
-        StructuredBlock.SubagentActivity(
-            id = "dsh-wf-${m.runId}-${m.childId ?: m.seq}",
-            sequence = m.seq,
-            timestampMs = m.ts,
-            status = m.status,
-            nativeEventId = m.runId,
-            childConversationId = m.childId,
-            role = "$phasePrefix${m.label}",
-            agentType = "Workflow · ${m.runName}",
-            taskPrompt = m.label
-        )
-    }
 }
 
 internal fun DshTranscript.extractPartsByType(parts: JsonArray?, targetType: String): String {
@@ -497,36 +731,6 @@ private fun DshTranscript.extractAttachments(parts: JsonArray?, seq: Int): List<
                 )
             }
         }
-    }
-    return list
-}
-
-private fun DshTranscript.extractToolCalls(
-    parts: JsonArray?,
-    results: Map<String, Pair<String, Boolean>>
-): List<ToolCall> {
-    if (parts == null) return emptyList()
-    val list = ArrayList<ToolCall>()
-    for (el in parts) {
-        val obj = el as? JsonObject ?: continue
-        if (obj.str("type") != "tool-call") continue
-        val callId = obj.str("callId") ?: obj.str("id") ?: continue
-        val name = obj.str("name") ?: "tool"
-        val rawArgs = obj.str("arguments") ?: obj["input"]?.toString() ?: ""
-        val res = results[callId]
-        list += ToolCall(
-            id = callId,
-            name = formatToolName(name),
-            toolType = classifyToolType(name),
-            command = rawArgs,
-            status = when {
-                res == null -> if (running) "RUNNING" else "SUCCESS"
-                res.second -> "SUCCESS"
-                else -> "FAILED"
-            },
-            output = res?.first.orEmpty(),
-            inputRaw = rawArgs
-        )
     }
     return list
 }
@@ -605,45 +809,6 @@ internal fun DshTranscript.missingImageRefsImpl(): List<DshHistoryImage> {
         }
     }
     return refs
-}
-
-private fun DshTranscript.extractSubagentBlocks(
-    parts: JsonArray?,
-    results: Map<String, Pair<String, Boolean>>,
-    seq: Int,
-    ts: Long
-): List<StructuredBlock.SubagentActivity> {
-    if (parts == null) return emptyList()
-    val out = ArrayList<StructuredBlock.SubagentActivity>()
-    for (el in parts) {
-        val obj = el as? JsonObject ?: continue
-        if (obj.str("type") != "tool-call") continue
-        val name = obj.str("name") ?: continue
-        val lower = name.lowercase()
-        if (lower !in SUBAGENT_TOOL_NAMES && !lower.contains("subagent")) continue
-        val callId = obj.str("callId") ?: obj.str("id") ?: continue
-        val argsObj = (obj["input"] as? JsonObject)
-            ?: obj.str("arguments")?.let { runCatching { DshProtocol.json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
-        val res = results[callId]
-        val state = when {
-            res == null -> if (running) ExecutionState.RUNNING else ExecutionState.SUCCESS
-            res.second -> ExecutionState.SUCCESS
-            else -> ExecutionState.FAILED
-        }
-        out += StructuredBlock.SubagentActivity(
-            id = callId,
-            sequence = seq,
-            timestampMs = ts,
-            status = state,
-            nativeEventId = callId,
-            childConversationId = argsObj?.str("sessionId") ?: argsObj?.str("agentId"),
-            role = argsObj?.str("description") ?: argsObj?.str("role") ?: argsObj?.str("subagent_type") ?: name,
-            agentType = argsObj?.str("subagent_type") ?: argsObj?.str("agentPreset") ?: "DSH Subagent",
-            taskPrompt = argsObj?.str("prompt") ?: argsObj?.str("task") ?: argsObj?.str("description").orEmpty(),
-            resultSummary = res?.first?.take(240).orEmpty()
-        )
-    }
-    return out
 }
 
 internal fun DshTranscript.activeActionCardsImpl(): List<DshActionCard> =

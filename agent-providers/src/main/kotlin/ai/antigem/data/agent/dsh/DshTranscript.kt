@@ -7,6 +7,8 @@ import ai.antigem.domain.model.ContextCompactionRecord
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.TokenUsage
+import ai.antigem.domain.model.ToolCall
 import ai.antigem.protocol.dsh.DshActionCard
 import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshGoalState
@@ -33,11 +35,11 @@ class DshTranscript(
     internal val steering = DshSteeringClaims()
     internal val fileLinks = DshFileLinkOrigins(sessionCwd)
     internal val durableEvents = TreeMap<Int, JsonObject>()
+    internal val boundUserRenderClientIds = HashMap<Int, String>()
     internal var cursorSeq: Int = -1
     internal var draftAttemptId: String? = null
-    internal val draftText = StringBuilder()
-    internal val draftReasoning = StringBuilder()
-    internal val draftToolCalls = LinkedHashMap<String, MutableToolDraft>()
+    internal val draftParts = ArrayList<DraftPart>()
+    internal val draftToolCallsById = HashMap<String, DraftPart.ToolCallDraft>()
     internal val inbox = linkedMapOf(
         "next-step" to mutableListOf<JsonObject>(),
         "next-turn" to mutableListOf<JsonObject>()
@@ -65,19 +67,37 @@ class DshTranscript(
     internal var compactionCount: Int = 0
     internal var lastCompactionRecord: ContextCompactionRecord? = null
 
-    internal data class MutableToolDraft(
-        val callId: String,
-        var name: String,
-        val args: StringBuilder = StringBuilder()
+    internal sealed interface DraftPart {
+        class Reasoning(val text: StringBuilder = StringBuilder()) : DraftPart
+        class Text(val text: StringBuilder = StringBuilder()) : DraftPart
+        class ToolCallDraft(
+            val callId: String,
+            var name: String,
+            val args: StringBuilder = StringBuilder()
+        ) : DraftPart
+    }
+
+    internal data class OpenTurnSnapshot(
+        val anchorSeq: Int,
+        val turnId: String,
+        val createdAt: Long,
+        val sequence: Int,
+        val modelId: String?,
+        val textParts: List<String>,
+        val thoughtParts: List<String>,
+        val toolCalls: List<ToolCall>,
+        val blocks: List<StructuredBlock>,
+        val tokenUsage: TokenUsage?
     )
 
     internal data class DurableProjectionCache(
         val revision: Long,
         val running: Boolean,
-        val messages: List<ChatMessage>,
+        val prefixMessages: List<ChatMessage>,
+        val messagesWithoutDraft: List<ChatMessage>,
+        val openTurn: OpenTurnSnapshot?,
+        val openTurnAnchorSeq: Int?,
         val lastCompletedTurnAssistantId: String?,
-        val turnStartIndex: Int?,
-        val workflowBlocks: List<StructuredBlock.SubagentActivity>,
         val unresolvedImageIds: List<String>
     )
 
@@ -89,6 +109,13 @@ class DshTranscript(
     internal fun invalidateDurableProjection() {
         durableProjectionRevision += 1L
         durableProjectionCache = null
+    }
+
+    internal fun bindUserRenderClientId(seq: Int, clientId: String) {
+        val trimmed = clientId.trim()
+        if (trimmed.isEmpty() || boundUserRenderClientIds[seq] == trimmed) return
+        boundUserRenderClientIds[seq] = trimmed
+        invalidateDurableProjection()
     }
 
     val isRunning: Boolean get() = running
