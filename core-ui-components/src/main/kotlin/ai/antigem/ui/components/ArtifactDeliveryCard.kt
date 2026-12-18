@@ -181,28 +181,29 @@ fun ArtifactDeliveryCard(
     modifier: Modifier = Modifier
 ) {
     val target = block.uri.ifBlank { block.name }
-    when {
-        isImageMediaPath(block.name, block.uri) -> {
+    when (artifactMediaKind(block.name, block.uri)) {
+        ArtifactMediaKind.IMAGE -> {
             MarkdownImageView(
                 image = MarkdownBlock.Image(alt = block.name, url = target),
                 modifier = modifier,
             )
             return
         }
-        isVideoMediaPath(block.name, block.uri) -> {
+        ArtifactMediaKind.VIDEO -> {
             MarkdownVideoView(
                 video = MarkdownBlock.Video(alt = block.name, url = target),
                 modifier = modifier,
             )
             return
         }
-        isAudioMediaPath(block.name, block.uri) -> {
+        ArtifactMediaKind.AUDIO -> {
             MarkdownAudioView(
                 audio = MarkdownBlock.Audio(alt = block.name, url = target),
                 modifier = modifier,
             )
             return
         }
+        null -> Unit
     }
 
     val context = LocalContext.current

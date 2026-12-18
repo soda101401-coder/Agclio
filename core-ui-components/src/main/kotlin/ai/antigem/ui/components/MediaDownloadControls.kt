@@ -103,14 +103,14 @@ private fun extractMediaExtension(name: String, uri: String): String {
     return if (name.isNotBlank() && uri.isNotBlank()) extractExtensionFromRaw(uri) else ""
 }
 
-fun isImageMediaPath(name: String, uri: String): Boolean =
-    extractMediaExtension(name, uri) in IMAGE_MEDIA_EXTENSIONS
+internal enum class ArtifactMediaKind { IMAGE, VIDEO, AUDIO }
 
-fun isVideoMediaPath(name: String, uri: String): Boolean =
-    extractMediaExtension(name, uri) in VIDEO_MEDIA_EXTENSIONS
+internal fun artifactMediaKind(name: String, uri: String): ArtifactMediaKind? =
+    when (extractMediaExtension(name, uri)) {
+        in IMAGE_MEDIA_EXTENSIONS -> ArtifactMediaKind.IMAGE
+        in VIDEO_MEDIA_EXTENSIONS -> ArtifactMediaKind.VIDEO
+        in AUDIO_MEDIA_EXTENSIONS -> ArtifactMediaKind.AUDIO
+        else -> null
+    }
 
-fun isAudioMediaPath(name: String, uri: String): Boolean =
-    extractMediaExtension(name, uri) in AUDIO_MEDIA_EXTENSIONS
-
-fun isMediaArtifactPath(name: String, uri: String): Boolean =
-    isImageMediaPath(name, uri) || isVideoMediaPath(name, uri) || isAudioMediaPath(name, uri)
+fun isMediaArtifactPath(name: String, uri: String): Boolean = artifactMediaKind(name, uri) != null
