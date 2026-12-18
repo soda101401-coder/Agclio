@@ -345,10 +345,10 @@ fun <T> DsSlidingSelector(
     }
     val selectorBackdrop = if (useGlassLift) rememberLayerBackdrop() else null
     val outerInteraction = rememberDsGlassInteraction()
-    // 3-layer Q-弹 capsule:
-    // 1) clipped track (captured by selectorBackdrop when liquid glass is active),
-    // 2) unclipped elastic blob that cross-fades from solid to live lens glass on press/drag,
-    // 3) crisp icons/labels on top.
+    // 2-layer Q-弹 liquid-glass capsule:
+    // 1) captured base layer containing the track, resting solid pill, and all icons/labels,
+    // 2) sibling optical glass loupe rendered ABOVE the base layer on press/drag so the lens
+    //    physically magnifies and refracts the icons/labels underneath without a feedback loop.
     Box(
         modifier = modifier
             .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
@@ -366,9 +366,13 @@ fun <T> DsSlidingSelector(
                 }
             )
     ) {
+        Box(
+            modifier = Modifier
+                .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
+                .then(if (selectorBackdrop != null) Modifier.layerBackdrop(selectorBackdrop) else Modifier)
+        ) {
         val track = Modifier.matchParentSize()
             .then(if (extendTargets) Modifier.padding(vertical = touchOutset) else Modifier)
-            .then(if (selectorBackdrop != null) Modifier.layerBackdrop(selectorBackdrop) else Modifier)
         if (floatingTrack) {
             DsTopBarCapsuleSurface(
                 color = dsMaterialCardColor(dsGroupedCardColor()),
@@ -379,14 +383,6 @@ fun <T> DsSlidingSelector(
         } else {
             Box(track.clip(shape).background(containerColor)
                 .then(if (border != null) Modifier.border(border, shape) else Modifier))
-        }
-        if (selectorBackdrop != null) {
-            DsSlidingPillGlassOverlay(
-                backdrop = selectorBackdrop,
-                geometry = pillGeometry,
-                isDark = isDark,
-                plusMode = glassPlusMode,
-            )
         }
         Row(
             modifier = Modifier
@@ -729,6 +725,15 @@ fun <T> DsSlidingSelector(
                 }
             }
         }
+        }
+        }
+        if (selectorBackdrop != null) {
+            DsSlidingPillGlassOverlay(
+                backdrop = selectorBackdrop,
+                geometry = pillGeometry,
+                isDark = isDark,
+                plusMode = glassPlusMode,
+            )
         }
     }
 }
