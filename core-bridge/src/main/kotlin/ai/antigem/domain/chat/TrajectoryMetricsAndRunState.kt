@@ -524,6 +524,7 @@ internal fun TrajectoryEngine.updateRunState(
 
     val modelReq = update.execution_status?.model_request
     val initLabel = update.execution_status?.initialization?.takeIf { it.isNotBlank() }
+    val activeHook = update.active_hook
 
     var phase = AgentRunPhase.IDLE
     var label = ""
@@ -592,6 +593,10 @@ internal fun TrajectoryEngine.updateRunState(
                             }
                         }
                     }
+                } else if (activeHook != null) {
+                    phase = AgentRunPhase.RUNNING_COMMAND
+                    val hookName = activeHook.hook_name.takeIf { it.isNotBlank() }
+                    label = if (hookName != null) "正在执行钩子 · $hookName" else "正在执行钩子"
                 } else if (initLabel != null) {
                     phase = AgentRunPhase.QUEUED
                     label = initLabel
@@ -601,6 +606,9 @@ internal fun TrajectoryEngine.updateRunState(
                         label = "正在执行 /$activeSlashCommand"
                     }
                 }
+            }
+            if (phase == AgentRunPhase.WAITING_MODEL && label.isBlank()) {
+                label = if (operationCounts.isNotEmpty() || completedSteps > 0) "分析结果中" else "思考中"
             }
         }
         activeBgCount > 0 -> {

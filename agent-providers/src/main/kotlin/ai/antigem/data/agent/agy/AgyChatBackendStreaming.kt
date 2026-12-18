@@ -228,6 +228,7 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                             val summaryConv = _conversations.value.find { it.id == conversationId }
                             val summaryIdle = summaryConv != null && !summaryConv.isRunning
                             val silentMs = now - lastFrameAtMs.get()
+                            val waitingInteraction = trajectoryEngine.conversationId == conversationId && trajectoryEngine.isWaitingInteraction
                             if (streamRunning && !optimisticActive && summaryIdle && silentMs >= 5_000L) {
                                 if (mismatchSinceMs == 0L) mismatchSinceMs = now
                                 if (now - mismatchSinceMs >= 4_000L && now - lastRehydrateAtMs >= 10_000L) {
@@ -239,6 +240,13 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                                 }
                             } else {
                                 mismatchSinceMs = 0L
+                                if (streamRunning && !waitingInteraction && silentMs >= 20_000L && now - lastRehydrateAtMs >= 25_000L) {
+                                    Log.w("CHAT_OPEN_DEBUG", "🔄 [ChatViewModel Stream Watchdog] Stream RUNNING with no frames for ${silentMs}ms (convId=$conversationId); rehydrating")
+                                    lastRehydrateAtMs = now
+                                    rehydrateRequested = true
+                                    collectJob.cancel()
+                                    break
+                                }
                             }
                         }
                     }

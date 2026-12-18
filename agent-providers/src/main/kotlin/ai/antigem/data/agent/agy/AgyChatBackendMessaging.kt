@@ -287,7 +287,9 @@ internal fun AgyChatBackend.sendQueuedNowImpl(id: String) {
                 trajectoryEngine.queuedMessages().singleOrNull { it.id == id } == entry) { "队列已变化" }
             promotedOrUncertain.add(key)
             withContext(Dispatchers.Main) {
-                startOptimisticSend(conv.id, tag)
+                if (_streamRun.value?.let { it.conversationId == conv.id && it.loopRunning } != true) {
+                    startOptimisticSend(conv.id, tag)
+                }
             }
             agyHubClient.sendUserPrompt(
                 cascadeId = conv.id, text = entry.text, modelEnum = modelEnum,

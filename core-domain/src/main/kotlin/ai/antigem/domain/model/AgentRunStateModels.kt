@@ -50,7 +50,7 @@ enum class AgentRunPhase {
     fun defaultLabel(): String = when (this) {
         IDLE -> "空闲"
         QUEUED -> "排队中"
-        WAITING_MODEL -> "等待模型响应"
+        WAITING_MODEL -> "思考中"
         THINKING -> "思考中"
         GENERATING -> "生成回复"
         READING -> "读取文件"
@@ -76,7 +76,7 @@ enum class AgentRunPhase {
     fun compactLabel(): String = when (this) {
         IDLE -> "空闲"
         QUEUED -> "排队中"
-        WAITING_MODEL -> "等待模型"
+        WAITING_MODEL -> "思考中"
         THINKING -> "思考中"
         GENERATING -> "生成中"
         READING -> "读取文件"

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_chat_run_phase_idle">Idle</string>
-    <string name="agclio_chat_run_phase_waiting_model">Awaiting model</string>
+    <string name="agclio_chat_run_phase_waiting_model">Thinking</string>
     <string name="agclio_chat_run_phase_generating">Generating</string>
     <string name="agclio_chat_run_phase_reading">Reading files</string>
     <string name="agclio_chat_run_phase_searching">Searching</string>

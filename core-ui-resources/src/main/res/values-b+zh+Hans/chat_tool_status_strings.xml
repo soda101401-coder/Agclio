@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_chat_run_phase_idle">空闲</string>
-    <string name="agclio_chat_run_phase_waiting_model">等待模型</string>
+    <string name="agclio_chat_run_phase_waiting_model">思考中</string>
     <string name="agclio_chat_run_phase_generating">生成中</string>
     <string name="agclio_chat_run_phase_reading">读取文件</string>
     <string name="agclio_chat_run_phase_searching">搜索中</string>
