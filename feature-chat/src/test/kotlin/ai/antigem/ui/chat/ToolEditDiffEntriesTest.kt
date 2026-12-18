@@ -50,6 +50,33 @@ class ToolEditDiffEntriesTest {
     }
 
     @Test
+    fun countsHeaderLikeChangedLinesInsideUnifiedHunk() {
+        val diff = """
+            --- a/Guide.md
+            +++ b/Guide.md
+            @@ -1,3 +1,3 @@
+             keep
+            --- old
+            -old line
+            +++ new
+            +new line
+        """.trimIndent()
+        val entry = editToolDiffEntries(
+            ToolCall(
+                id = "edit",
+                name = "Edit",
+                toolType = ToolType.EDIT_FILE,
+                command = "Guide.md",
+                status = "SUCCESS",
+                output = diff
+            )
+        ).single()
+        assertEquals(2, entry.addedLines)
+        assertEquals(2, entry.removedLines)
+        assertEquals(diff, entry.diffPreview)
+    }
+
+    @Test
     fun writeInputSuppliesCountsWhenProviderOutputHasNoDiff() {
         val input = buildJsonObject {
             put("file_path", "/repo/App.kt")

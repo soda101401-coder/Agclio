@@ -533,17 +533,7 @@ private fun resolveDiffCounts(entry: FileDiffEntry): Pair<Int, Int> {
     if (entry.addedLines != null || entry.removedLines != null) {
         return (entry.addedLines ?: 0) to (entry.removedLines ?: 0)
     }
-    if (entry.diffPreview.isBlank()) return 0 to 0
-    var added = 0
-    var removed = 0
-    entry.diffPreview.lineSequence().forEach { line ->
-        when {
-            line.startsWith("+++ ") || line.startsWith("--- ") -> Unit
-            line.startsWith("+") -> added++
-            line.startsWith("-") -> removed++
-        }
-    }
-    return added to removed
+    return unifiedDiffCounts(entry.diffPreview) ?: (0 to 0)
 }
 
 @Composable

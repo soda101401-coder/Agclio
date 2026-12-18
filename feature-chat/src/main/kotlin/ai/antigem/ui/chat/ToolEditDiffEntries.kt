@@ -4,6 +4,7 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import ai.antigem.ui.components.unifiedDiffCounts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -98,7 +99,7 @@ private fun toolEditDiffEntry(tool: ToolCall): FileDiffEntry? {
         ?: tool.command.replace(EDIT_LINE_RANGE_SUFFIX, "").trim().takeIf(::looksLikePlainPath)
         ?: return null
     val preview = tool.output.trimEnd()
-    val unified = unifiedCounts(preview)
+    val unified = unifiedDiffCounts(preview)
     val inlineSummary = if (unified == null && preview.isNotBlank()) INLINE_DIFF_SUMMARY_REGEX.find(preview) else null
     val fromInput = if (unified == null && inlineSummary == null) inputChange(input, write) else null
     val added = unified?.first ?: inlineSummary?.groupValues?.get(1)?.toIntOrNull() ?: fromInput?.added
@@ -160,21 +161,6 @@ private fun inputChange(input: JsonObject?, write: Boolean): InputChange? {
 private fun contentLines(text: String): List<String> {
     if (text.isEmpty()) return emptyList()
     return text.replace("\r\n", "\n").removeSuffix("\n").split('\n')
-}
-
-private fun unifiedCounts(text: String): Pair<Int, Int>? {
-    if (text.isBlank()) return null
-    var added = 0
-    var removed = 0
-    var found = false
-    text.lineSequence().forEach { line ->
-        when {
-            line.startsWith("+++ ") || line.startsWith("--- ") -> Unit
-            line.startsWith("+") -> { added++; found = true }
-            line.startsWith("-") -> { removed++; found = true }
-        }
-    }
-    return if (found) added to removed else null
 }
 
 private fun looksLikePlainPath(text: String): Boolean =

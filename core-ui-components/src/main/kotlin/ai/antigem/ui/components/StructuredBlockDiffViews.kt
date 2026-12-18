@@ -315,40 +315,70 @@ private fun DiffStatBadge(text: String, color: Color) {
 
 private val DIFF_HUNK = Regex("""^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*$""")
 
-/** Only context and added lines exist in the new file. Removed lines remain in the diff. */
-internal fun diffNewLineNumbers(lines: List<String>): List<Int?> {
+private inline fun scanDiffHunks(
+    lines: Sequence<String>,
+    onContentLine: (index: Int, prefix: Char, newLineNumber: Int?) -> Unit,
+): Boolean {
+    var foundHunk = false
     var next = 0
     var oldRemaining = 0
     var newRemaining = 0
-    return lines.map { line ->
+    lines.forEachIndexed { index, line ->
         val hunk = DIFF_HUNK.matchEntire(line)
         if (hunk != null) {
+            foundHunk = true
             oldRemaining = hunk.groupValues[1].toIntOrNull() ?: 1
             next = hunk.groupValues[2].toIntOrNull() ?: 0
             newRemaining = hunk.groupValues[3].toIntOrNull() ?: 1
-            null
         } else when {
             line.startsWith(" ") && oldRemaining > 0 && newRemaining > 0 -> {
                 oldRemaining--
                 newRemaining--
-                (next++).takeIf { it > 0 }
+                onContentLine(index, ' ', (next++).takeIf { it > 0 })
             }
             line.startsWith("+") && newRemaining > 0 -> {
                 newRemaining--
-                (next++).takeIf { it > 0 }
+                onContentLine(index, '+', (next++).takeIf { it > 0 })
             }
             line.startsWith("-") && oldRemaining > 0 -> {
                 oldRemaining--
-                null
+                onContentLine(index, '-', null)
             }
-            line.startsWith("\\") -> null
+            line.startsWith("\\") -> Unit
             else -> {
                 oldRemaining = 0
                 newRemaining = 0
-                null
             }
         }
     }
+    return foundHunk
+}
+
+/** Only context and added lines exist in the new file. Removed lines remain in the diff. */
+internal fun diffNewLineNumbers(lines: List<String>): List<Int?> =
+    MutableList<Int?>(lines.size) { null }.also { numbers ->
+        scanDiffHunks(lines.asSequence()) { index, _, lineNumber -> numbers[index] = lineNumber }
+    }
+
+/** Counts real hunk bodies when present; still accepts provider snippets without hunk headers. */
+fun unifiedDiffCounts(text: String): Pair<Int, Int>? {
+    var added = 0
+    var removed = 0
+    val lines = text.lineSequence()
+    val foundHunk = scanDiffHunks(lines) { _, prefix, _ ->
+        if (prefix == '+') added++
+        if (prefix == '-') removed++
+    }
+    if (!foundHunk) {
+        lines.forEach { line ->
+            when {
+                line.startsWith("+++ ") || line.startsWith("--- ") -> Unit
+                line.startsWith("+") -> added++
+                line.startsWith("-") -> removed++
+            }
+        }
+    }
+    return if (added > 0 || removed > 0) added to removed else null
 }
 
 @Composable
