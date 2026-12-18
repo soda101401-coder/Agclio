@@ -175,6 +175,12 @@ class ClaudeBridgeClient(
 
     fun ownsRustChat(id: String) = !AuthPreferences.isRemoteEndpoint() || managedRemote()
 
+    /** Read the existing native route without binding or starting anything. */
+    internal fun currentControlOwner(id: String): Any? =
+        if (managedRemote()) remoteBindings[id]?.takeIf { it.isCurrent() }
+        else if (!AuthPreferences.isRemoteEndpoint()) runCatching { RustClaudeRuntime.chatBinding(id) }.getOrNull()
+        else null
+
     suspend fun requestControl(id: String, body: ClaudeControlRequestBody, timeoutMs: Long): Result<ClaudeControlResponseInner> {
         return try {
             val request = JSONObject(ClaudeJson.encodeToString(body))

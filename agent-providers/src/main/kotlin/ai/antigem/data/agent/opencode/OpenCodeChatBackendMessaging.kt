@@ -241,12 +241,17 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
         }
         return true
     }
+    val draftControls = if (conv.id !in created) runCatching { snapshotDraftControls(conv) }.getOrElse {
+        _toasts.tryEmit(it.message ?: "无法核对 OpenCode 草稿的会话设置")
+        return false
+    } else null
     if (replayAttachments == null) store.attachments.value = emptyList()
     val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
         val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
         first.take(40) + if (first.length > 40) "..." else ""
     } else conv.title
-    val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
+    val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(),
+        modelId = draftControls?.binding?.modelId ?: _selectedModelId.value)
     store.currentConversation.value = updated
     _isStreaming.value = true
     _conversationError.value = null
@@ -316,40 +321,65 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
             startWatchdog()
             emitNow()
         }
-        if (conv.id !in created) {
-            ensureMemoryMcpAttached(slashLocation).onFailure {
+        if (draftControls != null) {
+            suspend fun abortCreation(title: String, error: Throwable?, team: OpenCodeLocalTeam.PreparedRoot? = null) {
+                localTeam.abortPrepared(team)
+                onNotSent(conv.id)
+                if (replayAttachments == null && store.currentConversation.value?.id == conv.id && store.attachments.value.isEmpty())
+                    store.attachments.value = atts
+                fail(conv.id, msgId, title, error)
+            }
+            val changed = "OpenCode 草稿的会话设置已变化，消息未发送。"
+            if (!ownsDraftControls(draftControls)) {
+                abortCreation(changed, null)
+                return@launch
+            }
+            val creationLocation = slashLocation ?: try {
+                client.catalogLocation(expectedRuntimeId = draftControls.origin.runtimeId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                abortCreation("无法连接 OpenCode 会话", error)
+                return@launch
+            }
+            if (!draftControls.ownsCreationLocation(creationLocation) || !ownsDraftControls(draftControls)) {
+                abortCreation(changed, null)
+                return@launch
+            }
+            ensureMemoryMcpAttached(creationLocation).onFailure {
                 Log.w("OpenCodeChatBackend", "Unable to attach shared memory MCP", it)
             }
-            val preparedTeam = localTeam.prepareRoot(updated, slashLocation)
-            conversationCatalog.localRows[conv.id] = updated
-            running.add(conv.id)
-            conversationCatalog.publish()
-            val requestedPermission = effectivePermissionMode.value.ifBlank { prefs.permissionMode.value }
-            val sessionRules = resolveRustPermissionRules(requestedPermission, _agent.value).getOrElse { err ->
-                localTeam.abortPrepared(preparedTeam)
-                onNotSent(conv.id)
-                fail(conv.id, msgId, "无法解析 OpenCode 权限规则", err)
+            val preparedTeam = localTeam.prepareRoot(updated, creationLocation)
+            val sessionRules = resolveRustPermissionRules(draftControls.permission, draftControls.agent).getOrElse { err ->
+                abortCreation("无法解析 OpenCode 权限规则", err, preparedTeam)
+                return@launch
+            }
+            if (!ownsDraftControls(draftControls)) {
+                abortCreation(changed, null, preparedTeam)
                 return@launch
             }
             val body = buildJsonObject {
                 put("id", conv.id)
-                workspacePath(conv)?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
-                val selectedVariant = if (draftVariantChoice.value == "inherit-model-variant")
-                    rememberedVariant(_selectedModelId.value) else _variant.value
-                modelRefJson(_selectedModelId.value, selectedVariant)?.let { put("model", it) }
-                if (_agent.value.isNotBlank()) put("agent", _agent.value)
+                draftControls.binding.workspaceId?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
+                modelRefJson(draftControls.binding.modelId, draftControls.variant)?.let { put("model", it) }
+                if (draftControls.agent.isNotBlank()) put("agent", draftControls.agent)
                 sessionRules?.let { put("permissions", it) }
             }
-            val r = client.post("/session", body, slashLocation)
+            val r = client.post("/session", body, creationLocation)
             if (r.isFailure) {
-                localTeam.abortPrepared(preparedTeam)
-                onNotSent(conv.id)
-                fail(conv.id, msgId, "无法启动 OpenCode 聊天", r.exceptionOrNull())
+                abortCreation("无法启动 OpenCode 聊天", r.exceptionOrNull(), preparedTeam)
                 return@launch
             }
             created.add(conv.id)
-            localTeam.completeRoot(preparedTeam, conv.id, _selectedModelId.value, updated.title)
-            if (store.currentConversation.value?.id == conv.id) effectivePermissionMode.value = requestedPermission
+            conversationCatalog.localRows[conv.id] = updated
+            running.add(conv.id)
+            conversationCatalog.publish()
+            localTeam.completeRoot(preparedTeam, conv.id, draftControls.binding.modelId, updated.title)
+            val confirmed = r.getOrNull().obj().o("data")
+            if (confirmed?.str("id") == conv.id)
+                publishNativeModelControl(conv.id, creationLocation, confirmed.o("model"))
+            if (isCurrentNativeSession(conv.id)) scheduleEffectivePermission(conv.id, creationLocation,
+                confirmed?.takeIf { it.str("id") == conv.id && it.str("agent") != null && it.containsKey("permissions") })
         } else {
             running.add(conv.id)
             conversationCatalog.publish()

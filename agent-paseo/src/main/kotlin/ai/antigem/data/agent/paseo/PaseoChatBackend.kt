@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.local.LocalAgentLifecycleSignal
@@ -383,6 +385,11 @@ class PaseoChatBackend(
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
         observeChatOptionsImpl(modelId)
+
+    override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? =
+        paseoControlBinding(conversationId, modelId, option.scope)
+
+    override fun selectChatOption(request: AgentControlRequest) = selectBoundPaseoControl(request)
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) =
         selectChatOptionImpl(conversationId, modelId, optionId, choiceId)

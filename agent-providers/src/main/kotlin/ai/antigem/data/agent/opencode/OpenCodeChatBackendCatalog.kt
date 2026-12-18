@@ -423,6 +423,7 @@ internal fun OpenCodeChatBackend.selectModelImpl(modelId: String) {
     val variant = rememberedVariant(modelId)
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
     if (conv.id !in created) {
+        draftControlRevision.incrementAndGet()
         _selectedModelId.value = modelId
         draftVariantChoice.value = preferredVariantChoice(modelId)
         _variant.value = variant
@@ -438,6 +439,7 @@ internal fun OpenCodeChatBackend.setVariantImpl(variant: String?) {
     val modelId = _selectedModelId.value
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
     if (conv.id !in created) {
+        draftControlRevision.incrementAndGet()
         draftVariantChoice.value = variant ?: "default-model-variant"
         _variant.value = variant
         prefs.setVariant(modelId, variant)

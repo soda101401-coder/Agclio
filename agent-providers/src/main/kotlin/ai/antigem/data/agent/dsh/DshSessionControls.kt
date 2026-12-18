@@ -1,6 +1,9 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
 import ai.antigem.protocol.dsh.DshRemoteException
 import ai.antigem.protocol.dsh.DshModelSelection
@@ -20,24 +23,61 @@ internal fun DshBackendService.dshSessionTarget(conversationId: String? = _curre
     return DshSessionCommandTarget(chat.id, nativeId, rpc ?: return null)
 }
 
+private data class DshLiveControlOwner(
+    val target: DshSessionCommandTarget, val generation: DshMuxClient.Generation, val accountId: String?,
+)
+
+/** Read-only capture: neither choosing a draft nor asking who owns a control starts the CLI. */
+internal fun DshBackendService.dshControlBinding(
+    conversationId: String?, modelId: String, scope: AgentControlScope,
+): AgentControlBinding? {
+    val chat = _currentConversation.value
+    if (chat?.readOnly == true || chat?.id.orEmpty() != conversationId.orEmpty()) return null
+    val accountId = accountState.value.profile?.id
+    val catalogDefault = modelCatalog.value.defaultSelection
+    val draft = conversationId.isNullOrBlank()
+    val currentModel = if (draft) {
+        _selectedModelId.value.ifBlank { catalogDefault?.compositeId.orEmpty() }
+    } else _sessionControls.value?.displayedModel(conversationId.orEmpty(), catalogDefault)?.compositeId.orEmpty()
+    if (currentModel.isNotBlank() && modelId.isNotBlank() && currentModel != modelId) return null
+    val target = if (draft) null else dshSessionTarget(conversationId) ?: return null
+    val owner = if (target == null) {
+        DshDraftControlOwner(currentCacheOrigin(), draftControlIdentity, accountId)
+    } else {
+        DshLiveControlOwner(target, target.client.mux.generation.value ?: return null, accountId)
+    }
+    val path = if (draft) dshDraftWorkspacePath() else chat?.workingDirectory ?: chat?.workspaceUri
+    val workspace = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, path).takeIf { it.isNotBlank() }
+    return AgentControlBinding(owner, scope, conversationId, target?.nativeId, workspace, modelId.ifBlank { currentModel })
+}
+
+internal fun DshBackendService.checkDshControlBinding(binding: AgentControlBinding?, matchModel: Boolean = true) {
+    if (binding == null) return
+    val current = dshControlBinding(binding.conversationId, if (matchModel) binding.modelId else "", binding.scope)
+    check(current?.let { if (matchModel) it else it.copy(modelId = binding.modelId) } == binding) { "SESSION_CHANGED" }
+}
+
 /** All live plan and permission controls submit one bound native command, without an optimistic write. */
 internal suspend fun DshBackendService.executeDshSessionControl(
-    target: DshSessionCommandTarget, commandLine: String,
+    target: DshSessionCommandTarget, commandLine: String, binding: AgentControlBinding? = null,
 ): JsonElement = sessionControlMutex.withLock {
     val reply = executeDshBound(target, { dshSessionTarget(target.id) }) {
+        checkDshControlBinding(binding)
         it.client.executeCommand(it.nativeId, commandLine)
     }
-    val result = (reply as? JsonObject)?.get("result") as? JsonObject
-    if (result?.str("kind") == "error") {
-        throw DshRemoteException("commands/rejected", result.str("text") ?: "DSH command rejected")
+    val result = dshCommandWriteState(reply)
+    if (result is AgentControlWriteState.Rejected) {
+        throw DshRemoteException("commands/rejected", result.reason ?: "DSH command rejected")
     }
     reply
 }
 
-internal suspend fun DshBackendService.changeComposerPlanMode(conversationId: String, planning: Boolean): Result<Unit> {
+internal suspend fun DshBackendService.changeComposerPlanMode(
+    conversationId: String, planning: Boolean, binding: AgentControlBinding? = null,
+): Result<Unit> {
     val target = dshSessionTarget(conversationId) ?: return Result.failure(IllegalStateException("SESSION_CHANGED"))
     return runCatching {
-        executeDshSessionControl(target, if (planning) "/plan" else "/plan off")
+        executeDshSessionControl(target, if (planning) "/plan" else "/plan off", binding)
         Unit
     }.onFailure {
         if (it is CancellationException) throw it
@@ -89,21 +129,22 @@ internal fun DshBackendService.publishDshSessionControls(sessionId: String, tran
 }
 
 internal suspend fun DshBackendService.selectModelImpl(
-    compositeModelId: String, reasoningEffort: String?, conversationId: String?,
-): Result<Unit> = changeDshModelSelection(conversationId, compositeModelId, reasoningEffort, expectedModel = null)
+    compositeModelId: String, reasoningEffort: String?, conversationId: String?, binding: AgentControlBinding?,
+): Result<Unit> = changeDshModelSelection(conversationId, compositeModelId, reasoningEffort, expectedModel = null, binding = binding)
 
 internal suspend fun DshBackendService.setReasoningEffortImpl(
-    effort: String, conversationId: String?, expectedModel: String,
-): Result<Unit> = changeDshModelSelection(conversationId, expectedModel, effort, expectedModel = expectedModel)
+    effort: String, conversationId: String?, expectedModel: String, binding: AgentControlBinding?,
+): Result<Unit> = changeDshModelSelection(conversationId, expectedModel, effort, expectedModel = expectedModel, binding = binding)
 
 private suspend fun DshBackendService.changeDshModelSelection(
-    conversationId: String?, model: String, effort: String?, expectedModel: String?,
+    conversationId: String?, model: String, effort: String?, expectedModel: String?, binding: AgentControlBinding?,
 ): Result<Unit> = runCatching {
     check(_currentConversation.value?.id.orEmpty() == conversationId.orEmpty()) { "SESSION_CHANGED" }
     val target = dshSessionTarget(conversationId)
     check(conversationId.isNullOrBlank() || target != null) { "DSH session is unavailable" }
     sessionControlMutex.withLock {
-        fun checkOwner() {
+        fun checkOwner(afterModelWrite: Boolean = false) {
+            checkDshControlBinding(binding, matchModel = !afterModelWrite)
             check(_currentConversation.value?.id.orEmpty() == conversationId.orEmpty() &&
                 (target == null || dshSessionTarget(target.id) == target)) { "SESSION_CHANGED" }
         }
@@ -124,10 +165,10 @@ private suspend fun DshBackendService.changeDshModelSelection(
             chosen, effort ?: reasoningEffort.value.ifBlank { null }, notifyOnAdjust = true,
         )
         val selected = if (target != null) {
-            target.client.selectConfirmedModel(target.nativeId, provider, name, validatedEffort).also { checkOwner() }
+            target.client.selectConfirmedModel(target.nativeId, provider, name, validatedEffort).also { checkOwner(afterModelWrite = expectedModel == null) }
         } else DshModelSelection(provider, name, validatedEffort)
         if (target != null) withContext(transcriptWorker) {
-            checkOwner()
+            checkOwner(afterModelWrite = expectedModel == null)
             val transcript = activeTranscript?.takeIf { it.conversationId == target.id }
             if (transcript?.controlProjection?.acceptLegacyModelAcknowledgement(selected) == true) {
                 publishDshSessionControls(target.id, transcript)

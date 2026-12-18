@@ -88,6 +88,7 @@ internal fun OpenCodeChatBackend.selectDefaultChatOptionImpl(optionId: String, c
         "mode" -> if (agents.value.any { it.id == choiceId }) {
             prefs.setAgent(choiceId)
             if (draft != null) {
+                draftControlRevision.incrementAndGet()
                 _agent.value = choiceId
                 if (draftVariantChoice.value == "inherit-model-variant") {
                     _variant.value = rememberedVariant(_selectedModelId.value)
@@ -97,6 +98,7 @@ internal fun OpenCodeChatBackend.selectDefaultChatOptionImpl(optionId: String, c
         "permission" -> if (defaultPermissionChoice(choiceId) != null) {
             prefs.setPermissionMode(choiceId)
             if (draft != null) {
+                draftControlRevision.incrementAndGet()
                 effectivePermissionMode.value = choiceId
             }
         }
@@ -115,7 +117,7 @@ internal fun OpenCodeChatBackend.observeChatOptionsImpl(modelId: String): Flow<L
             "" -> "权限 · 待同步"
             "custom" -> "权限 · 自定义"
             else -> "权限"
-        }, mode, choices, category = "permission")
+        }, mode, choices, category = "permission", confirmedWrite = true)
     }
     val selection = combine(variant, draftVariantChoice) { actual, draftChoice -> actual to draftChoice }
     val controls = combine(chatAgents, agent, chatModelVariants, selection, permission) { agents, activeAgent, variants, selected, permissions ->
@@ -151,6 +153,7 @@ internal fun OpenCodeChatBackend.selectChatOptionImpl(conversationId: String?, m
         "mode" -> if (chatAgents.value.any { it.id == choiceId }) selectAgent(choiceId)
         "reasoning" -> if (_selectedModelId.value == modelId) {
             if (choiceId == "inherit-model-variant" && conv != null && conv.id !in created) {
+                draftControlRevision.incrementAndGet()
                 prefs.clearVariant(modelId)
                 draftVariantChoice.value = "inherit-model-variant"
                 _variant.value = rememberedVariant(modelId)
@@ -237,6 +240,7 @@ internal suspend fun OpenCodeChatBackend.resolveRustPermissionRules(mode: String
 internal fun OpenCodeChatBackend.selectAgentImpl(agentId: String) {
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
     if (conv == null || conv.id !in created) {
+        draftControlRevision.incrementAndGet()
         _agent.value = agentId
         prefs.setAgent(agentId)
         if (draftVariantChoice.value == "inherit-model-variant") _variant.value = rememberedVariant(_selectedModelId.value)
@@ -264,34 +268,36 @@ internal fun OpenCodeChatBackend.selectAgentImpl(agentId: String) {
                 put("permissions", sessionRules ?: JsonArray(emptyList()))
             }, location).onFailure { _toasts.tryEmit("无法同步审批设置：${it.message}") }
         }
-        if (!refreshEffectivePermission(conv.id, location) && isCurrentNativeSession(conv.id))
+        if (refreshEffectivePermission(conv.id, location) == null && isCurrentNativeSession(conv.id))
             _toasts.tryEmit("Agent 已切换，实际会话设置暂未确认。")
     }
 }
 
-private data class OpenCodeControlState(val agent: String, val mode: String)
+internal data class OpenCodeControlState(val agent: String, val mode: String)
 
-private suspend fun OpenCodeChatBackend.readNativeControlState(
-    id: String, location: OpenCodeBridgeClient.McpLocation, confirmed: JsonObject? = null,
+internal suspend fun OpenCodeChatBackend.readNativeControlState(
+    id: String, location: OpenCodeBridgeClient.McpLocation, confirmed: JsonObject? = null, strict: Boolean = false,
 ): OpenCodeControlState? {
     val session = confirmed ?: client.get("/session/$id", location).getOrNull().obj().o("data") ?: return null
     if (session.str("id") != id) return null
     val agent = session.str("agent")?.takeIf { it.isNotBlank() } ?: return null
-    val rules = (session["permissions"] as? JsonArray)?.let { org.json.JSONArray(it.toString()) }
+    val nativeRules = session["permissions"] as? JsonArray
+    if (strict && nativeRules == null) return null
+    val rules = nativeRules?.let { org.json.JSONArray(it.toString()) }
     val mode = RustPermissionManager.openCodeEffectiveMode(application, rules, agent).getOrElse { return null }
     return OpenCodeControlState(agent, mode.orEmpty())
 }
 
 internal suspend fun OpenCodeChatBackend.refreshEffectivePermission(id: String, location: OpenCodeBridgeClient.McpLocation,
-    confirmed: JsonObject? = null): Boolean {
+    confirmed: JsonObject? = null, ownsRequest: (() -> Boolean)? = null): String? {
     val sequence = ++permissionReadSequence
-    val native = readNativeControlState(id, location, confirmed) ?: return false
+    val native = readNativeControlState(id, location, confirmed, strict = ownsRequest != null) ?: return null
     currentCoroutineContext().ensureActive()
-    if (sequence == permissionReadSequence && isCurrentNativeSession(id) && ownsFocusedSession(location)) {
-        _agent.value = native.agent
-        effectivePermissionMode.value = native.mode
-    }
-    return true
+    if (sequence != permissionReadSequence || !isCurrentNativeSession(id) || !ownsFocusedSession(location) ||
+        ownsRequest?.invoke() == false) return null
+    _agent.value = native.agent
+    effectivePermissionMode.value = native.mode
+    return native.mode
 }
 
 internal fun OpenCodeChatBackend.scheduleEffectivePermission(id: String, scope: OpenCodeBridgeClient.McpLocation,
@@ -301,39 +307,6 @@ internal fun OpenCodeChatBackend.scheduleEffectivePermission(id: String, scope: 
     effectivePermissionJob = backendScope.launch(worker) {
         if (isCurrentNativeSession(id) && ownsFocusedSession(scope))
             refreshEffectivePermission(id, scope, confirmed)
-    }
-}
-
-internal fun OpenCodeChatBackend.setPermissionModeImpl(mode: String) {
-    val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
-    if (conv == null || conv.id !in created) {
-        val agent = _agent.value
-        backendScope.launch(worker) {
-            if (resolveRustPermissionRules(mode, agent).isSuccess) {
-                prefs.setPermissionMode(mode)
-                if (store.currentConversation.value?.id == conv?.id) effectivePermissionMode.value = mode
-            } else _toasts.tryEmit("无法解析审批规则。")
-        }
-        return
-    }
-    updateNativeControls(conv.id) { location ->
-        // Resolve the preset against the agent that won the preceding native setting change.
-        val agent = readNativeControlState(conv.id, location)?.agent ?: return@updateNativeControls
-        val sessionRules = resolveRustPermissionRules(mode, agent).getOrElse { err ->
-            _toasts.tryEmit("无法解析审批规则：${err.message}")
-            return@updateNativeControls
-        }
-        if (!isCurrentNativeSession(conv.id) || !ownsFocusedSession(location)) return@updateNativeControls
-        val result = client.api("PATCH", "/session/${conv.id}", buildJsonObject {
-            put("permissions", sessionRules ?: JsonArray(emptyList()))
-        }, location)
-        if (result.isSuccess) {
-            val confirmed = result.getOrNull().obj().o("data")?.takeIf {
-                it.str("id") == conv.id && it.str("agent") != null && it["permissions"] is JsonArray
-            }
-            if (!refreshEffectivePermission(conv.id, location, confirmed) && isCurrentNativeSession(conv.id))
-                _toasts.tryEmit("审批设置已提交，实际权限暂未确认。")
-        } else _toasts.tryEmit("无法更改审批设置：${result.exceptionOrNull()?.message}")
     }
 }
 

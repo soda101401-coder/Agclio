@@ -1,10 +1,15 @@
 package ai.antigem.data.agent.dsh
 
-import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlWriteState
+import ai.antigem.protocol.dsh.DshRemoteException
+import ai.antigem.protocol.dsh.DshProtocolException
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
 import ai.antigem.protocol.dsh.DshSettingsOp
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import kotlinx.serialization.json.JsonPrimitive
 
 internal suspend fun DshBackendService.syncHostDefaultPermissionPreset(client: DshRpcClient, preset: String) {
@@ -38,22 +43,38 @@ internal suspend fun DshBackendService.setDefaultPermissionPresetImpl(preset: St
     return Result.success(Unit)
 }
 
-internal suspend fun DshBackendService.setPermissionPresetImpl(preset: String, conversationId: String?): Result<Unit> {
+internal suspend fun DshBackendService.setPermissionPresetImpl(
+    preset: String, conversationId: String?, binding: AgentControlBinding?,
+): AgentControlWriteState {
     val value = preset.trim()
-    if (value.isEmpty()) return Result.success(Unit)
-    if (conversationId.isNullOrBlank() && _currentConversation.value?.id.isNullOrBlank()) {
-        stagedPermissionPreset = DshDraftAgentPreset(currentCacheOrigin(), value)
-        _activePermissionPreset.value = value
-        return Result.success(Unit)
-    }
-    val target = dshSessionTarget(conversationId) ?: return Result.failure(IllegalStateException("SESSION_CHANGED"))
-    return runCatching {
-        executeDshSessionControl(target, "/permission $value")
-        Unit
-    }.onFailure {
-        if (it is CancellationException) throw it
-        if (dshSessionTarget(conversationId) == target) {
-            _toasts.tryEmit(it.message ?: context.getString(R.string.dsh_preset_session_failed))
+    if (value.isEmpty()) return AgentControlWriteState.Rejected()
+    return try {
+        if (conversationId.isNullOrBlank() && _currentConversation.value?.id.isNullOrBlank()) {
+            sessionControlMutex.withLock {
+                stagedPermissionPreset = stageDshPreset(value, binding)
+                _activePermissionPreset.value = value
+                AgentControlWriteState.PreparedForNextTurn
+            }
+        } else {
+            val target = dshSessionTarget(conversationId) ?: error("SESSION_CHANGED")
+            dshCommandWriteState(executeDshSessionControl(target, "/permission $value", binding))
         }
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: DshConnection.HttpStatusException) {
+        if (failure.statusCode == 401 || failure.statusCode == 403) AgentControlWriteState.Rejected(failure.message)
+        else AgentControlWriteState.AwaitingNative
+    } catch (failure: IOException) {
+        AgentControlWriteState.AwaitingNative
+    } catch (failure: DshRemoteException) {
+        AgentControlWriteState.Rejected(failure.remoteMessage)
+    } catch (_: DshProtocolException) {
+        AgentControlWriteState.AwaitingNative
+    } catch (_: IllegalArgumentException) {
+        // Kotlinx also uses this for a JSON response with the wrong top-level shape.
+        AgentControlWriteState.AwaitingNative
+    } catch (failure: IllegalStateException) {
+        if (failure.message == "SESSION_CHANGED") AgentControlWriteState.Rejected(failure.message)
+        else AgentControlWriteState.AwaitingNative
     }
 }

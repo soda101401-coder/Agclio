@@ -4,6 +4,8 @@ import android.app.Application
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.agent.HistoryReadTracker
@@ -209,6 +211,15 @@ class OpenCodeChatBackend(
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) = selectChatOptionImpl(conversationId, modelId, optionId, choiceId)
 
+    override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl) =
+        permissionControlBinding()?.takeIf { option.id == "permission" && it.scope == option.scope &&
+            it.conversationId == conversationId && it.modelId == modelId }
+
+    override fun selectConfirmedChatOption(request: AgentControlRequest,
+        onComplete: (AgentControlWriteState) -> Unit) =
+        if (request.optionId == "permission") setPermissionModeImpl(request.choiceId, request.binding, onComplete)
+        else onComplete(AgentControlWriteState.Rejected())
+
     internal val _pendingForms = MutableStateFlow<List<OpenCodeTranscript.Form>>(emptyList())
     val pendingForms = _pendingForms.asStateFlow()
     internal val _pendingPermissions = MutableStateFlow<List<OpenCodeTranscript.Permission>>(emptyList())
@@ -304,6 +315,7 @@ class OpenCodeChatBackend(
     internal var revertRecord: JsonObject? = null
     internal val revertLock = Mutex()
     internal val nativeControlLane = OpenCodeNativeControlLane()
+    internal val draftControlRevision = java.util.concurrent.atomic.AtomicLong()
     internal var revertRefreshJob: Job? = null
 
     /** Settle only the boundary the user reviewed. Never clear another client's

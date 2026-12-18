@@ -661,27 +661,34 @@ internal fun ClaudeChatBackend.deliverReply(data: JsonObject) {
 }
 
 internal fun ClaudeChatBackend.failReplies(error: String) {
-    replies.values.forEach { it.complete(ClaudeControlResponseInner(subtype = "error", error = error)) }
+    replies.values.forEach { it.complete(ClaudeControlResponseInner(subtype = "bridge_error", error = error)) }
     replies.clear()
 }
 
 /** Sends a control request and waits for its reply (null on timeout). Starts the process if needed. */
-internal suspend fun ClaudeChatBackend.request(body: ClaudeControlRequestBody, timeoutMs: Long = 30_000): ClaudeControlResponseInner? {
+internal suspend fun ClaudeChatBackend.request(body: ClaudeControlRequestBody, timeoutMs: Long = 30_000,
+    liveOnly: Boolean = false): ClaudeControlResponseInner? {
     val owner = attachedId ?: return null
     if (client.ownsRustChat(owner)) {
         if (!processLive || socket == null) return null
         return client.requestControl(owner, body, timeoutMs).getOrElse {
-            ClaudeControlResponseInner(subtype = "error", error = it.message)
+            ClaudeControlResponseInner(subtype = if (liveOnly) "bridge_error" else "error", error = it.message)
         }
     }
     val id = "app_${UUID.randomUUID()}"
     val deferred = CompletableDeferred<ClaudeControlResponseInner>()
     replies[id] = deferred
-    send(ClaudeJson.encodeToString(ClaudeControlRequest(request_id = id, request = body)))
-    // the reply arrives on this same worker: wait without blocking it
-    val result = withContext(Dispatchers.IO) { withTimeoutOrNull(timeoutMs) { deferred.await() } }
-    replies.remove(id)
-    return result
+    val payload = ClaudeJson.encodeToString(ClaudeControlRequest(request_id = id, request = body))
+    return try {
+        if (liveOnly) {
+            if (socket?.send(payload) != true) return null
+        } else send(payload)
+        // The reply arrives on this same worker: wait without blocking it.
+        val reply = withContext(Dispatchers.IO) { withTimeoutOrNull(timeoutMs) { deferred.await() } }
+        if (!liveOnly && reply?.subtype == "bridge_error") reply.copy(subtype = "error") else reply
+    } finally {
+        replies.remove(id)
+    }
 }
 
 internal fun ClaudeChatBackend.send(text: String) {

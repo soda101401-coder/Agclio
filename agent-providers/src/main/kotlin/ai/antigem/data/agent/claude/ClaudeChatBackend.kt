@@ -5,6 +5,8 @@ import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlType
@@ -326,6 +328,13 @@ class ClaudeChatBackend(
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) =
         selectChatOptionImpl(conversationId, modelId, optionId, choiceId)
+
+    override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl) =
+        thinkingControlBinding()?.takeIf { option.id == "permission" && it.scope == option.scope &&
+            it.conversationId == conversationId && it.modelId == modelId }
+
+    override fun selectConfirmedChatOption(request: AgentControlRequest,
+        onComplete: (AgentControlWriteState) -> Unit) = selectConfirmedPermission(request, onComplete)
 
     override fun selectModel(modelId: String) = selectModelImpl(modelId)
 

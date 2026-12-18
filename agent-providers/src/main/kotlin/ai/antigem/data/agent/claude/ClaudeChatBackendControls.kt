@@ -5,7 +5,10 @@ import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.agent.AgentControlPlacement
@@ -210,7 +213,7 @@ internal fun ClaudeChatBackend.observeChatOptionsImpl(modelId: String): Flow<Lis
                     add(AgentControl("permission", application.getString(if (mode == "plan")
                         R.string.composer_claude_execution_permission else R.string.agent_control_permissions),
                         shortcuts.firstOrNull { it.selected }?.id ?: activeNonShortcut?.id,
-                        displayed, category = "permission"))
+                        displayed, category = "permission", confirmedWrite = true))
                 }
             })
         }
@@ -464,8 +467,10 @@ internal fun ClaudeChatBackend.setEffortImpl(level: String?) {
 }
 
 internal fun ClaudeChatBackend.setThinkingImpl(enabled: Boolean) {
-    val owner = store.currentConversation.value?.id ?: return
-    val modelId = _selectedModelId.value
+    val binding = thinkingControlBinding() ?: return
+    val request = AgentControlRequest(binding, "thinking", enabled.toString(), AgentControlCategory.REASONING)
+    val owner = binding.conversationId ?: return
+    val modelId = binding.modelId
     backendScope.launch(worker) {
         val providerId = providerOf(modelId)
         val customProvider = providerId.isNotEmpty()
@@ -473,22 +478,26 @@ internal fun ClaudeChatBackend.setThinkingImpl(enabled: Boolean) {
             _providers.value.find { it.id == providerId }?.limitsOf(rawModel(modelId))?.thinkingBudget ?: 0
         } else 0
         val resolved = RustPermissionManager.claudeThinkingControl(
-            application, enabled, customProvider, customBudget
+            application, request.choiceId.toBooleanStrict(), customProvider, customBudget
         ).getOrElse { err ->
-            _controlMessages.tryEmit(err.message ?: "无法设置思考模式")
+            if (thinkingControlBinding() == request.binding)
+                _controlMessages.tryEmit(err.message ?: "无法设置思考模式")
             return@launch
         }
-        if (store.currentConversation.value?.id != owner || _selectedModelId.value != modelId) return@launch
-        applyControl(
-            live = if (!resolved.sendLive) null else ClaudeControlRequestBody(
-                subtype = "set_max_thinking_tokens",
-                max_thinking_tokens = resolved.maxThinkingTokens,
-                thinking_display = resolved.thinkingDisplay
-            ),
-            spawn = BridgeConfigFrame(thinking = resolved.spawnThinking),
-            what = "思考",
-            commit = { controlsTouched = true; _thinkingEnabled.value = resolved.enabled }
-        )
+        controlMutex.withLock {
+            applyLockedControl(
+                owner = owner,
+                live = if (!resolved.sendLive) null else ClaudeControlRequestBody(
+                    subtype = "set_max_thinking_tokens",
+                    max_thinking_tokens = resolved.maxThinkingTokens,
+                    thinking_display = resolved.thinkingDisplay
+                ),
+                spawn = BridgeConfigFrame(thinking = resolved.spawnThinking),
+                what = "思考",
+                commit = { controlsTouched = true; _thinkingEnabled.value = resolved.enabled },
+                ownsRequest = { thinkingControlBinding() == request.binding },
+            )
+        }
     }
 }
 
@@ -498,35 +507,52 @@ private fun ClaudeChatBackend.defaultExecutionPermission(): String =
 internal fun ClaudeChatBackend.executionPermission(owner: String): String =
     composerPlanPermissions.value[owner] ?: defaultExecutionPermission()
 
+internal fun ClaudeChatBackend.selectConfirmedPermission(
+    request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit,
+) {
+    if (request.optionId != "permission" || request.choiceId == "plan" || thinkingControlBinding() != request.binding) {
+        onComplete(AgentControlWriteState.Rejected())
+        return
+    }
+    setPermissionModeImpl(request.choiceId, expectedOwner = request.binding.conversationId, deferDuringPlan = true,
+        expected = request, onComplete = onComplete)
+}
+
 /** A null target exits Plan and restores this chat's execution permission. */
 internal fun ClaudeChatBackend.setPermissionModeImpl(
     mode: String?,
     expectedOwner: String? = null,
     deferDuringPlan: Boolean = false,
+    expected: AgentControlRequest? = null,
+    onComplete: (AgentControlWriteState) -> Unit = {},
 ) {
-    val owner = store.currentConversation.value?.takeIf { it.agent == kind && it.acpProvider == null && !it.paseo }?.id ?: return
-    if (expectedOwner != null && owner != expectedOwner) return
-    val selected = _selectedModelId.value
+    val binding = expected?.binding ?: thinkingControlBinding()
+    val owner = binding?.conversationId
+    if (owner == null || (expectedOwner != null && owner != expectedOwner)) {
+        onComplete(AgentControlWriteState.Rejected())
+        return
+    }
+    fun ownsRequest() = thinkingControlBinding() == binding
     backendScope.launch(worker) {
-        controlMutex.withLock {
-            if (store.currentConversation.value?.id != owner || attachedId != owner ||
-                _selectedModelId.value != selected) return@withLock
+        val outcome = controlMutex.withLock {
+            if (!ownsRequest()) return@withLock AgentControlWriteState.Rejected()
             val current = _permissionMode.value
-            val requested = mode ?: if (current == "plan") executionPermission(owner) else return@withLock
-            if (requested == current) return@withLock
+            val requested = mode ?: if (current == "plan") executionPermission(owner)
+                else return@withLock AgentControlWriteState.Rejected()
+            if (requested == current && expected == null) return@withLock AgentControlWriteState.Accepted
+            val selected = binding.modelId
             val customProvider = providerOf(selected).isNotEmpty()
             val supportsAuto = !customProvider && _modelInfos.value.firstOrNull { it.value == selected }?.supportsAutoMode == true
             val validatedMode = RustPermissionManager.claudePermissionParams(
                 application, requested, customProvider, supportsAuto
             ).getOrElse { err ->
                 _controlMessages.tryEmit(err.message ?: "当前模型不支持该权限模式")
-                return@withLock
+                return@withLock AgentControlWriteState.Rejected(err.message)
             }
-            if (store.currentConversation.value?.id != owner || attachedId != owner ||
-                _selectedModelId.value != selected) return@withLock
+            if (!ownsRequest()) return@withLock AgentControlWriteState.Rejected()
             if (deferDuringPlan && _permissionMode.value == "plan") {
                 composerPlanPermissions.update { it + (owner to validatedMode) }
-                return@withLock
+                return@withLock AgentControlWriteState.PreparedForNextTurn
             }
             applyLockedControl(
                 owner = owner,
@@ -543,8 +569,11 @@ internal fun ClaudeChatBackend.setPermissionModeImpl(
                     modeTouched = true
                     _permissionMode.value = validatedMode
                 },
+                ownsRequest = ::ownsRequest,
+                permissionWrite = true,
             )
         }
+        onComplete(outcome)
     }
 }
 
@@ -572,33 +601,41 @@ private suspend fun ClaudeChatBackend.applyLockedControl(
     what: String,
     commit: () -> Unit,
     configureLive: Boolean = false,
-) {
+    ownsRequest: () -> Boolean = { true },
+    permissionWrite: Boolean = false,
+): AgentControlWriteState {
+    if (attachedId != owner || store.currentConversation.value?.id != owner || !ownsRequest())
+        return AgentControlWriteState.Rejected()
     val connection = socket
     val native = client.ownsRustChat(owner)
     if (!processLive) {
         if (!native && connection != null) send(ClaudeJson.encodeToString(spawn))
         commit()
-        return
+        return AgentControlWriteState.PreparedForNextTurn
     }
     if (connection == null || live == null) {
         _controlMessages.tryEmit("当前 Claude 进程无法实时应用${what}变更")
-        return
+        return AgentControlWriteState.Unconfirmed
     }
-    val reply = request(live, timeoutMs = 15_000)
-    if (attachedId != owner || store.currentConversation.value?.id != owner || socket !== connection) return
-    when {
-        reply == null -> {
-            _controlMessages.tryEmit("Claude Code 未确认${what}变更")
-            syncApplied()
-        }
-        reply.subtype == "error" -> {
-            _controlMessages.tryEmit("Claude Code 拒绝了${what}变更：${reply.error ?: "未知错误"}")
-        }
-        else -> {
+    val reply = request(live, timeoutMs = 15_000, liveOnly = permissionWrite)
+    if (attachedId != owner || store.currentConversation.value?.id != owner || socket !== connection || !ownsRequest())
+        return AgentControlWriteState.Unconfirmed
+    return when (reply?.subtype) {
+        "success" -> {
             commit()
             if (configureLive && (!native || spawn.model?.startsWith("@") == true))
                 send(ClaudeJson.encodeToString(spawn))
-            syncApplied()
+            if (!permissionWrite) syncApplied()
+            AgentControlWriteState.Accepted
+        }
+        "error" -> {
+            _controlMessages.tryEmit("Claude Code 未接受${what}变更：${reply.error ?: "未知响应"}")
+            AgentControlWriteState.Rejected(reply.error)
+        }
+        else -> {
+            _controlMessages.tryEmit("Claude Code 未确认${what}变更")
+            if (!permissionWrite) syncApplied()
+            AgentControlWriteState.Unconfirmed
         }
     }
 }

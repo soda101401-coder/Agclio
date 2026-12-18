@@ -1,7 +1,11 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlTransition
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.protocol.dsh.DshModelSelection
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -9,6 +13,19 @@ import kotlinx.serialization.json.intOrNull
 
 internal data class DshPlanMode(val active: Boolean, val pending: Boolean = false) {
     val target: Boolean get() = active != pending
+    val observedChoiceId: String get() = if (active) "plan" else "execute"
+    val transition: AgentControlTransition? get() = if (pending) {
+        AgentControlTransition(if (target) "plan" else "execute", AgentControlWriteState.AwaitingNative)
+    } else null
+}
+
+internal data class DshDraftControlOwner(val origin: String, val draftIdentity: Any, val accountId: String?)
+
+internal data class DshDraftAgentPreset(val owner: DshDraftControlOwner, val workspace: String?, val id: String) {
+    val origin: String get() = owner.origin
+
+    fun isFor(binding: AgentControlBinding?, actualWorkspace: String? = binding?.workspaceId): Boolean =
+        binding != null && binding.owner == owner && binding.workspaceId == workspace && workspace == actualWorkspace
 }
 
 internal data class DshSessionControlState(
@@ -150,4 +167,14 @@ internal fun dshModelForWrite(model: String, expectedModel: String?, current: St
     if (expectedModel.isBlank() && current == "") return null
     check(current != null && current == expectedModel) { "当前模型已变化或尚未同步，请重新选择推理档位。" }
     return current
+}
+
+/** Host command result; selection still comes from the original session projection. */
+internal fun dshCommandWriteState(reply: JsonElement): AgentControlWriteState {
+    val result = (reply as? JsonObject)?.get("result") as? JsonObject
+    return when (result?.str("kind")) {
+        "success" -> AgentControlWriteState.Accepted
+        "error" -> AgentControlWriteState.Rejected(result.str("text"))
+        else -> AgentControlWriteState.AwaitingNative
+    }
 }

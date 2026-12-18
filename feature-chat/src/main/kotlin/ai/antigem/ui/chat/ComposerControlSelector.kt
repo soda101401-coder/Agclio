@@ -238,4 +238,3 @@ private fun compactPermissionLabel(label: String): String = when (label) {
     "完整访问", "完全访问", "完整" -> "完全"
     else -> label
 }
-

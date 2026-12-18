@@ -4,6 +4,11 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.agent.AgentControlTransition
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.withDraftWorkspace
 import ai.antigem.data.local.DshLocalRuntime
@@ -429,7 +434,9 @@ class DshChatBackend(
                 Triple(presets, active, chat == null)
             },
             combine(agentPresets, activeAgentPreset, service.agentPresetLock, currentConversation) { presets, active, lock, chat ->
-                dshAgentPresetControl(presets, active, lock?.forSession(chat?.id), draft = chat == null)
+                val staged = if (chat == null) service.currentDshDraftPreset(service.stagedAgentPreset) else null
+                dshAgentPresetControl(presets, if (staged != null) "" else active, lock?.forSession(chat?.id), draft = chat == null)
+                    ?.copy(transition = staged?.let { AgentControlTransition(it, AgentControlWriteState.PreparedForNextTurn) })
             },
             combine(currentConversation, connected, slashCommands, service._sessionControls) { chat, online, commands, projection ->
                 if (chat?.sessionId.isNullOrBlank() || chat?.readOnly == true || !online ||
@@ -440,7 +447,8 @@ class DshChatBackend(
                     AgentControl(
                         id = "plan_mode",
                         label = "Mode",
-                        selectedId = plan?.let { if (it.target) "plan" else "execute" },
+                        selectedId = plan?.observedChoiceId,
+                        transition = plan?.transition,
                         choices = listOf(
                             AgentControlChoice("execute", "Execute", description = if (plan?.target == false) pending else ""),
                             AgentControlChoice("plan", "Plan", description = if (plan?.target == true) pending else ""),
@@ -486,10 +494,11 @@ class DshChatBackend(
                 )
             }
             if (permPresets.isNotEmpty()) {
-                val active = activePerm.takeIf { id -> permPresets.any { it.id == id } }
-                    ?: if (draft) defaultPermissionPreset.value.takeIf { id -> permPresets.any { it.id == id } }
-                        ?: permPresets.firstOrNull { it.id == "workspace-write" }?.id
-                        ?: permPresets.firstOrNull()?.id else null
+                val staged = if (draft) service.currentDshDraftPreset(service.stagedPermissionPreset) else null
+                val active = if (draft) {
+                    defaultPermissionPreset.value.takeIf { id -> permPresets.any { it.id == id } }
+                        ?: service.catalogDefaultPermissionPreset.takeIf { id -> permPresets.any { it.id == id } }
+                } else activePerm.takeIf { id -> permPresets.any { it.id == id } }
                 val label = when {
                     draft -> R.string.dsh_preset_title
                     activePerm.isBlank() -> R.string.dsh_preset_current_unconfirmed
@@ -498,7 +507,9 @@ class DshChatBackend(
                 controls += AgentControl(
                     id = "permission_preset",
                     label = app.getString(label),
+                    confirmedWrite = true,
                     selectedId = active,
+                    transition = staged?.let { AgentControlTransition(it, AgentControlWriteState.PreparedForNextTurn) },
                     choices = permPresets.map { preset ->
                         AgentControlChoice(
                             id = preset.id,
@@ -522,31 +533,46 @@ class DshChatBackend(
         else -> preset.label.ifBlank { preset.id }
     }
 
+    override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? =
+        service.dshControlBinding(conversationId, modelId, option.scope)
+
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
-        when (optionId) {
-            "plan_mode" -> {
-                val id = conversationId ?: return
-                val planning = when (choiceId) {
-                    "plan" -> true
-                    "execute" -> false
-                    else -> return
+        val binding = service.dshControlBinding(conversationId, modelId, AgentControlScope.SESSION) ?: return
+        selectChatOption(AgentControlRequest(binding, optionId, choiceId))
+    }
+
+    override fun selectChatOption(request: AgentControlRequest) {
+        val binding = request.binding
+        if (binding.scope != AgentControlScope.SESSION) return
+        val id = binding.conversationId
+        scope.launch {
+            when (request.optionId) {
+                "plan_mode" -> if (!id.isNullOrBlank()) {
+                    when (request.choiceId) {
+                        "plan" -> service.changeComposerPlanMode(id, planning = true, binding = binding)
+                        "execute" -> service.changeComposerPlanMode(id, planning = false, binding = binding)
+                    }
                 }
-                scope.launch { service.changeComposerPlanMode(id, planning) }
-            }
-            "reasoning" -> scope.launch {
-                val expected = modelId.ifBlank {
-                    if (conversationId.isNullOrBlank()) modelCatalog.value.defaultSelection?.compositeId.orEmpty() else ""
+                "reasoning" -> service.setReasoningEffort(request.choiceId, id, expectedModel = binding.modelId, binding = binding)
+                "permission_preset" -> {
+                    val result = service.setPermissionPreset(request.choiceId, id, binding)
+                    if (result is AgentControlWriteState.Rejected) {
+                        service._toasts.tryEmit(result.reason ?: app.getString(R.string.dsh_preset_session_failed))
+                    }
                 }
-                service.setReasoningEffort(choiceId, conversationId, expectedModel = expected)
+                "agent_preset" -> service.selectAgentPreset(request.choiceId, id, binding)
             }
-            "permission_preset" -> scope.launch {
-                service.setPermissionPreset(choiceId, conversationId).onFailure { err ->
-                    android.util.Log.w("DshChatBackend", "setPermissionPreset($choiceId) failed: ${err.message}")
-                }
-            }
-            "agent_preset" -> scope.launch {
-                service.selectAgentPreset(choiceId, conversationId)
-            }
+        }
+    }
+
+    override fun selectConfirmedChatOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+        val binding = request.binding
+        if (request.optionId != "permission_preset" || binding.scope != AgentControlScope.SESSION) {
+            onComplete(AgentControlWriteState.Rejected())
+            return
+        }
+        scope.launch {
+            onComplete(service.setPermissionPreset(request.choiceId, binding.conversationId, binding))
         }
     }
 
@@ -588,7 +614,8 @@ class DshChatBackend(
 
     fun exitPlanMode() {
         val conversationId = service.currentConversation.value?.id ?: return
-        scope.launch { service.exitPlanMode(conversationId) }
+        val binding = service.dshControlBinding(conversationId, "", AgentControlScope.SESSION) ?: return
+        scope.launch { service.changeComposerPlanMode(conversationId, planning = false, binding = binding) }
     }
 
     fun actOnActionCard(cardId: String, verb: String, payload: JsonObject? = null) {
@@ -634,7 +661,8 @@ class DshChatBackend(
 
     override fun selectModel(modelId: String) {
         val conversationId = service.currentConversation.value?.id
-        scope.launch { service.selectModel(modelId, conversationId = conversationId) }
+        val binding = service.dshControlBinding(conversationId, "", AgentControlScope.SESSION) ?: return
+        scope.launch { service.selectModel(modelId, conversationId = conversationId, binding = binding) }
     }
 
     override fun startNewChat() {

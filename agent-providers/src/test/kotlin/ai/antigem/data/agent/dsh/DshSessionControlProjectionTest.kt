@@ -1,6 +1,10 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.protocol.dsh.DshModelSelection
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.agent.AgentControlTransition
+import ai.antigem.data.agent.AgentControlWriteState
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -9,6 +13,57 @@ import org.junit.Test
 
 class DshSessionControlProjectionTest {
     private fun obj(json: String) = Json.parseToJsonElement(json).jsonObject
+
+    @Test fun onlyAnExplicitNativeSuccessConfirmsTheCommand() {
+        assertEquals(AgentControlWriteState.Accepted, dshCommandWriteState(obj("""{"result":{"kind":"success"}}""")))
+        assertEquals(AgentControlWriteState.Rejected("read-only not available"),
+            dshCommandWriteState(obj("""{"result":{"kind":"error","text":"read-only not available"}}""")))
+        listOf("""{}""", """{"ok":true}""", """{"result":{"kind":"unknown"}}""").forEach {
+            assertEquals(AgentControlWriteState.AwaitingNative, dshCommandWriteState(obj(it)))
+        }
+    }
+
+    @Test fun storedDraftPermissionsRequireExactOwnerAndActualCreationWorkspace() {
+        val owner = DshDraftControlOwner("local:ubuntu", Any(), "a")
+        val current = AgentControlBinding(owner, AgentControlScope.SESSION, "", null, "first", "initial-model")
+        val stage = DshDraftAgentPreset(owner, "first", "read-only")
+        assertTrue(stage.isFor(current, "first"))
+        assertTrue(stage.isFor(current.copy(modelId = "another-model"), "first"))
+        assertFalse(stage.isFor(current, "another-workspace"))
+        assertFalse(stage.isFor(current.copy(workspaceId = "another-workspace")))
+        assertFalse(stage.isFor(current.copy(owner = owner.copy(draftIdentity = Any()))))
+        assertFalse(stage.isFor(current.copy(owner = owner.copy(accountId = "b"))))
+        assertFalse(stage.isFor(null))
+    }
+
+    @Test fun nativePlanKeepsActualSelectionWhileTargetAwaitsNextStep() {
+        val entering = DshPlanMode(active = false, pending = true)
+        assertEquals("execute", entering.observedChoiceId)
+        assertEquals(AgentControlTransition("plan", AgentControlWriteState.AwaitingNative), entering.transition)
+        val exiting = DshPlanMode(active = true, pending = true)
+        assertEquals("plan", exiting.observedChoiceId)
+        assertEquals(AgentControlTransition("execute", AgentControlWriteState.AwaitingNative), exiting.transition)
+        assertNull(DshPlanMode(active = true).transition)
+    }
+
+    @Test fun separateDraftsAndWorkspaceCannotReuseCapturedControl() = runBlocking<Unit> {
+        val original = AgentControlBinding(DshDraftControlOwner("local:ubuntu", Any(), "account-a"),
+            AgentControlScope.SESSION, "", null, "first-project", "official:pro")
+        val draft = original.owner as DshDraftControlOwner
+        val replacements = listOf(
+            original.copy(owner = draft.copy(draftIdentity = Any())),
+            original.copy(owner = draft.copy(origin = "local:fedora")),
+            original.copy(owner = draft.copy(accountId = "account-b")),
+            original.copy(workspaceId = "second-project"),
+            original.copy(modelId = "official:flash"),
+        )
+        assertEquals("first-project", executeDshBound(original, { original }) { it.workspaceId })
+        replacements.forEach { replacement ->
+            assertThrows(IllegalStateException::class.java) { runBlocking {
+                executeDshBound(original, { replacement }) { error("must not write") }
+            } }
+        }
+    }
 
     @Test fun projectsForwardAndReverseFromNativePendingAndActive() {
         val p = DshSessionControlProjection()

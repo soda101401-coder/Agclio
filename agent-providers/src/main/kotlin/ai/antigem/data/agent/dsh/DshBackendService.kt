@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -271,6 +273,7 @@ class DshBackendService(
             agentPresetLock.value = value?.agentPresetLock
         }
 
+    @Volatile internal var draftControlIdentity = Any()
     @Volatile internal var stagedPermissionPreset: DshDraftAgentPreset? = null
     @Volatile internal var stagedAgentPreset: DshDraftAgentPreset? = null
     @Volatile internal var pendingWorkspaceCwd: String? = null
@@ -455,13 +458,13 @@ class DshBackendService(
     suspend fun sendQueuedNow(itemId: String): Result<Unit> = sendQueuedNowImpl(itemId)
     suspend fun deleteQueued(itemId: String): Result<Unit> = deleteQueuedImpl(itemId)
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> = setDefaultPermissionPresetImpl(preset)
-    suspend fun setPermissionPreset(preset: String, conversationId: String?): Result<Unit> = setPermissionPresetImpl(preset, conversationId)
+    suspend fun setPermissionPreset(preset: String, conversationId: String?, binding: AgentControlBinding? = null): AgentControlWriteState =
+        setPermissionPresetImpl(preset, conversationId, binding)
     internal fun canSelectAgentPreset(sessionId: String?): Boolean =
         sessionId.orEmpty() == _currentConversation.value?.id.orEmpty() && agentPresetLock.value?.forSession(sessionId) == null
 
-    suspend fun selectAgentPreset(presetId: String, sessionId: String? = currentConversation.value?.id): Result<Unit> =
-        if (canSelectAgentPreset(sessionId)) selectAgentPresetImpl(presetId, sessionId) else Result.success(Unit)
-    suspend fun exitPlanMode(conversationId: String): Result<Unit> = changeComposerPlanMode(conversationId, planning = false)
+    suspend fun selectAgentPreset(presetId: String, sessionId: String? = currentConversation.value?.id, binding: AgentControlBinding? = null): Result<Unit> =
+        selectAgentPresetImpl(presetId, sessionId, binding)
     suspend fun actOnActionCard(
         cardId: String,
         verb: String,
@@ -471,10 +474,12 @@ class DshBackendService(
     suspend fun regenerateMessage(messageId: String): Result<Unit> = regenerateMessageImpl(messageId)
     suspend fun editMessage(messageId: String): Result<String> = editMessageImpl(messageId)
     suspend fun stopStreaming() = stopStreamingImpl()
-    suspend fun selectModel(compositeModelId: String, reasoningEffort: String? = null, conversationId: String? = currentConversation.value?.id): Result<Unit> =
-        selectModelImpl(compositeModelId, reasoningEffort, conversationId)
-    suspend fun setReasoningEffort(effort: String, conversationId: String?, expectedModel: String): Result<Unit> =
-        setReasoningEffortImpl(effort, conversationId, expectedModel)
+    suspend fun selectModel(
+        compositeModelId: String, reasoningEffort: String? = null, conversationId: String? = currentConversation.value?.id,
+        binding: AgentControlBinding? = null,
+    ): Result<Unit> = selectModelImpl(compositeModelId, reasoningEffort, conversationId, binding)
+    suspend fun setReasoningEffort(effort: String, conversationId: String?, expectedModel: String, binding: AgentControlBinding? = null): Result<Unit> =
+        setReasoningEffortImpl(effort, conversationId, expectedModel, binding)
     suspend fun respondApproval(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = respondApprovalImpl(eventId, allow, reason)
     suspend fun approveAndSwitchPermissionPreset(
         eventId: String,

@@ -264,14 +264,13 @@ internal fun DshBackendService.setWorkspaceOfNewChatImpl(path: String): Conversa
     val normalized = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, path).takeIf { it.isNotBlank() }
     val conv = _currentConversation.value
     if (conv != null && (_messages.value.isNotEmpty() || conv.id.isNotBlank())) return null
-    if (pendingWorkspaceCwd != normalized && stagedAgentPreset != null) {
+    if (pendingWorkspaceCwd != normalized) {
+        val hadAgentPreset = stagedAgentPreset != null
+        val hadPermissionPreset = stagedPermissionPreset != null
         stagedAgentPreset = null
         stagedPermissionPreset = null
-        _activeAgentPreset.value = ""
-    }
-    if (pendingWorkspaceCwd != normalized && stagedPermissionPreset != null) {
-        stagedPermissionPreset = null
-        _activePermissionPreset.value = resolvePreferredPermissionPreset()
+        if (hadAgentPreset) _activeAgentPreset.value = ""
+        if (hadPermissionPreset) _activePermissionPreset.value = resolvePreferredPermissionPreset()
     }
     pendingWorkspaceCwd = normalized
     if (conv == null) return null
@@ -282,6 +281,10 @@ internal fun DshBackendService.setWorkspaceOfNewChatImpl(path: String): Conversa
     _currentConversation.value = updated
     return updated
 }
+
+internal fun DshBackendService.dshDraftWorkspacePath(): String? = pendingWorkspaceCwd
+    ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
+        ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
 
 internal fun DshBackendService.resolveRuntimeCwd(rawPath: String?): String? {
     val cleaned = rawPath?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null
@@ -295,12 +298,20 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
     val draftPrompt = pendingOptimisticMessage?.takeIf { it.sessionId.isBlank() }
     val effectiveCwd = resolveRuntimeCwd(
         cwd?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
-            ?: pendingWorkspaceCwd
-            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
-                ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
+            ?: dshDraftWorkspacePath()
     )
-    val draftPermission = stagedPermissionPreset?.takeIf { it.origin == currentCacheOrigin() }?.id
-    val staged = stagedAgentPreset?.takeIf { it.origin == currentCacheOrigin() }?.id
+    val permission = stagedPermissionPreset
+    val agent = stagedAgentPreset
+    if (permission != null || agent != null) {
+        val draftBinding = dshControlBinding(_currentConversation.value?.id, "", ai.antigem.data.agent.AgentControlScope.SESSION)
+        val actualWorkspace = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, effectiveCwd)
+            .removePrefix("file://").trimEnd('/').takeIf { it.isNotBlank() }
+        check(permission?.isFor(draftBinding, actualWorkspace) != false && agent?.isFor(draftBinding, actualWorkspace) != false) {
+            "SESSION_CHANGED"
+        }
+    }
+    val draftPermission = permission?.id
+    val staged = agent?.id
     val created = client.createSession(cwd = effectiveCwd, agentPreset = staged)
     if (staged != null) check(created.agentPreset == staged) { "DSH did not confirm agent preset $staged." }
     val desiredModel = _selectedModelId.value
@@ -395,6 +406,7 @@ internal fun DshBackendService.resetForNewChatImpl() {
     followJob?.cancel()
     followJob = null
     activeTranscript = null
+    draftControlIdentity = Any()
     pendingWorkspaceCwd = null
     stagedPermissionPreset = null
     stagedAgentPreset = null

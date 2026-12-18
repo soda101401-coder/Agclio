@@ -1,10 +1,13 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.protocol.dsh.DshAgentPreset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -54,29 +57,45 @@ private fun agentPresetLabel(preset: DshAgentPreset): String = when (preset.id.l
     else -> preset.name.ifBlank { preset.id }
 }
 
-internal data class DshDraftAgentPreset(val origin: String, val id: String)
+internal fun DshBackendService.stageDshPreset(id: String, binding: AgentControlBinding?): DshDraftAgentPreset {
+    val draft = binding ?: dshControlBinding(_currentConversation.value?.id, "", AgentControlScope.SESSION)
+        ?: error("SESSION_CHANGED")
+    val owner = draft.owner as? DshDraftControlOwner ?: error("SESSION_CHANGED")
+    checkDshControlBinding(draft)
+    return DshDraftAgentPreset(owner, draft.workspaceId, id)
+}
 
-internal suspend fun DshBackendService.selectAgentPresetImpl(presetId: String, sessionId: String?): Result<Unit> {
-    if (!canSelectAgentPreset(sessionId) || presetId.isBlank()) return Result.success(Unit)
-    if (sessionId.isNullOrBlank()) {
-        stagedAgentPreset = DshDraftAgentPreset(currentCacheOrigin(), presetId)
-        _activeAgentPreset.value = presetId
-        return Result.success(Unit)
-    }
-    return withRpc(replaySafe = false) { client ->
-        val target = dshSessionTarget(sessionId) ?: return@withRpc
-        sessionControlMutex.withLock {
-            if (target.client !== client || dshSessionTarget(sessionId) != target || !canSelectAgentPreset(sessionId)) return@withLock
-            val selected = client.selectAgentPreset(target.nativeId, presetId)
-            withContext(transcriptWorker) {
-                if (dshSessionTarget(sessionId) != target) return@withContext
-                val transcript = activeTranscript?.takeIf { it.conversationId == sessionId }
-                if (transcript == null || transcript.controlProjection.acceptLegacyPresetAcknowledgement(selected)) {
-                    _activeAgentPreset.value = selected
-                }
+internal fun DshBackendService.currentDshDraftPreset(preset: DshDraftAgentPreset?): String? {
+    val binding = dshControlBinding(_currentConversation.value?.id, "", AgentControlScope.SESSION)
+    return preset?.takeIf { it.isFor(binding) }?.id
+}
+
+internal suspend fun DshBackendService.selectAgentPresetImpl(
+    presetId: String, sessionId: String?, binding: AgentControlBinding?,
+): Result<Unit> = runCatching {
+    if (presetId.isBlank()) return@runCatching
+    sessionControlMutex.withLock {
+        check(canSelectAgentPreset(sessionId)) { "SESSION_CHANGED" }
+        checkDshControlBinding(binding)
+        if (sessionId.isNullOrBlank()) {
+            stagedAgentPreset = stageDshPreset(presetId, binding)
+            _activeAgentPreset.value = presetId
+            return@withLock
+        }
+        val target = dshSessionTarget(sessionId) ?: error("SESSION_CHANGED")
+        val selected = target.client.selectAgentPreset(target.nativeId, presetId)
+        withContext(transcriptWorker) {
+            if (dshSessionTarget(sessionId) != target) return@withContext
+            checkDshControlBinding(binding, matchModel = false)
+            val transcript = activeTranscript?.takeIf { it.conversationId == sessionId }
+            if (transcript == null || transcript.controlProjection.acceptLegacyPresetAcknowledgement(selected)) {
+                _activeAgentPreset.value = selected
             }
         }
-    }.onFailure { err ->
-        if (_currentConversation.value?.id == sessionId) _toasts.tryEmit("切换预设失败：${err.message ?: "未知错误"}")
+    }
+}.onFailure { err ->
+    if (err is CancellationException) throw err
+    if (_currentConversation.value?.id.orEmpty() == sessionId.orEmpty()) {
+        _toasts.tryEmit("切换预设失败：${err.message ?: "未知错误"}")
     }
 }
