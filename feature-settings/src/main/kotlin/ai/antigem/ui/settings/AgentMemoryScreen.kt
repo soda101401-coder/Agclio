@@ -24,6 +24,7 @@ import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -139,7 +140,7 @@ private fun AgentMemoryScopedScreen(
     val uiScope = rememberCoroutineScope()
 
     DsSettingsSubPage {
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
         val permissionToggle = { showPermissions = !showPermissions }
         DsSettingsGroup(if (memEnabled) 3 else 1) { index ->
             when (index) {
