@@ -1,5 +1,7 @@
 package ai.antigem.ui.designsystem
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.dsCollapseRebound
@@ -613,24 +615,49 @@ private fun Modifier.dsSoftPopoverShadow(
     isDark: Boolean,
     alphaScale: Float,
 ): Modifier = drawWithCache {
-    val strength = (elevation / 16.dp).coerceIn(0.4f, 1f)
+    val strength = (elevation / 16.dp).coerceIn(0.35f, 1f)
     val radius = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
-    val offsetY = 1.dp.toPx() * strength
-    val layerCount = 8
-    val spreadStep = 1.dp.toPx() * strength
-    val opacity = (if (isDark) 0.28f else 0.17f) * alphaScale
-    val layerWeight = layerCount * (layerCount + 1) / 2f
-    val colors = List(layerCount) { index ->
-        Color.Black.copy(alpha = opacity * (index + 1) / layerWeight)
+    val shadowBase = Color(0xFF0F172A)
+
+    // Layer 1: tight contact shadow directly under the popover edge (no heavy top halo).
+    val contactBlur = (4.dp.toPx() * strength).coerceAtLeast(1f)
+    val contactOffsetY = 1.5.dp.toPx() * strength
+    val contactInsetX = 1.dp.toPx()
+    val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = shadowBase.copy(alpha = (if (isDark) 0.22f else 0.045f) * alphaScale).toArgb()
+        maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
     }
+
+    // Layer 2: soft directional ambient shadow shifted downward and slightly inset horizontally.
+    val ambientBlur = (14.dp.toPx() * strength).coerceAtLeast(1f)
+    val ambientOffsetY = 6.dp.toPx() * strength
+    val ambientInsetX = 2.5.dp.toPx()
+    val ambientInsetTop = 2.dp.toPx()
+    val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = shadowBase.copy(alpha = (if (isDark) 0.30f else 0.07f) * alphaScale).toArgb()
+        maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
+    }
+
     onDrawBehind {
-        for ((index, color) in colors.withIndex()) {
-            val spread = (layerCount - index) * spreadStep
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(-spread, offsetY - spread),
-                size = Size(size.width + spread * 2f, size.height + spread * 2f),
-                cornerRadius = CornerRadius(radius + spread),
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            native.drawRoundRect(
+                ambientInsetX,
+                ambientOffsetY + ambientInsetTop,
+                (size.width - ambientInsetX).coerceAtLeast(ambientInsetX),
+                size.height + ambientOffsetY,
+                radius,
+                radius,
+                ambientPaint,
+            )
+            native.drawRoundRect(
+                contactInsetX,
+                contactOffsetY,
+                (size.width - contactInsetX).coerceAtLeast(contactInsetX),
+                size.height + contactOffsetY,
+                radius,
+                radius,
+                contactPaint,
             )
         }
     }
