@@ -107,10 +107,11 @@ object AppStorageCleaner {
             CacheJanitor.StorageBreakdown(0L, 0L, 0L, 0L, 0L, 0, 0L)
         }
 
-        val linuxRuntimesBytes = safeDirSize(File(filesDir, "linux-runtimes")) +
-            safeDirSize(File(filesDir, "usr")) +
-            safeDirSize(File(filesDir, "home")) +
-            safeDirSize(File(filesDir, "chroot"))
+        val linuxRuntimeRootBytes = safeDirSize(File(filesDir, "linux-runtimes"))
+        val legacyUsrBytes = safeDirSize(File(filesDir, "usr"))
+        val homeBytes = safeDirSize(File(filesDir, "home"))
+        val legacyChrootBytes = safeDirSize(File(filesDir, "chroot"))
+        val linuxRuntimesBytes = linuxRuntimeRootBytes + legacyUsrBytes + homeBytes + legacyChrootBytes
 
         val sharedComponentsBytes = safeDirSize(File(filesDir, "components")) +
             safeDirSize(File(filesDir, "agy-hub-preview")) +
@@ -131,7 +132,7 @@ object AppStorageCleaner {
             installStagingBytes = installStagingBytes,
         )
 
-        val redundantTools = scanRedundantTools(context)
+        val redundantTools = scanRedundantTools(context, legacyUsrBytes, legacyChrootBytes)
         val history = inspectAgentHistories(context, now)
 
         return FullStorageReport(
@@ -179,9 +180,11 @@ object AppStorageCleaner {
         reclaimed += clearLinuxPackageCaches(context.filesDir, now)
 
         // 3. Install/staging/rollback residuals & component download caches
-        scanInstallStagingTargets(context.filesDir, context.cacheDir).forEach { target ->
-            reclaimed += safeDeleteFileOrDir(target)
-        }
+        scanInstallStagingTargets(context.filesDir, context.cacheDir)
+            .filter { safeDirSize(it) > 0L }
+            .forEach { target ->
+                reclaimed += safeDeleteFileOrDir(target)
+            }
 
         return reclaimed
     }
@@ -308,14 +311,18 @@ object AppStorageCleaner {
             }
         }
 
-        return targets.filter { safeDirSize(it) > 0L }
+        return targets
     }
 
     // ------------------------------------------------------------------------
     // Layer 3: Redundant Tools & Unused Environments
     // ------------------------------------------------------------------------
 
-    fun scanRedundantTools(context: Context): List<RedundantToolItem> {
+    private fun scanRedundantTools(
+        context: Context,
+        legacyUsrBytes: Long,
+        legacyChrootBytes: Long,
+    ): List<RedundantToolItem> {
         val found = mutableListOf<RedundantToolItem>()
         val filesDir = context.filesDir ?: return emptyList()
         val enabledAgents = runCatching { AgentPreferences.enabledSync(context) }.getOrDefault(AgentKind.entries.toSet())
@@ -400,35 +407,29 @@ object AppStorageCleaner {
         val currentRuntime = runCatching { RuntimeEnvironments.current(context) }.getOrNull()
         if (currentRuntime?.identity?.type != RuntimeEnvironmentType.TERMUX) {
             val legacyUsr = File(filesDir, "usr")
-            if (legacyUsr.isDirectory && !isSymlink(legacyUsr)) {
-                val sz = safeDirSize(legacyUsr)
-                if (sz > 0L) {
-                    found += RedundantToolItem(
-                        id = "legacy-termux-usr",
-                        kind = RedundantToolKind.RETIRED_LOCAL_RUNTIME,
-                        title = "旧版 Termux 运行时残留 (files/usr)",
-                        subtitle = "旧版 Termux 的运行目录，删除前请确认所需文件已备份",
-                        bytes = sz,
-                        targets = listOf(legacyUsr),
-                    )
-                }
+            if (legacyUsr.isDirectory && !isSymlink(legacyUsr) && legacyUsrBytes > 0L) {
+                found += RedundantToolItem(
+                    id = "legacy-termux-usr",
+                    kind = RedundantToolKind.RETIRED_LOCAL_RUNTIME,
+                    title = "旧版 Termux 运行时残留 (files/usr)",
+                    subtitle = "旧版 Termux 的运行目录，删除前请确认所需文件已备份",
+                    bytes = legacyUsrBytes,
+                    targets = listOf(legacyUsr),
+                )
             }
         }
 
         // 4. Legacy rooted Ubuntu chroot footprint (retired)
         val legacyChroot = File(filesDir, "chroot")
-        if (legacyChroot.isDirectory && !isSymlink(legacyChroot)) {
-            val sz = safeDirSize(legacyChroot)
-            if (sz > 0L) {
-                found += RedundantToolItem(
-                    id = "legacy-ubuntu-chroot",
-                    kind = RedundantToolKind.RETIRED_LOCAL_RUNTIME,
-                    title = "旧版 Ubuntu chroot 残留 (files/chroot)",
-                    subtitle = "旧版 Ubuntu chroot 的应用目录，删除前请确认所需文件已备份",
-                    bytes = sz,
-                    targets = listOf(legacyChroot),
-                )
-            }
+        if (legacyChroot.isDirectory && !isSymlink(legacyChroot) && legacyChrootBytes > 0L) {
+            found += RedundantToolItem(
+                id = "legacy-ubuntu-chroot",
+                kind = RedundantToolKind.RETIRED_LOCAL_RUNTIME,
+                title = "旧版 Ubuntu chroot 残留 (files/chroot)",
+                subtitle = "旧版 Ubuntu chroot 的应用目录，删除前请确认所需文件已备份",
+                bytes = legacyChrootBytes,
+                targets = listOf(legacyChroot),
+            )
         }
 
         return found.sortedByDescending { it.bytes }
