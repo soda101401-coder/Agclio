@@ -184,7 +184,7 @@ object AcpAgentInstaller {
             directory = existing?.directory.orEmpty(),
             environment = mergedEnv,
             mcpServers = existing?.mcpServers ?: kotlinx.serialization.json.JsonArray(emptyList()),
-            enabled = true,
+            enabled = existing?.enabled ?: true,
             registryId = entry.id,
             usesAgyAccount = false,
             iconUrl = entry.iconUrl ?: existing?.iconUrl,
