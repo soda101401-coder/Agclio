@@ -75,7 +75,14 @@ class OpenAiRealtimeClient(
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     if (webSocket !== this@OpenAiRealtimeClient.webSocket) return
-                    val detail = "Voice connection failed"
+                    val code = response?.code
+                    val detail = when {
+                        code == 401 || code == 403 -> "OpenAI Realtime authentication failed (HTTP $code). Check your API key."
+                        code == 429 -> "OpenAI Realtime quota or rate limit exceeded (HTTP 429)."
+                        code != null -> "OpenAI Realtime connection failed (HTTP $code)."
+                        !t.message.isNullOrBlank() -> "OpenAI Realtime connection failed: ${t.message}"
+                        else -> "Voice connection failed"
+                    }
                     onEvent(RealtimeServerEvent.Error(detail))
                     onClosed(detail)
                 }
@@ -86,7 +93,7 @@ class OpenAiRealtimeClient(
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     if (webSocket !== this@OpenAiRealtimeClient.webSocket) return
-                    onClosed("Voice connection closed")
+                    onClosed(reason.ifBlank { "Voice connection closed" })
                 }
             }
         )
@@ -261,7 +268,11 @@ class OpenAiRealtimeClient(
 
                 "response.done" -> RealtimeServerEvent.ResponseDone
                 "error" -> {
-                    RealtimeServerEvent.Error("Realtime API error")
+                    val errMsg = (obj["error"] as? JsonObject)
+                        ?.get("message")?.jsonPrimitive?.contentOrNull
+                        ?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: "Realtime API error"
+                    RealtimeServerEvent.Error(errMsg)
                 }
 
                 else -> null

@@ -4,6 +4,7 @@ import android.content.Context
 import ai.antigem.core.resources.R
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
+import java.util.Locale
 
 /** Presentation only: a translated label can never change the command sent to an Agent. */
 internal data class SlashCommandPresentation(val label: String?, val description: String) {
@@ -15,6 +16,13 @@ internal data class SlashCommandPresentation(val label: String?, val description
 }
 
 private data class SlashText(val label: Int, val description: Int)
+private data class InlineSlashText(
+    val zhLabel: String,
+    val zhDescription: String,
+    val enLabel: String,
+    val enDescription: String,
+)
+
 private val slashTexts = mapOf(
     "compact" to SlashText(R.string.slash_compact_label, R.string.slash_compact_description),
     "plan" to SlashText(R.string.slash_plan_label, R.string.slash_plan_description),
@@ -66,6 +74,40 @@ private val slashTexts = mapOf(
     "agents_claude" to SlashText(R.string.slash_agents_claude_label, R.string.slash_agents_claude_description),
     "agents_codex" to SlashText(R.string.slash_agents_codex_label, R.string.slash_agents_codex_description)
 )
+
+private val inlineSlashTexts = mapOf(
+    "record" to InlineSlashText(
+        zhLabel = "语音录制",
+        zhDescription = "录制语音并转写为输入内容",
+        enLabel = "Voice dictation",
+        enDescription = "Record voice dictation into the prompt",
+    ),
+    "voice" to InlineSlashText(
+        zhLabel = "语音模式",
+        zhDescription = "配置或切换语音听写与对话模式",
+        enLabel = "Voice mode",
+        enDescription = "Configure or toggle voice dictation and conversation mode",
+    ),
+    "credentials" to InlineSlashText(
+        zhLabel = "凭据管理",
+        zhDescription = "查看和管理插件与服务凭据",
+        enLabel = "Credentials",
+        enDescription = "View and manage plugin and service credentials",
+    ),
+    "thinking" to InlineSlashText(
+        zhLabel = "思考过程",
+        zhDescription = "切换或配置模型思考过程展示",
+        enLabel = "Thinking",
+        enDescription = "Toggle or configure model thinking display",
+    ),
+    "projects" to InlineSlashText(
+        zhLabel = "项目管理",
+        zhDescription = "查看、创建或切换工作区与云端项目",
+        enLabel = "Projects",
+        enDescription = "View, create, or switch workspace and cloud projects",
+    ),
+)
+
 private val slashKeys = mapOf(
     AgentKind.AGY to mapOf(
         "compact" to "compact",
@@ -78,12 +120,24 @@ private val slashKeys = mapOf(
         "grill-me" to "grill_me",
         "model" to "model",
         "effort" to "effort",
+        "thinking" to "thinking",
         "usage" to "usage",
         "quota" to "usage",
+        "context" to "context",
         "mcp" to "mcp",
         "plugin" to "plugins",
         "plugins" to "plugins",
         "skills" to "skills",
+        "hooks" to "hooks",
+        "credentials" to "credentials",
+        "projects" to "projects",
+        "agents" to "agents",
+        "config" to "config",
+        "diff" to "diff",
+        "btw" to "btw",
+        "rewind" to "rewind",
+        "record" to "record",
+        "voice" to "voice",
         "fork" to "fork",
         "resume" to "resume",
         "rename" to "rename",
@@ -222,10 +276,26 @@ internal fun slashTextKey(agent: AgentKind?, item: SlashCommandItem): String? {
 internal fun slashDisplayDescription(item: SlashCommandItem, fallback: String): String =
     item.description.ifBlank { fallback }
 
+private fun Context.prefersChineseLocale(): Boolean {
+    val locale = resources.configuration.locales.takeIf { !it.isEmpty }?.get(0) ?: Locale.getDefault()
+    return locale.language.equals("zh", ignoreCase = true)
+}
+
 internal fun slashCommandPresentation(context: Context, agent: AgentKind?, item: SlashCommandItem): SlashCommandPresentation {
-    val localized = slashTextKey(agent, item)?.let(slashTexts::get)
-    return SlashCommandPresentation(
-        localized?.let { context.getString(it.label) },
-        slashDisplayDescription(item, localized?.let { context.getString(it.description) }.orEmpty())
-    )
+    val key = slashTextKey(agent, item)
+    val localized = key?.let(slashTexts::get)
+    if (localized != null) {
+        return SlashCommandPresentation(
+            context.getString(localized.label),
+            slashDisplayDescription(item, context.getString(localized.description))
+        )
+    }
+    val inline = key?.let(inlineSlashTexts::get)
+    if (inline != null) {
+        val zh = context.prefersChineseLocale()
+        val label = if (zh) inline.zhLabel else inline.enLabel
+        val desc = if (zh) inline.zhDescription else inline.enDescription
+        return SlashCommandPresentation(label, slashDisplayDescription(item, desc))
+    }
+    return SlashCommandPresentation(null, slashDisplayDescription(item, ""))
 }

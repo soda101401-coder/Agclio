@@ -339,7 +339,10 @@ internal fun AgyChatBackend.syncCloudConversations(force: Boolean) {
                             }
                         }
                         for (c in update.updated) {
-                            map[c.id] = c
+                            val preservedModel = c.modelId.takeIf { it.isNotBlank() }
+                                ?: chatModels[c.id]?.takeIf { it.isNotBlank() }
+                                ?: map[c.id]?.modelId.orEmpty()
+                            map[c.id] = if (preservedModel != c.modelId) c.copy(modelId = preservedModel) else c
                             knownDaemonCascadeIds.add(c.id)
                         }
                         _conversations.value = map.values.sortedByDescending { it.updatedAt }
@@ -421,7 +424,10 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                             if (conv.isCloud && !AgyCloud.enabled.value && conv.id != activeId) continue
                             if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
                                 !rememberCascadeOwner(conv.id, runtime)) continue
-                            currentMap[conv.id] = conv
+                            val preservedModel = conv.modelId.takeIf { it.isNotBlank() }
+                                ?: chatModels[conv.id]?.takeIf { it.isNotBlank() }
+                                ?: currentMap[conv.id]?.modelId.orEmpty()
+                            currentMap[conv.id] = if (preservedModel != conv.modelId) conv.copy(modelId = preservedModel) else conv
                             knownDaemonCascadeIds.add(conv.id)
                         }
 
@@ -456,6 +462,11 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                                 curr.isRunning != activeInMap.isRunning ||
                                 curr.notFullyIdle != activeInMap.notFullyIdle ||
                                 curr.hasActivity != activeInMap.hasActivity ||
+                                curr.pinned != activeInMap.pinned ||
+                                curr.awaitingApproval != activeInMap.awaitingApproval ||
+                                curr.waitingStepCount != activeInMap.waitingStepCount ||
+                                curr.latestDigest != activeInMap.latestDigest ||
+                                curr.backgroundTaskCount != activeInMap.backgroundTaskCount ||
                                 (activeInMap.stepCount > curr.stepCount)) {
                                 _currentConversation.value = curr.copy(
                                     title = newTitle,
@@ -464,7 +475,22 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                                     stepCount = if (activeInMap.stepCount > 0) activeInMap.stepCount else curr.stepCount,
                                     isRunning = activeInMap.isRunning,
                                     notFullyIdle = activeInMap.notFullyIdle,
-                                    hasActivity = activeInMap.hasActivity
+                                    hasActivity = activeInMap.hasActivity,
+                                    pinned = activeInMap.pinned,
+                                    lastUserViewTimeMs = activeInMap.lastUserViewTimeMs ?: curr.lastUserViewTimeMs,
+                                    awaitingApproval = activeInMap.awaitingApproval,
+                                    waitingStepCount = activeInMap.waitingStepCount,
+                                    waitingStepIndex = activeInMap.waitingStepIndex,
+                                    waitingTrajectoryId = activeInMap.waitingTrajectoryId,
+                                    waitingInteractionType = activeInMap.waitingInteractionType,
+                                    waitingSummary = activeInMap.waitingSummary,
+                                    latestDigest = activeInMap.latestDigest,
+                                    hasActiveChildren = activeInMap.hasActiveChildren,
+                                    hasRunningSubagents = activeInMap.hasRunningSubagents,
+                                    backgroundTaskCount = activeInMap.backgroundTaskCount,
+                                    hideFromConversationList = activeInMap.hideFromConversationList,
+                                    trajectoryType = activeInMap.trajectoryType ?: curr.trajectoryType,
+                                    source = activeInMap.source ?: curr.source
                                 )
                             }
                         }
@@ -587,6 +613,7 @@ internal fun AgyChatBackend.onProjectChangedImpl(projectPath: String) {
 
 /** Stops streaming the current AGY chat because another agent's chat is being opened. */
 internal fun AgyChatBackend.detachImpl() {
+    dismissSideQuestion()
     persistentStreamJob?.cancel()
     persistentStreamJob = null
     activeStreamConversationId = null
@@ -603,6 +630,7 @@ internal fun AgyChatBackend.detachImpl() {
 }
 
 internal fun AgyChatBackend.disposeImpl() {
+    dismissSideQuestion()
     loginRevision.incrementAndGet()
     authReadRevision.incrementAndGet()
     quotaReadRevision.incrementAndGet()

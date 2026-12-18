@@ -737,7 +737,8 @@ fun ChatScreen(
                 onToggleMute = voice.controller::toggleMute,
                 onInterrupt = voice.controller::interrupt,
                 onSubmit = voice.controller::submitTranscript,
-                onEnd = voice.controller::stop
+                onEnd = voice.controller::stop,
+                onRetry = voice.startSession
             )
         }
     }

@@ -21,8 +21,24 @@ data class AgyNativePlugin(
     val version: String?,
     val enabled: Boolean?,
     val source: String?,
-    val components: Map<String, List<String>>
-)
+    val components: Map<String, List<String>>,
+    val path: String? = null,
+    val disabledByAdmin: Boolean = false,
+    val killSwitched: Boolean = false,
+    val disabledReason: String? = null
+) {
+    /** True when blocked by administrator policy or remote kill-switch. */
+    val isBlocked: Boolean get() = disabledByAdmin || killSwitched
+
+    /** True only when enabled and not blocked by admin policy or kill-switch. */
+    val isEffectivelyEnabled: Boolean get() = enabled == true && !isBlocked
+
+    /** Qualified `<plugin>@<marketplace>` identifier when a valid marketplace source is known. */
+    val qualifiedId: String
+        get() = source?.takeIf { AgyNativePluginManager.validMarketplaceName(it) }
+            ?.let { "$name@$it" }
+            ?: name
+}
 
 data class AgyNativePluginSnapshot(val runtimeId: String, val plugins: List<AgyNativePlugin>)
 
@@ -112,24 +128,51 @@ class AgyNativePluginManager(context: Context) {
                 run(listOf("mcp", "list"), expectedRuntime, timeoutSeconds = 30).second
             }
         }
+
+    /**
+     * Enables, disables, or uninstalls a plugin. Accepts either a bare `<plugin>` name or a
+     * marketplace-qualified `<plugin>@<marketplace>` identifier.
+     */
     suspend fun change(snapshot: AgyNativePluginSnapshot, name: String, action: String): AgyNativePluginSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {
-                require(validName(name) && action in setOf("enable", "disable", "uninstall"))
-                run(listOf("plugin", action, name), snapshot.runtimeId)
+                require(validQualifiedIdentifier(name) && action in setOf("enable", "disable", "uninstall"))
+                val (baseName, marketplace) = parseQualifiedIdentifier(name)
+                    ?: error("无效的插件标识符。")
+                val matching = snapshot.plugins.filter { plugin ->
+                    plugin.name == baseName && (marketplace == null || plugin.source == marketplace)
+                }
+                if (marketplace == null && matching.size > 1) {
+                    error("存在多个同名插件（${matching.joinToString("、") { it.qualifiedId }}），请使用 <plugin>@<marketplace> 指定目标。")
+                }
+                val targetPlugin = matching.singleOrNull()
+                if (action == "enable" && targetPlugin?.isBlocked == true) {
+                    val reason = targetPlugin.disabledReason?.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
+                    val kindLabel = if (targetPlugin.killSwitched) "触发安全停用开关" else "已被管理员停用"
+                    error("“${targetPlugin.qualifiedId}”$kindLabel，无法启用$reason。")
+                }
+                val cliTarget = when {
+                    marketplace != null -> "$baseName@$marketplace"
+                    targetPlugin != null && targetPlugin.source != null && validMarketplaceName(targetPlugin.source) ->
+                        targetPlugin.qualifiedId
+                    else -> baseName
+                }
+                run(listOf("plugin", action, cliTarget), snapshot.runtimeId)
                 val after = list(snapshot.runtimeId)
-                val actual = after.plugins.singleOrNull { it.name == name }
-                if (name == AgyNativeFeedbackLease.PLUGIN_NAME &&
+                val actual = after.plugins.singleOrNull { plugin ->
+                    plugin.name == baseName && (marketplace == null || plugin.source == marketplace)
+                }
+                if (baseName == AgyNativeFeedbackLease.PLUGIN_NAME &&
                     AgyNativeFeedbackLease.hooksEnabled(app, snapshot.runtimeId)) {
                     if (action != "enable") AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, false)
                 }
                 // Re-enabling is explicit; require the known hooks-only manifest
                 // shape and app ownership recorded on install before capture.
-                if (name == AgyNativeFeedbackLease.PLUGIN_NAME && action == "enable" &&
+                if (baseName == AgyNativeFeedbackLease.PLUGIN_NAME && action == "enable" &&
                     ownsFeedbackPlugin(snapshot.runtimeId) && isFeedbackOnly(actual)) {
                     AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, true)
                 }
-                if (name == AgyNativeFeedbackLease.PLUGIN_NAME && action == "uninstall")
+                if (baseName == AgyNativeFeedbackLease.PLUGIN_NAME && action == "uninstall")
                     app.getSharedPreferences("agy_feedback_install", Context.MODE_PRIVATE).edit()
                         .remove(snapshot.runtimeId).apply()
                 after
@@ -141,6 +184,7 @@ class AgyNativePluginManager(context: Context) {
 
     private fun isFeedbackOnly(plugin: AgyNativePlugin?): Boolean =
         plugin?.name == AgyNativeFeedbackLease.PLUGIN_NAME && plugin.version == "1.0.0" &&
+            !plugin.isBlocked &&
             plugin.components["hooks"]?.contains(AgyNativeFeedbackLease.PLUGIN_NAME) == true &&
             plugin.components.filterKeys { it != "hooks" }.values.all { it.isEmpty() }
 
@@ -167,7 +211,7 @@ class AgyNativePluginManager(context: Context) {
                     check(isFeedbackOnly(actual)) { "未确认只读反馈插件清单，请在官方 /plugin 核对。" }
                     app.getSharedPreferences("agy_feedback_install", Context.MODE_PRIVATE).edit()
                         .putBoolean(snapshot.runtimeId, true).apply()
-                    AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, actual?.enabled == true)
+                    AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, actual?.isEffectivelyEnabled == true)
                     after
                 } finally { dir.deleteRecursively() }
             }
@@ -254,8 +298,18 @@ class AgyNativePluginManager(context: Context) {
         marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {
-                require(validName(name))
-                run(listOf("plugin", "install", "$name@${marketplace.source}"), runtimeId)
+                val parsed = parseQualifiedIdentifier(name)
+                require(parsed != null) { "无效的官方插件名称。" }
+                val (pluginName, explicitMarketplace) = parsed
+                val targetSource = if (explicitMarketplace != null) {
+                    require(AgyPluginMarketplace.entries.any { it.source == explicitMarketplace }) {
+                        "仅支持官方插件市场标识符。"
+                    }
+                    explicitMarketplace
+                } else {
+                    marketplace.source
+                }
+                run(listOf("plugin", "install", "$pluginName@$targetSource"), runtimeId)
                 list(runtimeId)
             }
         }
@@ -289,7 +343,27 @@ class AgyNativePluginManager(context: Context) {
         private const val MARKETPLACE_TTL_MS = 15 * 60 * 1000L
         private val catalogCache = ConcurrentHashMap<AgyPluginMarketplace, List<AgyMarketplacePlugin>>()
         private val catalogFetchedAtMs = ConcurrentHashMap<AgyPluginMarketplace, Long>()
-        fun validName(value: String) = value.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"))
+        private val NAME_REGEX = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+
+        fun validName(value: String) = value.matches(NAME_REGEX)
+
+        fun validMarketplaceName(value: String) = value.matches(NAME_REGEX)
+
+        /** Parses `<plugin>` or `<plugin>@<marketplace>` into `(pluginName, marketplaceOrNull)`. */
+        fun parseQualifiedIdentifier(value: String): Pair<String, String?>? {
+            val trimmed = value.trim()
+            val at = trimmed.indexOf('@')
+            if (at < 0) return if (validName(trimmed)) trimmed to null else null
+            if (trimmed.indexOf('@', at + 1) >= 0) return null
+            val pluginName = trimmed.substring(0, at)
+            val marketplace = trimmed.substring(at + 1)
+            return if (validName(pluginName) && validMarketplaceName(marketplace)) {
+                pluginName to marketplace
+            } else null
+        }
+
+        fun validQualifiedIdentifier(value: String): Boolean = parseQualifiedIdentifier(value) != null
+
         fun normalizeCatalogKey(value: String): String =
             value.lowercase().replace(Regex("[^a-z0-9]+"), "")
     }
@@ -300,7 +374,7 @@ private val ANSI_ESCAPE_REGEX = Regex("\u001B\\[[0-?]*[ -/]*[@-~]")
 private fun stripAnsi(text: String): String = ANSI_ESCAPE_REGEX.replace(text, "")
 
 private fun extractJsonArrayElement(output: String): JsonArray? {
-    val cleaned = stripAnsi(output).trim()
+    val cleaned = stripAnsi(output).removePrefix("\uFEFF").trim()
     if (cleaned.isEmpty()) return null
     runCatching { Json.parseToJsonElement(cleaned) as? JsonArray }.getOrNull()?.let { return it }
     val end = cleaned.lastIndexOf(']')
@@ -318,9 +392,16 @@ private fun extractJsonArrayElement(output: String): JsonArray? {
 internal fun parseNativePlugins(output: String): List<AgyNativePlugin> {
     val array = extractJsonArrayElement(output) ?: error("AGY 未返回官方插件 JSON 列表。")
     fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
-    return array.map { raw ->
+    fun JsonObject.flag(vararg keys: String): Boolean = keys.any { key ->
+        (get(key) as? JsonPrimitive)?.booleanOrNull == true
+    }
+    val parsed = array.map { raw ->
         val item = raw as? JsonObject ?: error("无效的 AGY 插件记录。")
-        val name = item.text("name")?.takeIf { AgyNativePluginManager.validName(it) } ?: error("AGY 插件缺少有效名称。")
+        val rawName = item.text("name") ?: error("AGY 插件缺少有效名称。")
+        val qualified = AgyNativePluginManager.parseQualifiedIdentifier(rawName)
+            ?: error("AGY 插件缺少有效名称。")
+        val name = qualified.first
+        val source = item.text("source") ?: item.text("marketplace") ?: qualified.second
         val components = listOf("skills", "agents", "rules", "mcpServers", "hooks").mapNotNull { kind ->
             val values = item[kind] ?: return@mapNotNull null
             val names = (values as? JsonArray ?: error("无效的插件组件列表。")).map {
@@ -329,13 +410,55 @@ internal fun parseNativePlugins(output: String): List<AgyNativePlugin> {
             }
             kind to names
         }.toMap()
-        AgyNativePlugin(name, item.text("version"), (item["enabled"] as? JsonPrimitive)?.booleanOrNull,
-            item.text("source"), components)
-    }.also { check(it.map { plugin -> plugin.name }.distinct().size == it.size) { "AGY 返回重复插件名称。" } }
+        val statusText = item.text("status")?.lowercase()
+        val disabledByAdmin = item.flag("disabledByAdmin", "disabled_by_admin", "adminBlocked", "admin_blocked", "forceDisabled", "force_disabled") ||
+            statusText in setOf("disabled_by_admin", "admin_blocked", "blocked_by_admin")
+        val killSwitched = item.flag("killSwitched", "kill_switched", "killSwitch", "kill_switch") ||
+            statusText in setOf("kill_switched", "killswitched", "kill_switch")
+        val disabledReason = item.text("disabledReason")
+            ?: item.text("disabled_reason")
+            ?: item.text("blockReason")
+            ?: item.text("block_reason")
+        val enabledRaw = (item["enabled"] as? JsonPrimitive)?.booleanOrNull
+        val effectiveEnabled = if (disabledByAdmin || killSwitched) false else enabledRaw
+        AgyNativePlugin(
+            name = name,
+            version = item.text("version"),
+            enabled = effectiveEnabled,
+            source = source,
+            components = components,
+            path = item.text("path"),
+            disabledByAdmin = disabledByAdmin,
+            killSwitched = killSwitched,
+            disabledReason = disabledReason
+        )
+    }
+    // CLI 1.6.0 parity: a kill-switched or admin-blocked copy must never shadow an allowed
+    // copy with the same name, while distinct marketplaces (`<plugin>@<marketplace>`) coexist.
+    val resolved = LinkedHashMap<Pair<String, String?>, AgyNativePlugin>()
+    for (plugin in parsed) {
+        val key = plugin.name to plugin.source
+        val existing = resolved[key]
+        if (existing == null) {
+            resolved[key] = plugin
+        } else if (existing.isBlocked && !plugin.isBlocked) {
+            resolved[key] = plugin
+        } else if (!existing.isBlocked && plugin.isBlocked) {
+            // Keep the allowed copy; ignore the blocked shadow.
+        } else {
+            error("AGY 返回重复插件名称。")
+        }
+    }
+    // If multiple entries share the same bare name across sources and one is blocked while
+    // another is allowed, keep allowed entries prioritized without letting blocked copies shadow them.
+    val allowedNames = resolved.values.filter { !it.isBlocked }.map { it.name }.toSet()
+    return resolved.values.filter { plugin ->
+        !plugin.isBlocked || plugin.name !in allowedNames || plugin.source != null
+    }
 }
 
 internal fun parseMarketplaceCatalog(raw: String, marketplace: AgyPluginMarketplace): List<AgyMarketplacePlugin> {
-    val root = Json.parseToJsonElement(raw.trim()) as? JsonObject ?: error("官方插件目录 JSON 格式无效。")
+    val root = Json.parseToJsonElement(raw.removePrefix("\uFEFF").trim()) as? JsonObject ?: error("官方插件目录 JSON 格式无效。")
     val array = root["plugins"] as? JsonArray ?: error("官方插件目录缺少 plugins 字段。")
     fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
     val seen = LinkedHashSet<String>()

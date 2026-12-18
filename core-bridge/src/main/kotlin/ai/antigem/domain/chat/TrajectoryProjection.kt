@@ -125,6 +125,7 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                         content = turn.text,
                         attachments = turn.attachments,
                         stepIndex = turn.stepIndex,
+                        endStepIndex = turn.stepIndex,
                         createdAt = turn.createdAt ?: System.currentTimeMillis(),
                         rawContent = turn.rawText,
                         viaVoice = turn.viaVoice,
@@ -377,6 +378,7 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                         modelId = turn.modelId,
                         structuredBlocks = structuredBlocks,
                         turnUsage = turn.turnUsage?.let { u -> displayModel?.let { u.copy(modelId = it) } ?: u },
+                        endStepIndex = endStepIndexForTurn(turn.turnId) ?: turn.blocks.maxOfOrNull { it.stepIndex },
                         nativeTurnId = turn.turnId.takeIf { it.isNotBlank() },
                         sequence = messages.size
                 )

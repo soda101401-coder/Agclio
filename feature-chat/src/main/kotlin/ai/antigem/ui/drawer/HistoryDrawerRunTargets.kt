@@ -41,6 +41,7 @@ internal fun historyDrawerRunTargets(
     val waiting = ArrayList<DrawerRunTarget>()
     val working = ArrayList<DrawerRunTarget>()
     for (conversation in conversations) {
+        if (conversation.hideFromConversationList) continue
         if (conversation.id.isBlank() || conversation.id == currentConversationId ||
             conversation.drawerRunIdentity() == currentIdentity
         ) continue
@@ -65,8 +66,10 @@ internal fun historyDrawerRunTargets(
                 DrawerRunKind.APPROVAL
             phase == AgentRunPhase.WAITING_INPUT || childWait == AgentRunPhase.WAITING_INPUT ->
                 DrawerRunKind.REPLY
-            // DSH publishes a merged badge for pending approvals/questions on non-focused sessions.
-            phase == null && native && conversation.agent == AgentKind.DSH && conversation.awaitingApproval ->
+            // DSH and AGY Hub publish pending approvals/questions on non-focused sessions.
+            phase == null && native &&
+                (conversation.agent == AgentKind.DSH || conversation.agent == AgentKind.AGY) &&
+                (conversation.awaitingApproval || conversation.waitingStepCount > 0) ->
                 DrawerRunKind.NEEDS_USER
             phase?.isActive ?: conversation.isRunning -> DrawerRunKind.WORKING
             else -> null

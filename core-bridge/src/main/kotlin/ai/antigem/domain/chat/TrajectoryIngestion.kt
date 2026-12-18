@@ -25,6 +25,60 @@ import exa.language_server_pb.CortexStepType
 import exa.language_server_pb.ExecutorTerminationReason
 import exa.language_server_pb.PendingAgentMessagesUpdate
 import exa.language_server_pb.Step
+import java.util.Collections
+import java.util.WeakHashMap
+
+private val missingPrefixByEngine = Collections.synchronizedMap(WeakHashMap<TrajectoryEngine, Int>())
+private val turnEndStepsByEngine = Collections.synchronizedMap(WeakHashMap<TrajectoryEngine, MutableMap<String, Int>>())
+
+private fun TrajectoryEngine.turnEndSteps(): MutableMap<String, Int> = synchronized(turnEndStepsByEngine) {
+    turnEndStepsByEngine.getOrPut(this) { mutableMapOf() }
+}
+
+/** Non-zero when Chunk 0 started at step index > 0 and earlier trajectory steps should be backfilled. */
+fun TrajectoryEngine.missingHistoryPrefixCount(): Int = missingPrefixByEngine[this] ?: 0
+
+/** Inclusive last trajectory step index covered by [turnId] (for per-turn fork and diff). */
+fun TrajectoryEngine.endStepIndexForTurn(turnId: String): Int? =
+    synchronized(turnEndStepsByEngine) { turnEndStepsByEngine[this]?.get(turnId) }
+
+/** Exact end step index for a projected [ChatMessage], falling back to its tool calls or start step. */
+fun TrajectoryEngine.endStepIndexForMessage(message: ChatMessage): Int? {
+    val key = message.nativeTurnId?.takeIf { it.isNotBlank() } ?: message.id
+    return endStepIndexForTurn(key)
+        ?: message.toolCalls.mapNotNull { it.endStepIndex ?: it.stepIndex }.maxOrNull()
+        ?: message.stepIndex
+}
+
+/** Merges full backfilled trajectory steps [0..N) with any newer live steps already in activeStepsMap. */
+fun TrajectoryEngine.ingestBackfilledHistory(fullSteps: List<Step>): List<ChatTurn> {
+    if (fullSteps.isEmpty()) return getTurns()
+    missingPrefixByEngine.remove(this)
+    val merged = LinkedHashMap<Int, Step>(fullSteps.size + activeStepsMap.size)
+    fullSteps.forEachIndexed { idx, step -> merged[idx] = step }
+    for ((idx, step) in activeStepsMap) {
+        if (idx >= fullSteps.size || !merged.containsKey(idx)) merged[idx] = step
+    }
+    val sorted = merged.toSortedMap()
+    ingestInitialFullSync(sorted.keys.toList(), sorted.values.toList(), isRunning)
+    val turns = getTurns()
+    _turns.value = turns
+    return turns
+}
+
+private fun isStepWaitingInteraction(step: Step): Boolean {
+    val isAskChoice = step.type == CortexStepType.CORTEX_STEP_TYPE_ASK_QUESTION ||
+        step.metadata?.tool_call?.name == "ask_question" ||
+        step.generic?.args?.any { it.key == "ask_question" } == true ||
+        step.ask_question != null ||
+        step.requested_interaction?.ask_question != null
+    val isTerminal = step.status == CortexStepStatus.CORTEX_STEP_STATUS_DONE ||
+        step.status == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED ||
+        step.status == CortexStepStatus.CORTEX_STEP_STATUS_ERROR
+    return step.status == CortexStepStatus.CORTEX_STEP_STATUS_WAITING ||
+        step.requested_interaction != null ||
+        (isAskChoice && !isTerminal)
+}
 
 internal fun TrajectoryEngine.projectQueuedMessages(): List<QueuedEntry> = pendingAgentMessages.mapNotNull { m ->
     if (m.id.isBlank() || m.hide_from_user) return@mapNotNull null
@@ -93,6 +147,8 @@ internal fun TrajectoryEngine.resetImpl(newConversationId: String, force: Boolea
     seenClientTags.clear()
     activeTurnStartStep = 0
     userRespondedStepIndices.clear()
+    missingPrefixByEngine.remove(this)
+    synchronized(turnEndStepsByEngine) { turnEndStepsByEngine.remove(this) }
     completedTurns.clear()
     activeStepsMap.clear()
     pendingUserTurn = null
@@ -228,7 +284,14 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
     Log.d("CHAT_OPEN_DEBUG", "⚙️ [TrajectoryEngine.ingestAgentStateUpdate] convId=$conversationId, trajId=$trajectoryId, status=$status, termination=$liveTerminationReason, stepsCount=${effectiveSteps.size}")
 
     if (effectiveSteps.isNotEmpty()) {
-        val isInitialFullSync = (effectiveIndices.firstOrNull() == 0) || (completedTurns.isEmpty() && activeStepsMap.isEmpty())
+        val firstIndex = effectiveIndices.firstOrNull() ?: 0
+        val isColdStart = completedTurns.isEmpty() && activeStepsMap.isEmpty()
+        val isInitialFullSync = (firstIndex == 0) || isColdStart
+        if (firstIndex == 0) {
+            missingPrefixByEngine.remove(this)
+        } else if (isColdStart && firstIndex > 0) {
+            missingPrefixByEngine[this] = firstIndex
+        }
         if (isInitialFullSync) {
             ingestInitialFullSync(effectiveIndices, effectiveSteps, daemonRunning)
         } else {
@@ -315,13 +378,7 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
     }
 
     val hasPendingInteraction = activeStepsMap.any { (stepIdx, step) ->
-        val isAskChoice = step.metadata?.tool_call?.name == "ask_question" ||
-                step.generic?.args?.any { it.key == "ask_question" } == true ||
-                step.ask_question != null ||
-                step.requested_interaction?.ask_question != null
-        val isWaiting = step.status == CortexStepStatus.CORTEX_STEP_STATUS_WAITING || step.requested_interaction != null ||
-                (isAskChoice && step.status != CortexStepStatus.CORTEX_STEP_STATUS_DONE && step.status != CortexStepStatus.CORTEX_STEP_STATUS_CANCELED && step.status != CortexStepStatus.CORTEX_STEP_STATUS_ERROR)
-        isWaiting && !userRespondedStepIndices.contains(stepIdx)
+        isStepWaitingInteraction(step) && !userRespondedStepIndices.contains(stepIdx)
     }
     isWaitingInteraction = hasPendingInteraction
 
@@ -395,8 +452,11 @@ internal fun TrajectoryEngine.ingestInitialFullSync(indices: List<Int>, steps: L
     activeTurnStartStep = 0
     pendingUserTurn = null
 
+    val endSteps = turnEndSteps()
+    synchronized(turnEndStepsByEngine) { endSteps.clear() }
     var currentTurnBlocks = mutableListOf<TurnBlock>()
     var currentTurnSteps = mutableListOf<Step>()
+    var currentTurnMaxStepIdx = -1
     var lastUserStepArrayIndex = -1
     var hasUserInputStep = false
 
@@ -409,6 +469,7 @@ internal fun TrajectoryEngine.ingestInitialFullSync(indices: List<Int>, steps: L
             if (currentTurnBlocks.isNotEmpty()) {
                 val prevUserStepIdx = if (lastUserStepArrayIndex >= 0) (indices.getOrNull(lastUserStepArrayIndex) ?: lastUserStepArrayIndex) else -1
                 val turnId = "${conversationId}_${prevUserStepIdx + 1}"
+                if (currentTurnMaxStepIdx >= 0) synchronized(turnEndStepsByEngine) { endSteps[turnId] = currentTurnMaxStepIdx }
                 val turnUsage = computeTurnUsageStats(turnId, currentTurnSteps, isLive = false)
                 completedTurns.add(
                     ChatTurn.Assistant(
@@ -421,6 +482,7 @@ internal fun TrajectoryEngine.ingestInitialFullSync(indices: List<Int>, steps: L
                 )
                 currentTurnBlocks = mutableListOf()
                 currentTurnSteps = mutableListOf()
+                currentTurnMaxStepIdx = -1
             }
 
             completedTurns.add(userTurnOf(step, stepIndex))
@@ -428,6 +490,7 @@ internal fun TrajectoryEngine.ingestInitialFullSync(indices: List<Int>, steps: L
             activeTurnStartStep = stepIndex + 1
         } else {
             currentTurnSteps.add(step)
+            currentTurnMaxStepIdx = maxOf(currentTurnMaxStepIdx, stepIndex)
             extractStepBlocks(step, stepIndex, isStreaming = false, blocks = currentTurnBlocks)
         }
     }
@@ -436,18 +499,27 @@ internal fun TrajectoryEngine.ingestInitialFullSync(indices: List<Int>, steps: L
         pendingUserTurn = savedPending
     }
 
-    val hasActiveWork = cascadeRunning || currentTurnBlocks.any {
+    val startIdx = if (lastUserStepArrayIndex >= 0) lastUserStepArrayIndex + 1 else 0
+    val hasWaitingStep = (startIdx until steps.size).any { i ->
+        val stepIdx = indices.getOrNull(i) ?: i
+        isStepWaitingInteraction(steps[i]) && !userRespondedStepIndices.contains(stepIdx)
+    }
+    val hasActiveWork = cascadeRunning || hasWaitingStep || currentTurnBlocks.any {
         it is TurnBlock.Permission || (it is TurnBlock.Tool && it.toolCall.status == "PENDING_APPROVAL")
     }
-    if (hasActiveWork && currentTurnBlocks.isNotEmpty()) {
-        val startIdx = if (lastUserStepArrayIndex >= 0) lastUserStepArrayIndex + 1 else 0
+    if (hasActiveWork && (currentTurnBlocks.isNotEmpty() || hasWaitingStep)) {
         for (i in startIdx until steps.size) {
             val stepIndex = indices.getOrNull(i) ?: i
             activeStepsMap[stepIndex] = steps[i]
         }
+        val activeTurnId = "${conversationId}_$activeTurnStartStep"
+        activeStepsMap.keys.maxOrNull()?.let { maxIdx ->
+            synchronized(turnEndStepsByEngine) { endSteps[activeTurnId] = maxIdx }
+        }
     } else if (currentTurnBlocks.isNotEmpty()) {
         val lastUserStepIdx = if (lastUserStepArrayIndex >= 0) (indices.getOrNull(lastUserStepArrayIndex) ?: lastUserStepArrayIndex) else -1
         val turnId = "${conversationId}_${lastUserStepIdx + 1}"
+        if (currentTurnMaxStepIdx >= 0) synchronized(turnEndStepsByEngine) { endSteps[turnId] = currentTurnMaxStepIdx }
         val turnUsage = computeTurnUsageStats(turnId, currentTurnSteps, isLive = false)
         completedTurns.add(
             ChatTurn.Assistant(
@@ -491,6 +563,11 @@ internal fun TrajectoryEngine.ingestIncrementalDeltas(indices: List<Int>, steps:
             activeStepsMap.clear()
         } else {
             activeStepsMap[stepIndex] = step
+            val activeTurnId = "${conversationId}_$activeTurnStartStep"
+            synchronized(turnEndStepsByEngine) {
+                val map = turnEndSteps()
+                map[activeTurnId] = maxOf(map[activeTurnId] ?: stepIndex, stepIndex)
+            }
         }
     }
 }
@@ -508,6 +585,12 @@ internal fun TrajectoryEngine.finalizeActiveTurn() {
 
     if (blocks.isNotEmpty()) {
         val turnId = "${conversationId}_$activeTurnStartStep"
+        activeStepsMap.keys.maxOrNull()?.let { maxIdx ->
+            synchronized(turnEndStepsByEngine) {
+                val map = turnEndSteps()
+                map[turnId] = maxOf(map[turnId] ?: maxIdx, maxIdx)
+            }
+        }
         val turnUsage = computeTurnUsageStats(turnId, activeStepsMap.values, isLive = false)
         val tokenUsage = turnUsage?.toLegacyTokenUsage()
         val existingIndex = completedTurns.indexOfLast { it is ChatTurn.Assistant && it.turnId == turnId }

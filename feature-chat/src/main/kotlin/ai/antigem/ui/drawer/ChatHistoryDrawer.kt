@@ -9,19 +9,9 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.navigation.rememberAppPredictiveBackProgress
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
-import ai.antigem.ui.designsystem.DsEdge
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsMaterialHost
-import ai.antigem.ui.designsystem.DsOverscrollActionContainer
-import ai.antigem.ui.designsystem.DsOverscrollActionEdge
-import ai.antigem.ui.designsystem.DsOverlayVisibility
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.animatedProgress
-import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
-import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsMaterialSource
@@ -31,16 +21,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -48,18 +30,15 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.MaterialTheme
@@ -73,24 +52,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -144,7 +116,11 @@ fun ChatHistoryDrawer(
     unavailableNativeAgents: Set<AgentKind> = emptySet(),
     openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
     showExitConfirmDialog: Boolean = false,
-    onDismissExit: () -> Unit = {}
+    onDismissExit: () -> Unit = {},
+    onInlineApprove: ((Conversation) -> Unit)? = null,
+    onInlineDeny: ((Conversation) -> Unit)? = null,
+    onStopConversation: ((String) -> Unit)? = null,
+    onTogglePinConversation: ((String, Boolean) -> Unit)? = null,
 ) {
     var drawerSheetWidthPx by remember { mutableIntStateOf(0) }
     val drawerVisible by rememberHistoryDrawerVisible(drawerState, isOpen, drawerSheetWidthPx)
@@ -188,7 +164,8 @@ fun ChatHistoryDrawer(
     }
     val context = LocalContext.current
     remember { ai.antigem.data.preferences.PinnedChats.init(context) }
-    val pinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsState()
+    val localPinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsState()
+    val pinnedIds = remember(localPinnedIds, conversations) { combinePinnedIds(localPinnedIds, conversations) }
 
     var teamsOnly by remember { mutableStateOf(false) }
     var selectedTeamId by remember { mutableStateOf<String?>(null) }
@@ -209,24 +186,10 @@ fun ChatHistoryDrawer(
         quickChatsExpanded = false
     }
 
-    val archivedIds = remember(conversations) {
-        val byId = conversations.associateBy { it.id }
-        fun isArchived(c: Conversation): Boolean {
-            var cur: Conversation? = c
-            var hops = 0
-            while (cur != null && hops++ < 32) {
-                if (cur.archived) return true
-                val p = cur.parentConversationId
-                if (p == null || p == cur.id) return false
-                cur = byId[p]
-            }
-            return false
-        }
-        byId.values.filter(::isArchived).map { it.id }.toSet()
-    }
+    val archivedIds = remember(conversations) { archivedConversationIds(conversations) }
     // Counting, filtering and the All route use one archive projection.
     val visibleConversations = remember(conversations, archivedIds, showArchived) {
-        conversations.filter { (it.id in archivedIds) == showArchived }
+        conversations.filter { !it.hideFromConversationList && (it.id in archivedIds) == showArchived }
     }
     val conversationCounts = remember(visibleConversations, filterAgents) {
         filterAgents.associateWith { filter ->
@@ -269,11 +232,17 @@ fun ChatHistoryDrawer(
         val conv = item.conv
         val isSelected = conv.id == currentConversationId
         val activeInst = instancesByConversation[conv.id]
-        val phase = runStates[conv.id]?.phase?.takeUnless { it == AgentRunPhase.IDLE }
-        val isActivelyRunning = phase?.isActive
-            ?: (conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != AgentKind.AGY))
+        val rawPhase = runStates[conv.id]
+            ?.takeIf { it.conversationId == conv.id && it.agent == conv.agent }?.phase
+        val phase = rawPhase?.takeUnless { it == AgentRunPhase.IDLE }
+        val childWait = if (!conv.paseo && conv.acpProvider == null &&
+            conv.agent == AgentKind.OPENCODE && conv.parentConversationId != null
+        ) openCodeChildWaits[conv.id] else null
+        val isNeedsYou = conv.isNeedsYou(rawPhase, childWait)
+        val isActivelyRunning = conv.isWorkingEffective(phase, systemConnectionState.isHubOnline)
         val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
             !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
+        val effectivePinned = conv.isPinnedEffective(pinnedIds)
 
         ChatHistoryItemRow(
             conv = conv,
@@ -301,14 +270,22 @@ fun ChatHistoryDrawer(
             onHandoffConversation = onHandoffConversation,
             canFork = conv.acpProvider == null || canForkAcp(conv.id),
             onRequestDelete = { conversationToDelete = it },
-            isPinned = item.depth == 0 && conv.id in pinnedIds,
+            isPinned = item.depth == 0 && effectivePinned,
             onTogglePin = if (item.depth == 0) {
-                { ai.antigem.data.preferences.PinnedChats.setPinned(conv.id, conv.id !in pinnedIds) }
+                {
+                    val nextPinned = !effectivePinned
+                    ai.antigem.data.preferences.PinnedChats.setPinned(conv.id, nextPinned)
+                    onTogglePinConversation?.invoke(conv.id, nextPinned)
+                }
             } else null,
             claudeActions = claudeActions,
             onTerminateInstance = { inst, title ->
                 instanceToTerminate = inst to title
-            }
+            },
+            isNeedsYou = isNeedsYou,
+            onInlineApprove = onInlineApprove,
+            onInlineDeny = onInlineDeny,
+            onStopConversation = onStopConversation ?: onTerminateInstance,
         )
     }
 
@@ -390,8 +367,6 @@ fun ChatHistoryDrawer(
                 Box(Modifier.fillMaxSize().imePadding()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val reducedMotion = AgclioDesign.reducedMotion
-                    val density = LocalDensity.current
-                    val haptic = LocalHapticFeedback.current
                     val topBarHeight = AgclioDesign.sizes.topBarCircleButton + 16.dp
                     val topBarVisible = renderedWorkspaceHistory == null && workspaceHistory == null
                     val topEdgeHeight by animateDpAsState(
@@ -416,13 +391,7 @@ fun ChatHistoryDrawer(
                     val drawerDockCollapseProgress by drawerDockCollapse.animatedProgress(lockedExpanded = drawerDockLocked)
 
 
-                    val latestFilterAgents by rememberUpdatedState(filterAgents)
                     val latestAgentFilter by rememberUpdatedState(agentFilter)
-                    val latestCanSwipeEngines by rememberUpdatedState(
-                        filterAgents.size > 1 && !teamsOnly && topBarVisible && !searchActive
-                    )
-                    val edgeGuardPx = remember(density) { with(density) { 24.dp.toPx() } }
-                    val engineSwipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
 
                     val drawerSourceModifier = Modifier
                         .fillMaxSize()
@@ -493,7 +462,6 @@ fun ChatHistoryDrawer(
                                         runTargets.map { it.conversation.id }.toSet()
                                     }
 
-                                    val selectedAgentIndex = filterAgents.indexOfFirst { it?.key == activeAgent?.key }.coerceAtLeast(0)
                                     val pageListState = remember(activeAgent, showArchived, teamsOnly) { LazyListState() }
                                     LaunchedEffect(drawerVisible, searchQuery, groupByWorkspace, pageListState) {
                                         if (drawerVisible && pageListState.firstVisibleItemIndex > 0) {
@@ -621,156 +589,81 @@ fun ChatHistoryDrawer(
                                                 }
                                             }
                                         } else {
-                                            // Tier 1: Ultra-light running strip + horizontal pinned pills (0dp when empty).
-                                            if (!showArchived && !searching && (runTargets.isNotEmpty() || page.pinnedRootChats.isNotEmpty())) {
-                                                item("v5-status-tier") {
-                                                    ChatHistoryV5StatusTier(
-                                                        runTargets = runTargets,
-                                                        pinnedChats = page.pinnedRootChats,
-                                                        acpProviders = acpProviders,
-                                                        isOpen = drawerVisible,
-                                                        colors = colors,
-                                                        onSelectConversation = { id ->
-                                                            dismissKeyboard()
-                                                            onSelectConversation(id)
-                                                        },
-                                                        onUnpinConversation = { id ->
-                                                            ai.antigem.data.preferences.PinnedChats.setPinned(id, false)
-                                                        }
-                                                    )
-                                                }
-                                            }
-
                                             if (!showProjectsTab) {
-                                                val visibleTree = buildVisibleChatTree(
-                                                    page.topLevelChats, page.subagentsByParent, visibleExpandedParents
-                                                )
-                                                item("v6-recent-chats-card") {
-                                                    DsGroupedCard(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(bottom = 16.dp),
-                                                    ) {
-                                                        visibleTree.forEachIndexed { index, item ->
-                                                            if (index > 0) {
-                                                                DsInsetDivider(startIndent = 44.dp)
-                                                            }
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .padding(horizontal = 4.dp, vertical = 1.dp),
-                                                            ) {
-                                                                historyRow(item, activeAgent == null)
-                                                            }
-                                                        }
-                                                    }
+                                                if (!showArchived && !searching) {
+                                                    val agentSections = buildAgentViewSections(
+                                                        conversations = page.topLevelChats,
+                                                        localPinnedIds = pinnedIds,
+                                                        runStates = runStates,
+                                                        currentConversationId = currentConversationId,
+                                                        isHubOnline = systemConnectionState.isHubOnline,
+                                                        openCodeChildWaits = openCodeChildWaits,
+                                                    )
+                                                    agentViewSectionsContent(
+                                                        sections = agentSections,
+                                                        subagentsByParent = page.subagentsByParent,
+                                                        visibleExpandedParents = visibleExpandedParents,
+                                                        showAgentLogo = activeAgent == null,
+                                                        colors = colors,
+                                                        historyRow = historyRow,
+                                                    )
+                                                } else {
+                                                    flatChatsCardContent(
+                                                        topLevelChats = page.topLevelChats,
+                                                        subagentsByParent = page.subagentsByParent,
+                                                        visibleExpandedParents = visibleExpandedParents,
+                                                        showAgentLogo = activeAgent == null,
+                                                        historyRow = historyRow,
+                                                    )
                                                 }
                                             } else {
-                                                val (systemWorkspaces, formalWorkspaces) = page.workspaceEntries.partition { (key, _) ->
-                                                    isSystemOrTempWorkspaceKey(key)
-                                                }
-                                                if (formalWorkspaces.isNotEmpty()) {
-                                                    item("v5-workspaces-card") {
-                                                        val wsTitle = if (activeAgent == null) {
-                                                            stringResource(R.string.chat_history_drawer_workspaces)
-                                                        } else {
-                                                            "${activeAgent.label} · ${stringResource(R.string.chat_history_drawer_workspaces)}"
-                                                        }
-                                                        ChatHistoryV5WorkspaceCard(
-                                                            workspaces = formalWorkspaces,
+                                                // Tier 1: Ultra-light running strip + horizontal pinned pills in Projects tab.
+                                                if (!showArchived && !searching && (runTargets.isNotEmpty() || page.pinnedRootChats.isNotEmpty())) {
+                                                    item("v5-status-tier") {
+                                                        ChatHistoryV5StatusTier(
+                                                            runTargets = runTargets,
+                                                            pinnedChats = page.pinnedRootChats,
                                                             acpProviders = acpProviders,
-                                                            groupLabels = page.groupLabels,
-                                                            runningConversationIds = runningIds,
-                                                            showAgentContext = activeAgent == null,
-                                                            sectionTitle = wsTitle,
+                                                            isOpen = drawerVisible,
                                                             colors = colors,
-                                                            onOpenWorkspace = { groupKey, label ->
-                                                                workbenchOpen = false
-                                                                workspaceHistory = groupKey to label
+                                                            onSelectConversation = { id ->
+                                                                dismissKeyboard()
+                                                                onSelectConversation(id)
                                                             },
-                                                            onShowWorkspaceDetails = { workspaceDetails = it },
-                                                            mutedFolders = false,
-                                                            expandedWorkspaceKeys = expandedWorkspaceKeys,
-                                                            onToggleWorkspaceExpand = { key ->
-                                                                expandedWorkspaceKeys = if (key in expandedWorkspaceKeys) {
-                                                                    expandedWorkspaceKeys - key
-                                                                } else {
-                                                                    expandedWorkspaceKeys + key
-                                                                }
-                                                            },
-                                                            subagentsByParent = page.subagentsByParent,
-                                                            visibleExpandedParents = visibleExpandedParents,
-                                                            historyRow = historyRow,
-                                                        )
-                                                    }
-                                                }
-                                                if (systemWorkspaces.isNotEmpty()) {
-                                                    item("v6-system-workspaces-card") {
-                                                        ChatHistoryV5WorkspaceCard(
-                                                            workspaces = systemWorkspaces,
-                                                            acpProviders = acpProviders,
-                                                            groupLabels = page.groupLabels,
-                                                            runningConversationIds = runningIds,
-                                                            showAgentContext = activeAgent == null,
-                                                            sectionTitle = stringResource(R.string.chat_history_drawer_other_dirs),
-                                                            colors = colors,
-                                                            onOpenWorkspace = { groupKey, label ->
-                                                                workbenchOpen = false
-                                                                workspaceHistory = groupKey to label
-                                                            },
-                                                            onShowWorkspaceDetails = { workspaceDetails = it },
-                                                            mutedFolders = true,
-                                                            sectionCollapsible = true,
-                                                            sectionExpanded = otherDirsExpanded,
-                                                            onToggleSectionExpanded = { otherDirsExpanded = !otherDirsExpanded },
-                                                            expandedWorkspaceKeys = expandedWorkspaceKeys,
-                                                            onToggleWorkspaceExpand = { key ->
-                                                                expandedWorkspaceKeys = if (key in expandedWorkspaceKeys) {
-                                                                    expandedWorkspaceKeys - key
-                                                                } else {
-                                                                    expandedWorkspaceKeys + key
-                                                                }
-                                                            },
-                                                            subagentsByParent = page.subagentsByParent,
-                                                            visibleExpandedParents = visibleExpandedParents,
-                                                            historyRow = historyRow,
-                                                        )
-                                                    }
-                                                }
-
-                                                // Tier 3: Unassigned Quick Chats sitting directly on canvas (NO white card).
-                                                if (page.quickChats.isNotEmpty()) {
-                                                    val limit = quickChatCollapsedLimit()
-                                                    val showAllQuick = quickChatsExpanded || searching || page.quickChats.size <= limit
-                                                    val displayedQuick = if (showAllQuick) page.quickChats else page.quickChats.take(limit)
-                                                    val quickTree = buildVisibleChatTree(
-                                                        displayedQuick, page.subagentsByParent, visibleExpandedParents
-                                                    )
-                                                    item("v5-quick-header") {
-                                                        ChatHistoryV5QuickChatsHeader(
-                                                            count = page.quickChats.size,
-                                                            colors = colors,
-                                                        )
-                                                    }
-                                                    itemsIndexed(quickTree, key = { _, item -> "leaf_${item.conv.id}" }) { index, item ->
-                                                        Column(dsObjectItemMotion().fillMaxWidth()) {
-                                                            if (index > 0) {
-                                                                DsInsetDivider(startIndent = 36.dp)
+                                                            onUnpinConversation = { id ->
+                                                                ai.antigem.data.preferences.PinnedChats.setPinned(id, false)
+                                                                onTogglePinConversation?.invoke(id, false)
                                                             }
-                                                            historyRow(item, activeAgent == null)
-                                                        }
-                                                    }
-                                                    if (!searching && page.quickChats.size > limit) {
-                                                        item("v5-quick-toggle") {
-                                                            ChatHistoryV5QuickChatsToggle(
-                                                                expanded = quickChatsExpanded,
-                                                                hiddenCount = page.quickChats.size - limit,
-                                                                colors = colors,
-                                                                onToggle = { quickChatsExpanded = !quickChatsExpanded },
-                                                            )
-                                                        }
+                                                        )
                                                     }
                                                 }
+                                                projectsTabContent(
+                                                    page = page,
+                                                    activeAgent = activeAgent,
+                                                    acpProviders = acpProviders,
+                                                    runningIds = runningIds,
+                                                    colors = colors,
+                                                    searching = searching,
+                                                    expandedWorkspaceKeys = expandedWorkspaceKeys,
+                                                    otherDirsExpanded = otherDirsExpanded,
+                                                    quickChatsExpanded = quickChatsExpanded,
+                                                    visibleExpandedParents = visibleExpandedParents,
+                                                    onOpenWorkspace = { groupKey, label ->
+                                                        workbenchOpen = false
+                                                        workspaceHistory = groupKey to label
+                                                    },
+                                                    onShowWorkspaceDetails = { workspaceDetails = it },
+                                                    onToggleWorkspaceExpand = { key ->
+                                                        expandedWorkspaceKeys = if (key in expandedWorkspaceKeys) {
+                                                            expandedWorkspaceKeys - key
+                                                        } else {
+                                                            expandedWorkspaceKeys + key
+                                                        }
+                                                    },
+                                                    onToggleOtherDirsExpanded = { otherDirsExpanded = !otherDirsExpanded },
+                                                    onToggleQuickChatsExpanded = { quickChatsExpanded = !quickChatsExpanded },
+                                                    historyRow = historyRow,
+                                                )
                                             }
                                         }
                                     }
@@ -817,132 +710,73 @@ fun ChatHistoryDrawer(
                         }
                     }
 
-                    // Top edge progressive blur & 1:1 symmetrical V5 top bar.
-                    Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(topEdgeHeight.coerceAtLeast(0.dp))
-                            .dsEdgeMaterial(
-                                base = canvas,
-                                edge = DsEdge.Top,
-                                backdrop = drawerVisible,
-                                solidFraction = if (topBarVisible) 0.34f else 0f
-                            )
-                    )
                     val topTitle = when {
                         teamsOnly -> selectedTeam?.root?.title ?: stringResource(R.string.chat_history_drawer_team)
                         showArchived -> stringResource(R.string.chat_history_drawer_archived_title)
                         else -> agentFilter?.label ?: stringResource(R.string.chat_history_drawer_all_models)
                     }
-                    DsOverlayVisibility(
-                        visible = topBarVisible,
-                        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleIn(
-                                initialScale = 0.90f,
-                                transformOrigin = TransformOrigin(0.5f, 0f),
-                                animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                            ) +
-                            slideInVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { -it / 2 },
-                        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleOut(
-                                targetScale = 0.90f,
-                                transformOrigin = TransformOrigin(0.5f, 0f),
-                                animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                            ) +
-                            slideOutVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { -it / 2 },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = statusBarTop + 8.dp, start = 16.dp, end = 16.dp)
-                    ) {
-                        ChatHistoryV5TopBar(
-                            isOpen = drawerVisible,
-                            title = topTitle,
-                            workbenchOpen = workbenchOpen,
-                            showWorkbenchHint = false,
-                            showBackLeading = teamsOnly || showArchived,
-                            searchActive = searchActive,
-                            searchQuery = searchQuery,
-                            searchFocusRequester = searchFocusRequester,
-                            card = card,
-                            colors = colors,
-                            onLeadingClick = {
-                                dismissKeyboard()
-                                when {
-                                    teamsOnly -> if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
-                                    showArchived -> onToggleShowArchived(false)
-                                    else -> onOpenSettings()
-                                }
-                            },
-                            onToggleWorkbench = {
-                                dismissKeyboard()
-                                workbenchOpen = !workbenchOpen
-                            },
-                            onSearchQueryChange = {
-                                searchQuery = it
-                                onSearchQueryChange(it)
-                            },
-                            onSearchFocusChange = { searchFocused = it },
-                            onSubmitSearch = {
-                                dismissKeyboard()
-                                searchActive = false
-                                if (!teamsOnly) advancedQuery = searchQuery
-                            },
-                            onClearSearch = {
-                                dismissKeyboard()
-                                searchQuery = ""
-                                onSearchQueryChange("")
-                                searchActive = false
-                            },
-                            onOpenSearch = {
-                                if (drawerVisible) {
-                                    workbenchOpen = false
-                                    searchActive = true
-                                }
-                            },
-                            onRequestKeyboardShow = { keyboard?.show() }
-                        )
-                    }
-
-                    // Bottom edge scrim + clean single-row floating dock (Engine Pill left : New Chat right).
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(bottomEdgeHeight)
-                            .dsEdgeMaterial(base = canvas, edge = DsEdge.Bottom, backdrop = false)
-                    )
-                    if (!teamsOnly) {
-                        ChatHistoryV5BottomEnginePill(
-                            filterAgents = filterAgents,
-                            selectedAgent = agentFilter,
-                            conversationCounts = conversationCounts,
-                            card = card,
-                            isOpen = drawerVisible,
-                            onSelectAgent = { agent ->
-                                teamsOnly = false
-                                selectAgent(agent)
-                            },
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .then(bottomControlInsets)
-                                .padding(start = 16.dp, bottom = 10.dp)
-                                .dsDockCollapseLowerLayer(
-                                    progress = { drawerDockCollapseProgress },
-                                    slideDistanceDp = 64.dp
-                                )
-                        )
-                    }
-
-                    ChatHistoryV5NewChatButton(
+                    ChatHistoryDrawerChromeOverlays(
+                        drawerVisible = drawerVisible,
+                        topBarVisible = topBarVisible,
+                        topEdgeHeight = topEdgeHeight,
+                        bottomEdgeHeight = bottomEdgeHeight,
+                        statusBarTop = statusBarTop,
+                        bottomControlInsets = bottomControlInsets,
+                        drawerDockCollapseProgress = drawerDockCollapseProgress,
+                        reducedMotion = reducedMotion,
+                        canvas = canvas,
                         card = card,
                         colors = colors,
-                        dockProgress = { drawerDockCollapseProgress },
+                        topTitle = topTitle,
+                        workbenchOpen = workbenchOpen,
+                        teamsOnly = teamsOnly,
+                        showArchived = showArchived,
+                        searchActive = searchActive,
+                        searchQuery = searchQuery,
+                        searchFocusRequester = searchFocusRequester,
+                        filterAgents = filterAgents,
+                        agentFilter = agentFilter,
+                        conversationCounts = conversationCounts,
+                        onLeadingClick = {
+                            dismissKeyboard()
+                            when {
+                                teamsOnly -> if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
+                                showArchived -> onToggleShowArchived(false)
+                                else -> onOpenSettings()
+                            }
+                        },
+                        onToggleWorkbench = {
+                            dismissKeyboard()
+                            workbenchOpen = !workbenchOpen
+                        },
+                        onSearchQueryChange = {
+                            searchQuery = it
+                            onSearchQueryChange(it)
+                        },
+                        onSearchFocusChange = { searchFocused = it },
+                        onSubmitSearch = {
+                            dismissKeyboard()
+                            searchActive = false
+                            if (!teamsOnly) advancedQuery = searchQuery
+                        },
+                        onClearSearch = {
+                            dismissKeyboard()
+                            searchQuery = ""
+                            onSearchQueryChange("")
+                            searchActive = false
+                        },
+                        onOpenSearch = {
+                            if (drawerVisible) {
+                                workbenchOpen = false
+                                searchActive = true
+                            }
+                        },
+                        onRequestKeyboardShow = { keyboard?.show() },
+                        onSelectAgent = { agent ->
+                            teamsOnly = false
+                            selectAgent(agent)
+                        },
                         onNewChat = { dismissKeyboard(); onNewChat() },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .then(bottomControlInsets)
-                            .padding(end = 16.dp, bottom = 10.dp),
                     )
 
                     advancedQuery?.let { query ->

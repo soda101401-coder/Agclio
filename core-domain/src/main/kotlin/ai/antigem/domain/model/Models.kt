@@ -41,6 +41,8 @@ data class ToolCall(
     val exitCode: Int? = null,
     val durationMs: Long? = null,
     val stepIndex: Int? = null,
+    /** Exclusive or inclusive last trajectory step index covered by this turn/message (for per-turn fork/diff). */
+    val endStepIndex: Int? = null,
     val trajectoryId: String? = null,
     val interactionType: String? = null,
     val questionnaire: ChoiceQuestionnaire? = null,
@@ -110,6 +112,7 @@ data class ChatMessage(
     val rawContent: String? = null,
     val contextSummary: String? = null,
     val stepIndex: Int? = null,
+    val endStepIndex: Int? = null,
     val attachments: List<ChatAttachment> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     /** The model that wrote this reply, as the agent reports it (null when unknown). */
@@ -219,6 +222,31 @@ data class Conversation(
     val hasUnread: Boolean = false,
     /** Pending interactive approval or user-question indicator for background sessions. */
     val awaitingApproval: Boolean = false,
+    /** Server-synchronized pinned state (e.g. Antigravity Hub ConversationAnnotations.pinned). */
+    val pinned: Boolean = false,
+    /** Last user view timestamp in epoch ms synchronized from host annotations. */
+    val lastUserViewTimeMs: Long? = null,
+    /** Number of pending waiting steps (approvals/questions) reported by the host. */
+    val waitingStepCount: Int = 0,
+    /** First waiting step index for inline Agent View approval/deny actions. */
+    val waitingStepIndex: Int? = null,
+    /** Trajectory ID owning [waitingStepIndex], when available. */
+    val waitingTrajectoryId: String? = null,
+    /** Interaction type for inline Agent View approval/deny actions (e.g. run_command, file_permission, code_action). */
+    val waitingInteractionType: String? = null,
+    /** Short preview of what the waiting step is asking for. */
+    val waitingSummary: String? = null,
+    /** Short live digest preview from latest task boundary or notify_user step. */
+    val latestDigest: String? = null,
+    val hasActiveChildren: Boolean = false,
+    val hasRunningSubagents: Boolean = false,
+    val backgroundTaskCount: Int = 0,
+    /** True when the host marks this conversation as headless/hidden (e.g. -p / stream-json). */
+    val hideFromConversationList: Boolean = false,
+    /** Trajectory type name (e.g. CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION for /btw). */
+    val trajectoryType: String? = null,
+    /** Origin source name reported by the host summary. */
+    val source: String? = null,
     @kotlinx.serialization.Transient val firstPromptHandoff: FirstPromptHandoff? = null,
 ) {
     val isCloud: Boolean get() = cloudProjectId != null

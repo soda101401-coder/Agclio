@@ -7,6 +7,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
@@ -42,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,10 +60,112 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.runBlocking
+import java.util.Locale
 
 /** The address the preview page is served from; nothing goes to the internet for it (every request is intercepted). */
 private const val PREVIEW_HOST = "preview.cloud.antigem"
 private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "0.0.0.0")
+
+/** Cloud preview and inspection surfaces that display an inline paused-environment notice + one-click resume. */
+enum class CloudPreviewSurface {
+    WEB_PREVIEW,
+    ARTIFACT_VIEWER,
+    DIRECTORY_VIEWER,
+    FILE_EXPLORER,
+}
+
+@Composable
+private fun CloudPreviewSurface.localizedLabel(): String? {
+    val isZh = (LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language).startsWith("zh")
+    return when (this) {
+        CloudPreviewSurface.WEB_PREVIEW -> null
+        CloudPreviewSurface.ARTIFACT_VIEWER -> if (isZh) "产物预览" else "Artifact Viewer"
+        CloudPreviewSurface.DIRECTORY_VIEWER -> if (isZh) "目录浏览" else "Directory Viewer"
+        CloudPreviewSurface.FILE_EXPLORER -> if (isZh) "文件浏览器" else "File Explorer"
+    }
+}
+
+/**
+ * Shared inline `"Environment paused"` / `"环境已暂停"` notice + one-click `"Resume environment"` / `"恢复环境"`
+ * banner for cloud preview, Artifact Viewer, Directory Viewer, and File Explorer surfaces.
+ */
+@Composable
+fun CloudPausedSurfaceBanner(
+    conversationId: String,
+    surface: CloudPreviewSurface,
+    modifier: Modifier = Modifier,
+    errorText: String? = null,
+    forceVisible: Boolean = false,
+    onResumed: () -> Unit = {},
+) {
+    val envStates by AgyCloud.environmentStates.collectAsState()
+    val errorIndicatesPaused = remember(errorText) { AgyCloud.isPausedEnvironmentError(errorText) }
+    LaunchedEffect(conversationId, errorText, errorIndicatesPaused) {
+        if (conversationId.isNotBlank() && errorIndicatesPaused) {
+            AgyCloud.markEnvironmentPaused(conversationId, AgyCloud.friendlyError(errorText))
+        }
+    }
+    val state = envStates[conversationId]
+    val visible = conversationId.isNotBlank() && (
+        forceVisible ||
+            errorIndicatesPaused ||
+            state == AgyCloud.CloudEnvironmentState.PAUSED ||
+            state == AgyCloud.CloudEnvironmentState.RESUMING
+        )
+    DsExpandableContent(expanded = visible, modifier = modifier) {
+        CloudEnvironmentPausedBanner(
+            conversationId = conversationId,
+            surfaceLabel = surface.localizedLabel(),
+            errorMessage = errorText?.takeIf { !errorIndicatesPaused },
+            onResumed = onResumed
+        )
+    }
+}
+
+/** Inline paused-environment notice for the cloud Artifact Viewer. */
+@Composable
+fun CloudArtifactPausedNotice(
+    conversationId: String,
+    errorText: String? = null,
+    modifier: Modifier = Modifier,
+    onResumed: () -> Unit = {},
+) = CloudPausedSurfaceBanner(
+    conversationId = conversationId,
+    surface = CloudPreviewSurface.ARTIFACT_VIEWER,
+    modifier = modifier,
+    errorText = errorText,
+    onResumed = onResumed
+)
+
+/** Inline paused-environment notice for the cloud Directory Viewer. */
+@Composable
+fun CloudDirectoryPausedNotice(
+    conversationId: String,
+    errorText: String? = null,
+    modifier: Modifier = Modifier,
+    onResumed: () -> Unit = {},
+) = CloudPausedSurfaceBanner(
+    conversationId = conversationId,
+    surface = CloudPreviewSurface.DIRECTORY_VIEWER,
+    modifier = modifier,
+    errorText = errorText,
+    onResumed = onResumed
+)
+
+/** Inline paused-environment notice for the cloud Workspace File Explorer. */
+@Composable
+fun CloudFileExplorerPausedNotice(
+    conversationId: String,
+    errorText: String? = null,
+    modifier: Modifier = Modifier,
+    onResumed: () -> Unit = {},
+) = CloudPausedSurfaceBanner(
+    conversationId = conversationId,
+    surface = CloudPreviewSurface.FILE_EXPLORER,
+    modifier = modifier,
+    errorText = errorText,
+    onResumed = onResumed
+)
 
 /** Ports a web server in the chat probably listens on (from the agent's commands and their output), most recent first. */
 fun cloudPreviewPorts(messages: List<ChatMessage>): List<Int> {
@@ -95,7 +201,8 @@ fun CloudPreviewChooser(
     suggestedPorts: List<Int>,
     onOpenInApp: (Int) -> Unit,
     onOpenInBrowser: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    conversationId: String? = null,
 ) {
     val ports = remember(suggestedPorts) { (suggestedPorts + DEFAULT_PORTS).distinct().take(8) }
     var portText by remember { mutableStateOf(ports.first().toString()) }
@@ -109,6 +216,13 @@ fun CloudPreviewChooser(
         onDismiss = onDismiss
     ) {
         Column {
+            if (!conversationId.isNullOrBlank()) {
+                CloudPausedSurfaceBanner(
+                    conversationId = conversationId,
+                    surface = CloudPreviewSurface.WEB_PREVIEW,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
             Text(
                 if (suggestedPorts.isNotEmpty()) stringResource(R.string.cloud_preview_ports_from_the_agent_s_commands_are)
                 else stringResource(R.string.cloud_preview_pick_the_port_your_server_listens_on),
@@ -210,6 +324,12 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
             }
         ) {
             Column(Modifier.fillMaxSize()) {
+                CloudPausedSurfaceBanner(
+                    conversationId = conversationId,
+                    surface = CloudPreviewSurface.WEB_PREVIEW,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    onResumed = { reloadKey++; open() }
+                )
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -292,7 +412,14 @@ private class SandboxClient(private val conversationId: String, private val onLo
         val result = runBlocking { AgyCloud.fetchPort(conversationId, targetPort, path, request.method ?: "GET", headers) }
         return result.fold(
             onSuccess = { r -> toResponse(r, request.isForMainFrame) },
-            onFailure = { e -> page(502, "无法连接云端机器上的端口 $targetPort", e.message ?: "", request.isForMainFrame) }
+            onFailure = { e ->
+                val detail = e.message.orEmpty()
+                if (AgyCloud.isPausedEnvironmentError(detail)) {
+                    pausedPage(detail, request.isForMainFrame)
+                } else {
+                    page(502, "无法连接云端机器上的端口 $targetPort", detail, request.isForMainFrame)
+                }
+            }
         )
     }
 
@@ -321,6 +448,16 @@ private class SandboxClient(private val conversationId: String, private val onLo
         return WebResourceResponse(mime, charset, code, reason(code), hdrs, r.body.toByteArray().inputStream())
     }
 
+    private fun pausedPage(detail: String, mainFrame: Boolean): WebResourceResponse =
+        if (!mainFrame) WebResourceResponse("text/plain", "utf-8", 503, reason(503), emptyMap(), detail.byteInputStream())
+        else html(
+            503,
+            "<html><body style=\"font-family:-apple-system,sans-serif;padding:24px;color:#444\">" +
+                "<h3>环境已暂停 · Environment paused</h3>" +
+                "<p>${detail.replace("<", "&lt;")}</p>" +
+                "<p>请点击上方“恢复环境 / Resume environment”按钮，恢复后会自动重新加载。</p></body></html>"
+        )
+
     private fun page(code: Int, title: String, detail: String, mainFrame: Boolean): WebResourceResponse =
         if (!mainFrame) WebResourceResponse("text/plain", "utf-8", code, reason(code), emptyMap(), detail.byteInputStream())
         else html(
@@ -335,6 +472,6 @@ private class SandboxClient(private val conversationId: String, private val onLo
 
     private fun reason(code: Int) = when (code) {
         200 -> "OK"; 201 -> "Created"; 204 -> "No Content"; 304 -> "Not Modified"; 400 -> "Bad Request"; 401 -> "Unauthorized"
-        403 -> "Forbidden"; 404 -> "Not Found"; 500 -> "Internal Server Error"; 502 -> "Bad Gateway"; else -> "Status"
+        403 -> "Forbidden"; 404 -> "Not Found"; 500 -> "Internal Server Error"; 502 -> "Bad Gateway"; 503 -> "Service Unavailable"; else -> "Status"
     }
 }

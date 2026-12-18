@@ -12,6 +12,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
+import java.util.Locale
+import javax.net.ssl.SSLHandshakeException
 
 class VoiceProtocolTest {
 
@@ -146,7 +148,7 @@ class VoiceProtocolTest {
     }
 
     @Test
-    fun `voice settings defaults round-trip through kotlinx serialization`() {
+    fun `voice settings defaults and AGY_NATIVE dictation round-trip through kotlinx serialization`() {
         val original = VoiceSettings()
         val encoded = json.encodeToString(VoiceSettings.serializer(), original)
         val decoded = json.decodeFromString(VoiceSettings.serializer(), encoded)
@@ -154,20 +156,34 @@ class VoiceProtocolTest {
         assertEquals(SttProviderKind.SYSTEM_OFFLINE, decoded.dictationProvider)
         assertEquals(decoded.dictationProvider, decoded.voiceModeSttProvider)
         assertEquals("", decoded.agyVoiceName)
+
+        val agyStt = VoiceSettings(
+            dictationProvider = SttProviderKind.AGY_NATIVE,
+            voiceModeSttProvider = SttProviderKind.AGY_NATIVE
+        )
+        val agyDecoded = json.decodeFromString(
+            VoiceSettings.serializer(),
+            json.encodeToString(VoiceSettings.serializer(), agyStt)
+        )
+        assertEquals(SttProviderKind.AGY_NATIVE, agyDecoded.dictationProvider)
+        assertEquals(SttProviderKind.AGY_NATIVE, agyDecoded.voiceModeSttProvider)
     }
 
     @Test
-    fun `agy voice client builds websocket request and decodes proto3 server frames`() {
+    fun `agy voice client builds websocket request with auth headers and decodes proto3 server frames`() {
         val target = AgyVoiceTarget(
             hubUrl = "http://127.0.0.1:1241/",
             conversationId = "cascade-123",
             planModelNumber = 42,
-            voiceName = "Puck"
+            voiceName = "Puck",
+            headers = mapOf("x-ag1234567890ab_9qx" to "csrf-token-xyz")
         )
         val wsUrl = AgyVoiceClient.buildWebSocketUrl(target, 16_000)
         assertTrue(wsUrl.startsWith("ws://127.0.0.1:1241/voice/ws?"))
         val req = AgyVoiceClient.buildWebSocketRequest(target, 16_000)
         assertEquals(AgyVoiceClient.SUBPROTOCOL, req.header("Sec-WebSocket-Protocol"))
+        assertEquals("csrf-token-xyz", req.header("x-ag1234567890ab_9qx"))
+        assertEquals("antiGem-Android-Native", req.header("User-Agent"))
         assertEquals("cascade-123", req.url.queryParameter("conversation_id"))
         assertEquals("42", req.url.queryParameter("plan_model"))
         assertEquals("16000", req.url.queryParameter("sample_rate"))
@@ -190,6 +206,80 @@ class VoiceProtocolTest {
         assertEquals(AgyVoiceState.LISTENING, status.state)
         assertEquals("c1", status.cascadeId)
         assertTrue(events.any { it is AgyVoiceEvent.ClearAudio })
+    }
+
+    @Test
+    fun `agy voice client classifies structured failureReason and formats bilingual guidance`() {
+        // VoiceServerMessage: status(2)={state=4(FAILED), failure_reason=2(QUOTA_EXCEEDED)}
+        val failedFrame = byteArrayOf(
+            0x12, 0x04, 0x08, 0x04, 0x20, 0x02
+        )
+        val status = AgyVoiceClient.parseServerMessage(failedFrame)
+            .filterIsInstance<AgyVoiceEvent.Status>()
+            .single()
+        assertEquals(AgyVoiceState.FAILED, status.state)
+        assertEquals(AgyVoiceFailureReason.QUOTA_EXCEEDED, status.failureKind)
+        assertTrue(status.failureKind.isPermanent)
+        assertTrue(status.userFacingError(Locale.SIMPLIFIED_CHINESE).contains("配额"))
+        assertTrue(status.userFacingError(Locale.US).contains("quota", ignoreCase = true))
+
+        // Proxy / TLS inspection / HTTP/2 classification
+        val tlsReason = AgyVoiceClient.classifyFailure(
+            throwable = SSLHandshakeException("PKIX path building failed")
+        )
+        assertEquals(AgyVoiceFailureReason.NETWORK_OR_PROXY, tlsReason)
+        assertTrue(AgyVoiceClient.formatFailureMessage(tlsReason, locale = Locale.SIMPLIFIED_CHINESE).contains("代理"))
+        assertTrue(AgyVoiceClient.formatFailureMessage(tlsReason, locale = Locale.US).contains("proxy", ignoreCase = true))
+
+        // Active stream limit
+        val streamReason = AgyVoiceClient.classifyFailure(rawMessage = "active stream limit reached")
+        assertEquals(AgyVoiceFailureReason.ACTIVE_STREAM_LIMIT, streamReason)
+
+        // High demand / capacity
+        val demandReason = AgyVoiceClient.classifyFailure(httpCode = 503, rawMessage = "model overloaded")
+        assertEquals(AgyVoiceFailureReason.HIGH_DEMAND, demandReason)
+
+        // Auth required
+        val authReason = AgyVoiceClient.classifyFailure(httpCode = 401, rawMessage = "unauthenticated")
+        assertEquals(AgyVoiceFailureReason.AUTH_REQUIRED, authReason)
+        assertTrue(authReason.isPermanent)
+    }
+
+    @Test
+    fun `agy dictation availability supports Business licenses and hides when dictation models unavailable`() {
+        // Consumer account before catalog loads
+        assertTrue(
+            AgyVoiceClient.isAgyDictationAvailable(
+                isLoggedIn = true,
+                isOffline = false,
+                modelsLoaded = false
+            )
+        )
+        // Business / Enterprise account with Gemini model enabled (v1.6.0)
+        assertTrue(
+            AgyVoiceClient.isAgyDictationAvailable(
+                isLoggedIn = true,
+                isOffline = false,
+                teamsTier = "BUSINESS",
+                planName = "Enterprise",
+                enabledModelIds = listOf("gemini-2.5-flash"),
+                modelsLoaded = true
+            )
+        )
+        // Catalog loaded but no dictation-capable models enabled -> auto-hide
+        assertFalse(
+            AgyVoiceClient.isAgyDictationAvailable(
+                isLoggedIn = true,
+                isOffline = false,
+                teamsTier = "BUSINESS",
+                enabledModelIds = listOf("claude-sonnet-4"),
+                modelsLoaded = true
+            )
+        )
+        // Offline / unauthenticated / API-key-only -> auto-hide
+        assertFalse(AgyVoiceClient.isAgyDictationAvailable(isLoggedIn = false, isOffline = false))
+        assertFalse(AgyVoiceClient.isAgyDictationAvailable(isLoggedIn = true, isOffline = true))
+        assertFalse(AgyVoiceClient.isAgyDictationAvailable(isLoggedIn = true, isOffline = false, isApiKeyOnly = true))
     }
 
     @Test

@@ -10,6 +10,7 @@ use super::PermissionOption;
 pub(crate) const CMD_OFF: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF";
 pub(crate) const CMD_AUTO: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO";
 pub(crate) const CMD_EAGER: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
+pub(crate) const CMD_PROCEED_IN_SANDBOX: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX";
 pub(crate) const FILE_ASK: &str = "AGENT_SETTING_POLICY_ASK";
 pub(crate) const FILE_ALLOW: &str = "AGENT_SETTING_POLICY_ALLOW";
 
@@ -169,6 +170,15 @@ pub(crate) fn resolve_catalog(
         }
         let command = ctx.auto_execution_policy.as_deref();
         let file_access = ctx.file_access_policy.as_deref();
+        // Sandbox auto-execution is a native AGY Hub policy rather than a custom preset:
+        // align it with smart (workspace file ask) or auto (full disk file allow).
+        let normalized_command = match command {
+            Some(CMD_PROCEED_IN_SANDBOX) => match file_access {
+                Some(FILE_ALLOW) => Some(CMD_EAGER),
+                _ => Some(CMD_AUTO),
+            },
+            other => other,
+        };
         let inherited = ctx.has_project && ctx.inherited;
 
         let mut options = Vec::new();
@@ -192,7 +202,7 @@ pub(crate) fn resolve_catalog(
         ];
         let mut matched_preset = false;
         for (id, kind, auto_pol, file_pol, approval_label, scope_label) in presets {
-            let is_selected = !inherited && command == Some(auto_pol) && file_access == Some(file_pol);
+            let is_selected = !inherited && normalized_command == Some(auto_pol) && file_access == Some(file_pol);
             if is_selected {
                 matched_preset = true;
             }
@@ -234,4 +244,35 @@ pub(crate) fn resolve_catalog(
         })
         .collect();
     (shortcuts.clone(), shortcuts, false, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proceed_in_sandbox_maps_without_custom_preset() {
+        let smart_ctx = AgyHubCatalogContext {
+            has_global: true,
+            has_project: false,
+            inherited: false,
+            auto_execution_policy: Some(CMD_PROCEED_IN_SANDBOX.to_owned()),
+            file_access_policy: Some(FILE_ASK.to_owned()),
+        };
+        let (shortcuts, _, custom_preset, inherited) = resolve_catalog(&[], Some(&smart_ctx));
+        assert!(!custom_preset);
+        assert!(!inherited);
+        assert!(shortcuts.iter().any(|o| o.id == "smart" && o.selected));
+
+        let auto_ctx = AgyHubCatalogContext {
+            has_global: true,
+            has_project: false,
+            inherited: false,
+            auto_execution_policy: Some(CMD_PROCEED_IN_SANDBOX.to_owned()),
+            file_access_policy: Some(FILE_ALLOW.to_owned()),
+        };
+        let (auto_shortcuts, _, auto_custom, _) = resolve_catalog(&[], Some(&auto_ctx));
+        assert!(!auto_custom);
+        assert!(auto_shortcuts.iter().any(|o| o.id == "auto" && o.selected));
+    }
 }

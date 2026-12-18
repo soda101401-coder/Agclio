@@ -12,9 +12,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Orchestrates full-duplex Voice Mode across four interchangeable engines:
- * - AGENT_CASCADED: local/API STT -> Agclio coding agent -> streaming sentence-by-sentence TTS
+ * Orchestrates full-duplex Voice Mode across five interchangeable engines:
+ * - AGENT_CASCADED: local/API/Hub STT -> Agclio coding agent -> streaming sentence-by-sentence TTS
  * - AGY_NATIVE: Antigravity Hub native `jetski-voice-proto` WebSocket (16kHz-in / 24kHz-out)
+ * - CODEX_NATIVE: Codex CLI experimental `thread/realtime` WebSocket bridge
  * - OPENAI_REALTIME: GA OpenAI Realtime 24kHz PCM WebSocket with server_vad barge-in
  * - GEMINI_LIVE: Gemini Live BidiGenerateContent 16kHz-in / 24kHz-out WebSocket
  */
@@ -31,10 +32,16 @@ class VoiceModeSessionController(
     private val onExecuteAgentTask: (suspend (String) -> String)? = null,
     resolveClaudeAccessToken: suspend () -> Result<String> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
-    }
+    },
+    transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null
 ) {
     private val appContext = context.applicationContext
-    private val dictationController = VoiceDictationController(appContext, scope, resolveClaudeAccessToken)
+    private val dictationController = VoiceDictationController(
+        context = appContext,
+        scope = scope,
+        resolveClaudeAccessToken = resolveClaudeAccessToken,
+        transcribeViaAgyHub = transcribeViaAgyHub
+    )
     private val readAloudController = VoiceReadAloudController(appContext, scope)
     private val realtimeClient = OpenAiRealtimeClient()
     private val geminiLiveClient = GeminiLiveClient()
@@ -46,6 +53,7 @@ class VoiceModeSessionController(
     private val _state = MutableStateFlow(VoiceSessionState())
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
 
+    private val engineLock = Any()
     private var duplexEngine: DuplexAudioEngine? = null
     private var sentenceChannel: Channel<String>? = null
     private var ttsConsumerJob: Job? = null
@@ -94,13 +102,23 @@ class VoiceModeSessionController(
                 VoiceModeEngine.OPENAI_REALTIME -> startOpenAiRealtimeSession(settings)
                 VoiceModeEngine.GEMINI_LIVE -> startGeminiLiveSession(settings)
             }
-        }.onFailure { failSession("Voice startup failed. Check the endpoint and device settings.") }
+        }.onFailure { err ->
+            failSession(
+                err.message?.takeIf { it.isNotBlank() }
+                    ?: "Voice startup failed. Check the endpoint and device settings."
+            )
+        }
     }
 
     fun stop() {
-        generation++
-        sessionActive = false
-        liveReady = false
+        val engineToStop: DuplexAudioEngine?
+        synchronized(engineLock) {
+            generation++
+            sessionActive = false
+            liveReady = false
+            engineToStop = duplexEngine
+            duplexEngine = null
+        }
         pendingTranscript = null
         awaitingAnswer = false
         spokenSentenceCount = 0
@@ -126,8 +144,7 @@ class VoiceModeSessionController(
         val prevCodex = codexTransport
         codexTransport = null
         if (prevCodex != null) scope.launch(Dispatchers.IO) { runCatching { prevCodex.stop() } }
-        duplexEngine?.stop()
-        duplexEngine = null
+        engineToStop?.stop()
 
         _state.value = VoiceSessionState(
             phase = VoiceSessionPhase.IDLE,
@@ -142,7 +159,7 @@ class VoiceModeSessionController(
             isMuted = nextMuted,
             inputAmplitude = if (nextMuted) 0f else _state.value.inputAmplitude
         )
-        duplexEngine?.setMuted(nextMuted)
+        synchronized(engineLock) { duplexEngine }?.setMuted(nextMuted)
 
         if (activeEngine == VoiceModeEngine.AGENT_CASCADED) {
             if (nextMuted) {
@@ -175,7 +192,7 @@ class VoiceModeSessionController(
             }
 
             VoiceModeEngine.OPENAI_REALTIME -> {
-                duplexEngine?.flushPlayback()
+                synchronized(engineLock) { duplexEngine }?.flushPlayback()
                 realtimeClient.cancelResponse()
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
@@ -187,7 +204,7 @@ class VoiceModeSessionController(
             VoiceModeEngine.AGY_NATIVE,
             VoiceModeEngine.CODEX_NATIVE,
             VoiceModeEngine.GEMINI_LIVE -> {
-                duplexEngine?.flushPlayback()
+                synchronized(engineLock) { duplexEngine }?.flushPlayback()
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
@@ -343,11 +360,11 @@ class VoiceModeSessionController(
             failSession("OpenAI Realtime API key is not configured.")
             return
         }
-        val engine = startDuplexAudio(captureRate = 24_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
+        val ticket = generation
+        startDuplexAudio(ticket = ticket, captureRate = 24_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
             realtimeClient.sendAudioPcm24k(pcm)
         } ?: return
 
-        val ticket = generation
         val bridgeEnabled = settings.liveAgentBridgeEnabled && onExecuteAgentTask != null
         realtimeClient.connect(
             baseUrl = settings.realtimeBaseUrl,
@@ -358,9 +375,12 @@ class VoiceModeSessionController(
             bargeInEnabled = settings.bargeInEnabled,
             enableAgentBridge = bridgeEnabled,
             onEvent = { event -> if (generation == ticket) handleRealtimeEvent(event, settings, ticket) },
-            onClosed = { scope.launch { if (sessionActive && generation == ticket) failSession("Voice connection closed.") } }
+            onClosed = { reason ->
+                scope.launch {
+                    if (sessionActive && generation == ticket) failSession(reason ?: "Voice connection closed.")
+                }
+            }
         )
-        duplexEngine = engine
     }
 
     private fun handleRealtimeEvent(event: RealtimeServerEvent, settings: VoiceSettings, ticket: Long) {
@@ -372,7 +392,7 @@ class VoiceModeSessionController(
             }
 
             RealtimeServerEvent.SpeechStarted -> {
-                if (settings.bargeInEnabled) duplexEngine?.flushPlayback()
+                if (settings.bargeInEnabled) synchronized(engineLock) { duplexEngine }?.flushPlayback()
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
@@ -388,7 +408,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(userTranscript = event.transcript)
 
             is RealtimeServerEvent.OutputAudioDelta -> {
-                val outRms = duplexEngine?.writePlayback(event.pcm24k) ?: 0f
+                val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
@@ -420,11 +440,11 @@ class VoiceModeSessionController(
             failSession("Gemini Live API key is not configured.")
             return
         }
-        val engine = startDuplexAudio(captureRate = 16_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
+        val ticket = generation
+        startDuplexAudio(ticket = ticket, captureRate = 16_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
             geminiLiveClient.sendAudioPcm16k(pcm)
         } ?: return
 
-        val ticket = generation
         val bridgeEnabled = settings.liveAgentBridgeEnabled && onExecuteAgentTask != null
         geminiLiveClient.connect(
             apiKey = apiKey,
@@ -434,9 +454,12 @@ class VoiceModeSessionController(
             bargeInEnabled = settings.bargeInEnabled,
             enableAgentBridge = bridgeEnabled,
             onEvent = { event -> if (generation == ticket) handleGeminiLiveEvent(event, ticket) },
-            onClosed = { scope.launch { if (sessionActive && generation == ticket) failSession("Voice connection closed.") } }
+            onClosed = { reason ->
+                scope.launch {
+                    if (sessionActive && generation == ticket) failSession(reason ?: "Voice connection closed.")
+                }
+            }
         )
-        duplexEngine = engine
     }
 
     private fun handleGeminiLiveEvent(event: GeminiLiveEvent, ticket: Long) {
@@ -448,7 +471,7 @@ class VoiceModeSessionController(
             }
 
             GeminiLiveEvent.Interrupted -> {
-                duplexEngine?.flushPlayback()
+                synchronized(engineLock) { duplexEngine }?.flushPlayback()
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.INTERRUPTED,
                     outputAmplitude = 0f,
@@ -467,7 +490,7 @@ class VoiceModeSessionController(
             }
 
             is GeminiLiveEvent.OutputAudioChunk -> {
-                val outRms = duplexEngine?.writePlayback(event.pcm24k) ?: 0f
+                val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
@@ -513,7 +536,12 @@ class VoiceModeSessionController(
             scope.launch(Dispatchers.IO) {
                 val target = preparer().getOrElse { err ->
                     if (sessionActive && generation == ticket) {
-                        failSession(err.message ?: "AGY native voice requires an active AGY Hub chat.")
+                        val msg = AgyVoiceClient.formatFailureMessage(
+                            reason = AgyVoiceFailureReason.UNSPECIFIED,
+                            rawMessage = err.message.orEmpty(),
+                            throwable = err
+                        )
+                        failSession(msg)
                     }
                     return@launch
                 }
@@ -543,7 +571,8 @@ class VoiceModeSessionController(
             failSession("Open or create an AGY chat before starting native voice.")
             return
         }
-        val engine = startDuplexAudio(
+        startDuplexAudio(
+            ticket = ticket,
             captureRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
             hardwareAec = settings.hardwareAecEnabled
         ) { pcm, _ ->
@@ -562,7 +591,6 @@ class VoiceModeSessionController(
                 }
             }
         )
-        duplexEngine = engine
     }
 
     private fun handleAgyVoiceEvent(event: AgyVoiceEvent, settings: VoiceSettings) {
@@ -574,13 +602,21 @@ class VoiceModeSessionController(
                     scope.launch { onAgyConversationBound(event.cascadeId) }
                 }
                 when (event.state) {
-                    AgyVoiceState.STARTING, AgyVoiceState.RETRYING -> {
+                    AgyVoiceState.STARTING -> {
                         _state.value = _state.value.copy(
                             phase = VoiceSessionPhase.CONNECTING,
-                            statusDetail = event.message.ifBlank {
-                                if (event.state == AgyVoiceState.RETRYING) "Retrying..." else "Connecting..."
-                            }
+                            statusDetail = event.message.ifBlank { "Connecting..." }
                         )
+                    }
+                    AgyVoiceState.RETRYING -> {
+                        if (event.failureKind.isPermanent) {
+                            failSession(event.userFacingError())
+                        } else {
+                            _state.value = _state.value.copy(
+                                phase = VoiceSessionPhase.CONNECTING,
+                                statusDetail = event.message.ifBlank { "Retrying..." }
+                            )
+                        }
                     }
                     AgyVoiceState.LISTENING -> {
                         liveReady = true
@@ -592,13 +628,13 @@ class VoiceModeSessionController(
                         )
                     }
                     AgyVoiceState.STOPPING -> scope.launch { stop() }
-                    AgyVoiceState.FAILED -> failSession(event.message.ifBlank { "AGY voice session failed." })
+                    AgyVoiceState.FAILED -> failSession(event.userFacingError())
                     AgyVoiceState.UNSPECIFIED -> Unit
                 }
             }
 
             is AgyVoiceEvent.OutputAudioChunk -> {
-                val outRms = duplexEngine?.writePlayback(event.pcm24k) ?: 0f
+                val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
@@ -607,7 +643,7 @@ class VoiceModeSessionController(
             }
 
             AgyVoiceEvent.ClearAudio -> {
-                if (settings.bargeInEnabled) duplexEngine?.flushPlayback()
+                if (settings.bargeInEnabled) synchronized(engineLock) { duplexEngine }?.flushPlayback()
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
@@ -638,14 +674,14 @@ class VoiceModeSessionController(
             failSession("Codex native realtime requires an active Codex thread.")
             return
         }
+        val ticket = generation
         codexTransport = transport
         val audioChannel = Channel<ByteArray>(Channel.UNLIMITED)
         codexAudioChannel = audioChannel
-        val engine = startDuplexAudio(captureRate = 24_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
+        startDuplexAudio(ticket = ticket, captureRate = 24_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
             audioChannel.trySend(pcm)
         } ?: return
 
-        val ticket = generation
         codexAudioJob = scope.launch(Dispatchers.IO) {
             val batch = java.io.ByteArrayOutputStream(CODEX_AUDIO_BATCH_BYTES * 2)
             for (frame in audioChannel) {
@@ -664,7 +700,6 @@ class VoiceModeSessionController(
                 failSession(res.exceptionOrNull()?.message ?: "Failed to start Codex realtime.")
             }
         }
-        duplexEngine = engine
     }
 
     private fun handleCodexRealtimeEvent(event: CodexRealtimeEvent) {
@@ -680,7 +715,7 @@ class VoiceModeSessionController(
                 )
             }
             is CodexRealtimeEvent.OutputAudioDelta -> {
-                val outRms = duplexEngine?.writePlayback(event.pcm24k) ?: 0f
+                val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
@@ -702,29 +737,31 @@ class VoiceModeSessionController(
     }
 
     private fun startDuplexAudio(
-        captureRate: Int,
-        hardwareAec: Boolean,
-        onUnmutedFrame: (ByteArray, Float) -> Unit
+        ticket: Long, captureRate: Int, hardwareAec: Boolean, onUnmutedFrame: (ByteArray, Float) -> Unit
     ): DuplexAudioEngine? {
-        val engine = DuplexAudioEngine(
-            context = appContext,
-            captureSampleRate = captureRate,
-            playbackSampleRate = 24_000,
-            hardwareAecEnabled = hardwareAec
-        )
+        if (!sessionActive || generation != ticket) return null
+        val engine = DuplexAudioEngine(appContext, captureRate, 24_000, hardwareAec)
         return runCatching {
             engine.start(
-                scope = scope,
-                enablePlayback = true,
+                scope = scope, enablePlayback = true,
                 onCaptureFrame = { pcm, rms ->
                     _state.value = _state.value.copy(inputAmplitude = rms)
-                    if (sessionActive && liveReady && duplexEngine === engine && !engine.isMuted()) onUnmutedFrame(pcm, rms)
+                    val isCurrent = synchronized(engineLock) { duplexEngine === engine }
+                    if (sessionActive && liveReady && isCurrent && !engine.isMuted()) onUnmutedFrame(pcm, rms)
                 },
-                onError = { scope.launch { if (duplexEngine === engine) failSession("Audio capture error") } }
+                onError = { err ->
+                    scope.launch {
+                        if (synchronized(engineLock) { duplexEngine === engine }) failSession(err.message ?: "Audio capture error")
+                    }
+                }
             )
-            duplexEngine = engine
+            val bound = synchronized(engineLock) {
+                if (sessionActive && generation == ticket) { duplexEngine = engine; true } else false
+            }
+            if (!bound) { engine.stop(); return null }
             engine
         }.getOrElse { err ->
+            engine.stop()
             failSession(err.message ?: "Unable to start duplex audio.")
             null
         }
@@ -733,11 +770,8 @@ class VoiceModeSessionController(
     private fun failSession(message: String) {
         stop()
         _state.value = _state.value.copy(
-            phase = VoiceSessionPhase.ERROR,
-            inputAmplitude = 0f,
-            outputAmplitude = 0f,
-            statusDetail = message,
-            error = message
+            phase = VoiceSessionPhase.ERROR, inputAmplitude = 0f, outputAmplitude = 0f,
+            statusDetail = message, error = message
         )
     }
 

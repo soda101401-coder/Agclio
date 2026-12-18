@@ -64,6 +64,33 @@ class HistoryDrawerRunTargetsTest {
     }
 
     @Test
+    fun agyHubWaitingSessionsEnterNeedsUserAndRespectAvailabilityAndHiddenFlag() {
+        val awaitingFlag = chat("agy-awaiting", kind = AgentKind.AGY).copy(awaitingApproval = true)
+        val waitingSteps = chat("agy-steps", kind = AgentKind.AGY).copy(waitingStepCount = 2)
+        val headlessHidden = chat("agy-hidden", kind = AgentKind.AGY).copy(
+            waitingStepCount = 1,
+            hideFromConversationList = true,
+        )
+        val targets = historyDrawerRunTargets(
+            listOf(awaitingFlag, waitingSteps, headlessHidden),
+            null,
+            emptyMap(),
+        )
+        assertEquals(listOf("agy-awaiting", "agy-steps"), targets.map { it.conversation.id })
+        assertTrue(targets.all { it.kind == DrawerRunKind.NEEDS_USER })
+
+        // When AGY hub is offline, AGY waiting targets are suppressed.
+        assertTrue(
+            historyDrawerRunTargets(
+                listOf(awaitingFlag, waitingSteps),
+                null,
+                emptyMap(),
+                unavailableNativeAgents = setOf(AgentKind.AGY),
+            ).isEmpty()
+        )
+    }
+
+    @Test
     fun aliasesCountOnceAndNeverPointBackToTheCurrentSession() {
         val original = chat("same-native", running = true)
         val alias = original.copy(id = "different-visible-row")

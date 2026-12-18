@@ -7,32 +7,24 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
-
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
-
 import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.designsystem.DsEmptyState
-
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.theme.AgclioDesign
-
 import ai.antigem.theme.AppColors
-
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.components.WorkspacePickerRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,24 +37,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
@@ -91,18 +73,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.data.agent.agy.AgyCloud
 import exa.language_server_pb.RemoteResource
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsExpandableContent
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
+import java.util.Locale
 
 private val subtleAlpha = 0.6f
 
@@ -678,24 +663,71 @@ private fun ConnectionsTab(modifier: Modifier) {
 
 // ------------------------------------------------------------------------------------------------ in a cloud chat
 
-/** Above the message box of a cloud chat: its project, web preview, run a command. */
+/** Inline iOS-aligned notice banner for a paused cloud VM with one-click resume, loading, error state, and haptics. */
 @Composable
-fun CloudChatStrip(projectName: String?, onProject: () -> Unit, onPreview: () -> Unit, onRunCommand: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(50)).clickable(onClick = onProject).padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), style = AgclioDesign.typography.rowSubtitle, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun CloudEnvironmentPausedBanner(
+    conversationId: String, modifier: Modifier = Modifier, surfaceLabel: String? = null,
+    errorMessage: String? = null, onResumed: (() -> Unit)? = null
+) {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val envStates by AgyCloud.environmentStates.collectAsState()
+    val envErrors by AgyCloud.environmentErrors.collectAsState()
+    val isZh = (LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language).startsWith("zh")
+    val resuming = envStates[conversationId] == AgyCloud.CloudEnvironmentState.RESUMING
+    val activeError = envErrors[conversationId] ?: errorMessage
+    val baseTitle = if (isZh) "环境已暂停" else "Environment paused"
+    val title = surfaceLabel?.takeIf { it.isNotBlank() }?.let { "$it · $baseTitle" } ?: baseTitle
+    val actionLabel = if (resuming) (if (isZh) "正在恢复…" else "Resuming…") else (if (isZh) "恢复环境" else "Resume environment")
+    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(AgclioDesign.radii.md), color = dsGroupedCardColor()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(DsRoundedIcons.Warning, null, tint = AppColors.warning, modifier = Modifier.size(18.dp))
+                Text(title, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                DsButton(text = actionLabel, kind = DsButtonKind.PRIMARY, size = DsButtonSize.COMPACT,
+                    leadingIcon = DsRoundedIcons.Play, loading = resuming, enabled = !resuming && conversationId.isNotBlank(), minHeight = 34.dp,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        scope.launch {
+                            AgyCloud.resumeEnvironment(conversationId)
+                                .onSuccess { onResumed?.invoke() }
+                                .onFailure { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                        }
+                    })
+            }
+            DsExpandableContent(expanded = !activeError.isNullOrBlank() && !resuming) {
+                Text(activeError.orEmpty(), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+            }
         }
-        StripChip(DsRoundedIcons.Eye, "预览", onPreview)
-        StripChip(DsRoundedIcons.Terminal, "运行", onRunCommand)
+    }
+}
+
+/** Above the message box of a cloud chat: paused-environment notice (when paused), project, web preview, run a command. */
+@Composable
+fun CloudChatStrip(
+    projectName: String?, onProject: () -> Unit, onPreview: () -> Unit, onRunCommand: () -> Unit,
+    modifier: Modifier = Modifier, conversationId: String? = null, environmentPaused: Boolean? = null,
+    onEnvironmentResumed: (() -> Unit)? = null
+) {
+    val envStates by AgyCloud.environmentStates.collectAsState()
+    val envState = conversationId?.let { envStates[it] }
+    val showPaused = environmentPaused ?: (envState == AgyCloud.CloudEnvironmentState.PAUSED || envState == AgyCloud.CloudEnvironmentState.RESUMING)
+    Column(modifier.fillMaxWidth()) {
+        DsExpandableContent(expanded = showPaused && !conversationId.isNullOrBlank()) {
+            CloudEnvironmentPausedBanner(conversationId.orEmpty(), Modifier.padding(horizontal = 12.dp, vertical = 4.dp), onResumed = onEnvironmentResumed)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(50)).clickable(onClick = onProject).padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), style = AgclioDesign.typography.rowSubtitle, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            StripChip(DsRoundedIcons.Eye, "预览", onPreview)
+            StripChip(DsRoundedIcons.Terminal, "运行", onRunCommand)
+        }
     }
 }
 

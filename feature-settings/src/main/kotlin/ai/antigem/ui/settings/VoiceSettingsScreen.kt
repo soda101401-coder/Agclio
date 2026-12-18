@@ -83,6 +83,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
 
     val sttProviderOptions = listOf(
         DsSegmentOption(SttProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_settings_provider_system_offline)),
+        DsSegmentOption(SttProviderKind.AGY_NATIVE, stringResource(R.string.voice_engine_agy_native)),
         DsSegmentOption(SttProviderKind.CLAUDE_NATIVE, stringResource(R.string.voice_settings_provider_claude_native)),
         DsSegmentOption(SttProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_settings_provider_openai_compatible))
     )

@@ -3,39 +3,51 @@ package ai.antigem.data.remote.services
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient.AgyMediaItem
 import ai.antigem.data.remote.AgyHubClient.Companion.resolveModelEnum
-
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.util.UUID
-
+import exa.language_server_pb.AgenticModeConfig
 import exa.language_server_pb.ApprovalInteraction
 import exa.language_server_pb.AskQuestionEntry
 import exa.language_server_pb.AskQuestionInteraction
 import exa.language_server_pb.AskQuestionOption
 import exa.language_server_pb.AutoCommandConfig
+import exa.language_server_pb.BackendType
 import exa.language_server_pb.BuiltinAgentConfig
 import exa.language_server_pb.CancelCascadeInvocationRequest
 import exa.language_server_pb.CancelCascadeStepsRequest
 import exa.language_server_pb.CascadeBrowserActionInteraction
+import exa.language_server_pb.CascadeCaptureBrowserScreenshotInteraction
+import exa.language_server_pb.CascadeClickBrowserPixelInteraction
 import exa.language_server_pb.CascadeCommandsAutoExecution
 import exa.language_server_pb.CascadeConfig
+import exa.language_server_pb.CascadeConfirmBrowserSetupInteraction
+import exa.language_server_pb.CascadeConversationalPlannerConfig
+import exa.language_server_pb.CascadeDeployInteraction
+import exa.language_server_pb.CascadeExecuteBrowserJavaScriptInteraction
 import exa.language_server_pb.CascadeExecutorConfig
 import exa.language_server_pb.CascadeMcpInteraction
+import exa.language_server_pb.CascadeOpenBrowserSetupInteraction
+import exa.language_server_pb.CascadeOpenBrowserUrlInteraction
 import exa.language_server_pb.CascadePlannerConfig
 import exa.language_server_pb.CascadeReadUrlContentInteraction
+import exa.language_server_pb.CascadeRunCommandInteraction
+import exa.language_server_pb.CascadeSendCommandInputInteraction
 import exa.language_server_pb.CascadeToolConfig
 import exa.language_server_pb.CascadeUserInteraction
+import exa.language_server_pb.CloudOptions
+import exa.language_server_pb.ContextScopeItem
 import exa.language_server_pb.ConversationHistoryConfig
+import exa.language_server_pb.ConversationalPlannerMode
 import exa.language_server_pb.CortexTrajectorySource
+import exa.language_server_pb.CortexTrajectoryType
 import exa.language_server_pb.CustomAgentSpec
 import exa.language_server_pb.DefaultAgentConfig
+import exa.language_server_pb.DefaultProjectEnvironment
 import exa.language_server_pb.DeleteAgentMessageRequest
+import exa.language_server_pb.DeployTarget
+import exa.language_server_pb.DisconnectMcpOAuthRequest
+import exa.language_server_pb.ElicitationInteraction
+import exa.language_server_pb.FilePermissionInteraction
+import exa.language_server_pb.GetSlashCommandsRequest
 import exa.language_server_pb.HandleCascadeUserInteractionRequest
 import exa.language_server_pb.Media
 import exa.language_server_pb.MessageDeliveryStrategy
@@ -47,20 +59,23 @@ import exa.language_server_pb.PermissionScope
 import exa.language_server_pb.ProjectEnvironmentConfig
 import exa.language_server_pb.ResolveOutstandingStepsRequest
 import exa.language_server_pb.RunCommandToolConfig
+import exa.language_server_pb.SendAllQueuedMessagesRequest
 import exa.language_server_pb.SendUserCascadeMessageRequest
-import exa.language_server_pb.StartCascadeRequest
-import exa.language_server_pb.TextOrScopeItem
-import exa.language_server_pb.ContextScopeItem
-import exa.language_server_pb.GetSlashCommandsRequest
 import exa.language_server_pb.SlashCommandDefinition
 import exa.language_server_pb.SlashCommandScopeItem
 import exa.language_server_pb.SlashCommandType
+import exa.language_server_pb.StartCascadeRequest
+import exa.language_server_pb.TextOrScopeItem
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import okio.ByteString
 import okio.ByteString.Companion.decodeBase64
 
 /**
  * Dedicated RPC service for chat sessions: starting cascades, sending prompts, streaming state frames,
- * canceling invocations/steps, handling interactive approvals, and resolving blocking steps.
+ * canceling invocations/steps, handling interactive approvals, queued-message flushing, and resolving blocking steps.
  */
 class AgyChatService {
     companion object {
@@ -141,6 +156,61 @@ class AgyChatService {
         }
     }
 
+    private fun toAutoExecutionPolicyProto(autoExecutionPolicy: String): CascadeCommandsAutoExecution =
+        when (autoExecutionPolicy) {
+            "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_EAGER
+            "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_AUTO
+            "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_OFF
+            "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX
+            else -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED
+        }
+
+    private fun buildCascadeConfig(
+        modelProto: Model?,
+        autoExecutionPolicy: String,
+        cloud: Boolean,
+        planningMode: Boolean?,
+        agenticMode: Boolean,
+        useSlashPlan: Boolean,
+    ): CascadeConfig {
+        val autoPolicyVal = toAutoExecutionPolicyProto(autoExecutionPolicy)
+        val conversationalConfig = planningMode?.let { isPlan ->
+            CascadeConversationalPlannerConfig(
+                planner_mode = if (isPlan) {
+                    ConversationalPlannerMode.CONVERSATIONAL_PLANNER_MODE_READ_ONLY
+                } else {
+                    ConversationalPlannerMode.CONVERSATIONAL_PLANNER_MODE_DEFAULT
+                },
+                agentic_mode = agenticMode
+            )
+        }
+        val agenticConfig = if (useSlashPlan) {
+            AgenticModeConfig(use_slash_plan = true)
+        } else {
+            null
+        }
+        return CascadeConfig(
+            planner_config = CascadePlannerConfig(
+                conversational = conversationalConfig,
+                tool_config = CascadeToolConfig(
+                    run_command = RunCommandToolConfig(
+                        auto_command_config = AutoCommandConfig(
+                            auto_execution_policy = autoPolicyVal
+                        ).takeUnless { autoPolicyVal == CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED }
+                    ),
+                    notify_user = NotifyUserConfig()
+                ),
+                requested_model = if (modelProto != null) ModelOrAlias(model = modelProto) else null,
+                plan_model = if (cloud && modelProto != null) modelProto else Model.MODEL_UNSPECIFIED,
+                agentic_mode_config = agenticConfig,
+                use_ai_credits = false,
+                supports_latex_rendering = true
+            ),
+            executor_config = CascadeExecutorConfig(use_core_direct = true),
+            conversation_history_config = ConversationHistoryConfig()
+        )
+    }
+
     /**
      * Starts a new conversation session on the daemon via typed AgyLanguageService.
      */
@@ -150,7 +220,12 @@ class AgyChatService {
         workspaceUri: String = "",
         hubUrl: String = AuthPreferences.currentHubUrl,
         /** Start it as an Antigravity cloud chat (Remote Agents) in this cloud project; null = on the hub's machine. */
-        cloudProjectId: String? = null
+        cloudProjectId: String? = null,
+        trajectoryType: CortexTrajectoryType = CortexTrajectoryType.CORTEX_TRAJECTORY_TYPE_UNSPECIFIED,
+        parentConversationId: String = "",
+        environmentId: String = "",
+        cloudOptions: CloudOptions? = null,
+        isInteractive: Boolean = true,
     ): Result<String> = withContext(Dispatchers.IO) {
         val cid = cascadeId
         val resolvedModelStr = resolveModelEnum(modelEnum)
@@ -159,23 +234,73 @@ class AgyChatService {
             if (workspaceUri.startsWith("file://")) workspaceUri else "file://$workspaceUri"
         } else ""
 
+        val projectEnvConfig = when {
+            cloudProjectId != null -> ProjectEnvironmentConfig(
+                project_id = cloudProjectId,
+                environment_id = environmentId,
+                default_project_environment = if (environmentId.isBlank()) DefaultProjectEnvironment() else null
+            )
+            environmentId.isNotBlank() -> ProjectEnvironmentConfig(environment_id = environmentId)
+            else -> null
+        }
+        val customSpec = if (!isInteractive) {
+            CustomAgentSpec(
+                builtin_agent = BuiltinAgentConfig(
+                    default_agent = DefaultAgentConfig(
+                        is_google = false,
+                        is_interactive = false
+                    )
+                )
+            )
+        } else {
+            null
+        }
+
         val req = StartCascadeRequest(
             cascade_id = cid,
             source = CortexTrajectorySource.CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT,
+            trajectory_type = trajectoryType,
+            parent_conversation_id = parentConversationId,
+            custom_agent_spec = customSpec,
             requested_model = modelProto ?: Model.MODEL_UNSPECIFIED,
             workspace_uris = if (normalizedUri.isNotBlank()) listOf(normalizedUri) else emptyList(),
             override_workspace_uris = if (normalizedUri.isNotBlank()) listOf(normalizedUri) else emptyList(),
             // a cloud chat: the hub runs it in a Google VM with the project's repos (as the Antigravity app does)
-            backend = if (cloudProjectId != null) exa.language_server_pb.BackendType.BACKEND_TYPE_REMOTE_AICODE else exa.language_server_pb.BackendType.BACKEND_TYPE_UNSPECIFIED,
-            project_env_config = cloudProjectId?.let {
-                exa.language_server_pb.ProjectEnvironmentConfig(
-                    project_id = it,
-                    default_project_environment = exa.language_server_pb.DefaultProjectEnvironment()
-                )
-            }
+            backend = if (cloudProjectId != null) BackendType.BACKEND_TYPE_REMOTE_AICODE else BackendType.BACKEND_TYPE_UNSPECIFIED,
+            project_env_config = projectEnvConfig,
+            cloud_options = cloudOptions
         )
 
         withAgyHubCascade(hubUrl, cid, createCloud = cloudProjectId != null) { it.StartCascade().execute(req); cid }
+    }
+
+    /**
+     * Starts a `/btw` side-question cascade linked to [parentConversationId].
+     * Side questions run non-interactively by default (matching Antigravity CLI 1.6.0).
+     */
+    suspend fun startSideQuestionCascade(
+        parentConversationId: String,
+        cascadeId: String = UUID.randomUUID().toString(),
+        modelEnum: String = "",
+        workspaceUri: String = "",
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        cloudProjectId: String? = null,
+        environmentId: String = "",
+        cloudOptions: CloudOptions? = null,
+    ): Result<String> {
+        require(parentConversationId.isNotBlank()) { "parentConversationId must not be blank" }
+        return startCascade(
+            cascadeId = cascadeId,
+            modelEnum = modelEnum,
+            workspaceUri = workspaceUri,
+            hubUrl = hubUrl,
+            cloudProjectId = cloudProjectId,
+            trajectoryType = CortexTrajectoryType.CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION,
+            parentConversationId = parentConversationId,
+            environmentId = environmentId,
+            cloudOptions = cloudOptions,
+            isInteractive = false
+        )
     }
 
     /**
@@ -200,18 +325,14 @@ class AgyChatService {
         // Only an explicit in-flight instruction is a supplement, regardless of delivery strategy.
         isSupplement: Boolean = false,
         compactScope: ai.antigem.data.remote.SlashCommandsCache.Scope? = null,
+        planningMode: Boolean? = null,
+        agenticMode: Boolean = true,
+        useSlashPlan: Boolean = (planningMode == true),
+        isInteractive: Boolean = true,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val resolvedModelStr = resolveModelEnum(modelEnum)
         val modelProto = toModelProto(resolvedModelStr)
         val promptText = if (text.isNotBlank()) text else if (media.isNotEmpty()) (media.firstOrNull()?.description ?: "Voice note") else ""
-
-        val autoPolicyVal = when (autoExecutionPolicy) {
-            "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_EAGER
-            "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_AUTO
-            "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_OFF
-            "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX
-            else -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED
-        }
 
         val mediaItems = media.map { m ->
             val isImageOrAudio = m.mimeType.startsWith("image/") || m.mimeType.startsWith("audio/")
@@ -232,29 +353,19 @@ class AgyChatService {
             cascade_id = cascadeId,
             items = listOf(TextOrScopeItem(text = promptText)),
             media = mediaItems + rawMedia,
-            cascade_config = CascadeConfig(
-                planner_config = CascadePlannerConfig(
-                    tool_config = CascadeToolConfig(
-                        run_command = RunCommandToolConfig(
-                            auto_command_config = AutoCommandConfig(
-                                auto_execution_policy = autoPolicyVal
-                            ).takeUnless { autoPolicyVal == CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED }
-                        ),
-                        notify_user = NotifyUserConfig()
-                    ),
-                    requested_model = if (modelProto != null) ModelOrAlias(model = modelProto) else null,
-                    plan_model = if (cloud && modelProto != null) modelProto else Model.MODEL_UNSPECIFIED,
-                    use_ai_credits = false,
-                    supports_latex_rendering = true
-                ),
-                executor_config = CascadeExecutorConfig(use_core_direct = true),
-                conversation_history_config = ConversationHistoryConfig()
+            cascade_config = buildCascadeConfig(
+                modelProto = modelProto,
+                autoExecutionPolicy = autoExecutionPolicy,
+                cloud = cloud,
+                planningMode = planningMode,
+                agenticMode = agenticMode,
+                useSlashPlan = useSlashPlan
             ),
             custom_agent_spec = CustomAgentSpec(
                 builtin_agent = BuiltinAgentConfig(
                     default_agent = DefaultAgentConfig(
                         is_google = false,
-                        is_interactive = true
+                        is_interactive = isInteractive
                     )
                 )
             ),
@@ -285,6 +396,65 @@ class AgyChatService {
     }
 
     /**
+     * Flushes all queued follow-up messages in a cascade immediately via SendAllQueuedMessages RPC.
+     */
+    suspend fun sendAllQueuedMessages(
+        cascadeId: String,
+        modelEnum: String = "",
+        autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED",
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        cloud: Boolean = false,
+        planningMode: Boolean? = null,
+        agenticMode: Boolean = true,
+        useSlashPlan: Boolean = (planningMode == true),
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val resolvedModelStr = resolveModelEnum(modelEnum)
+        val modelProto = toModelProto(resolvedModelStr)
+        val hasConfig = modelProto != null ||
+            autoExecutionPolicy != "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED" ||
+            planningMode != null ||
+            useSlashPlan
+        val req = SendAllQueuedMessagesRequest(
+            cascade_id = cascadeId,
+            cascade_config = if (hasConfig) {
+                buildCascadeConfig(
+                    modelProto = modelProto,
+                    autoExecutionPolicy = autoExecutionPolicy,
+                    cloud = cloud,
+                    planningMode = planningMode,
+                    agenticMode = agenticMode,
+                    useSlashPlan = useSlashPlan
+                )
+            } else {
+                null
+            }
+        )
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
+            client.SendAllQueuedMessages().execute(req)
+            Unit
+        }
+    }
+
+    /**
+     * Disconnects OAuth credentials for an MCP server via DisconnectMcpOAuth RPC.
+     */
+    suspend fun disconnectMcpOAuth(
+        serverName: String,
+        account: String = "",
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        require(serverName.isNotBlank()) { "MCP serverName must not be blank" }
+        val req = DisconnectMcpOAuthRequest(
+            server_name = serverName,
+            account = account
+        )
+        withAgyHubAccount(hubUrl) { client ->
+            client.DisconnectMcpOAuth().execute(req)
+            Unit
+        }
+    }
+
+    /**
      * Streams real-time updates for an active conversation via StreamAgentStateUpdates using typed AgyLanguageService.
      */
     fun streamAgentStateUpdates(
@@ -299,10 +469,6 @@ class AgyChatService {
         return boundAgyHubStream(hubUrl, req, cascadeId = cascadeId) { it.StreamAgentStateUpdates() }
     }
 
-
-    /**
-     * Cancels / aborts running generation or commands via typed AgyLanguageService
-     */
     /** Removes a queued (pending) message from a conversation's queue (the hub web UI's "Delete"). */
     suspend fun deleteAgentMessage(
         cascadeId: String,
@@ -314,6 +480,9 @@ class AgyChatService {
         Unit
     }
 
+    /**
+     * Cancels / aborts running generation or commands via typed AgyLanguageService.
+     */
     suspend fun cancelCascadeInvocation(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
@@ -321,9 +490,9 @@ class AgyChatService {
         withAgyHubCascade(hubUrl, cascadeId) { client ->
             client.CancelCascadeInvocation().execute(
                 CancelCascadeInvocationRequest(
-                cascade_id = cascadeId,
-                kill_background_tasks = true
-            )
+                    cascade_id = cascadeId,
+                    kill_background_tasks = true
+                )
             )
             Unit
         }
@@ -340,16 +509,16 @@ class AgyChatService {
         withAgyHubCascade(hubUrl, cascadeId) { client ->
             client.CancelCascadeSteps().execute(
                 CancelCascadeStepsRequest(
-                cascade_id = cascadeId,
-                step_indices = stepIndices
-            )
+                    cascade_id = cascadeId,
+                    step_indices = stepIndices
+                )
             )
             Unit
         }
     }
 
     /**
-     * Handles interactive user approval or denial for cascade permission steps.
+     * Handles interactive user approval or denial for cascade permission and tool interaction steps.
      */
     suspend fun handleCascadeUserInteraction(
         cascadeId: String,
@@ -359,7 +528,15 @@ class AgyChatService {
         scope: String = "PERMISSION_SCOPE_ONCE",
         userDenyInstruction: String = "",
         interactionType: String = "permission",
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        absolutePathUri: String = "",
+        proposedCommandLine: String = "",
+        submittedCommandLine: String = "",
+        sandboxOverride: Boolean = false,
+        elicitationAction: String = "",
+        elicitationContentJson: String = "",
+        deployTarget: DeployTarget? = null,
+        deploySubdomain: String = "",
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val permScope = when (scope.uppercase()) {
             "PERMISSION_SCOPE_CONVERSATION", "CONVERSATION" -> PermissionScope.PERMISSION_SCOPE_CONVERSATION
@@ -389,6 +566,77 @@ class AgyChatService {
                 trajectory_id = trajectoryId,
                 step_index = stepIndex,
                 browser_action = CascadeBrowserActionInteraction(confirm = allow)
+            )
+            "openbrowserurl", "open_browser_url" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                open_browser_url = CascadeOpenBrowserUrlInteraction(confirm = allow)
+            )
+            "executebrowserjavascript", "execute_browser_javascript" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                execute_browser_javascript = CascadeExecuteBrowserJavaScriptInteraction(confirm = allow)
+            )
+            "capturebrowserscreenshot", "capture_browser_screenshot" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                capture_browser_screenshot = CascadeCaptureBrowserScreenshotInteraction(confirm = allow)
+            )
+            "clickbrowserpixel", "click_browser_pixel" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                click_browser_pixel = CascadeClickBrowserPixelInteraction(confirm = allow)
+            )
+            "openbrowsersetup", "open_browser_setup" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                open_browser_setup = CascadeOpenBrowserSetupInteraction(confirm = allow)
+            )
+            "confirmbrowsersetup", "confirm_browser_setup" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                confirm_browser_setup = CascadeConfirmBrowserSetupInteraction(confirm = allow)
+            )
+            "filepermission", "file_permission" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                file_permission = FilePermissionInteraction(
+                    allow = allow,
+                    scope = if (allow) permScope else PermissionScope.PERMISSION_SCOPE_ONCE,
+                    absolute_path_uri = absolutePathUri
+                )
+            )
+            "elicitation" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                elicitation = ElicitationInteraction(
+                    action = elicitationAction.ifBlank { if (allow) "accept" else "decline" },
+                    content_json = elicitationContentJson
+                )
+            )
+            "runcommand", "run_command" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                run_command = CascadeRunCommandInteraction(
+                    confirm = allow,
+                    proposed_command_line = proposedCommandLine,
+                    submitted_command_line = submittedCommandLine.ifBlank { proposedCommandLine },
+                    sandbox_override = sandboxOverride
+                )
+            )
+            "sendcommandinput", "send_command_input" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                send_command_input = CascadeSendCommandInputInteraction(confirm = allow)
+            )
+            "deploy" -> CascadeUserInteraction(
+                trajectory_id = trajectoryId,
+                step_index = stepIndex,
+                deploy = CascadeDeployInteraction(
+                    cancel = !allow,
+                    deploy_target = deployTarget,
+                    subdomain = deploySubdomain
+                )
             )
             else -> CascadeUserInteraction(
                 trajectory_id = trajectoryId,
@@ -456,7 +704,7 @@ class AgyChatService {
     }
 
     /**
-     * Resolves all outstanding or blocking steps in a cascade via typed AgyLanguageService
+     * Resolves all outstanding or blocking steps in a cascade via typed AgyLanguageService.
      */
     suspend fun resolveOutstandingSteps(
         cascadeId: String,
@@ -470,4 +718,3 @@ class AgyChatService {
         }
     }
 }
-

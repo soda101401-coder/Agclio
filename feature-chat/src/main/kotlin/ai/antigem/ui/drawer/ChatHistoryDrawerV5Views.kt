@@ -58,6 +58,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsEdge
+import ai.antigem.ui.designsystem.DsOverlayVisibility
+import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
+import ai.antigem.ui.designsystem.dsEdgeMaterial
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.Dp
 
 /**
  * 1:1 symmetrical V5 drawer top bar:
@@ -503,4 +516,133 @@ internal fun ChatHistoryV5ModeBar(
             )
         }
     }
+}
+
+/** Top progressive blur + V5 top bar + bottom scrim + floating engine pill and new-chat button. */
+@Composable
+internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
+    drawerVisible: Boolean,
+    topBarVisible: Boolean,
+    topEdgeHeight: Dp,
+    bottomEdgeHeight: Dp,
+    statusBarTop: Dp,
+    bottomControlInsets: Modifier,
+    drawerDockCollapseProgress: Float,
+    reducedMotion: Boolean,
+    canvas: Color,
+    card: Color,
+    colors: ColorScheme,
+    topTitle: String,
+    workbenchOpen: Boolean,
+    teamsOnly: Boolean,
+    showArchived: Boolean,
+    searchActive: Boolean,
+    searchQuery: String,
+    searchFocusRequester: FocusRequester,
+    filterAgents: List<HistoryDrawerAgentFilter?>,
+    agentFilter: HistoryDrawerAgentFilter?,
+    conversationCounts: Map<HistoryDrawerAgentFilter?, Int>,
+    onLeadingClick: () -> Unit,
+    onToggleWorkbench: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchFocusChange: (Boolean) -> Unit,
+    onSubmitSearch: () -> Unit,
+    onClearSearch: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onRequestKeyboardShow: () -> Unit,
+    onSelectAgent: (HistoryDrawerAgentFilter?) -> Unit,
+    onNewChat: () -> Unit,
+) {
+    // Top edge progressive blur & 1:1 symmetrical V5 top bar.
+    Box(
+        Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .height(topEdgeHeight.coerceAtLeast(0.dp))
+            .dsEdgeMaterial(
+                base = canvas,
+                edge = DsEdge.Top,
+                backdrop = drawerVisible,
+                solidFraction = if (topBarVisible) 0.34f else 0f
+            )
+    )
+    DsOverlayVisibility(
+        visible = topBarVisible,
+        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+            scaleIn(
+                initialScale = 0.90f,
+                transformOrigin = TransformOrigin(0.5f, 0f),
+                animationSpec = AppMotion.Springs.snappy(reducedMotion)
+            ) +
+            slideInVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { -it / 2 },
+        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+            scaleOut(
+                targetScale = 0.90f,
+                transformOrigin = TransformOrigin(0.5f, 0f),
+                animationSpec = AppMotion.Springs.snappy(reducedMotion)
+            ) +
+            slideOutVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { -it / 2 },
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = statusBarTop + 8.dp, start = 16.dp, end = 16.dp)
+    ) {
+        ChatHistoryV5TopBar(
+            isOpen = drawerVisible,
+            title = topTitle,
+            workbenchOpen = workbenchOpen,
+            showWorkbenchHint = false,
+            showBackLeading = teamsOnly || showArchived,
+            searchActive = searchActive,
+            searchQuery = searchQuery,
+            searchFocusRequester = searchFocusRequester,
+            card = card,
+            colors = colors,
+            onLeadingClick = onLeadingClick,
+            onToggleWorkbench = onToggleWorkbench,
+            onSearchQueryChange = onSearchQueryChange,
+            onSearchFocusChange = onSearchFocusChange,
+            onSubmitSearch = onSubmitSearch,
+            onClearSearch = onClearSearch,
+            onOpenSearch = onOpenSearch,
+            onRequestKeyboardShow = onRequestKeyboardShow,
+        )
+    }
+
+    // Bottom edge scrim + clean single-row floating dock (Engine Pill left : New Chat right).
+    Box(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(bottomEdgeHeight)
+            .dsEdgeMaterial(base = canvas, edge = DsEdge.Bottom, backdrop = false)
+    )
+    if (!teamsOnly) {
+        ChatHistoryV5BottomEnginePill(
+            filterAgents = filterAgents,
+            selectedAgent = agentFilter,
+            conversationCounts = conversationCounts,
+            card = card,
+            isOpen = drawerVisible,
+            onSelectAgent = onSelectAgent,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .then(bottomControlInsets)
+                .padding(start = 16.dp, bottom = 10.dp)
+                .dsDockCollapseLowerLayer(
+                    progress = { drawerDockCollapseProgress },
+                    slideDistanceDp = 64.dp
+                )
+        )
+    }
+
+    ChatHistoryV5NewChatButton(
+        card = card,
+        colors = colors,
+        dockProgress = { drawerDockCollapseProgress },
+        onNewChat = onNewChat,
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .then(bottomControlInsets)
+            .padding(end = 16.dp, bottom = 10.dp),
+    )
 }

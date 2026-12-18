@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
+import ai.antigem.data.remote.services.AgyProjectService
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatAttachment
@@ -41,6 +42,9 @@ import kotlinx.coroutines.CoroutineScope
 
 private const val SANDBOX_POLICY = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"
 private const val REVIEW_POLICY = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+private const val PLANNING_MODE_UNSPECIFIED = "PLANNING_MODE_UNSPECIFIED"
+private const val PLANNING_MODE_OFF = "PLANNING_MODE_OFF"
+private const val PLANNING_MODE_ON = "PLANNING_MODE_ON"
 
 internal fun commandPolicyWithoutLocalSandbox(policy: String, sandboxDisabled: Boolean): String =
     if (sandboxDisabled && policy == SANDBOX_POLICY) REVIEW_POLICY else policy
@@ -48,13 +52,26 @@ internal fun commandPolicyWithoutLocalSandbox(policy: String, sandboxDisabled: B
 internal fun AgyHubClient.GlobalUserSettings.confirmsTerminalSandbox(enabled: Boolean): Boolean =
     enableTerminalSandbox == enabled && (enabled || autoExecutionPolicy != SANDBOX_POLICY)
 
-/** Antigravity global security settings, permission grants and project presets. */
+/** Antigravity global security settings, planning mode, permission grants, and project presets. */
 class AgySecuritySettingsManager(
     private val context: Context,
     private val backendScope: CoroutineScope,
     private val agyHubClient: AgyHubClient,
     private val store: ChatSessionStore
 ) {
+
+    /**
+     * Metadata describing Antigravity CLI 1.6.0 Auto-mode MCP read-only auto-approval behavior:
+     * on consumer accounts in Auto mode, MCP tools advertising `readOnlyHint: true` and not
+     * `destructiveHint: true` are auto-approved while continuing to enforce explicit `Deny`/`Ask` rules.
+     */
+    data class McpReadOnlyAutoApprovalInfo(
+        val eligibleInCurrentMode: Boolean,
+        val autoExecutionPolicy: String,
+        val respectsExplicitDenyAndAskRules: Boolean = true,
+        val requiresReadOnlyHint: Boolean = true,
+        val excludesDestructiveHint: Boolean = true
+    )
 
     private val _conversationError = store.conversationError
     @Volatile private var settingsHub: String? = null
@@ -68,6 +85,13 @@ class AgySecuritySettingsManager(
 
     private val _globalSecuritySettings = MutableStateFlow<AgyHubClient.GlobalUserSettings?>(null)
     val globalSecuritySettings: StateFlow<AgyHubClient.GlobalUserSettings?> = _globalSecuritySettings.asStateFlow()
+
+    private val _planningMode = MutableStateFlow(PLANNING_MODE_UNSPECIFIED)
+    val planningMode: StateFlow<String> = _planningMode.asStateFlow()
+
+    val isPlanModeActive: StateFlow<Boolean> = _planningMode
+        .map { it == PLANNING_MODE_ON }
+        .stateIn(backendScope, SharingStarted.Eagerly, false)
 
     private val _globalSettingsError = MutableStateFlow<String?>(null)
     val globalSettingsError: StateFlow<String?> = _globalSettingsError.asStateFlow()
@@ -113,6 +137,7 @@ class AgySecuritySettingsManager(
                     if (current == null || current.runtimeId != pinned?.runtimeId) {
                         settingsOrigin = null
                         _globalSecuritySettings.value = null
+                        _planningMode.value = PLANNING_MODE_UNSPECIFIED
                         _projectsList.value = emptyList()
                     }
                     _isGlobalSettingsLoading.value = true
@@ -122,6 +147,7 @@ class AgySecuritySettingsManager(
                 val verified = origin.getOrThrow()
                 withContext(verified) {
                     val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                    val observedPlanning = AgyProjectService.instance.lastObservedPlanningMode(hubUrl)
                     val projectRes = agyHubClient.fetchAllProjects(hubUrl)
                     synchronized(this@AgySecuritySettingsManager) {
                         if (settingsRead != owner) return@withContext
@@ -130,6 +156,7 @@ class AgySecuritySettingsManager(
                         settingsOrigin = verified.takeIf { globalRes.isSuccess }
                         _projectsList.value = projectRes.getOrNull().orEmpty()
                         _globalSecuritySettings.value = globalRes.getOrNull()
+                        _planningMode.value = if (globalRes.isSuccess) observedPlanning else PLANNING_MODE_UNSPECIFIED
                         _globalSettingsError.value = globalRes.exceptionOrNull()?.message
                     }
                 }
@@ -142,6 +169,7 @@ class AgySecuritySettingsManager(
                     ) {
                         settingsOrigin = null
                         _globalSecuritySettings.value = null
+                        _planningMode.value = PLANNING_MODE_UNSPECIFIED
                         _projectsList.value = emptyList()
                         _globalSettingsError.value = failure.message
                     }
@@ -155,6 +183,76 @@ class AgySecuritySettingsManager(
                 }
             }
         }.also { settingsRead = it; it.start() }
+    }
+
+    private fun normalizePlanningMode(mode: String): String =
+        when (mode.trim().uppercase()) {
+            PLANNING_MODE_ON, "ON", "PLAN", "TRUE" -> PLANNING_MODE_ON
+            PLANNING_MODE_OFF, "OFF", "BUILD", "FALSE" -> PLANNING_MODE_OFF
+            else -> PLANNING_MODE_UNSPECIFIED
+        }
+
+    fun effectivePlanningMode(): Boolean = _planningMode.value == PLANNING_MODE_ON
+
+    fun setPlanningMode(enabled: Boolean, onComplete: ((Boolean) -> Unit)? = null) =
+        updateGlobalPlanningMode(if (enabled) PLANNING_MODE_ON else PLANNING_MODE_OFF, onComplete)
+
+    fun updateGlobalPlanningMode(mode: String, onComplete: ((Boolean) -> Unit)? = null) {
+        val normalized = normalizePlanningMode(mode)
+        val pinned = currentSettingsOrigin()
+        val targetHubUrl = settingsHub ?: AuthPreferences.currentHubUrl
+        if (pinned == null) {
+            val msg = "AGY Hub 目标运行环境未就绪或已切换"
+            _globalSettingsError.value = msg
+            _conversationError.value = msg
+            onComplete?.invoke(false)
+            return
+        }
+        backendScope.launch(pinned) {
+            var applied = false
+            try {
+                _globalSettingsError.value = null
+                val hubUrl = targetHubUrl.trim()
+                if (hubUrl.isBlank() || settingsHub != hubUrl || _globalSecuritySettings.value == null ||
+                    runCatching { pinned.verify() }.isFailure) {
+                    val msg = "AGY Hub 目标运行环境未就绪或已切换"
+                    _globalSettingsError.value = msg
+                    _conversationError.value = msg
+                    return@launch
+                }
+                val result = AgyProjectService.instance.writeGlobalUserSettings(
+                    hubUrl = hubUrl,
+                    planningMode = normalized
+                )
+                if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
+                if (result.isFailure) {
+                    val msg = result.exceptionOrNull()?.message ?: "AGY Hub 规划模式保存失败"
+                    _globalSettingsError.value = msg
+                    _conversationError.value = msg
+                    return@launch
+                }
+                val confirmed = AgyProjectService.instance.fetchPlanningMode(
+                    hubUrl = hubUrl,
+                    waitUntil = { it == normalized },
+                    timeoutMs = 1500L
+                )
+                if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
+                settingsHub = hubUrl
+                _globalSettingsError.value = confirmed.exceptionOrNull()?.message
+                val observedMode = confirmed.getOrNull()
+                if (observedMode != null) {
+                    _planningMode.value = observedMode
+                    applied = observedMode == normalized
+                }
+                if (!applied) {
+                    val msg = confirmed.exceptionOrNull()?.message ?: "AGY Hub 未确认规划模式变更"
+                    _globalSettingsError.value = msg
+                    _conversationError.value = msg
+                }
+            } finally {
+                onComplete?.invoke(applied)
+            }
+        }
     }
 
     private fun mutateGlobalPermissionGrants(
@@ -434,6 +532,62 @@ class AgySecuritySettingsManager(
         return commandPolicyWithoutLocalSandbox(policy, localSandboxDisabled() && conversation?.isCloud != true)
     }
 
+    fun effectiveArtifactReviewMode(conversation: Conversation?, unstarted: Boolean = false): String {
+        val project = projectFor(conversation, unstarted = unstarted)
+        return project?.artifactReviewMode
+            ?: _globalSecuritySettings.value?.artifactReviewMode
+            ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED"
+    }
+
+    fun isProjectInheritingGlobal(conversation: Conversation?, unstarted: Boolean = false): Boolean =
+        projectFor(conversation, unstarted = unstarted)?.isInheritingGlobal == true
+
+    fun updateConversationReviewMode(
+        conversation: Conversation?,
+        mode: String,
+        unstarted: Boolean = false,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        val project = projectFor(conversation, unstarted = unstarted)
+        if (project != null) updateProjectReview(project, mode, onComplete)
+        else updateGlobalArtifactReviewMode(mode, onComplete)
+    }
+
+    fun setConversationInheritGlobal(
+        conversation: Conversation?,
+        unstarted: Boolean = false,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        val project = projectFor(conversation, unstarted = unstarted)
+        if (project != null) setProjectInheritGlobal(project, onComplete)
+        else onComplete?.invoke(false)
+    }
+
+    fun mcpReadOnlyAutoApprovalInfo(
+        conversation: Conversation?,
+        isConsumerAccount: Boolean = true
+    ): McpReadOnlyAutoApprovalInfo {
+        val policy = commandPolicy(conversation)
+        val isAutoMode = policy == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" ||
+            policy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" ||
+            policy == SANDBOX_POLICY
+        return McpReadOnlyAutoApprovalInfo(
+            eligibleInCurrentMode = isConsumerAccount && isAutoMode,
+            autoExecutionPolicy = policy
+        )
+    }
+
+    fun shouldAutoApproveMcpTool(
+        conversation: Conversation?,
+        readOnlyHint: Boolean,
+        destructiveHint: Boolean,
+        hasExplicitDenyOrAskRule: Boolean = false,
+        isConsumerAccount: Boolean = true
+    ): Boolean {
+        if (hasExplicitDenyOrAskRule || !readOnlyHint || destructiveHint) return false
+        return mcpReadOnlyAutoApprovalInfo(conversation, isConsumerAccount).eligibleInCurrentMode
+    }
+
     fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String, onComplete: ((Boolean) -> Unit)? = null) =
         patchProject(project, review = review, onComplete = onComplete)
 
@@ -479,6 +633,9 @@ class AgySecuritySettingsManager(
         }
     }
 
-    fun setProjectInheritGlobal(project: AgyHubClient.ProjectItem) = patchProject(project, inherit = true)
+    fun setProjectInheritGlobal(
+        project: AgyHubClient.ProjectItem,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) = patchProject(project, inherit = true, onComplete = onComplete)
 
 }

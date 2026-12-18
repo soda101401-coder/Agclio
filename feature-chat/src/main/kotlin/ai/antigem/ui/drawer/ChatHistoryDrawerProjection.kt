@@ -84,7 +84,8 @@ internal fun rememberHistoryDrawerPage(
     currentConversationId: String?,
 ): HistoryDrawerPage {
     val scopedConversations = remember(visibleConversations, agentFilter) {
-        if (agentFilter == null) visibleConversations else visibleConversations.filter(agentFilter::matches)
+        val visible = visibleConversations.filterNot { it.hideFromConversationList }
+        if (agentFilter == null) visible else visible.filter(agentFilter::matches)
     }
     val filtered = remember(scopedConversations, searchQuery) {
         if (searchQuery.isBlank()) scopedConversations
@@ -103,10 +104,10 @@ internal fun rememberHistoryDrawerPage(
         children.groupBy { it.parentConversationId!! } to roots
     }
     val topLevelChats = remember(groupByWorkspace, rootChats, pinnedIds) {
-        if (groupByWorkspace) rootChats else rootChats.sortedByDescending { it.id in pinnedIds }
+        if (groupByWorkspace) rootChats else rootChats.sortedByDescending { it.isPinnedEffective(pinnedIds) }
     }
     val pinnedRootChats = remember(rootChats, pinnedIds) {
-        rootChats.filter { it.id in pinnedIds }.sortedByDescending { it.updatedAt }
+        rootChats.filter { it.isPinnedEffective(pinnedIds) }.sortedByDescending { it.updatedAt }
     }
 
     val selectedAncestors = remember(filtered, currentConversationId) {

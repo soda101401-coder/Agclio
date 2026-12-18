@@ -48,6 +48,116 @@ import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.domain.model.PendingToolApproval
 import kotlinx.coroutines.CoroutineScope
 
+private val BTW_COMMAND_REGEX = Regex("""^/btw(?:\s+([\s\S]*))?$""", RegexOption.IGNORE_CASE)
+
+internal fun AgyChatBackend.dismissSideQuestionImpl() {
+    sideQuestionJob?.cancel()
+    sideQuestionJob = null
+    val active = _activeSideQuestion.value
+    _activeSideQuestion.value = null
+    val sideId = active?.sideCascadeId?.takeIf { it.isNotBlank() && active.isRunning } ?: return
+    val hubUrl = activeHubUrl(active.parentConversationId)
+    backendScope.launch(Dispatchers.IO) {
+        runCatching { agyHubClient.cancelCascadeInvocation(sideId, hubUrl) }
+    }
+}
+
+private fun AgyChatBackend.handleBtwSideQuestion(
+    conv: Conversation,
+    question: String,
+    pinned: AgyHubPinnedOperation,
+    onNotSent: (String) -> Unit,
+    onAccepted: (String) -> Unit,
+): Boolean {
+    val cleanQuestion = question.trim()
+    if (cleanQuestion.isBlank()) {
+        ai.antigem.data.remote.DataUiBridge.showToast("请在 /btw 后输入旁白问题", true, false)
+        return false
+    }
+    val isUnstarted = conv.id in unstartedCascadeIds || (conv.id !in knownDaemonCascadeIds && conv.stepCount <= 0)
+    if (isUnstarted) {
+        ai.antigem.data.remote.DataUiBridge.showToast("请先在当前会话发送消息后再使用 /btw", true, false)
+        return false
+    }
+    dismissSideQuestionImpl()
+    val origin = conversationQueueOrigin(conv.id)
+    val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(modelOfChat(conv.id))
+    _activeSideQuestion.value = SideQuestionState(
+        parentConversationId = conv.id,
+        question = cleanQuestion,
+        isRunning = true,
+    )
+    onAccepted(conv.id)
+    sideQuestionJob = backendScope.launch(Dispatchers.IO + pinned) {
+        var sideCascadeId: String? = null
+        try {
+            val forkedId = ai.antigem.data.remote.services.AgyChatService.instance.startSideQuestionCascade(
+                parentConversationId = conv.id,
+                modelEnum = modelEnum,
+                workspaceUri = conv.workspaceUri,
+                hubUrl = origin.hub,
+                cloudProjectId = conv.cloudProjectId,
+            ).getOrThrow()
+            sideCascadeId = forkedId
+            _activeSideQuestion.update { cur ->
+                if (cur?.parentConversationId == conv.id) cur.copy(sideCascadeId = forkedId) else cur
+            }
+            agyHubClient.sendUserPrompt(
+                cascadeId = forkedId,
+                text = cleanQuestion,
+                modelEnum = modelEnum,
+                autoExecutionPolicy = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF",
+                hubUrl = origin.hub,
+                deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
+                cloud = conv.isCloud,
+            ).getOrThrow()
+
+            val sideEngine = ai.antigem.domain.chat.TrajectoryEngine(application)
+            sideEngine.reset(forkedId, force = true)
+            var sawRunning = false
+            agyHubClient.streamAgentStateUpdates(forkedId, origin.hub).collect { resp ->
+                val update = resp.update ?: return@collect
+                sideEngine.ingestAgentStateUpdate(update)
+                if (sideEngine.isRunning) sawRunning = true
+                val msgs = sideEngine.toChatMessages(forkedId)
+                val lastAssistant = msgs.lastOrNull { it.role == MessageRole.ASSISTANT }
+                val answer = lastAssistant?.content.orEmpty()
+                val toolCount = lastAssistant?.toolCalls?.size ?: 0
+                if (sideEngine.isWaitingInteraction) {
+                    runCatching { agyHubClient.cancelCascadeInvocation(forkedId, origin.hub) }
+                    _activeSideQuestion.update { cur ->
+                        if (cur?.sideCascadeId == forkedId) {
+                            cur.copy(answer = answer, toolCallCount = toolCount, isRunning = false, error = "旁白问题需要权限审批，请在主会话中提问")
+                        } else cur
+                    }
+                    throw kotlinx.coroutines.CancellationException("side question requires approval")
+                }
+                val finished = !sideEngine.isRunning && (sawRunning || answer.isNotBlank() || sideEngine.fullyIdle)
+                _activeSideQuestion.update { cur ->
+                    if (cur?.sideCascadeId == forkedId) {
+                        cur.copy(answer = answer, toolCallCount = toolCount, isRunning = !finished)
+                    } else cur
+                }
+                if (finished) throw kotlinx.coroutines.CancellationException("side question complete")
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            if (cancelled.message != "side question complete" && cancelled.message != "side question requires approval") {
+                sideCascadeId?.let { id -> runCatching { agyHubClient.cancelCascadeInvocation(id, origin.hub) } }
+                throw cancelled
+            }
+        } catch (e: Exception) {
+            Log.w("AgyChatBackend", "/btw side question failed: ${e.message}")
+            _activeSideQuestion.update { cur ->
+                if (cur?.parentConversationId == conv.id) {
+                    cur.copy(isRunning = false, error = e.message ?: "旁白问题执行失败")
+                } else cur
+            }
+            onNotSent(conv.id)
+        }
+    }
+    return true
+}
+
 internal fun AgyChatBackend.sendMessageWithReceiptImpl(
     content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit,
     compactScope: ai.antigem.data.remote.SlashCommandsCache.Scope? = null,
@@ -90,7 +200,12 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
             attachment.id to "Attached file: ${attachment.name}\n$it"
         }
     }.toMap()
-    val finalPrompt = content.trim().ifBlank {
+    val trimmedContent = content.trim()
+    val btwMatch = if (compactScope == null && currentAtts.isEmpty()) BTW_COMMAND_REGEX.matchEntire(trimmedContent) else null
+    if (btwMatch != null) {
+        return handleBtwSideQuestion(conv, btwMatch.groupValues[1], pinned, onNotSent, onAccepted)
+    }
+    val finalPrompt = trimmedContent.ifBlank {
         if (currentAtts.any { it.isAudio }) "Voice note" else if (currentAtts.any { it.isImage }) "Image" else "Attachment"
     }
     _attachments.value = emptyList()
@@ -117,7 +232,8 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
     // Like the hub web UI: a fully idle chat runs the message now; otherwise it is queued and the daemon sends it
     // when the agent is done (it was always WHEN_IDLE before, so a message sent while the chat was "idle" with
     // background work vanished until then)
-    val queued = isCurrentChatActivelyRunning.value || isCurrentChatBackgroundActive.value
+    val waitingForInteraction = trajectoryEngine.conversationId == conv.id && trajectoryEngine.isWaitingInteraction
+    val queued = isCurrentChatActivelyRunning.value || isCurrentChatBackgroundActive.value || waitingForInteraction
     val clientMessageId = UUID.randomUUID().toString()
     val clientTag = ai.antigem.data.remote.services.AgyChatService.clientMsgTag(clientMessageId)
     val updatedList: List<ChatMessage>

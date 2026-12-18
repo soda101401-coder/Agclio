@@ -2,51 +2,32 @@ package ai.antigem.data.agent.agy
 
 import ai.antigem.data.agent.agy.AgyChatBackend.*
 import ai.antigem.core.resources.R
-import android.app.Application
-import android.net.Uri
-import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
-import ai.antigem.data.remote.RemoteServerManager
-import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.chat.ChatErrorPresentation
+import ai.antigem.domain.chat.ingestBackfilledHistory
+import ai.antigem.domain.chat.missingHistoryPrefixCount
 import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatTurn
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.ModelQuota
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.encodeToString
 import android.util.Log
 import java.util.UUID
-import ai.antigem.data.agent.AgentChatBackend
-import ai.antigem.data.agent.AgentChatOptionsBackend
-import ai.antigem.data.agent.AgentControl
-import ai.antigem.data.agent.AgentControlChoice
-import ai.antigem.data.agent.AgentControlScope
-import ai.antigem.data.agent.AgentControlPlacement
-import ai.antigem.data.local.RustPermissionManager
-import ai.antigem.domain.model.agyReasoningVariants
-import ai.antigem.data.agent.updateConversationRow
-import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.data.agent.ChatSessionStore
-import ai.antigem.data.agent.mergeAgentConversations
-import ai.antigem.domain.model.PendingToolApproval
-import kotlinx.coroutines.CoroutineScope
+
+private val CLOUD_INITIAL_404_RETRY_DELAYS_MS = longArrayOf(150L, 300L, 500L, 750L, 1_000L)
+
+private fun isTransientNotFoundError(rawErr: String): Boolean =
+    rawErr.contains("404") ||
+        rawErr.contains("NOT_FOUND", ignoreCase = true) ||
+        rawErr.contains("not found", ignoreCase = true)
 
 /** startCascade failed only because the hub already has a chat with that id. */
 internal fun AgyChatBackend.isAlreadyOnHub(err: String?): Boolean = err?.contains("already exists", ignoreCase = true) == true
@@ -106,6 +87,9 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
 
         Log.d("CHAT_OPEN_DEBUG", "🌊 [ChatViewModel.startPersistentStream] Starting loop for $conversationId on $hubUrl")
 
+        val isCloudConv = streamConversation?.isCloud == true
+        var cloudInitial404Retries = 0
+        var historyBackfillAttempted = false
         var backoffMs = 1_000L
         while (currentCoroutineContext().isActive && activeStreamConversationId == conversationId) {
             var rehydrateRequested = false
@@ -176,6 +160,7 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
 
                                 lastFrameAtMs.set(android.os.SystemClock.elapsedRealtime())
                                 backoffMs = 1_000L
+                                cloudInitial404Retries = 0
 
                                 val update = resp.update
                                 val statusStr = update?.status?.name ?: ""
@@ -185,6 +170,20 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                                 isFirstChunk = false
                                 if (historyChunk) pendingHistoryChunk = true
                                 val turns = if (update != null) trajectoryEngine.ingestAgentStateUpdate(update) else trajectoryEngine.getTurns()
+                                if (historyChunk && !historyBackfillAttempted && trajectoryEngine.missingHistoryPrefixCount() > 0) {
+                                    historyBackfillAttempted = true
+                                    launch(streamWorker) {
+                                        val steps = runCatching {
+                                            agyHubClient.getCascadeTrajectorySteps(conversationId, hubUrl).getOrNull()
+                                        }.getOrNull()
+                                        if (!steps.isNullOrEmpty() && activeStreamConversationId == conversationId) {
+                                            latestTurns = trajectoryEngine.ingestBackfilledHistory(steps)
+                                            pendingHistoryChunk = true
+                                            messagePublisher.cancel()
+                                            publishState()
+                                        }
+                                    }
+                                }
                                 latestTurns = turns
                                 hasUnpublishedFrame = true
 
@@ -300,6 +299,16 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                 Log.e("CHAT_OPEN_DEBUG", "❌ [ChatViewModel Stream Exception] convId=$conversationId: ${e.message}", e)
                 Log.w("ChatViewModel", "Persistent stream error ($conversationId): ${e.message}; reconnecting in ${backoffMs}ms")
                 val rawErr = e.localizedMessage ?: e.message ?: e.toString()
+                if (isCloudConv && isFirstChunk && isTransientNotFoundError(rawErr) &&
+                    cloudInitial404Retries < CLOUD_INITIAL_404_RETRY_DELAYS_MS.size) {
+                    val retryDelayMs = CLOUD_INITIAL_404_RETRY_DELAYS_MS[cloudInitial404Retries++]
+                    Log.w("CHAT_OPEN_DEBUG", "🔄 [ChatViewModel Stream] Transient cloud initial 404 ($conversationId) attempt=$cloudInitial404Retries; retrying in ${retryDelayMs}ms")
+                    withContext(Dispatchers.Main) {
+                        if (activeStreamConversationId == conversationId) _isReconnecting.value = true
+                    }
+                    delay(retryDelayMs)
+                    continue
+                }
                 val helpfulMsg = if (rawErr.contains("Connect", ignoreCase = true) || rawErr.contains("Failed to connect", ignoreCase = true)) {
                     "Cannot connect to Antigravity. Make sure Antigravity is running and tap Retry."
                 } else {

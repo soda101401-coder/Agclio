@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class SttProviderKind {
     SYSTEM_OFFLINE,
+    AGY_NATIVE,
     CLAUDE_NATIVE,
     OPENAI_COMPATIBLE
 }

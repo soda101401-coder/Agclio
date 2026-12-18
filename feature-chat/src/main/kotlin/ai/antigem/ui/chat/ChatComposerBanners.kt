@@ -225,10 +225,12 @@ internal fun ChatComposerLiveStrips(
     val dshPlanActive by viewModel.dshBackend.planModeActive.collectAsStateWithLifecycle()
     val codexPlanActive by viewModel.codexBackend.planMode.collectAsStateWithLifecycle()
     val claudePermMode by viewModel.claudeBackend.permissionMode.collectAsStateWithLifecycle()
+    val agyPlanActive by viewModel.securityManager.isPlanModeActive.collectAsStateWithLifecycle()
     val isPlanModeActive = !isReadOnlyChat && when {
         state.isDshChat -> dshPlanActive
         state.isCodexChat -> codexPlanActive == true
         state.isClaudeChat -> claudePermMode.equals("plan", ignoreCase = true)
+        state.isAgyChat -> agyPlanActive
         else -> false
     }
     DsExpandableContent(expanded = isPlanModeActive && !collapseLightStrips) {
@@ -238,6 +240,7 @@ internal fun ChatComposerLiveStrips(
                     state.isDshChat -> viewModel.dshBackend.exitPlanMode()
                     state.isCodexChat -> viewModel.codexBackend.setPlanMode(false, state.currentConv?.id)
                     state.isClaudeChat -> viewModel.claudeBackend.setComposerPlanMode(false)
+                    state.isAgyChat -> viewModel.securityManager.setPlanningMode(false)
                 }
             }
         )

@@ -82,7 +82,14 @@ class GeminiLiveClient(
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     if (webSocket !== this@GeminiLiveClient.webSocket) return
-                    val detail = "Voice connection failed"
+                    val code = response?.code
+                    val detail = when {
+                        code == 401 || code == 403 -> "Gemini Live authentication failed (HTTP $code). Check your API key."
+                        code == 429 -> "Gemini Live quota or rate limit exceeded (HTTP 429)."
+                        code != null -> "Gemini Live connection failed (HTTP $code)."
+                        !t.message.isNullOrBlank() -> "Gemini Live connection failed: ${t.message}"
+                        else -> "Voice connection failed"
+                    }
                     onEvent(GeminiLiveEvent.Error(detail))
                     onClosed(detail)
                 }
@@ -93,7 +100,7 @@ class GeminiLiveClient(
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     if (webSocket !== this@GeminiLiveClient.webSocket) return
-                    onClosed("Voice connection closed")
+                    onClosed(reason.ifBlank { "Voice connection closed" })
                 }
             }
         )
@@ -235,7 +242,13 @@ class GeminiLiveClient(
                 json.parseToJsonElement(rawJson).jsonObject
             }.getOrNull() ?: return emptyList()
 
-            if (root.containsKey("error")) return listOf(GeminiLiveEvent.Error("Gemini Live API error"))
+            if (root.containsKey("error")) {
+                val errMsg = (root["error"] as? JsonObject)
+                    ?.get("message")?.jsonPrimitive?.contentOrNull
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "Gemini Live API error"
+                return listOf(GeminiLiveEvent.Error(errMsg))
+            }
             val events = mutableListOf<GeminiLiveEvent>()
             if (root.containsKey("setupComplete")) {
                 events.add(GeminiLiveEvent.SetupComplete)

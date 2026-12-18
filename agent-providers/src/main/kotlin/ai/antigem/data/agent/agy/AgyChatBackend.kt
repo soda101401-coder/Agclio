@@ -186,7 +186,42 @@ class AgyChatBackend(
 
     internal val bootCache = AgyBootCache(application)
 
+    private val backendPrefs by lazy {
+        application.applicationContext.getSharedPreferences("agy_backend_prefs_v1", android.content.Context.MODE_PRIVATE)
+    }
+
+    internal val _planningMode = MutableStateFlow("PLANNING_MODE_OFF")
+    val planningMode: StateFlow<String> = _planningMode.asStateFlow()
+
+    fun setPlanningMode(mode: String) {
+        val normalized = if (mode == "PLANNING_MODE_ON") "PLANNING_MODE_ON" else "PLANNING_MODE_OFF"
+        _planningMode.value = normalized
+        backendPrefs.edit().putString("planning_mode", normalized).apply()
+    }
+
+    /** Live state for an inline `/btw` side question branched off the active conversation. */
+    data class SideQuestionState(
+        val parentConversationId: String,
+        val sideCascadeId: String? = null,
+        val question: String,
+        val answer: String = "",
+        val isRunning: Boolean = true,
+        val error: String? = null,
+        val toolCallCount: Int = 0
+    )
+
+    internal val _activeSideQuestion = MutableStateFlow<SideQuestionState?>(null)
+    val activeSideQuestion: StateFlow<SideQuestionState?> = _activeSideQuestion.asStateFlow()
+
+    internal var sideQuestionJob: Job? = null
+
+    fun dismissSideQuestion() = dismissSideQuestionImpl()
+
     init {
+        _planningMode.value = backendPrefs.getString("planning_mode", "PLANNING_MODE_OFF")
+            ?.takeIf { it == "PLANNING_MODE_ON" || it == "PLANNING_MODE_OFF" }
+            ?: "PLANNING_MODE_OFF"
+        restorePersistedChatModels()
         // moving a model to another quota group, or switching the pill between 5h and 7d, updates the pill right away
         ai.antigem.domain.model.ModelGroupPrefs.init(application)
         restoreBootCache()
@@ -572,17 +607,78 @@ class AgyChatBackend(
     /** Archives / unarchives a chat: the daemon stores it in the chat's annotations and the summaries stream pushes it back. */
     override fun setArchived(id: String, archived: Boolean) = setArchivedImpl(id, archived)
 
-    override fun forkConversation(id: String) = forkConversationImpl(id)
+    override fun forkConversation(id: String) = forkConversationImpl(id, forkAtStepIndex = null)
+
+    fun forkConversation(id: String, forkAtStepIndex: Int?) = forkConversationImpl(id, forkAtStepIndex)
+
+    fun setPinned(id: String, pinned: Boolean) = setPinnedImpl(id, pinned)
+
+    fun setMarkedAsUnread(id: String, unread: Boolean) = setMarkedAsUnreadImpl(id, unread)
+
+    fun markConversationViewed(id: String, viewedAtMs: Long = System.currentTimeMillis()) =
+        markConversationViewedImpl(id, viewedAtMs)
 
     /** The model each chat was last given (the picker shows it when the chat is opened). */
     internal val chatModels = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    fun rememberChatModel(chatId: String, modelId: String) = rememberChatModelImpl(chatId, modelId)
+    private fun restorePersistedChatModels() {
+        runCatching {
+            val raw = backendPrefs.getString("chat_models_v1", null) ?: return
+            val obj = org.json.JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val chatId = keys.next()
+                val modelId = obj.optString(chatId, "")
+                if (chatId.isNotBlank() && modelId.isNotBlank()) chatModels[chatId] = modelId
+            }
+        }
+    }
+
+    internal fun persistChatModel(chatId: String, modelId: String) {
+        if (chatId.isBlank() || modelId.isBlank()) return
+        synchronized(chatModels) {
+            chatModels[chatId] = modelId
+            saveChatModelsLocked()
+        }
+    }
+
+    internal fun removePersistedChatModel(chatId: String) {
+        if (chatId.isBlank()) return
+        synchronized(chatModels) {
+            if (chatModels.remove(chatId) != null) saveChatModelsLocked()
+        }
+    }
+
+    private fun saveChatModelsLocked() {
+        runCatching {
+            val entries = chatModels.entries.toList().takeLast(500)
+            val obj = org.json.JSONObject()
+            for ((k, v) in entries) obj.put(k, v)
+            backendPrefs.edit().putString("chat_models_v1", obj.toString()).apply()
+        }
+    }
+
+    fun rememberChatModel(chatId: String, modelId: String) {
+        rememberChatModelImpl(chatId, modelId)
+        persistChatModel(chatId, modelId)
+    }
 
     /** The model a message to [chatId] should use: the one set for that chat, else the picker's. */
     fun modelOfChat(chatId: String): String = chatModels[chatId] ?: _selectedModelId.value
 
-    override fun selectModel(modelId: String) = selectModelImpl(modelId)
+    override fun selectModel(modelId: String) {
+        val conv = _currentConversation.value?.takeIf { it.agent == AgentKind.AGY }
+        if (conv != null && conv.id !in unstartedCascadeIds && _messages.value.isNotEmpty()) {
+            rememberChatModel(conv.id, modelId)
+            _bridgeStatusMessage.value = null
+            val updated = conv.copy(modelId = modelId)
+            _currentConversation.value = updated
+            _conversations.value = _conversations.value.map { if (it.id == updated.id) updated else it }
+        } else {
+            selectModelImpl(modelId)
+            conv?.let { persistChatModel(it.id, modelId) }
+        }
+    }
 
     override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean = sendMessageWithReceiptImpl(content, onNotSent, onAccepted)
 

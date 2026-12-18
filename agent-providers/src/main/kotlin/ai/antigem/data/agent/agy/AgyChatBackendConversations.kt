@@ -130,6 +130,11 @@ internal fun AgyChatBackend.observeChatOptionsImpl(modelId: String): Flow<List<A
                 val title = if (projectId != null) {
                     if (catalog.customPreset) "权限 · 自定义" else "权限"
                 } else if (catalog.customPreset) "权限 · 全局自定义" else "权限 · 全局"
+                val quickChoiceIds = if (projectId != null) {
+                    setOf("inherit", "manual", "smart", "auto")
+                } else {
+                    setOf("manual", "smart", "auto")
+                }
                 emit(AgentControl("permission", title, options.firstOrNull { it.selected }?.id,
                     options.map { option ->
                         when (option.id) {
@@ -143,9 +148,59 @@ internal fun AgyChatBackend.observeChatOptionsImpl(modelId: String): Flow<List<A
                         }
                     }, category = "permission", scope = if (projectId == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
                     confirmedWrite = true, placement = AgentControlPlacement.QUICK,
-                    quickChoiceIds = setOf("manual", "smart", "auto")))
+                    quickChoiceIds = quickChoiceIds))
             } }
-            emitAll(permissions.map { permission -> listOfNotNull(permission).filter { it.choices.isNotEmpty() } })
+            val reviewControls = settings.map { pair ->
+                pair?.let { (project, global) ->
+                    val effectiveReview = project?.artifactReviewMode?.takeIf {
+                        it.isNotBlank() && it != "ARTIFACT_REVIEW_MODE_UNSPECIFIED"
+                    } ?: global.artifactReviewMode.takeIf {
+                        it.isNotBlank() && it != "ARTIFACT_REVIEW_MODE_UNSPECIFIED"
+                    }
+                    AgentControl(
+                        id = "review",
+                        label = if (project != null) "审查" else "审查 · 全局",
+                        selectedId = effectiveReview,
+                        choices = listOf(
+                            AgentControlChoice("ARTIFACT_REVIEW_MODE_ALWAYS", "Always", "每次等待人工审查产出物"),
+                            AgentControlChoice("ARTIFACT_REVIEW_MODE_AUTO", "Auto", "由 Agent 决定是否请求审查"),
+                            AgentControlChoice("ARTIFACT_REVIEW_MODE_TURBO", "Turbo", "跳过审查直接推进"),
+                        ),
+                        category = "review",
+                        scope = if (project == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
+                        confirmedWrite = true,
+                        placement = AgentControlPlacement.MORE,
+                    )
+                }
+            }.distinctUntilChanged()
+            val observedHubMode = ai.antigem.data.remote.services.AgyProjectService.instance.lastObservedPlanningMode(url)
+            if (observedHubMode == "PLANNING_MODE_ON" || observedHubMode == "PLANNING_MODE_OFF") {
+                setPlanningMode(observedHubMode)
+            }
+            val modeControls = combine(settings, planningMode) { pair, currentMode ->
+                pair?.let {
+                    val effectiveMode = ai.antigem.data.remote.services.AgyProjectService.instance
+                        .lastObservedPlanningMode(url)
+                        .takeIf { it == "PLANNING_MODE_ON" || it == "PLANNING_MODE_OFF" }
+                        ?: currentMode
+                    AgentControl(
+                        id = "mode",
+                        label = "模式",
+                        selectedId = effectiveMode,
+                        choices = listOf(
+                            AgentControlChoice("PLANNING_MODE_ON", "Plan", "先规划方案，确认后再修改"),
+                            AgentControlChoice("PLANNING_MODE_OFF", "Build", "直接执行任务并修改"),
+                        ),
+                        category = "mode",
+                        scope = AgentControlScope.GLOBAL,
+                        confirmedWrite = true,
+                        placement = AgentControlPlacement.QUICK,
+                    )
+                }
+            }.distinctUntilChanged()
+            emitAll(combine(modeControls, permissions, reviewControls) { mode, permission, review ->
+                listOfNotNull(mode, permission, review).filter { it.choices.isNotEmpty() }
+            })
         }
     }
     return combine(reasoning, security) { effort, controls -> listOfNotNull(effort) + controls }
@@ -176,6 +231,26 @@ internal fun AgyChatBackend.selectConfirmedChatOptionImpl(conversationId: String
     when (optionId) {
         "permission" -> if (choiceId in setOf("inherit", "manual", "smart", "wide", "auto"))
             securityManager.applySecurityPreset(project, choiceId, onComplete) else onComplete(false)
+        "mode" -> if (choiceId in setOf("PLANNING_MODE_ON", "PLANNING_MODE_OFF")) {
+            val hubUrl = AuthPreferences.currentHubUrl
+            val pinned = runCatching { AgyHubPinnedOperation.capture() }.getOrNull()
+            if (pinned == null) {
+                onComplete(false)
+            } else {
+                backendScope.launch(pinned) {
+                    val res = ai.antigem.data.remote.services.AgyProjectService.instance
+                        .writeGlobalUserSettings(hubUrl = hubUrl, planningMode = choiceId)
+                    if (res.isSuccess) {
+                        setPlanningMode(choiceId)
+                        securityManager.loadSecurityAndProjectSettings(hubUrl)
+                        onComplete(true)
+                    } else {
+                        uiHooks.onErrorMessage("模式切换失败：${res.exceptionOrNull()?.message ?: "Hub 未确认"}")
+                        onComplete(false)
+                    }
+                }
+            }
+        } else onComplete(false)
         "review" -> if (choiceId in setOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_AUTO", "ARTIFACT_REVIEW_MODE_TURBO")) {
             if (project != null) securityManager.updateProjectReview(project, choiceId, onComplete)
             else securityManager.updateGlobalArtifactReviewMode(choiceId, onComplete)
@@ -185,6 +260,7 @@ internal fun AgyChatBackend.selectConfirmedChatOptionImpl(conversationId: String
 }
 
 internal fun AgyChatBackend.startNewChatImpl() {
+    dismissSideQuestion()
     if (_messages.value.isEmpty()) _currentConversation.value?.let { unstartedCascadeIds.remove(it.id) }
     // A draft can be reconstructed while the app is hidden. Visible demand is admitted centrally.
     persistentStreamJob?.cancel()
@@ -231,6 +307,7 @@ internal fun AgyChatBackend.startNewChatImpl() {
 }
 
 internal fun AgyChatBackend.selectConversationImpl(id: String) {
+    if (_currentConversation.value?.id != id) dismissSideQuestion()
     if (_messages.value.isEmpty()) _currentConversation.value?.takeIf { it.id != id }
         ?.let { unstartedCascadeIds.remove(it.id) }
     Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] id=$id, activeStreamId=$activeStreamConversationId, isLoading=${_isLoadingConversation.value}, msgCount=${_messages.value.size}")
@@ -266,6 +343,7 @@ internal fun AgyChatBackend.selectConversationImpl(id: String) {
             ?: Conversation(id = id, title = "Antigravity Chat", sessionId = id)
         Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] Launching stream for conv: title='${conv.title}', id=${conv.id}")
         _currentConversation.value = conv
+        markConversationViewed(id)
         // this app's pending queued sends for the chat (the daemon's queue arrives with the first frame)
         refreshQueuedMessages(id)
         _selectedModelId.value = chatModels[id] ?: conv.modelId.takeIf { it.isNotBlank() }
@@ -348,6 +426,7 @@ internal fun AgyChatBackend.deleteConversationImpl(id: String) {
         _conversations.value = _conversations.value.filter { it.id != id }
         knownDaemonCascadeIds.remove(id)
         unstartedCascadeIds.remove(id)
+        removePersistedChatModel(id)
         ai.antigem.data.files.AttachedFiles.deleteChatCopies(application, id, connection)
         if (_currentConversation.value?.id == id) {
             val remaining = _conversations.value
@@ -396,7 +475,37 @@ internal fun AgyChatBackend.setArchivedImpl(id: String, archived: Boolean) {
     }
 }
 
-internal fun AgyChatBackend.forkConversationImpl(id: String) {
+private val PRE_TURN_CONFIG_STEP_TYPES = setOf(
+    exa.language_server_pb.CortexStepType.CORTEX_STEP_TYPE_UNSPECIFIED,
+    exa.language_server_pb.CortexStepType.CORTEX_STEP_TYPE_DUMMY,
+    exa.language_server_pb.CortexStepType.CORTEX_STEP_TYPE_CONVERSATION_HISTORY,
+    exa.language_server_pb.CortexStepType.CORTEX_STEP_TYPE_DIRECTORY_RULES,
+    exa.language_server_pb.CortexStepType.CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE,
+    exa.language_server_pb.CortexStepType.CORTEX_STEP_TYPE_KNOWLEDGE_ARTIFACTS,
+)
+
+private suspend fun AgyChatBackend.resolveForkStepIndex(
+    cascadeId: String,
+    requestedStepIndex: Int?,
+    hubUrl: String
+): Int? {
+    if (requestedStepIndex == null) return null
+    val steps = agyHubClient.getCascadeTrajectorySteps(cascadeId, hubUrl).getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+        ?: return requestedStepIndex.coerceAtLeast(0)
+    val firstUserIdx = steps.indexOfFirst {
+        it.type == exa.language_server_pb.CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || it.user_input != null
+    }
+    var idx = requestedStepIndex.coerceIn(0, steps.lastIndex)
+    val floor = if (firstUserIdx >= 0) firstUserIdx else 0
+    while (idx > floor && steps[idx].type in PRE_TURN_CONFIG_STEP_TYPES) {
+        idx--
+    }
+    if (idx < floor) idx = floor
+    return idx
+}
+
+internal fun AgyChatBackend.forkConversationImpl(id: String, forkAtStepIndex: Int? = null) {
     val pinned = pinCascadeAction(id) ?: return
     val source = _conversations.value.find { it.id == id }
         ?: _currentConversation.value?.takeIf { it.id == id }
@@ -405,13 +514,19 @@ internal fun AgyChatBackend.forkConversationImpl(id: String) {
         _conversationError.value = null
         try {
             val hubUrl = AuthPreferences.currentHubUrl
-            val res = agyHubClient.forkConversation(sourceCascadeId = id, forkAtStepIndex = null, hubUrl = hubUrl)
+            val resolvedStepIndex = resolveForkStepIndex(id, forkAtStepIndex, hubUrl)
+            val res = agyHubClient.forkConversation(
+                sourceCascadeId = id,
+                forkAtStepIndex = resolvedStepIndex,
+                hubUrl = hubUrl
+            )
             if (res.isSuccess) {
                 val newCascadeId = res.getOrThrow()
                 if (newCascadeId.isNotBlank()) {
                     pinned.verify()
                     if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() && source?.isCloud != true)
                         check(rememberCascadeOwner(newCascadeId, pinned.runtimeId)) { "无法确认分叉会话所属环境。" }
+                    chatModels[id]?.takeIf { it.isNotBlank() }?.let { rememberChatModel(newCascadeId, it) }
                     selectConversation(newCascadeId)
                 }
             } else {
@@ -423,5 +538,64 @@ internal fun AgyChatBackend.forkConversationImpl(id: String) {
         } finally {
             _isLoadingConversation.value = false
         }
+    }
+}
+
+/** Pins or unpins a chat on the Hub (`ConversationAnnotations.pinned`), reverting on failure. */
+internal fun AgyChatBackend.setPinnedImpl(id: String, pinned: Boolean) {
+    val before = _conversations.value.find { it.id == id }?.pinned ?: return
+    if (before == pinned) return
+    val op = pinCascadeAction(id) ?: return
+    _conversations.updateConversationRow(id) { it.copy(pinned = pinned) }
+    _currentConversation.updateFocusedConversation(id) { it.copy(pinned = pinned) }
+    backendScope.launch(op) {
+        ai.antigem.data.remote.services.AgyConversationService.instance
+            .setConversationPinned(id, pinned, AuthPreferences.currentHubUrl)
+            .onFailure { e ->
+                Log.w("AgyChatBackend", "pin failed: ${e.message}")
+                _conversations.updateConversationRow(id) { it.copy(pinned = before) }
+                _currentConversation.updateFocusedConversation(id) { it.copy(pinned = before) }
+                uiHooks.onErrorMessage("无法${if (pinned) "置顶" else "取消置顶"}：${e.message}")
+            }
+    }
+}
+
+/** Marks a chat as unread or read on the Hub (`ConversationAnnotations.marked_as_unread`). */
+internal fun AgyChatBackend.setMarkedAsUnreadImpl(id: String, unread: Boolean) {
+    val before = _conversations.value.find { it.id == id }?.hasUnread ?: return
+    if (before == unread) return
+    val op = pinCascadeAction(id) ?: return
+    _conversations.updateConversationRow(id) { it.copy(hasUnread = unread) }
+    _currentConversation.updateFocusedConversation(id) { it.copy(hasUnread = unread) }
+    backendScope.launch(op) {
+        ai.antigem.data.remote.services.AgyConversationService.instance
+            .setConversationMarkedAsUnread(id, unread, AuthPreferences.currentHubUrl)
+            .onFailure { e ->
+                Log.w("AgyChatBackend", "mark unread failed: ${e.message}")
+                _conversations.updateConversationRow(id) { it.copy(hasUnread = before) }
+                _currentConversation.updateFocusedConversation(id) { it.copy(hasUnread = before) }
+                uiHooks.onErrorMessage("无法更新未读状态：${e.message}")
+            }
+    }
+}
+
+/** Records `last_user_view_time` on the Hub and clears local unread indicator. */
+internal fun AgyChatBackend.markConversationViewedImpl(id: String, viewedAtMs: Long) {
+    if (id.isBlank() || id in unstartedCascadeIds) return
+    _conversations.updateConversationRow(id) {
+        it.copy(lastUserViewTimeMs = viewedAtMs, hasUnread = false)
+    }
+    _currentConversation.updateFocusedConversation(id) {
+        it.copy(lastUserViewTimeMs = viewedAtMs, hasUnread = false)
+    }
+    val conv = _currentConversation.value?.takeIf { it.id == id } ?: _conversations.value.find { it.id == id }
+    val op = runCatching {
+        check(localCascadeMatches(id, conv?.isCloud == true))
+        AgyHubPinnedOperation.capture(conv?.let { targetRuntime(it) })
+    }.getOrNull() ?: return
+    backendScope.launch(op) {
+        ai.antigem.data.remote.services.AgyConversationService.instance
+            .updateLastUserViewTime(id, viewedAtMs, clearUnread = true, hubUrl = AuthPreferences.currentHubUrl)
+            .onFailure { e -> Log.d("AgyChatBackend", "updateLastUserViewTime ignored: ${e.message}") }
     }
 }

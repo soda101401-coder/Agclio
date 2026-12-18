@@ -31,6 +31,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -120,7 +121,11 @@ internal fun ChatHistoryItemRow(
     isPinned: Boolean = false,
     /** Pins / unpins from the ⋮ menu; null (sub-agent rows) hides the item. */
     onTogglePin: (() -> Unit)? = null,
-    claudeActions: ClaudeDrawerActions? = null
+    claudeActions: ClaudeDrawerActions? = null,
+    isNeedsYou: Boolean = conv.awaitingApproval || conv.waitingStepCount > 0,
+    onInlineApprove: ((Conversation) -> Unit)? = null,
+    onInlineDeny: ((Conversation) -> Unit)? = null,
+    onStopConversation: ((String) -> Unit)? = null
 ) {
     var menuExpanded by remember(conv.id) { mutableStateOf(false) }
     var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
@@ -177,7 +182,7 @@ internal fun ChatHistoryItemRow(
                 }
             )
             .heightIn(min = AgclioDesign.sizes.touchTarget)
-            .padding(horizontal = AgclioDesign.spacing.xs),
+            .padding(horizontal = AgclioDesign.spacing.xs, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Chevron and title have independent actions; leaf rows need no chevron slot.
@@ -235,23 +240,37 @@ internal fun ChatHistoryItemRow(
             Spacer(Modifier.width(6.dp))
         }
 
-        Text(
-            text = displayName,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (isSelected) selectedTitleColor else MaterialTheme.colorScheme.onSurface,
-            fontWeight = when {
-                isSelected -> FontWeight.SemiBold
-                conv.hasUnread || conv.awaitingApproval -> FontWeight.Medium
-                else -> FontWeight.Normal
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isSelected) selectedTitleColor else MaterialTheme.colorScheme.onSurface,
+                fontWeight = when {
+                    isSelected -> FontWeight.SemiBold
+                    conv.hasUnread || isNeedsYou -> FontWeight.Medium
+                    else -> FontWeight.Normal
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            AgentViewRowSubtitle(
+                conv = conv,
+                isNeedsYou = isNeedsYou,
+                isActivelyRunning = isActivelyRunning,
+                isScheduledOrBackground = isScheduledOrBackground,
+            )
+            if (isNeedsYou && conv.waitingStepIndex != null && (onInlineApprove != null || onInlineDeny != null)) {
+                AgentViewInlineApprovalBar(
+                    conv = conv,
+                    onApprove = onInlineApprove,
+                    onDeny = onInlineDeny,
+                )
+            }
+        }
 
         // At most 2 prioritized trailing cues: (1) primary status cue, (2) concise timestamp or subagent count.
         when {
-            conv.awaitingApproval -> {
+            isNeedsYou -> {
                 Spacer(Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(4.dp),
@@ -486,9 +505,31 @@ internal fun ChatHistoryItemRow(
                         onHandoffConversation(conv)
                     }
                 )
-                if (conv.agent == ai.antigem.domain.model.AgentKind.DSH &&
-                    !conv.hasUnread && !isSelected && claudeActions?.markUnread != null
+                if ((isActivelyRunning || conv.isRunning || activeInst != null) &&
+                    (activeInst != null || onStopConversation != null)
                 ) {
+                    DsActionItem(
+                        destructive = true,
+                        text = { Text(stringResource(R.string.local_automations_stop)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Stop,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen {
+                            if (activeInst != null) {
+                                onTerminateInstance(activeInst, conv.title)
+                            } else {
+                                onStopConversation?.invoke(conv.id)
+                            }
+                        }
+                    )
+                }
+                val supportsMarkUnread = conv.agent == ai.antigem.domain.model.AgentKind.DSH ||
+                    (conv.agent == ai.antigem.domain.model.AgentKind.AGY && conv.acpProvider == null && !conv.paseo)
+                if (supportsMarkUnread && !conv.hasUnread && !isSelected && claudeActions?.markUnread != null) {
                     DsActionItem(
                         text = { Text(stringResource(R.string.agclio_chat_shell_mark_unread)) },
                         leadingIcon = {

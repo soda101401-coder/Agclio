@@ -16,15 +16,17 @@ import android.media.audiofx.NoiseSuppressor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Full-duplex low-latency voice audio engine (minSdk 35).
- * Manages VOICE_COMMUNICATION capture with hardware AEC/NS/AGC, low-latency streaming
+ * Manages VOICE_COMMUNICATION (or VOICE_RECOGNITION for dictation-only) capture with
+ * sample-rate fallback/resampling and hardware AEC/NS/AGC, non-blocking queued
  * AudioTrack playback with instant barge-in flush, communication device routing,
- * exclusive transient audio focus, and guaranteed MODE_NORMAL restoration.
+ * audio focus, and guaranteed MODE_NORMAL restoration.
  */
 class DuplexAudioEngine(
     context: Context,
@@ -47,6 +49,8 @@ class DuplexAudioEngine(
     private var focusRequest: AudioFocusRequest? = null
     private var audioSessionConfigured = false
     private var captureJob: Job? = null
+    private var playbackChannel: Channel<ByteArray>? = null
+    private var playbackJob: Job? = null
 
     val captureFrameBytes: Int = (captureSampleRate / 50) * 2 // 20ms mono PCM16
 
@@ -66,53 +70,52 @@ class DuplexAudioEngine(
         synchronized(lock) {
             if (running.get()) return
             try {
-                configureCommunicationAudio(onError)
+                configureAudioSession(enablePlayback = enablePlayback, onError = onError)
 
-                val minRecordBuf = AudioRecord.getMinBufferSize(
-                    captureSampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
-                val recordBufferSize = maxOf(minRecordBuf * 2, captureFrameBytes * 8)
-
-                val record = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    captureSampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    recordBufferSize
-                )
+                val (record, actualCaptureRate) = createAudioRecord(enablePlayback = enablePlayback)
                 audioRecord = record
-                check(record.state == AudioRecord.STATE_INITIALIZED) {
-                    "AudioRecord failed to initialize at ${captureSampleRate}Hz"
-                }
-                attachHardwareEffects(record.audioSessionId)
+                attachHardwareEffects(record.audioSessionId, enableAec = enablePlayback && hardwareAecEnabled)
 
                 if (enablePlayback) {
-                    audioTrack = buildLowLatencyTrack(playbackSampleRate)
-                    audioTrack?.play()
+                    val track = buildLowLatencyTrack(playbackSampleRate)
+                    audioTrack = track
+                    track.play()
+                    val channel = Channel<ByteArray>(Channel.UNLIMITED)
+                    playbackChannel = channel
+                    playbackJob = scope.launch(Dispatchers.IO) {
+                        for (pcm16 in channel) {
+                            if (!isActive || !running.get()) break
+                            writeBlockingToTrack(track, pcm16)
+                        }
+                    }
                 }
 
                 record.startRecording()
                 check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone unavailable." }
                 running.set(true)
 
+                val hardwareFrameBytes = (actualCaptureRate / 50) * 2
                 captureJob = scope.launch(Dispatchers.IO) {
-                    val frameBuffer = ByteArray(captureFrameBytes)
+                    val frameBuffer = ByteArray(hardwareFrameBytes)
                     try {
                         while (isActive && running.get()) {
                             val read = record.read(frameBuffer, 0, frameBuffer.size)
                             if (!running.get() || !isActive) break
                             if (read > 0) {
-                                val slice = frameBuffer.copyOf(read)
-                                if (muted.get()) {
-                                    onCaptureFrame(ByteArray(read), 0f)
+                                val rawSlice = frameBuffer.copyOf(read)
+                                val normalizedSlice = if (actualCaptureRate != captureSampleRate) {
+                                    WavEncoder.resamplePcm16Mono(rawSlice, actualCaptureRate, captureSampleRate)
                                 } else {
-                                    val rms = WavEncoder.computeRmsAmplitude(slice, read)
-                                    onCaptureFrame(slice, rms)
+                                    rawSlice
+                                }
+                                if (muted.get()) {
+                                    onCaptureFrame(ByteArray(normalizedSlice.size), 0f)
+                                } else {
+                                    val rms = WavEncoder.computeRmsAmplitude(normalizedSlice, normalizedSlice.size)
+                                    onCaptureFrame(normalizedSlice, rms)
                                 }
                             } else if (read < 0) {
-                                error("Audio capture interrupted.")
+                                error("Audio capture interrupted ($read).")
                             }
                         }
                     } catch (t: Throwable) {
@@ -126,35 +129,28 @@ class DuplexAudioEngine(
         }
     }
 
+    /**
+     * Non-blocking playback enqueue so WebSocket reader threads never stall waiting on
+     * AudioTrack.WRITE_BLOCKING and barge-in signals can flush immediately.
+     */
     fun writePlayback(pcm16: ByteArray): Float {
-        if (pcm16.isEmpty()) return 0f
-        val track = synchronized(lock) { audioTrack } ?: return 0f
-        if (!running.get()) return 0f
+        if (pcm16.isEmpty() || !running.get()) return 0f
+        val channel = synchronized(lock) { playbackChannel } ?: return 0f
         val rms = WavEncoder.computeRmsAmplitude(pcm16)
-        runCatching {
-            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                track.play()
-            }
-            var offset = 0
-            while (offset < pcm16.size && running.get()) {
-                val written = track.write(
-                    pcm16,
-                    offset,
-                    pcm16.size - offset,
-                    AudioTrack.WRITE_BLOCKING
-                )
-                if (written <= 0) break
-                offset += written
-            }
-        }
+        channel.trySend(pcm16)
         return rms
     }
 
     /**
-     * Immediately discards queued playback buffers for instant barge-in cutoff.
+     * Immediately discards queued playback buffers and flushes AudioTrack for instant barge-in cutoff.
      */
     fun flushPlayback() {
         synchronized(lock) {
+            playbackChannel?.let { ch ->
+                while (ch.tryReceive().isSuccess) {
+                    // Drain stale queued audio frames.
+                }
+            }
             val track = audioTrack ?: return
             runCatching {
                 if (track.state == AudioTrack.STATE_INITIALIZED) {
@@ -178,10 +174,85 @@ class DuplexAudioEngine(
         stop()
     }
 
+    private fun writeBlockingToTrack(track: AudioTrack, pcm16: ByteArray) {
+        if (pcm16.isEmpty() || !running.get()) return
+        runCatching {
+            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                track.play()
+            }
+            var offset = 0
+            while (offset < pcm16.size && running.get()) {
+                val written = track.write(
+                    pcm16,
+                    offset,
+                    pcm16.size - offset,
+                    AudioTrack.WRITE_BLOCKING
+                )
+                if (written <= 0) break
+                offset += written
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createAudioRecord(enablePlayback: Boolean): Pair<AudioRecord, Int> {
+        val candidateRates = buildList {
+            add(captureSampleRate)
+            if (16_000 != captureSampleRate) add(16_000)
+            if (48_000 != captureSampleRate) add(48_000)
+        }
+        val candidateSources = if (enablePlayback) {
+            intArrayOf(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC
+            )
+        } else {
+            intArrayOf(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC
+            )
+        }
+        var lastError: Throwable? = null
+        for (rate in candidateRates) {
+            val minRecordBuf = AudioRecord.getMinBufferSize(
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minRecordBuf <= 0) continue
+            val frameBytes = (rate / 50) * 2
+            val recordBufferSize = maxOf(minRecordBuf * 2, frameBytes * 8)
+            for (source in candidateSources) {
+                val candidate = runCatching {
+                    AudioRecord(
+                        source,
+                        rate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        recordBufferSize
+                    )
+                }.onFailure { lastError = it }.getOrNull() ?: continue
+                if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                    return candidate to rate
+                }
+                runCatching { candidate.release() }
+            }
+        }
+        throw IllegalStateException(
+            "AudioRecord failed to initialize at ${captureSampleRate}Hz",
+            lastError
+        )
+    }
+
     private fun stopInternal() {
         running.set(false)
         captureJob?.cancel()
         captureJob = null
+        playbackJob?.cancel()
+        playbackJob = null
+        playbackChannel?.close()
+        playbackChannel = null
 
         try {
             releaseHardwareEffects()
@@ -211,20 +282,31 @@ class DuplexAudioEngine(
         }
     }
 
-    private fun configureCommunicationAudio(onError: (Throwable) -> Unit) {
+    private fun configureAudioSession(enablePlayback: Boolean, onError: (Throwable) -> Unit) {
         val am = audioManager ?: return
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setUsage(
+                if (enablePlayback) AudioAttributes.USAGE_VOICE_COMMUNICATION
+                else AudioAttributes.USAGE_ASSISTANT
+            )
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        val focusGain = if (enablePlayback) {
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+        } else {
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+        }
+        val request = AudioFocusRequest.Builder(focusGain)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener { change ->
-                if (change < 0 && running.get()) onError(IllegalStateException("Audio focus lost."))
+                val fatalLoss = change == AudioManager.AUDIOFOCUS_LOSS ||
+                    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                if (fatalLoss && running.get()) onError(IllegalStateException("Audio focus lost."))
             }
             .build()
         focusRequest = request
         check(am.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio busy." }
+        if (!enablePlayback) return
         if (appContext.checkSelfPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED) return
         am.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -271,8 +353,8 @@ class DuplexAudioEngine(
         return devices.firstOrNull()
     }
 
-    private fun attachHardwareEffects(audioSessionId: Int) {
-        if (hardwareAecEnabled && AcousticEchoCanceler.isAvailable()) {
+    private fun attachHardwareEffects(audioSessionId: Int, enableAec: Boolean) {
+        if (enableAec && AcousticEchoCanceler.isAvailable()) {
             runCatching {
                 AcousticEchoCanceler.create(audioSessionId)?.also { effect ->
                     if (!effect.enabled) {
@@ -320,7 +402,8 @@ class DuplexAudioEngine(
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
-            val bufferBytes = maxOf(minBuf * 2, (sampleRate / 50) * 2 * 6)
+            val safeMin = if (minBuf > 0) minBuf else (sampleRate / 50) * 2 * 4
+            val bufferBytes = maxOf(safeMin * 2, (sampleRate / 50) * 2 * 6)
             return AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()

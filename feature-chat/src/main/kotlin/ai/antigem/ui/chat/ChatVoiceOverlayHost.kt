@@ -7,10 +7,12 @@ import ai.antigem.core.voice.VoiceSessionState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
+import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
@@ -31,6 +33,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,10 +47,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import ai.antigem.ui.designsystem.DsCard
-import ai.antigem.ui.designsystem.DsStatusPill
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,7 +70,8 @@ internal fun ChatVoiceOverlayHost(
     onInterrupt: () -> Unit,
     onSubmit: () -> Unit,
     onEnd: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     BackHandler(enabled = visible) { onEnd() }
@@ -139,8 +140,11 @@ internal fun ChatVoiceOverlayHost(
                 Spacer(Modifier.height(20.dp))
 
                 // Phase status badge
-                if (state.isMuted) DsStatusPill(label = stringResource(R.string.voice_muted))
-                else VoicePhaseBadge(phase = state.phase)
+                if (state.isMuted && state.phase != VoiceSessionPhase.ERROR) {
+                    DsStatusPill(label = stringResource(R.string.voice_muted))
+                } else {
+                    VoicePhaseBadge(phase = state.phase)
+                }
 
                 // Center reactive voice orb
                 Box(
@@ -220,7 +224,7 @@ internal fun ChatVoiceOverlayHost(
 
                 Spacer(Modifier.height(24.dp))
 
-                // Bottom control bar: Mute/Unmute, Interrupt (when speaking), End
+                // Bottom control bar: Mute/Unmute (hidden on error), Retry (optional on error), Submit/Interrupt, End
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -228,23 +232,39 @@ internal fun ChatVoiceOverlayHost(
                     horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val muteBg = if (state.isMuted) highContrastBg else controlFill
-                    val muteFg = if (state.isMuted) highContrastFg else MaterialTheme.colorScheme.onSurface
-                    DsCircleIconButton(
-                        icon = if (state.isMuted) DsRoundedIcons.MicOff else DsRoundedIcons.Mic,
-                        contentDescription = stringResource(
-                            if (state.isMuted) R.string.voice_mode_unmute else R.string.voice_mode_mute
-                        ),
-                        onClick = onToggleMute,
-                        size = 56.dp,
-                        iconSize = 24.dp,
-                        containerColor = muteBg,
-                        contentColor = muteFg,
-                        border = BorderStroke(
-                            AgclioDesign.borders.hairline,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    if (state.phase != VoiceSessionPhase.ERROR) {
+                        val muteBg = if (state.isMuted) highContrastBg else controlFill
+                        val muteFg = if (state.isMuted) highContrastFg else MaterialTheme.colorScheme.onSurface
+                        DsCircleIconButton(
+                            icon = if (state.isMuted) DsRoundedIcons.MicOff else DsRoundedIcons.Mic,
+                            contentDescription = stringResource(
+                                if (state.isMuted) R.string.voice_mode_unmute else R.string.voice_mode_mute
+                            ),
+                            onClick = onToggleMute,
+                            size = 56.dp,
+                            iconSize = 24.dp,
+                            containerColor = muteBg,
+                            contentColor = muteFg,
+                            border = BorderStroke(
+                                AgclioDesign.borders.hairline,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
                         )
-                    )
+                    } else if (onRetry != null) {
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.Refresh,
+                            contentDescription = stringResource(R.string.shared_tools_retry),
+                            onClick = onRetry,
+                            size = 56.dp,
+                            iconSize = 24.dp,
+                            containerColor = controlFill,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(
+                                AgclioDesign.borders.hairline,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                        )
+                    }
 
                     if (state.manualSend && state.phase == VoiceSessionPhase.LISTENING && !state.isMuted) {
                         DsCircleIconButton(

@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
@@ -146,6 +147,16 @@ internal fun ChatComposerModelControls(
     isUploadingAttachment: Boolean,
 ) {
     if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerSpan.isEmpty() || activeModelAnchor == null) return
+    // Periodically refresh AGY plan/license status while the model/quota popover is open;
+    // leaving composition on dismiss cancels the coroutine cleanly.
+    if (state.isAgyChat) {
+        LaunchedEffect(state.activeConversationKey) {
+            while (isActive) {
+                viewModel.checkAgyAuthStatus(userInitiated = false)
+                delay(30_000L)
+            }
+        }
+    }
     val chatControlQuota = if (hasBackendControls && state.showModelQuota)
         viewModel.activeChatQuota.collectAsStateWithLifecycle().value else null
     val context = LocalContext.current
@@ -369,7 +380,11 @@ private fun nativeComposerSections(
     showQuota: Boolean,
 ): ComposerCardSections {
     LaunchedEffect(backend, conversationId, selectedModelId, showQuota) {
-        if (showQuota) viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId)
+        if (!showQuota) return@LaunchedEffect
+        while (isActive) {
+            viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId)
+            delay(30_000L)
+        }
     }
     return key(backend, conversationId) {
         val modelIdFlow = remember { MutableStateFlow(selectedModelId) }

@@ -4,7 +4,12 @@ import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
 import ai.antigem.data.agent.claude.readClaudeOAuthAccessToken
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.remote.core.AgyCsrfManager
+import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
@@ -23,10 +28,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import exa.language_server_pb.GetTranscriptionRequest
+import exa.language_server_pb.Metadata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okio.ByteString.Companion.toByteString
 
 internal class ChatVoiceBinding(
     val dictating: Boolean,
@@ -53,13 +61,112 @@ internal fun rememberChatVoiceBinding(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     remember(context) { VoicePreferences.init(context) }
     val settings by VoicePreferences.settings.collectAsStateWithLifecycle()
+    val agyAuthInfo by viewModel.agyAuthInfo.collectAsStateWithLifecycle()
+    val agyEnabledModels by viewModel.agyBackend.enabledModels.collectAsStateWithLifecycle()
+    val agyAvailableModels by viewModel.agyBackend.availableModels.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val currentOnSubmitted by rememberUpdatedState(onSubmitted)
     val foreground by rememberUpdatedState(visible)
+    val currentConversationId by rememberUpdatedState(conversationId)
     val resolveClaudeToken: suspend () -> Result<String> = remember(context) {
         { readClaudeOAuthAccessToken(context.applicationContext) }
     }
-    val dictation = remember(context) { VoiceDictationController(context, scope, resolveClaudeToken) }
+
+    val agyDictationAvailable = remember(agyAuthInfo, agyEnabledModels, agyAvailableModels) {
+        val modelsLoaded = agyAvailableModels.isNotEmpty() || agyEnabledModels.isNotEmpty()
+        val modelIds = (agyEnabledModels.ifEmpty { agyAvailableModels }).map { it.id }
+        AgyVoiceClient.isAgyDictationAvailable(
+            isLoggedIn = agyAuthInfo.isLoggedIn || agyAuthInfo.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
+            isOffline = agyAuthInfo.status == AgyHubClient.AgyAuthStatus.OFFLINE,
+            teamsTier = agyAuthInfo.teamsTier,
+            userTier = agyAuthInfo.userTier,
+            planName = agyAuthInfo.planName,
+            enabledModelIds = modelIds,
+            modelsLoaded = modelsLoaded
+        )
+    }
+
+    fun buildAgyVoiceTargetSync(cid: String, modelId: String): AgyVoiceTarget {
+        val headers = linkedMapOf<String, String>()
+        val hubUrl = if (LocalServerManager.ownsAgyHub()) {
+            val binding = (if (cid.isNotBlank()) LocalServerManager.agyHubRpcBindingForCascade(cid) else null)
+                ?: LocalServerManager.currentAgyHubRpcBinding()
+            if (binding != null && binding.csrf.isNotBlank()) {
+                val framed = binding.framedHeader.ifBlank { AuthPreferences.currentFramedHeader }
+                headers[framed] = binding.csrf
+            }
+            if (binding != null && binding.port > 0) "http://127.0.0.1:${binding.port}"
+            else viewModel.agyBackend.activeHubUrl(cid)
+        } else {
+            val framed = AuthPreferences.currentFramedHeader
+            val cachedCsrf = AgyCsrfManager.token.takeIf { it.isNotBlank() }
+            if (cachedCsrf != null) headers[framed] = cachedCsrf
+            AuthPreferences.edgeHeader()?.let { (name, value) -> headers[name] = value }
+            viewModel.agyBackend.activeHubUrl(cid)
+        }
+        return AgyVoiceTarget(
+            hubUrl = hubUrl,
+            conversationId = cid,
+            planModelNumber = AgyHubClient.resolveModelNumber(modelId),
+            voiceName = VoicePreferences.settings.value.agyVoiceName,
+            headers = headers
+        )
+    }
+
+    suspend fun buildAgyVoiceTarget(cid: String, modelId: String): AgyVoiceTarget {
+        val base = buildAgyVoiceTargetSync(cid, modelId)
+        if (LocalServerManager.ownsAgyHub()) return base
+        val framed = AuthPreferences.currentFramedHeader
+        if (base.headers.containsKey(framed)) return base
+        val refreshedCsrf = runCatching {
+            AgyBridgeService.instance.fetchServerStatus(AuthPreferences.currentBridgeHttpUrl)?.csrfToken
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return base
+        val updatedHeaders = LinkedHashMap(base.headers).apply { put(framed, refreshedCsrf) }
+        return base.copy(headers = updatedHeaders)
+    }
+
+    val transcribeViaAgyHub: suspend (ByteArray, String) -> Result<String> = remember(viewModel) {
+        { wavBytes, _ ->
+            withContext(Dispatchers.IO) {
+                val auth = viewModel.agyAuthInfo.value
+                val enabled = viewModel.agyBackend.enabledModels.value
+                val available = viewModel.agyBackend.availableModels.value
+                val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
+                val modelIds = (enabled.ifEmpty { available }).map { it.id }
+                val ready = AgyVoiceClient.isAgyDictationAvailable(
+                    isLoggedIn = auth.isLoggedIn || auth.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
+                    isOffline = auth.status == AgyHubClient.AgyAuthStatus.OFFLINE,
+                    teamsTier = auth.teamsTier,
+                    userTier = auth.userTier,
+                    planName = auth.planName,
+                    enabledModelIds = modelIds,
+                    modelsLoaded = modelsLoaded
+                )
+                if (!ready) {
+                    val reason = when {
+                        auth.status == AgyHubClient.AgyAuthStatus.OFFLINE -> AgyVoiceFailureReason.NETWORK_OR_PROXY
+                        !auth.isLoggedIn && auth.status != AgyHubClient.AgyAuthStatus.AUTHENTICATED -> AgyVoiceFailureReason.AUTH_REQUIRED
+                        else -> AgyVoiceFailureReason.MODEL_UNAVAILABLE
+                    }
+                    Result.failure(IllegalStateException(AgyVoiceClient.formatFailureMessage(reason)))
+                } else {
+                    val hubUrl = viewModel.agyBackend.activeHubUrl(currentConversationId)
+                    withAgyHubAccount(hubUrl) { client ->
+                        client.GetTranscription().execute(
+                            GetTranscriptionRequest(
+                                metadata = Metadata(),
+                                audio_data = wavBytes.toByteString()
+                            )
+                        ).transcribed_text.trim()
+                    }
+                }
+            }
+        }
+    }
+
+    val dictation = remember(context, viewModel) {
+        VoiceDictationController(context, scope, resolveClaudeToken, transcribeViaAgyHub)
+    }
     val reader = remember(context) { VoiceReadAloudController(context, scope) }
     val dictationState by dictation.state.collectAsStateWithLifecycle()
     val readState by reader.state.collectAsStateWithLifecycle()
@@ -118,12 +225,7 @@ internal fun rememberChatVoiceBinding(
                     val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
                     val modelId = if (cid.isNotBlank()) viewModel.agyBackend.modelOfChat(cid)
                     else viewModel.agyBackend.selectedModelId.value
-                    AgyVoiceTarget(
-                        hubUrl = viewModel.agyBackend.activeHubUrl(cid),
-                        conversationId = cid,
-                        planModelNumber = AgyHubClient.resolveModelNumber(modelId),
-                        voiceName = VoicePreferences.settings.value.agyVoiceName
-                    )
+                    buildAgyVoiceTargetSync(cid, modelId)
                 }
             },
             prepareAgyVoiceTarget = {
@@ -137,14 +239,7 @@ internal fun rememberChatVoiceBinding(
                     val startedCid = viewModel.agyBackend.ensureCascadeStartedForVoice(cid)
                         .getOrElse { return@VoiceModeSessionController Result.failure(it) }
                     val modelId = viewModel.agyBackend.modelOfChat(startedCid)
-                    Result.success(
-                        AgyVoiceTarget(
-                            hubUrl = viewModel.agyBackend.activeHubUrl(startedCid),
-                            conversationId = startedCid,
-                            planModelNumber = AgyHubClient.resolveModelNumber(modelId),
-                            voiceName = VoicePreferences.settings.value.agyVoiceName
-                        )
-                    )
+                    Result.success(buildAgyVoiceTarget(startedCid, modelId))
                 }
             },
             onAgyConversationBound = { cascadeId ->
@@ -185,7 +280,8 @@ internal fun rememberChatVoiceBinding(
                         "The background agent is still working on this task in the chat."
                     }
             },
-            resolveClaudeAccessToken = resolveClaudeToken
+            resolveClaudeAccessToken = resolveClaudeToken,
+            transcribeViaAgyHub = transcribeViaAgyHub
         )
     }
     val session by controller.state.collectAsStateWithLifecycle()
@@ -229,7 +325,21 @@ internal fun rememberChatVoiceBinding(
             launcher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    DisposableEffect(lifecycle, controller, visible, conversationId, readOnly, settings) {
+
+    // Stop active sessions on visibility, read-only, or conversation switches without permanently releasing engines.
+    var lastObservedConversationId by remember { mutableStateOf(conversationId) }
+    LaunchedEffect(visible, readOnly, conversationId) {
+        val conversationChanged = conversationId != lastObservedConversationId
+        lastObservedConversationId = conversationId
+        if (!visible || readOnly || conversationChanged) {
+            pending = null
+            grantedBeforeResume = false
+            stopAll()
+        }
+    }
+
+    // Release underlying audio/TTS/recognizer engines only when the binding itself leaves composition.
+    DisposableEffect(lifecycle, controller, dictation, reader) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> if (pending == null) stopAll()
@@ -263,18 +373,30 @@ internal fun rememberChatVoiceBinding(
             pauseChatMediaForVoice()
             reader.stop()
             val input = draft.inputState
-            val prefix = input.text.toString()
-            var lastDraft = prefix
-            fun applyTranscript(text: String) {
-                if (text.isBlank()) return
+            var committedPrefix = input.text.toString()
+            var lastDraft = committedPrefix
+            fun applyPartial(text: String) {
+                val trimmed = text.trim()
+                if (trimmed.isEmpty()) return
                 if (!atOrigin() || input.text.toString() != lastDraft) {
                     dictation.cancel()
                     return
                 }
-                lastDraft = if (prefix.isEmpty() || prefix.last().isWhitespace()) prefix + text else "$prefix $text"
+                lastDraft = joinDictationText(committedPrefix, trimmed)
                 input.setTextAndPlaceCursorAtEnd(lastDraft)
             }
-            dictation.start(::applyTranscript, ::applyTranscript) {
+            fun applyFinal(text: String) {
+                val trimmed = text.trim()
+                if (trimmed.isEmpty()) return
+                if (!atOrigin() || input.text.toString() != lastDraft) {
+                    dictation.cancel()
+                    return
+                }
+                committedPrefix = joinDictationText(committedPrefix, trimmed)
+                lastDraft = committedPrefix
+                input.setTextAndPlaceCursorAtEnd(lastDraft)
+            }
+            dictation.start(::applyPartial, ::applyFinal) {
                 if (atOrigin()) AppToastHelper.showToast(it, ChatToastType.ERROR)
             }
         }
@@ -332,6 +454,8 @@ internal fun rememberChatVoiceBinding(
             }
         }
     }
+    val dictationSupported = settings.dictationEnabled && !readOnly &&
+        (settings.dictationProvider != SttProviderKind.AGY_NATIVE || agyDictationAvailable)
     return ChatVoiceBinding(
         dictating = dictationState.isRecording,
         speakingId = readState.speakingMessageId.takeIf { readState.isSpeaking },
@@ -345,7 +469,26 @@ internal fun rememberChatVoiceBinding(
                 reader.toggle(msg.id, text)
             }
         },
-        toggleDictation = if (settings.dictationEnabled && !readOnly) ::toggleDictation else null,
+        toggleDictation = if (dictationSupported) ::toggleDictation else null,
         startSession = if (!readOnly) ::startSession else null
     )
+}
+
+private fun joinDictationText(base: String, segment: String): String {
+    if (base.isEmpty()) return segment
+    val last = base.last()
+    val first = segment.first()
+    val noSpaceNeeded = last.isWhitespace() ||
+        first in ",.!?;:，。！？；：、)" ||
+        (isCjk(last) && isCjk(first))
+    return if (noSpaceNeeded) base + segment else "$base $segment"
+}
+
+private fun isCjk(ch: Char): Boolean {
+    val block = Character.UnicodeBlock.of(ch)
+    return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
+        block == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS ||
+        block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION ||
+        block == Character.UnicodeBlock.HIRAGANA ||
+        block == Character.UnicodeBlock.KATAKANA
 }
