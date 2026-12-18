@@ -210,7 +210,7 @@ internal fun TerminalSettingsScreen(
                 "BAR" to stringResource(R.string.settings_terminal_cursor_bar)
             )
             val cursorLabel = cursorOptions.firstOrNull { it.first == cursorStyleState }?.second ?: cursorOptions.last().second
-            val bufferOptions = listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "∞")
+            val bufferOptions = listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "100k")
             val clampedBuffer = bufferSizeState.coerceAtMost(100000)
             val bufferLabel = bufferOptions.firstOrNull { it.first == clampedBuffer }?.second ?: "$clampedBuffer"
 

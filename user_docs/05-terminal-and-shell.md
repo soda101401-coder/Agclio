@@ -91,6 +91,8 @@ Tap the **Switch Tab** arrow on the floating pill to open the sessions menu:
 
 Under **Settings → Terminal & Shell**, you can configure whether the shell executes locally or remotely, manage the rootfs, and customize appearance:
 
+The largest **Scrollback Buffer** option is **100k** (100,000 rows), not unlimited.
+
 ### A. Terminal Execution Mode:
 - **Local Mode** (*"Built-in chroot rootfs environment"*): Shell commands execute directly on your device.
 - **SSH**: Choose SSH in Terminal & Shell, then open **SSH connection settings**. It takes you to the shared runtime/server settings, where you edit the host, port, user and authentication. Return to Terminal & Shell to **test the SSH connection**.
