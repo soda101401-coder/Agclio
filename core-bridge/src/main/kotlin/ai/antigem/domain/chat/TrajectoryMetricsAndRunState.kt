@@ -18,11 +18,13 @@ import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.TurnUsageStats
 import ai.antigem.domain.model.toSemanticCategory
 import exa.language_server_pb.AgentStateUpdate
+import exa.language_server_pb.CascadeRunStatus
 import exa.language_server_pb.ConversationCostSummary
 import exa.language_server_pb.CortexStepStatus
 import exa.language_server_pb.CortexStepType
 import exa.language_server_pb.Duration
 import exa.language_server_pb.ExecutorTerminationReason
+import exa.language_server_pb.HookStatus
 import exa.language_server_pb.Step
 import exa.language_server_pb.Timestamp
 import exa.language_server_pb.TurnCostSummary
@@ -241,6 +243,90 @@ internal fun isStepStatusActive(status: CortexStepStatus): Boolean =
         status == CortexStepStatus.CORTEX_STEP_STATUS_GENERATING ||
         status == CortexStepStatus.CORTEX_STEP_STATUS_QUEUED
 
+internal fun isStepStatusExecuting(status: CortexStepStatus): Boolean =
+    status == CortexStepStatus.CORTEX_STEP_STATUS_RUNNING ||
+        status == CortexStepStatus.CORTEX_STEP_STATUS_GENERATING
+
+private fun formatHookDisplayName(hook: HookStatus?): String? {
+    if (hook == null) return null
+    hook.hook_name.takeIf { it.isNotBlank() }?.let { return it }
+    return hook.hook_type.name
+        .takeUnless { it == "HOOK_TYPE_UNSPECIFIED" }
+        ?.removePrefix("HOOK_TYPE_")
+        ?.lowercase()
+        ?.replace('_', ' ')
+}
+
+private val RATE_LIMIT_TOKENS = listOf(
+    "429", "rate limit", "rate_limit", "ratelimit",
+    "too many requests", "resource_exhausted", "resource exhausted", "quota"
+)
+
+private fun isRateLimitError(update: AgentStateUpdate, activeSteps: Collection<Step>): Boolean {
+    val lastErr = update.main_trajectory_update?.last_step_error.realError()
+        ?: activeSteps.lastOrNull()?.let { it.error_message?.error.realError() ?: it.error.realError() }
+    if (lastErr?.error_code == 429) return true
+    val execErr = update.main_trajectory_update?.executor_metadatas_update?.executor_metadatas?.lastOrNull()?.execution_error
+        ?: update.executor_metadata?.execution_error
+    val combined = listOfNotNull(lastErr?.short_error, lastErr?.user_error_message, lastErr?.model_error_message, lastErr?.full_error, execErr)
+        .joinToString(" ").lowercase()
+    return RATE_LIMIT_TOKENS.any { combined.contains(it) }
+}
+
+private fun TrajectoryEngine.summarizeLiveSubagentActivity(): Pair<Int, String?> {
+    if (subtrajectorySteps.isEmpty()) return 0 to null
+    val activeEntries = subtrajectorySteps.entries.filter { (subId, steps) ->
+        when (subtrajectoryStatuses[subId]) {
+            CascadeRunStatus.CASCADE_RUN_STATUS_RUNNING,
+            CascadeRunStatus.CASCADE_RUN_STATUS_BUSY,
+            CascadeRunStatus.CASCADE_RUN_STATUS_CANCELING -> true
+            CascadeRunStatus.CASCADE_RUN_STATUS_IDLE -> false
+            else -> steps.values.any { isStepStatusActive(it.status) }
+        }
+    }
+    if (activeEntries.isEmpty()) return 0 to null
+    val (_, latestSteps) = activeEntries.last()
+    val sorted = latestSteps.toSortedMap()
+    val targetEntry = sorted.entries.lastOrNull { isStepStatusActive(it.value.status) }
+        ?: sorted.entries.lastOrNull()
+    val summary = targetEntry?.let { (stepIdx, step) ->
+        val tb = step.task_boundary
+        when {
+            tb != null && (tb.task_status.isNotBlank() || tb.task_name.isNotBlank()) ->
+                tb.task_status.ifBlank { tb.task_name }
+            step.type == CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE || step.planner_response != null -> when {
+                !step.planner_response?.response.isNullOrBlank() -> "子智能体生成回复"
+                !step.planner_response?.thinking.isNullOrBlank() -> "子智能体思考中"
+                else -> "子智能体等待模型"
+            }
+            else -> extractToolCallFromStep(step, stepIdx)?.let { tc ->
+                val detail = tc.command.takeIf { it.isNotBlank() }
+                if (detail != null) "${tc.name}: ${detail.take(48)}" else tc.name
+            }
+        }
+    }?.takeIf { it.isNotBlank() } ?: "子智能体执行中"
+    val finalText = if (activeEntries.size > 1) "$summary (+${activeEntries.size - 1})" else summary
+    return activeEntries.size to finalText
+}
+
+private fun resolveStepPhase(stepIdx: Int, step: Step, activeSlashCommand: String?): Triple<AgentRunPhase, String, String?> = when {
+    step.type == CortexStepType.CORTEX_STEP_TYPE_INVOKE_SUBAGENT ||
+        step.type == CortexStepType.CORTEX_STEP_TYPE_BROWSER_SUBAGENT ->
+        Triple(AgentRunPhase.DELEGATING, "", extractToolCallFromStep(step, stepIdx)?.command?.takeIf { it.isNotBlank() })
+    step.type == CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE || step.planner_response != null -> {
+        val pr = step.planner_response
+        val p = when {
+            !pr?.response.isNullOrBlank() -> AgentRunPhase.GENERATING
+            !pr?.thinking.isNullOrBlank() -> AgentRunPhase.THINKING
+            else -> AgentRunPhase.WAITING_MODEL
+        }
+        Triple(p, if (p == AgentRunPhase.WAITING_MODEL && activeSlashCommand != null) "正在执行 /$activeSlashCommand" else "", null)
+    }
+    else -> extractToolCallFromStep(step, stepIdx)?.let { tc ->
+        Triple(AgentRunPhase.fromToolCategory(tc.toolType.toSemanticCategory(tc.name, tc.command)), "", tc.command.takeIf { it.isNotBlank() })
+    } ?: Triple(AgentRunPhase.WAITING_MODEL, "", null)
+}
+
 internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate) {
     val now = System.currentTimeMillis()
     val prev = _contextState.value
@@ -456,17 +542,10 @@ internal fun TrajectoryEngine.updateRunState(
     val sortedActiveSteps = activeStepsMap.toSortedMap()
     val turnId = trajectoryId.takeIf { it.isNotBlank() }?.let { "$it:$activeTurnStartStep" }
 
-    val activeBgTasks = backgroundTasks.filter { task ->
-        val isDaemon = task.task_snapshot?.is_daemon == true
-        val stepStatus = task.step?.status
-        val isStepFinished = stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_DONE ||
-            stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_ERROR ||
-            stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED
-        !isDaemon && !isStepFinished
-    }
+    val activeBgTasks = activeBackgroundTasks()
     val activeBgCount = activeBgTasks.size
 
-    if (isRunning || isWaitingInteraction || activeBgCount > 0) {
+    if (isRunning || isCanceling || isWaitingInteraction || activeBgCount > 0) {
         hadActiveRunInSession = true
         if (activeTurnStartedAtMs == null) {
             activeTurnStartedAtMs = sortedActiveSteps.values
@@ -488,7 +567,8 @@ internal fun TrajectoryEngine.updateRunState(
             task.step?.type == CortexStepType.CORTEX_STEP_TYPE_BROWSER_SUBAGENT ||
             task.task_snapshot?.tool_name?.contains("subagent", ignoreCase = true) == true
     }
-    val activeSubagentCount = maxOf(stepActiveSubagentCount, bgSubagentCount)
+    val (liveSubagentCount, liveSubagentActivity) = summarizeLiveSubagentActivity()
+    val activeSubagentCount = maxOf(stepActiveSubagentCount, bgSubagentCount, liveSubagentCount)
     val bgNotice = if (activeBgCount > 0) "后台任务运行中 ($activeBgCount)" else null
 
     val categoryCounts = LinkedHashMap<ToolSemanticCategory, Int>()
@@ -529,15 +609,21 @@ internal fun TrajectoryEngine.updateRunState(
 
     val modelReq = update.execution_status?.model_request
     val initLabel = update.execution_status?.initialization?.takeIf { it.isNotBlank() }
-    val activeHook = update.active_hook
+    val effectiveHook = update.active_hook ?: stepHooks.entries.maxByOrNull { it.key }?.value
+    val activeHookName = formatHookDisplayName(effectiveHook)
 
     var phase = AgentRunPhase.IDLE
     var label = ""
     var targetObject: String? = null
     var retryAttempt = 0
     var maxRetries = 0
+    var retryAtEpochMs: Long? = null
 
     when {
+        isCanceling -> {
+            phase = _runState.value.phase.takeIf { it.isActive } ?: AgentRunPhase.WAITING_MODEL
+            label = "正在取消..."
+        }
         isCompacting -> {
             phase = AgentRunPhase.COMPACTING
         }
@@ -563,52 +649,57 @@ internal fun TrajectoryEngine.updateRunState(
             targetObject = waitingTool?.command?.takeIf { it.isNotBlank() }
         }
         isRunning -> {
-            if (modelReq != null && (modelReq.attempt > 1 || modelReq.retry_at != null)) {
-                phase = AgentRunPhase.RETRYING
+            val retryAt = parseTimestampToMillis(modelReq?.retry_at)?.takeIf { it > 0L }
+            if (modelReq != null && (modelReq.attempt > 1 || retryAt != null)) {
+                retryAtEpochMs = retryAt
                 retryAttempt = modelReq.attempt
                 maxRetries = modelReq.max_attempts
+                val isRateLimited = isRateLimitError(update, sortedActiveSteps.values)
+                phase = if (isRateLimited) AgentRunPhase.RATE_LIMITED else AgentRunPhase.RETRYING
+                val remainingSec = retryAt?.let { ((it - now + 999L) / 1000L).toInt() }?.takeIf { it > 0 }
+                val attemptPart = when {
+                    retryAttempt > 0 && maxRetries > 0 -> "第 $retryAttempt/$maxRetries 次"
+                    retryAttempt > 1 -> "第 $retryAttempt 次"
+                    else -> null
+                }
+                val baseText = if (isRateLimited) "触发限流，等待重试" else "正在重试"
+                label = buildString {
+                    append(baseText)
+                    if (remainingSec != null) append(" (${remainingSec}s)")
+                    if (attemptPart != null) append(" · ").append(attemptPart)
+                }
             } else {
-                val runningEntry = sortedActiveSteps.entries.lastOrNull { (_, s) -> isStepStatusActive(s.status) }
-                if (runningEntry != null) {
-                    val (rIdx, rStep) = runningEntry
-                    when {
-                        rStep.type == CortexStepType.CORTEX_STEP_TYPE_INVOKE_SUBAGENT ||
-                            rStep.type == CortexStepType.CORTEX_STEP_TYPE_BROWSER_SUBAGENT -> {
-                            phase = AgentRunPhase.DELEGATING
-                            targetObject = extractToolCallFromStep(rStep, rIdx)?.command?.takeIf { it.isNotBlank() }
-                        }
-                        rStep.type == CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE || rStep.planner_response != null -> {
-                            val pr = rStep.planner_response
-                            phase = when {
-                                !pr?.response.isNullOrBlank() -> AgentRunPhase.GENERATING
-                                !pr?.thinking.isNullOrBlank() -> AgentRunPhase.THINKING
-                                else -> AgentRunPhase.WAITING_MODEL
-                            }
-                            if (phase == AgentRunPhase.WAITING_MODEL && activeSlashCommand != null) {
-                                label = "正在执行 /$activeSlashCommand"
-                            }
-                        }
-                        else -> {
-                            val tc = extractToolCallFromStep(rStep, rIdx)
-                            if (tc != null) {
-                                phase = AgentRunPhase.fromToolCategory(tc.toolType.toSemanticCategory(tc.name, tc.command))
-                                targetObject = tc.command.takeIf { it.isNotBlank() }
-                            } else {
-                                phase = AgentRunPhase.WAITING_MODEL
-                            }
-                        }
+                val executingEntry = sortedActiveSteps.entries.lastOrNull { (_, s) -> isStepStatusExecuting(s.status) }
+                val pendingEntry = if (executingEntry == null) {
+                    sortedActiveSteps.entries.lastOrNull { (_, s) -> isStepStatusActive(s.status) }
+                } else null
+                val isPlannerIdleShell = executingEntry?.value?.let { s ->
+                    (s.type == CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE || s.planner_response != null) &&
+                        s.planner_response?.response.isNullOrBlank() &&
+                        s.planner_response?.thinking.isNullOrBlank()
+                } == true
+                when {
+                    executingEntry != null && !(effectiveHook != null && isPlannerIdleShell) -> {
+                        val (p, l, t) = resolveStepPhase(executingEntry.key, executingEntry.value, activeSlashCommand)
+                        phase = p; label = l; targetObject = t
                     }
-                } else if (activeHook != null) {
-                    phase = AgentRunPhase.RUNNING_COMMAND
-                    val hookName = activeHook.hook_name.takeIf { it.isNotBlank() }
-                    label = if (hookName != null) "正在执行钩子 · $hookName" else "正在执行钩子"
-                } else if (initLabel != null) {
-                    phase = AgentRunPhase.QUEUED
-                    label = initLabel
-                } else {
-                    phase = AgentRunPhase.WAITING_MODEL
-                    if (activeSlashCommand != null) {
-                        label = "正在执行 /$activeSlashCommand"
+                    effectiveHook != null -> {
+                        phase = AgentRunPhase.RUNNING_COMMAND
+                        label = if (activeHookName != null) "正在执行钩子 · $activeHookName" else "正在执行钩子"
+                    }
+                    initLabel != null && executingEntry == null -> {
+                        phase = AgentRunPhase.QUEUED; label = initLabel
+                    }
+                    executingEntry != null || pendingEntry != null -> {
+                        val entry = executingEntry ?: pendingEntry!!
+                        val (p, l, t) = resolveStepPhase(entry.key, entry.value, activeSlashCommand)
+                        phase = p; label = l; targetObject = t
+                    }
+                    else -> {
+                        phase = AgentRunPhase.WAITING_MODEL
+                        if (activeSlashCommand != null) {
+                            label = "正在执行 /$activeSlashCommand"
+                        }
                     }
                 }
             }
@@ -636,6 +727,11 @@ internal fun TrajectoryEngine.updateRunState(
         else -> {
             val previousResult = _runState.value.takeIf { it.turnId == turnId && it.terminalConfirmed }?.phase
             phase = if (!hadActiveRunInSession) AgentRunPhase.IDLE else when (liveTerminationReason) {
+                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_EARLY_CONTINUE,
+                ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_CHAINED -> {
+                    label = "继续执行中"
+                    AgentRunPhase.WAITING_MODEL
+                }
                 ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_USER_CANCELED -> AgentRunPhase.CANCELED
                 ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_ERROR,
                 ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_MAX_INVOCATIONS,
@@ -666,6 +762,16 @@ internal fun TrajectoryEngine.updateRunState(
         notice = bgNotice,
         turnId = turnId,
         terminalConfirmed = phase.isTerminal && turnId != null,
+        retryAtEpochMs = retryAtEpochMs,
+        isCanceling = isCanceling,
+        activeHookName = activeHookName,
+        taskMode = latestTaskBoundary.first,
+        taskName = latestTaskBoundary.second,
+        taskStatus = latestTaskBoundary.third,
+        liveSubagentActivity = liveSubagentActivity,
+        openElsewhere = openElsewhere,
+        liveDiffFileCount = liveDiffFileCount,
+        consumedCreditsSummary = consumedCreditsSummary,
     )
 
     if (!phase.isActive) {

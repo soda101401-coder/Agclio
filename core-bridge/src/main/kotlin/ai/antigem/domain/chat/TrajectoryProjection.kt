@@ -11,7 +11,13 @@ import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.TurnBlock
 import ai.antigem.domain.model.toSemanticCategory
+import exa.language_server_pb.AgentMode
 import exa.language_server_pb.CortexStepStatus
+import exa.language_server_pb.CortexStepTaskBoundary
+import exa.language_server_pb.CortexStepType
+import exa.language_server_pb.HookStatus
+import exa.language_server_pb.HookType
+import exa.language_server_pb.Step
 
 /**
  * Returns the full conversational feed: Completed Turns (cached) + Active Turn (lightweight).
@@ -61,7 +67,9 @@ internal fun TrajectoryEngine.getTurnsImpl(): List<ChatTurn> {
             waitingFound = true
         }
 
+        val beforeCount = activeBlocks.size
         extractStepBlocks(step, stepIndex, isStreaming = isStepRunning && isRunning, blocks = activeBlocks)
+        preserveNotifyAndTaskBoundaryStep(step, stepIndex, isStepRunning, activeBlocks, beforeCount)
     }
 
     isWaitingInteraction = waitingFound
@@ -101,6 +109,8 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
     val messages = mutableListOf<ChatMessage>()
     val seenMsgIds = mutableSetOf<String>()
     val retainedProjections = HashSet<String>()
+    val currentStepHooks: Map<Int, HookStatus> = stepHooks
+    val currentSubtrajectorySteps: Map<String, Map<Int, Step>> = subtrajectorySteps
 
     for (turn in currentTurns) {
         when (turn) {
@@ -148,9 +158,15 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                 seenMsgIds.add(aId)
 
                 val displayModel = turn.modelId?.let { modelDisplayName(it) }
-                // Permission cards depend on separately mutable response state.
-                // Reuse only non-streaming, permission-free projections.
-                val cacheable = !turn.isStreaming && turn.blocks.none { it is TurnBlock.Permission }
+                val hasActiveStepHook = currentStepHooks.isNotEmpty() &&
+                    turn.blocks.any { it.stepIndex in currentStepHooks }
+                val hasLiveSubagent = currentSubtrajectorySteps.isNotEmpty() &&
+                    turn.blocks.any { it is TurnBlock.Tool && isHubSubagentToolName(it.toolCall.name) }
+                // Permission cards, active step hooks, and live subtrajectories depend on separately mutable state.
+                val cacheable = !turn.isStreaming &&
+                    !hasActiveStepHook &&
+                    !hasLiveSubagent &&
+                    turn.blocks.none { it is TurnBlock.Permission }
                 if (cacheable) {
                     retainedProjections.add(aId)
                     val saved = messageProjections[aId]
@@ -168,8 +184,13 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                 val contentParts = mutableListOf<String>()
                 val structuredBlocks = mutableListOf<StructuredBlock>()
 
-                val lastToolBlockIdx = turn.blocks.indexOfLast { it is TurnBlock.Tool || it is TurnBlock.Permission }
-                val lastTextBlockIdx = turn.blocks.indexOfLast { it is TurnBlock.Text && it.markdown.isNotBlank() }
+                val lastToolBlockIdx = turn.blocks.indexOfLast {
+                    (it is TurnBlock.Tool && !isNotifyUserTool(it.toolCall)) || it is TurnBlock.Permission
+                }
+                val lastTextBlockIdx = turn.blocks.indexOfLast {
+                    (it is TurnBlock.Text && it.markdown.isNotBlank()) ||
+                        (it is TurnBlock.Tool && isNotifyUserTool(it.toolCall) && hasNotifyUserPayload(it.toolCall))
+                }
 
                 for ((blockIdx, block) in turn.blocks.withIndex()) {
                     when (block) {
@@ -220,34 +241,71 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                         }
                         is TurnBlock.Tool -> {
                             if (toolCalls.none { it.stepIndex == block.stepIndex }) {
-                                toolCalls.add(block.toolCall)
-                                contentParts.add("<!-- tool_call:${block.toolCall.id} -->")
-                                val tc = block.toolCall
-                                val subagent = extractHubSubagentActivity(
-                                    toolCall = tc,
-                                    id = "${aId}_subagent_${block.stepIndex}",
-                                    sequence = structuredBlocks.size,
-                                    stepIndex = block.stepIndex,
-                                )
-                                structuredBlocks.add(
-                                    subagent ?: StructuredBlock.ToolExecution(
-                                        id = "${aId}_tool_${block.stepIndex}",
-                                        sequence = structuredBlocks.size,
-                                        status = ExecutionState.fromLegacyStatus(tc.status),
-                                        nativeEventId = block.stepIndex.toString(),
-                                        toolCallId = tc.id,
-                                        toolCall = tc,
-                                        category = tc.toolType.toSemanticCategory(tc.name, tc.command),
-                                        argumentsSummary = tc.command,
-                                        targetObject = tc.command.takeIf { it.isNotBlank() }
-                                    )
-                                )
-                                extractHubUpdateStepsPlan(
-                                    toolCall = tc,
-                                    id = "${aId}_plan_${block.stepIndex}",
-                                    sequence = structuredBlocks.size,
-                                    stepIndex = block.stepIndex,
-                                )?.let { structuredBlocks.add(it) }
+                                val hookedTc = applyStepHookToToolCall(block.toolCall, currentStepHooks[block.stepIndex])
+                                val tc = enrichSubagentToolCallOutput(hookedTc, currentSubtrajectorySteps)
+                                when {
+                                    isNotifyUserTool(tc) -> {
+                                        toolCalls.add(tc)
+                                        projectNotifyUserBlock(
+                                            aId = aId,
+                                            stepIndex = block.stepIndex,
+                                            tc = tc,
+                                            isTurnStreaming = turn.isStreaming,
+                                            hasToolAfter = lastToolBlockIdx > blockIdx,
+                                            isLastTextBlock = blockIdx == lastTextBlockIdx,
+                                            contentParts = contentParts,
+                                            structuredBlocks = structuredBlocks,
+                                        )
+                                    }
+                                    isTaskBoundaryTool(tc) -> {
+                                        toolCalls.add(tc)
+                                        contentParts.add("<!-- tool_call:${tc.id} -->")
+                                        val summary = tc.actionTitle?.takeIf { it.isNotBlank() } ?: tc.command
+                                        structuredBlocks.add(
+                                            StructuredBlock.ToolExecution(
+                                                id = "${aId}_task_${block.stepIndex}",
+                                                sequence = structuredBlocks.size,
+                                                status = ExecutionState.fromLegacyStatus(tc.status),
+                                                nativeEventId = block.stepIndex.toString(),
+                                                toolCallId = tc.id,
+                                                toolCall = tc,
+                                                category = tc.toolType.toSemanticCategory(tc.name, tc.command),
+                                                argumentsSummary = summary,
+                                                targetObject = tc.command.takeIf { it.isNotBlank() }
+                                            )
+                                        )
+                                    }
+                                    else -> {
+                                        toolCalls.add(tc)
+                                        contentParts.add("<!-- tool_call:${tc.id} -->")
+                                        val subagent = extractHubSubagentActivity(
+                                            toolCall = tc,
+                                            id = "${aId}_subagent_${block.stepIndex}",
+                                            sequence = structuredBlocks.size,
+                                            stepIndex = block.stepIndex,
+                                            subtrajectorySteps = currentSubtrajectorySteps,
+                                        )
+                                        structuredBlocks.add(
+                                            subagent ?: StructuredBlock.ToolExecution(
+                                                id = "${aId}_tool_${block.stepIndex}",
+                                                sequence = structuredBlocks.size,
+                                                status = ExecutionState.fromLegacyStatus(tc.status),
+                                                nativeEventId = block.stepIndex.toString(),
+                                                toolCallId = tc.id,
+                                                toolCall = tc,
+                                                category = tc.toolType.toSemanticCategory(tc.name, tc.command),
+                                                argumentsSummary = tc.actionTitle?.takeIf { it.isNotBlank() } ?: tc.command,
+                                                targetObject = tc.command.takeIf { it.isNotBlank() }
+                                            )
+                                        )
+                                        extractHubUpdateStepsPlan(
+                                            toolCall = tc,
+                                            id = "${aId}_plan_${block.stepIndex}",
+                                            sequence = structuredBlocks.size,
+                                            stepIndex = block.stepIndex,
+                                        )?.let { structuredBlocks.add(it) }
+                                    }
+                                }
                             }
                         }
                         is TurnBlock.Permission -> {
@@ -255,14 +313,17 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                                 val permCmd = block.interaction.permission?.resource?.target?.takeIf { it.isNotBlank() }
                                     ?: block.interaction.permission?.actionDescription?.takeIf { it.isNotBlank() }
                                     ?: "需要授权"
-                                val permTool = ToolCall(
-                                    id = block.stepIndex.toString(),
-                                    name = block.interaction.permission?.resource?.action ?: "permission",
-                                    toolType = ToolType.BASH,
-                                    command = permCmd,
-                                    status = if (userRespondedStepIndices.contains(block.stepIndex)) "RUNNING" else "PENDING_APPROVAL",
-                                    stepIndex = block.stepIndex,
-                                    trajectoryId = block.trajectoryId
+                                val permTool = applyStepHookToToolCall(
+                                    ToolCall(
+                                        id = block.stepIndex.toString(),
+                                        name = block.interaction.permission?.resource?.action ?: "permission",
+                                        toolType = ToolType.BASH,
+                                        command = permCmd,
+                                        status = if (userRespondedStepIndices.contains(block.stepIndex)) "RUNNING" else "PENDING_APPROVAL",
+                                        stepIndex = block.stepIndex,
+                                        trajectoryId = block.trajectoryId
+                                    ),
+                                    currentStepHooks[block.stepIndex]
                                 )
                                 toolCalls.add(permTool)
                                 contentParts.add("<!-- tool_call:${permTool.id} -->")
@@ -335,15 +396,18 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                             if (block.content.isNotBlank()) {
                                 val noticeToolId = "notice_${block.stepIndex}"
                                 if (toolCalls.none { it.id == noticeToolId || it.stepIndex == block.stepIndex }) {
-                                    val noticeTool = ToolCall(
-                                        id = noticeToolId,
-                                        name = "system_notice",
-                                        toolType = ToolType.SYSTEM_NOTIFICATION,
-                                        command = block.title.ifBlank { "系统通知" },
-                                        status = "SUCCESS",
-                                        output = block.content,
-                                        exitCode = 0,
-                                        stepIndex = block.stepIndex
+                                    val noticeTool = applyStepHookToToolCall(
+                                        ToolCall(
+                                            id = noticeToolId,
+                                            name = "system_notice",
+                                            toolType = ToolType.SYSTEM_NOTIFICATION,
+                                            command = block.title.ifBlank { "系统通知" },
+                                            status = "SUCCESS",
+                                            output = block.content,
+                                            exitCode = 0,
+                                            stepIndex = block.stepIndex
+                                        ),
+                                        currentStepHooks[block.stepIndex]
                                     )
                                     toolCalls.add(noticeTool)
                                     contentParts.add("<!-- tool_call:$noticeToolId -->")
@@ -390,4 +454,215 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
     messageProjections.keys.retainAll(retainedProjections)
     Log.d("CHAT_OPEN_DEBUG", "📋 [TrajectoryEngine.toChatMessages] convId=$convId produced ${messages.size} messages from ${currentTurns.size} turns")
     return messages
+}
+
+private fun TrajectoryEngine.preserveNotifyAndTaskBoundaryStep(
+    step: Step,
+    stepIndex: Int,
+    isStepRunning: Boolean,
+    blocks: MutableList<TurnBlock>,
+    beforeCount: Int,
+) {
+    val notify = step.notify_user
+    if (step.type == CortexStepType.CORTEX_STEP_TYPE_NOTIFY_USER || notify != null) {
+        val notifyText = notify?.notification_content?.trim().orEmpty()
+        val reviewPaths = notify?.review_absolute_uris.orEmpty()
+            .map { it.removePrefix("file://").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        if (notifyText.isBlank() && reviewPaths.isEmpty()) return
+
+        val addedIndex = (beforeCount until blocks.size).lastOrNull { blocks[it].stepIndex == stepIndex }
+        val existing = addedIndex?.let { blocks[it] }
+        if (existing is TurnBlock.Text && existing.markdown.isNotBlank()) return
+
+        val status = if (isStepRunning) "RUNNING" else "SUCCESS"
+        val enriched = if (existing is TurnBlock.Tool) {
+            existing.toolCall.copy(
+                name = "notify_user",
+                command = existing.toolCall.command.takeIf { it.isNotBlank() && it != "unknown_tool" } ?: "notify_user",
+                output = existing.toolCall.output.ifBlank { notifyText },
+                filePaths = existing.toolCall.filePaths.ifEmpty { reviewPaths },
+            )
+        } else {
+            ToolCall(
+                id = stepIndex.toString(),
+                name = "notify_user",
+                toolType = ToolType.SYSTEM_NOTIFICATION,
+                command = "notify_user",
+                status = status,
+                output = notifyText,
+                stepIndex = stepIndex,
+                trajectoryId = trajectoryId,
+                filePaths = reviewPaths,
+            )
+        }
+        val replacement = TurnBlock.Tool(stepIndex = stepIndex, toolCall = enriched)
+        if (addedIndex != null) blocks[addedIndex] = replacement else blocks.add(replacement)
+        return
+    }
+
+    val boundary = step.task_boundary
+    if (step.type == CortexStepType.CORTEX_STEP_TYPE_TASK_BOUNDARY || boundary != null) {
+        if (boundary == null) return
+        val addedIndex = (beforeCount until blocks.size).lastOrNull { blocks[it].stepIndex == stepIndex }
+        val existing = addedIndex?.let { blocks[it] }
+        if (existing is TurnBlock.SystemNotice && existing.content.isNotBlank()) return
+
+        val title = formatTaskBoundaryTitle(boundary)
+        val body = listOf(boundary.task_status, boundary.task_summary)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("\n")
+        if (title.isBlank() && body.isBlank()) return
+
+        val status = if (isStepRunning) "RUNNING" else "SUCCESS"
+        val enriched = if (existing is TurnBlock.Tool) {
+            existing.toolCall.copy(
+                name = "task_boundary",
+                command = boundary.task_name.trim().ifBlank { existing.toolCall.command.takeIf { it != "unknown_tool" }.orEmpty().ifBlank { "task_boundary" } },
+                output = existing.toolCall.output.ifBlank { body },
+                actionTitle = existing.toolCall.actionTitle?.takeIf { it.isNotBlank() } ?: title.takeIf { it.isNotBlank() },
+            )
+        } else {
+            ToolCall(
+                id = stepIndex.toString(),
+                name = "task_boundary",
+                toolType = ToolType.SYSTEM_NOTIFICATION,
+                command = boundary.task_name.trim().ifBlank { boundary.task_status.trim().ifBlank { "task_boundary" } },
+                status = status,
+                output = body,
+                stepIndex = stepIndex,
+                trajectoryId = trajectoryId,
+                actionTitle = title.takeIf { it.isNotBlank() },
+            )
+        }
+        val replacement = TurnBlock.Tool(stepIndex = stepIndex, toolCall = enriched)
+        if (addedIndex != null) blocks[addedIndex] = replacement else blocks.add(replacement)
+    }
+}
+
+private fun isNotifyUserTool(tc: ToolCall): Boolean =
+    tc.name.equals("notify_user", ignoreCase = true)
+
+private fun isTaskBoundaryTool(tc: ToolCall): Boolean =
+    tc.name.equals("task_boundary", ignoreCase = true)
+
+private fun hasNotifyUserPayload(tc: ToolCall): Boolean =
+    tc.output.isNotBlank() ||
+        tc.filePaths.any { it.isNotBlank() } ||
+        (tc.command.isNotBlank() && !tc.command.equals("notify_user", ignoreCase = true))
+
+private fun projectNotifyUserBlock(
+    aId: String,
+    stepIndex: Int,
+    tc: ToolCall,
+    isTurnStreaming: Boolean,
+    hasToolAfter: Boolean,
+    isLastTextBlock: Boolean,
+    contentParts: MutableList<String>,
+    structuredBlocks: MutableList<StructuredBlock>,
+) {
+    val notifyText = tc.output.trim().ifBlank {
+        tc.command.trim().takeIf { it.isNotBlank() && !it.equals("notify_user", ignoreCase = true) }.orEmpty()
+    }
+    val reviewPaths = tc.filePaths
+        .map { it.removePrefix("file://").trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+    val execState = ExecutionState.fromLegacyStatus(tc.status)
+
+    val surfacedMarkdown = when {
+        notifyText.isNotBlank() -> notifyText
+        reviewPaths.isNotEmpty() -> reviewPaths.joinToString("\n") { path ->
+            val name = path.substringAfterLast('/').ifBlank { path }
+            "- `$name` (`$path`)"
+        }
+        else -> ""
+    }
+
+    if (surfacedMarkdown.isNotBlank()) {
+        contentParts.add(surfacedMarkdown)
+        structuredBlocks.add(
+            StructuredBlock.Text(
+                id = "${aId}_notify_${stepIndex}",
+                sequence = structuredBlocks.size,
+                status = execState,
+                nativeEventId = stepIndex.toString(),
+                markdown = surfacedMarkdown,
+                isIntermediate = hasToolAfter,
+                isFinal = !isTurnStreaming && !hasToolAfter && isLastTextBlock,
+                isStreaming = execState == ExecutionState.RUNNING,
+            )
+        )
+    }
+
+    reviewPaths.forEachIndexed { idx, path ->
+        structuredBlocks.add(
+            StructuredBlock.ArtifactDelivery(
+                id = "${aId}_notify_artifact_${stepIndex}_$idx",
+                sequence = structuredBlocks.size,
+                status = execState,
+                nativeEventId = stepIndex.toString(),
+                name = path.substringAfterLast('/').ifBlank { path },
+                uri = path,
+                userFacing = true,
+            )
+        )
+    }
+
+    if (surfacedMarkdown.isBlank() && reviewPaths.isEmpty()) {
+        contentParts.add("<!-- tool_call:${tc.id} -->")
+        structuredBlocks.add(
+            StructuredBlock.ToolExecution(
+                id = "${aId}_tool_${stepIndex}",
+                sequence = structuredBlocks.size,
+                status = execState,
+                nativeEventId = stepIndex.toString(),
+                toolCallId = tc.id,
+                toolCall = tc,
+                category = tc.toolType.toSemanticCategory(tc.name, tc.command),
+                argumentsSummary = tc.actionTitle?.takeIf { it.isNotBlank() } ?: tc.command,
+                targetObject = tc.command.takeIf { it.isNotBlank() }
+            )
+        )
+    }
+}
+
+private fun formatTaskBoundaryTitle(boundary: CortexStepTaskBoundary): String {
+    val modeLabel = when (boundary.mode) {
+        AgentMode.AGENT_MODE_PLANNING -> "规划"
+        AgentMode.AGENT_MODE_EXECUTION -> "执行"
+        AgentMode.AGENT_MODE_VERIFICATION -> "验证"
+        else -> null
+    }
+    val name = boundary.task_name.trim().takeIf { it.isNotBlank() }
+    val status = boundary.task_status.trim().takeIf { it.isNotBlank() }
+    return listOfNotNull(modeLabel, name ?: status).joinToString(" · ")
+}
+
+internal fun formatStepHookLabel(hook: HookStatus): String {
+    val typeLabel = when (hook.hook_type) {
+        HookType.HOOK_TYPE_PRE_TOOL_USE -> "前置钩子"
+        HookType.HOOK_TYPE_POST_TOOL_USE -> "后置钩子"
+        HookType.HOOK_TYPE_PRE_INVOCATION -> "调用前钩子"
+        HookType.HOOK_TYPE_POST_INVOCATION -> "调用后钩子"
+        HookType.HOOK_TYPE_STOP -> "停止钩子"
+        else -> "钩子"
+    }
+    val hookName = hook.hook_name.trim().takeIf { it.isNotBlank() }
+    return if (hookName != null) "$typeLabel · $hookName" else typeLabel
+}
+
+internal fun applyStepHookToToolCall(toolCall: ToolCall, hook: HookStatus?): ToolCall {
+    if (hook == null) return toolCall
+    val hookLabel = formatStepHookLabel(hook)
+    val existing = toolCall.actionTitle?.trim()?.takeIf { it.isNotBlank() }
+    val mergedTitle = when {
+        existing == null -> hookLabel
+        existing.contains(hookLabel) -> existing
+        else -> "$existing · $hookLabel"
+    }
+    return if (mergedTitle == toolCall.actionTitle) toolCall else toolCall.copy(actionTitle = mergedTitle)
 }

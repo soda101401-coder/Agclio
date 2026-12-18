@@ -21,8 +21,6 @@ import exa.language_server_pb.Step
 import exa.language_server_pb.TaskDelta
 import exa.language_server_pb.TaskDeltaType
 import exa.language_server_pb.TaskStatus
-import exa.language_server_pb.UnifiedDiffLine
-import exa.language_server_pb.UnifiedDiffLineType
 
 /**
  * Extracts blocks strictly in-order from a single Step protobuf message.
@@ -33,9 +31,7 @@ internal fun TrajectoryEngine.extractStepBlocks(
     isStreaming: Boolean,
     blocks: MutableList<TurnBlock>
 ) {
-    if (step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null) {
-        return
-    }
+    if (step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null) return
 
     if (step.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT) {
         if (step.status == CortexStepStatus.CORTEX_STEP_STATUS_DONE) {
@@ -44,8 +40,7 @@ internal fun TrajectoryEngine.extractStepBlocks(
                     stepIndex = stepIndex,
                     summary = "上下文已压缩",
                     timestampMs = parseTimestampToMillis(step.metadata?.completed_at)
-                        ?: parseTimestampToMillis(step.metadata?.created_at)
-                        ?: 0L
+                        ?: parseTimestampToMillis(step.metadata?.created_at) ?: 0L
                 )
             )
         }
@@ -61,7 +56,6 @@ internal fun TrajectoryEngine.extractStepBlocks(
         val thinking = step.planner_response?.thinking
         val response = step.planner_response?.response
         val thinkingDurationMs = parseDurationToMillis(step.planner_response?.thinking_duration)
-
         if (!thinking.isNullOrBlank()) {
             blocks.add(TurnBlock.Thinking(stepIndex = stepIndex, thought = thinking, durationMs = thinkingDurationMs, isStreaming = isStreaming))
         }
@@ -78,27 +72,21 @@ internal fun TrajectoryEngine.extractStepBlocks(
             ?: sysMsg?.agent_message?.render_details?.message_title?.takeIf { it.isNotBlank() }
             ?: extractTitleFromSystemMessage(msgText)
         val isHidden = sysMsg?.render_info?.hidden == true || sysMsg?.agent_message?.hide_from_user == true
-
         val isBackgroundStopNotice = msgText.contains("subagents and background tasks have been stopped", ignoreCase = true) ||
-                msgText.contains("server restart", ignoreCase = true) ||
-                msgText.contains("stopped due to server restart", ignoreCase = true)
-
+            msgText.contains("server restart", ignoreCase = true) ||
+            msgText.contains("stopped due to server restart", ignoreCase = true)
         if (!isHidden && !isBackgroundStopNotice && msgText.isNotBlank()) {
-            blocks.add(
-                TurnBlock.SystemNotice(
-                    stepIndex = stepIndex,
-                    title = renderTitle,
-                    content = msgText
-                )
-            )
+            blocks.add(TurnBlock.SystemNotice(stepIndex = stepIndex, title = renderTitle, content = msgText))
         }
         return
     }
 
+    if (extractExtraStepBlock(step, stepIndex, isStreaming, blocks)) return
+
     val stepError = step.error_message?.error.realError() ?: step.error.realError()
     val isErrorType = step.type == CortexStepType.CORTEX_STEP_TYPE_ERROR_MESSAGE ||
-            step.status == CortexStepStatus.CORTEX_STEP_STATUS_ERROR ||
-            stepError != null
+        step.status == CortexStepStatus.CORTEX_STEP_STATUS_ERROR ||
+        stepError != null
 
     if (isErrorType) {
         // An explicit tool step keeps its native identity and result even when it fails.
@@ -117,19 +105,16 @@ internal fun TrajectoryEngine.extractStepBlocks(
                     stepError?.error_code?.takeIf { it != 0 }?.let { "Code: $it" },
                     stepError?.error_id?.takeIf { it.isNotBlank() }?.let { "ID: $it" }
                 ).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
-                blocks.add(TurnBlock.Tool(stepIndex = stepIndex,
-                    toolCall = tool.copy(status = "FAILED", output = details)))
+                blocks.add(TurnBlock.Tool(stepIndex = stepIndex, toolCall = tool.copy(status = "FAILED", output = details)))
                 return
             }
         }
         val userMsg = stepError?.user_error_message?.takeIf { it.isNotBlank() } ?: "智能体执行出错"
         val shortErr = stepError?.short_error?.takeIf { it.isNotBlank() }
-            ?: stepError?.model_error_message?.takeIf { it.isNotBlank() }
-            ?: ""
+            ?: stepError?.model_error_message?.takeIf { it.isNotBlank() } ?: ""
         val fullErr = stepError?.full_error?.takeIf { it.isNotBlank() } ?: ""
         val code = stepError?.error_code
         val errId = stepError?.error_id ?: ""
-
         val title = when {
             shortErr.contains("cancel", ignoreCase = true) || userMsg.contains("cancel", ignoreCase = true) || userMsg.contains("stopped by user", ignoreCase = true) -> "已被用户停止"
             shortErr.contains("auth", ignoreCase = true) || userMsg.contains("auth", ignoreCase = true) -> "需要登录验证"
@@ -138,26 +123,17 @@ internal fun TrajectoryEngine.extractStepBlocks(
             shortErr.contains("network", ignoreCase = true) || shortErr.contains("connect", ignoreCase = true) -> "网络 / 服务器连接错误"
             else -> "智能体执行出错"
         }
-
         blocks.add(
             TurnBlock.ErrorNotice(
-                stepIndex = stepIndex,
-                title = title,
-                userMessage = userMsg,
-                shortError = shortErr,
-                fullError = fullErr,
-                errorCode = code,
-                errorId = errId,
+                stepIndex = stepIndex, title = title, userMessage = userMsg, shortError = shortErr,
+                fullError = fullErr, errorCode = code, errorId = errId,
                 rawJson = if (fullErr.isBlank() && stepError != null) stepError.toString() else ""
             )
         )
         return
     }
 
-    val toolCall = extractToolCallFromStep(step, stepIndex)
-    if (toolCall != null) {
-        blocks.add(TurnBlock.Tool(stepIndex = stepIndex, toolCall = toolCall))
-    }
+    extractToolCallFromStep(step, stepIndex)?.let { blocks.add(TurnBlock.Tool(stepIndex = stepIndex, toolCall = it)) }
 }
 
 internal fun extractBrainUpdatePlan(
@@ -169,8 +145,7 @@ internal fun extractBrainUpdatePlan(
     var latest: TurnBlock.Plan? = null
     for (delta in update.deltas) {
         val entry = delta.after ?: delta.before
-        val type = entry?.type?.takeUnless { it == BrainEntryType.BRAIN_ENTRY_TYPE_UNSPECIFIED }
-            ?: update.entry_type
+        val type = entry?.type?.takeUnless { it == BrainEntryType.BRAIN_ENTRY_TYPE_UNSPECIFIED } ?: update.entry_type
         if (type != BrainEntryType.BRAIN_ENTRY_TYPE_TASK && type != BrainEntryType.BRAIN_ENTRY_TYPE_PLAN) continue
 
         val id = entry?.id?.takeIf { it.isNotBlank() }
@@ -185,9 +160,7 @@ internal fun extractBrainUpdatePlan(
         val planChanges = delta.summary?.plan
         val hasDeltas = taskChanges.isNotEmpty() ||
             (planChanges != null && (planChanges.items_added.isNotEmpty() || planChanges.items_completed.isNotEmpty()))
-        val didChange = if (snapshot.isNotEmpty() ||
-            (after != null && !hasDeltas && (before.isNotEmpty() || items.isNotEmpty()))
-        ) {
+        val didChange = if (snapshot.isNotEmpty() || (after != null && !hasDeltas && (before.isNotEmpty() || items.isNotEmpty()))) {
             items.clear()
             items.addAll(snapshot)
             true
@@ -207,12 +180,9 @@ internal fun extractBrainUpdatePlan(
         }
         if (!didChange) continue
         latest = TurnBlock.Plan(
-            stepIndex = stepIndex,
-            entryType = type,
-            entryId = id ?: previous?.entryId,
+            stepIndex = stepIndex, entryType = type, entryId = id ?: previous?.entryId,
             title = after?.let { extractMarkdownHeading(it) } ?: previous?.title.orEmpty(),
-            items = items,
-            status = planExecutionState(step.status, items.map { it.step })
+            items = items, status = planExecutionState(step.status, items.map { it.step })
         )
     }
     return latest
@@ -251,16 +221,14 @@ internal fun parseMarkdownChecklist(markdown: String): List<TurnBlock.Plan.Item>
     val items = mutableListOf<TurnBlock.Plan.Item>()
     for (rawLine in markdown.lineSequence()) {
         val match = CHECKLIST_LINE_REGEX.matchEntire(rawLine) ?: continue
-        val mark = match.groupValues[1]
         val text = stripHtmlComments(match.groupValues[2]).trim()
         if (text.isBlank()) continue
-        val status = when (mark) {
+        val status = when (match.groupValues[1]) {
             "x", "X" -> "completed"
             "/", "-", "~" -> "in_progress"
             else -> "pending"
         }
-        val id = TASK_ID_REGEX.find(match.groupValues[2])?.groupValues?.get(1)
-        items.add(TurnBlock.Plan.Item(id, PlanStepItem(text, status)))
+        items.add(TurnBlock.Plan.Item(TASK_ID_REGEX.find(match.groupValues[2])?.groupValues?.get(1), PlanStepItem(text, status)))
     }
     return items
 }
@@ -276,13 +244,11 @@ internal fun extractMarkdownHeading(markdown: String): String? {
     return null
 }
 
-internal fun stripHtmlComments(text: String): String =
-    HTML_COMMENT_REGEX.replace(text, "")
+internal fun stripHtmlComments(text: String): String = HTML_COMMENT_REGEX.replace(text, "")
 
 internal fun planExecutionState(stepStatus: CortexStepStatus, steps: List<PlanStepItem>): ExecutionState = when {
     stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_ERROR -> ExecutionState.FAILED
-    stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED ||
-        stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_INTERRUPTED -> ExecutionState.CANCELED
+    stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED || stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_INTERRUPTED -> ExecutionState.CANCELED
     steps.isNotEmpty() && steps.all { it.executionState == ExecutionState.SUCCESS } -> ExecutionState.SUCCESS
     steps.any { it.executionState == ExecutionState.RUNNING || it.executionState == ExecutionState.QUEUED } -> ExecutionState.RUNNING
     isStepStatusActive(stepStatus) -> ExecutionState.RUNNING
@@ -295,7 +261,6 @@ internal fun planExecutionState(stepStatus: CortexStepStatus, steps: List<PlanSt
 internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int): ToolCall? {
     val meta = step.metadata
     val tcMeta = meta?.tool_call
-
     val argsMap: Map<String, String> = step.generic?.args ?: emptyMap()
 
     val rawName = tcMeta?.name?.takeIf { it.isNotBlank() }
@@ -313,7 +278,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             CortexStepType.CORTEX_STEP_TYPE_ASK_QUESTION -> "ask_question"
             CortexStepType.CORTEX_STEP_TYPE_INVOKE_SUBAGENT -> "invoke_subagent"
             CortexStepType.CORTEX_STEP_TYPE_BROWSER_SUBAGENT -> "browser_subagent"
-            else -> when {
+            else -> resolveExtraStepRawName(step) ?: when {
                 step.run_command != null -> "run_command"
                 step.view_file != null -> "view_file"
                 step.code_action != null -> "code_action"
@@ -332,7 +297,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             }
         }
 
-    val toolType = when (rawName) {
+    var toolType = when (rawName) {
         "run_command", "bash", "terminal" -> ToolType.BASH
         "view_file", "read_file" -> ToolType.VIEW_FILE
         "write_to_file", "write_file", "replace_file_content", "multi_replace_file_content", "edit_file", "code_action", "codeaction" -> ToolType.EDIT_FILE
@@ -345,12 +310,11 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
         "call_mcp_tool", "mcp_tool" -> ToolType.MCP
         "ask_choices", "ask_question", "user_choice" -> ToolType.ASK_CHOICE
         "system_notice", "system_notification", "system_message" -> ToolType.SYSTEM_NOTIFICATION
-        else -> if (rawName.startsWith("mcp_")) ToolType.MCP else ToolType.UNKNOWN
+        else -> resolveExtraStepToolType(rawName) ?: if (rawName.startsWith("mcp_")) ToolType.MCP else ToolType.UNKNOWN
     }
 
     val toolId = stepIndex.toString()
     val fullOutputUri = step.generic?.result?.full_output_uri
-
     val runCmd = step.run_command
     val codeAct = step.code_action
     val viewF = step.view_file
@@ -368,59 +332,43 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
     var exitCode: Int? = null
     var questionnaire: ChoiceQuestionnaire? = null
     var filePaths: List<String> = emptyList()
+    var actionTitle: String? = null
 
     when (rawName) {
         "run_command", "bash", "terminal" -> {
-            val cmd = runCmd?.command_line?.takeIf { it.isNotBlank() }
+            command = runCmd?.command_line?.takeIf { it.isNotBlank() }
                 ?: runCmd?.proposed_command_line?.takeIf { it.isNotBlank() }
                 ?: argsMap["CommandLine"]
-                ?: meta?.tool_summary?.takeIf { it.isNotBlank() }
-                ?: "run_command"
-            command = cmd
-            output = runCmd?.combined_output?.full?.takeIf { it.isNotBlank() }
-                ?: runCmd?.stdout ?: ""
+                ?: meta?.tool_summary?.takeIf { it.isNotBlank() } ?: "run_command"
+            output = runCmd?.combined_output?.full?.takeIf { it.isNotBlank() } ?: runCmd?.stdout ?: ""
             exitCode = runCmd?.exit_code
         }
         "view_file", "read_file" -> {
-            val rawPath = (argsMap["AbsolutePath"]
-                ?: argsMap["Path"]
-                ?: argsMap["path"]
-                ?: viewF?.absolute_path_uri
-                ?: "").removePrefix("file://")
+            val rawPath = (argsMap["AbsolutePath"] ?: argsMap["Path"] ?: argsMap["path"] ?: viewF?.absolute_path_uri ?: "").removePrefix("file://")
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             val startLine = argsMap["StartLine"]?.toIntOrNull() ?: viewF?.start_line
             val endLine = argsMap["EndLine"]?.toIntOrNull() ?: viewF?.end_line
             val lineRange = if (startLine != null && endLine != null) " (lines $startLine-$endLine)"
-                else if (endLine != null) " (lines 1-$endLine)"
-                else ""
+                else if (endLine != null) " (lines 1-$endLine)" else ""
             command = if (fileName.isNotBlank()) "$fileName$lineRange" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else "view_file"
-            output = viewF?.content?.takeIf { it.isNotBlank() }
-                ?: fullOutputUri?.let { "[File content at $it]" }
-                ?: ""
+            output = viewF?.content?.takeIf { it.isNotBlank() } ?: fullOutputUri?.let { "[File content at $it]" } ?: ""
         }
         "write_to_file", "write_file" -> {
-            val rawPath = (argsMap["TargetFile"]
-                ?: argsMap["Path"]
-                ?: argsMap["path"]
+            val rawPath = (argsMap["TargetFile"] ?: argsMap["Path"] ?: argsMap["path"]
                 ?: codeAct?.action_spec?.create_file?.path?.absolute_uri
-                ?: codeAct?.action_result?.edit?.absolute_uri
-                ?: "").removePrefix("file://")
+                ?: codeAct?.action_result?.edit?.absolute_uri ?: "").removePrefix("file://")
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
-            val codeContent = argsMap["CodeContent"] ?: argsMap["Content"] ?: ""
             val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
             command = if (fileName.isNotBlank()) fileName else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
-            output = if (!diff.isNullOrBlank()) diff else addedFileDiff(codeContent)
+            output = if (!diff.isNullOrBlank()) diff else addedFileDiff(argsMap["CodeContent"] ?: argsMap["Content"] ?: "")
         }
         "replace_file_content", "edit_file", "code_action", "codeaction" -> {
-            val rawPath = (argsMap["TargetFile"]
-                ?: argsMap["Path"]
-                ?: argsMap["path"]
+            val rawPath = (argsMap["TargetFile"] ?: argsMap["Path"] ?: argsMap["path"]
                 ?: codeAct?.action_spec?.command?.file_?.absolute_uri
                 ?: codeAct?.action_spec?.create_file?.path?.absolute_uri
-                ?: codeAct?.action_result?.edit?.absolute_uri
-                ?: "").removePrefix("file://")
+                ?: codeAct?.action_result?.edit?.absolute_uri ?: "").removePrefix("file://")
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             val startLine = argsMap["StartLine"]?.toIntOrNull() ?: codeAct?.action_spec?.command?.line_range?.start_line
@@ -428,14 +376,12 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             val lineRange = if (startLine != null && endLine != null) " (lines $startLine-$endLine)" else ""
             command = if (fileName.isNotBlank()) "$fileName$lineRange" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
             val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
-            val genericResult = step.generic?.result?.result?.takeIf { it.isNotBlank() }
-            output = if (!diff.isNullOrBlank()) diff else genericResult ?: run {
+            output = if (!diff.isNullOrBlank()) diff else step.generic?.result?.result?.takeIf { it.isNotBlank() } ?: run {
                 val target = argsMap["TargetContent"] ?: argsMap["Target"] ?: ""
                 val replacement = argsMap["ReplacementContent"] ?: argsMap["Replacement"] ?: ""
                 if (target.isNotBlank() || replacement.isNotBlank()) {
                     buildString {
-                        append("--- Target (${startLine ?: 1}-${endLine ?: "?"})\n")
-                        append("+++ Replacement\n")
+                        append("--- Target (${startLine ?: 1}-${endLine ?: "?"})\n+++ Replacement\n")
                         if (target.isNotEmpty()) target.lineSequence().forEach { append('-').append(it).append('\n') }
                         if (replacement.isNotEmpty()) replacement.lineSequence().forEach { append('+').append(it).append('\n') }
                     }.trimEnd()
@@ -443,48 +389,38 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             }
         }
         "multi_replace_file_content" -> {
-            val rawPath = (argsMap["TargetFile"]
-                ?: argsMap["Path"]
+            val rawPath = (argsMap["TargetFile"] ?: argsMap["Path"]
                 ?: codeAct?.action_spec?.command?.file_?.absolute_uri
-                ?: codeAct?.action_result?.edit?.absolute_uri
-                ?: "").removePrefix("file://")
+                ?: codeAct?.action_result?.edit?.absolute_uri ?: "").removePrefix("file://")
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             command = if (fileName.isNotBlank()) "$fileName (multi-replace)" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else "multi_replace_file_content"
-            val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
-            output = if (!diff.isNullOrBlank()) diff else (argsMap["ReplacementChunks"] ?: "")
+            output = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)?.takeIf { it.isNotBlank() } ?: (argsMap["ReplacementChunks"] ?: "")
         }
         "list_dir" -> {
-            val rawDir = (argsMap["DirectoryPath"]
-                ?: listDir?.directory_path_uri
-                ?: "").removePrefix("file://")
+            val rawDir = (argsMap["DirectoryPath"] ?: listDir?.directory_path_uri ?: "").removePrefix("file://")
             val dirName = rawDir.substringAfterLast('/').ifBlank { rawDir }
             command = if (dirName.isNotBlank()) dirName else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else "list_dir"
-            output = if (listDir != null && listDir.results.isNotEmpty()) {
-                listDir.results.joinToString("\n") { entry ->
-                    val icon = if (entry.is_dir) "📁" else "📄"
-                    val size = if (entry.size_bytes > 0L) " (${entry.size_bytes} B)" else ""
-                    "$icon ${entry.name}$size"
+            output = when {
+                listDir != null && listDir.results.isNotEmpty() -> listDir.results.joinToString("\n") { e ->
+                    "${if (e.is_dir) "📁" else "📄"} ${e.name}${if (e.size_bytes > 0L) " (${e.size_bytes} B)" else ""}"
                 }
-            } else if (listDir != null && listDir.children.isNotEmpty()) {
-                listDir.children.joinToString("\n") { "📄 $it" }
-            } else ""
+                listDir != null && listDir.children.isNotEmpty() -> listDir.children.joinToString("\n") { "📄 $it" }
+                else -> ""
+            }
         }
         "grep_search" -> {
             val query = argsMap["Query"] ?: grepS?.query ?: ""
-            val searchPath = (argsMap["SearchPath"]
-                ?: grepS?.search_path_uri
-                ?: "").removePrefix("file://")
-            val pathDisplay = searchPath.substringAfterLast('/').ifBlank { searchPath }
-            command = if (query.isNotBlank() && pathDisplay.isNotBlank()) "\"$query\" in $pathDisplay"
-                else if (query.isNotBlank()) query
-                else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary
-                else "grep_search"
+            val pathDisplay = (argsMap["SearchPath"] ?: grepS?.search_path_uri ?: "").removePrefix("file://").substringAfterLast('/')
+            command = when {
+                query.isNotBlank() && pathDisplay.isNotBlank() -> "\"$query\" in $pathDisplay"
+                query.isNotBlank() -> query
+                meta?.tool_summary?.isNotBlank() == true -> meta.tool_summary
+                else -> "grep_search"
+            }
             output = if (grepS != null && grepS.results.isNotEmpty()) {
                 grepS.results.joinToString("\n") { "${it.relative_path.ifBlank { it.absolute_path }}:${it.line_number}: ${it.content}" }
-            } else {
-                grepS?.raw_output ?: grepS?.command_run ?: ""
-            }
+            } else grepS?.raw_output ?: grepS?.command_run ?: ""
         }
         "find", "find_by_name" -> {
             val pattern = argsMap["Pattern"] ?: findF?.pattern ?: "*"
@@ -494,124 +430,96 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
         }
         "search_web" -> {
             val query = argsMap["query"] ?: searchW?.query ?: ""
-            val metaSummary = meta?.tool_summary ?: ""
-            command = if (query.isNotBlank()) query else if (metaSummary.isNotBlank()) metaSummary else "search_web"
+            command = query.ifBlank { meta?.tool_summary?.takeIf { it.isNotBlank() } ?: "search_web" }
             output = buildString {
-                if (searchW != null && searchW.summary.isNotBlank()) {
-                    append(searchW.summary)
-                }
+                if (searchW != null && searchW.summary.isNotBlank()) append(searchW.summary)
                 if (searchW != null && searchW.web_documents.isNotEmpty()) {
                     if (isNotEmpty()) append("\n\n")
-                    searchW.web_documents.forEach { r ->
-                        append("• ${r.title} (${r.url})\n  ${r.summary.ifBlank { r.text }}\n")
-                    }
+                    searchW.web_documents.forEach { r -> append("• ${r.title} (${r.url})\n  ${r.summary.ifBlank { r.text }}\n") }
                 }
             }
         }
         "read_url", "read_url_content" -> {
             val url = argsMap["Url"] ?: readUrl?.url ?: ""
-            val metaSummary = meta?.tool_summary ?: ""
-            command = if (url.isNotBlank()) url else if (metaSummary.isNotBlank()) metaSummary else "read_url"
+            command = url.ifBlank { meta?.tool_summary?.takeIf { it.isNotBlank() } ?: "read_url" }
             output = readUrl?.web_document?.text?.takeIf { it.isNotBlank() } ?: readUrl?.web_document?.summary ?: ""
         }
         "generate_image" -> {
             val prompt = argsMap["Prompt"] ?: genImg?.prompt ?: ""
-            val metaSummary = meta?.tool_summary ?: ""
-            command = if (prompt.isNotBlank()) prompt else if (metaSummary.isNotBlank()) metaSummary else "generate_image"
-            val inlineBytes = genImg?.generated_media?.inline_data
-            val inlineBase64 = if (inlineBytes != null && inlineBytes.size > 0) inlineBytes.base64() else ""
+            command = prompt.ifBlank { meta?.tool_summary?.takeIf { it.isNotBlank() } ?: "generate_image" }
+            val inlineBase64 = genImg?.generated_media?.inline_data?.takeIf { it.size > 0 }?.base64() ?: ""
             val imageBase64 = genImg?.generated_image?.base64_data?.takeIf { it.isNotBlank() } ?: ""
-
             output = when {
-                inlineBase64.isNotBlank() -> {
-                    val mime = genImg?.generated_media?.mime_type?.takeIf { it.isNotBlank() } ?: "image/png"
-                    "data:$mime;base64,$inlineBase64"
-                }
-                imageBase64.isNotBlank() -> {
-                    val mime = genImg?.generated_image?.mime_type?.takeIf { it.isNotBlank() } ?: "image/png"
-                    "data:$mime;base64,$imageBase64"
-                }
-                genImg?.generated_media?.uri?.isNotBlank() == true -> {
-                    genImg.generated_media?.uri.orEmpty()
-                }
-                genImg?.generated_image?.uri?.isNotBlank() == true -> {
-                    genImg.generated_image?.uri.orEmpty()
-                }
+                inlineBase64.isNotBlank() -> "data:${genImg?.generated_media?.mime_type?.takeIf { it.isNotBlank() } ?: "image/png"};base64,$inlineBase64"
+                imageBase64.isNotBlank() -> "data:${genImg?.generated_image?.mime_type?.takeIf { it.isNotBlank() } ?: "image/png"};base64,$imageBase64"
+                genImg?.generated_media?.uri?.isNotBlank() == true -> genImg.generated_media.uri
+                genImg?.generated_image?.uri?.isNotBlank() == true -> genImg.generated_image.uri
                 else -> ""
             }
         }
         "call_mcp_tool" -> {
             val sName = argsMap["ServerName"] ?: mcp?.server_name ?: ""
             val tName = argsMap["ToolName"] ?: mcp?.tool_call?.name ?: ""
-            val metaSummary = meta?.tool_summary ?: ""
-            command = if (sName.isNotBlank() && tName.isNotBlank()) "$sName / $tName" else if (tName.isNotBlank()) tName else if (metaSummary.isNotBlank()) metaSummary else "call_mcp_tool"
-            output = mcp?.result_string?.takeIf { it.isNotBlank() }
-                ?: mcp?.result_uri?.let { "[Result at $it]" }
-                ?: ""
+            command = when {
+                sName.isNotBlank() && tName.isNotBlank() -> "$sName / $tName"
+                tName.isNotBlank() -> tName
+                meta?.tool_summary?.isNotBlank() == true -> meta.tool_summary
+                else -> "call_mcp_tool"
+            }
+            output = mcp?.result_string?.takeIf { it.isNotBlank() } ?: mcp?.result_uri?.let { "[Result at $it]" } ?: ""
         }
         "ask_choices", "ask_question", "user_choice" -> {
             val askQuestions = askQ?.questions?.takeIf { it.isNotEmpty() }
                 ?: step.requested_interaction?.ask_question?.questions?.takeIf { it.isNotEmpty() }
-
             val titleText = meta?.tool_action?.takeIf { it.isNotBlank() }
-                ?: meta?.tool_summary?.takeIf { it.isNotBlank() }
-                ?: "Questionnaire"
-
-            if (askQuestions != null && askQuestions.isNotEmpty()) {
+                ?: meta?.tool_summary?.takeIf { it.isNotBlank() } ?: "Questionnaire"
+            if (!askQuestions.isNullOrEmpty()) {
                 questionnaire = ChoiceQuestionnaire.fromProto(
-                    title = titleText,
-                    questions = askQuestions,
+                    title = titleText, questions = askQuestions,
                     description = meta?.tool_action?.takeIf { it != titleText }
                 )
             }
             command = titleText
-
-            val completedResponses = step.completed_interactions
-                .mapNotNull { it.response?.ask_question?.responses }
-                .flatten()
-                .filter { it.question.isNotBlank() }
-
-            if (completedResponses.isNotEmpty()) {
-                output = completedResponses.joinToString("\n\n") { resp ->
-                    val selectedIds = resp.selected_option_ids
-                    val matchedOpts = resp.options.filter { opt -> selectedIds.contains(opt.id) || selectedIds.contains(opt.text) }
-                    val answerText = when {
-                        resp.skipped -> "Skipped"
-                        matchedOpts.isNotEmpty() -> matchedOpts.joinToString(", ") { it.text }
-                        resp.write_in_response.isNotBlank() -> "Other: \"${resp.write_in_response}\""
-                        selectedIds.isNotEmpty() -> selectedIds.joinToString(", ")
-                        else -> "Submitted"
-                    }
-                    "• ${resp.question}: $answerText"
+            fun formatAnswer(skipped: Boolean, selectedIds: List<String>, optTexts: List<String>, writeIn: String): String = when {
+                skipped -> "Skipped"
+                optTexts.isNotEmpty() -> optTexts.joinToString(", ")
+                writeIn.isNotBlank() -> "Other: \"$writeIn\""
+                selectedIds.isNotEmpty() -> selectedIds.joinToString(", ")
+                else -> "Submitted"
+            }
+            val completedResponses = step.completed_interactions.mapNotNull { it.response?.ask_question?.responses }.flatten().filter { it.question.isNotBlank() }
+            output = when {
+                completedResponses.isNotEmpty() -> completedResponses.joinToString("\n\n") { resp ->
+                    val matched = resp.options.filter { resp.selected_option_ids.contains(it.id) || resp.selected_option_ids.contains(it.text) }.map { it.text }
+                    "• ${resp.question}: ${formatAnswer(resp.skipped, resp.selected_option_ids, matched, resp.write_in_response)}"
                 }
-            } else if (askQuestions != null && askQuestions.isNotEmpty()) {
-                val answeredQuestions = askQuestions.filter { it.selected_option_ids.isNotEmpty() || it.write_in_response.isNotBlank() || it.skipped }
-                if (answeredQuestions.isNotEmpty()) {
-                    output = answeredQuestions.joinToString("\n\n") { q ->
-                        val matchedOpts = q.options.filter { opt -> q.selected_option_ids.contains(opt.id) || q.selected_option_ids.contains(opt.text) }
-                        val answerText = when {
-                            q.skipped -> "Skipped"
-                            matchedOpts.isNotEmpty() -> matchedOpts.joinToString(", ") { it.text }
-                            q.write_in_response.isNotBlank() -> "Other: \"${q.write_in_response}\""
-                            q.selected_option_ids.isNotEmpty() -> q.selected_option_ids.joinToString(", ")
-                            else -> "Submitted"
+                !askQuestions.isNullOrEmpty() -> {
+                    val answered = askQuestions.filter { it.selected_option_ids.isNotEmpty() || it.write_in_response.isNotBlank() || it.skipped }
+                    if (answered.isNotEmpty()) {
+                        answered.joinToString("\n\n") { q ->
+                            val matched = q.options.filter { q.selected_option_ids.contains(it.id) || q.selected_option_ids.contains(it.text) }.map { it.text }
+                            "• ${q.question}: ${formatAnswer(q.skipped, q.selected_option_ids, matched, q.write_in_response)}"
                         }
-                        "• ${q.question}: $answerText"
-                    }
-                } else {
-                    output = askQuestions.joinToString("\n\n") { q ->
-                        "${q.question}\n" + q.options.joinToString("\n") { opt -> "• ${opt.text}" }
-                    }
+                    } else askQuestions.joinToString("\n\n") { q -> "${q.question}\n" + q.options.joinToString("\n") { "• ${it.text}" } }
                 }
+                else -> ""
             }
         }
         else -> {
-            command = meta?.tool_action?.takeIf { it.isNotBlank() }
-                ?: meta?.tool_summary?.takeIf { it.isNotBlank() }
-                ?: rawName
-            output = step.generic?.result?.result?.takeIf { it.isNotBlank() }
-                ?: fullOutputUri?.let { "[Output at $it]" }
-                ?: ""
+            val extra = extractExtraStepPayload(step, rawName, argsMap)
+            if (extra != null) {
+                toolType = extra.toolType
+                command = extra.command
+                output = extra.output
+                exitCode = extra.exitCode
+                filePaths = extra.filePaths
+                actionTitle = extra.actionTitle
+            } else {
+                command = meta?.tool_action?.takeIf { it.isNotBlank() }
+                    ?: meta?.tool_summary?.takeIf { it.isNotBlank() } ?: rawName
+                output = step.generic?.result?.result?.takeIf { it.isNotBlank() }
+                    ?: fullOutputUri?.let { "[Output at $it]" } ?: ""
+            }
         }
     }
 
@@ -620,14 +528,8 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
     }
 
     val status = when (step.status) {
-        CortexStepStatus.CORTEX_STEP_STATUS_DONE -> {
-            userRespondedStepIndices.remove(stepIndex)
-            "SUCCESS"
-        }
-        CortexStepStatus.CORTEX_STEP_STATUS_ERROR -> {
-            userRespondedStepIndices.remove(stepIndex)
-            "FAILED"
-        }
+        CortexStepStatus.CORTEX_STEP_STATUS_DONE -> { userRespondedStepIndices.remove(stepIndex); "SUCCESS" }
+        CortexStepStatus.CORTEX_STEP_STATUS_ERROR -> { userRespondedStepIndices.remove(stepIndex); "FAILED" }
         CortexStepStatus.CORTEX_STEP_STATUS_CANCELED -> {
             userRespondedStepIndices.remove(stepIndex)
             when {
@@ -637,46 +539,26 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
                 else -> "TERMINATED"
             }
         }
-        CortexStepStatus.CORTEX_STEP_STATUS_WAITING -> {
-            if (toolType == ToolType.ASK_CHOICE) {
-                if (userRespondedStepIndices.contains(stepIndex)) "RUNNING" else "AWAITING_CHOICE"
-            } else {
-                if (userRespondedStepIndices.contains(stepIndex)) "RUNNING" else "PENDING_APPROVAL"
-            }
-        }
-        CortexStepStatus.CORTEX_STEP_STATUS_RUNNING,
-        CortexStepStatus.CORTEX_STEP_STATUS_PENDING,
-        CortexStepStatus.CORTEX_STEP_STATUS_GENERATING,
-        CortexStepStatus.CORTEX_STEP_STATUS_QUEUED -> {
-            if (toolType == ToolType.ASK_CHOICE && !userRespondedStepIndices.contains(stepIndex)) {
-                "AWAITING_CHOICE"
-            } else {
-                "RUNNING"
-            }
-        }
+        CortexStepStatus.CORTEX_STEP_STATUS_WAITING ->
+            if (userRespondedStepIndices.contains(stepIndex)) "RUNNING"
+            else if (toolType == ToolType.ASK_CHOICE) "AWAITING_CHOICE" else "PENDING_APPROVAL"
+        CortexStepStatus.CORTEX_STEP_STATUS_RUNNING, CortexStepStatus.CORTEX_STEP_STATUS_PENDING,
+        CortexStepStatus.CORTEX_STEP_STATUS_GENERATING, CortexStepStatus.CORTEX_STEP_STATUS_QUEUED ->
+            if (toolType == ToolType.ASK_CHOICE && !userRespondedStepIndices.contains(stepIndex)) "AWAITING_CHOICE" else "RUNNING"
         else -> if (step.requested_interaction != null || toolType == ToolType.ASK_CHOICE) {
-            if (userRespondedStepIndices.contains(stepIndex)) "RUNNING" else if (toolType == ToolType.ASK_CHOICE) "AWAITING_CHOICE" else "PENDING_APPROVAL"
+            if (userRespondedStepIndices.contains(stepIndex)) "RUNNING"
+            else if (toolType == ToolType.ASK_CHOICE) "AWAITING_CHOICE" else "PENDING_APPROVAL"
         } else "RUNNING"
     }
 
     val startMs = parseTimestampToMillis(step.metadata?.started_at) ?: parseTimestampToMillis(step.metadata?.created_at)
     val endMs = parseTimestampToMillis(step.metadata?.completed_at) ?: parseTimestampToMillis(step.metadata?.finished_generating_at)
-    val toolDurationMs = if (startMs != null && endMs != null && endMs >= startMs) {
-        endMs - startMs
-    } else null
+    val toolDurationMs = if (startMs != null && endMs != null && endMs >= startMs) endMs - startMs else null
 
     return ToolCall(
-        id = toolId,
-        name = rawName,
-        toolType = toolType,
-        command = command,
-        output = output,
-        status = status,
-        exitCode = exitCode,
-        durationMs = toolDurationMs,
-        stepIndex = stepIndex,
-        trajectoryId = trajectoryId,
-        filePaths = filePaths,
+        id = toolId, name = rawName, toolType = toolType, command = command, output = output,
+        status = status, exitCode = exitCode, durationMs = toolDurationMs, stepIndex = stepIndex,
+        trajectoryId = trajectoryId, filePaths = filePaths, actionTitle = actionTitle,
         inputRaw = if (isHubStructuredInputToolName(rawName)) extractHubSubagentInputRaw(step, argsMap, tcMeta?.arguments_json) else null,
         interactionType = when {
             step.requested_interaction?.permission != null -> "permission"
@@ -705,10 +587,7 @@ internal fun TrajectoryEngine.userTurnOf(step: Step, stepIndex: Int): ChatTurn.U
     val clientMessageId = tags.firstOrNull { it.startsWith(CLIENT_MSG_TAG_PREFIX) }?.removePrefix(CLIENT_MSG_TAG_PREFIX)?.takeIf { it.isNotBlank() }
     val createdAt = parseTimestampToMillis(step.metadata?.created_at)?.takeIf { it > 0 }
     val voice = VoiceTurn.parse(userText, tags)
-    // The first trajectory step cannot supplement a prior user turn; older clients mislabeled it.
     val isSupplement = stepIndex != 0 && ai.antigem.data.remote.services.AgyChatService.STEERING_TAG in tags
-    // files sent by path are listed in the message's hidden text: shown as cards (the text keeps the list, hidden
-    // on screen, so editing the message brings the files back)
     val (displayText, directAttachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
         attachmentContext, conversationId, "agy", clientMessageId, userText,
         extractUserAttachments(step.user_input, stepIndex), inlineTextInPrompt = true
@@ -716,122 +595,82 @@ internal fun TrajectoryEngine.userTurnOf(step: Step, stepIndex: Int): ChatTurn.U
     val attachments = deduplicateUserAttachments(
         directAttachments + ai.antigem.data.files.AttachedFiles.extract(displayText, "att_$stepIndex").second
     )
-    if (voice == null) return ChatTurn.User(stepIndex = stepIndex, text = displayText, attachments = attachments, createdAt = createdAt, clientMessageId = clientMessageId, isSupplement = isSupplement)
+    if (voice == null) {
+        return ChatTurn.User(stepIndex = stepIndex, text = displayText, attachments = attachments, createdAt = createdAt, clientMessageId = clientMessageId, isSupplement = isSupplement)
+    }
     return ChatTurn.User(
-        stepIndex = stepIndex,
-        text = voice.spoken.ifBlank { "Voice request" },
-        attachments = attachments.filterNot { it.isAudio },
-        createdAt = createdAt,
-        viaVoice = true,
-        voiceLine = voice.voiceLine,
-        rawText = userText,
-        clientMessageId = clientMessageId,
-        isSupplement = isSupplement
+        stepIndex = stepIndex, text = voice.spoken.ifBlank { "Voice request" },
+        attachments = attachments.filterNot { it.isAudio }, createdAt = createdAt,
+        viaVoice = true, voiceLine = voice.voiceLine, rawText = userText,
+        clientMessageId = clientMessageId, isSupplement = isSupplement
     )
 }
 
 internal fun extractUserText(userInput: CortexStepUserInput?): String {
     if (userInput == null) return ""
-    val direct = userInput.user_response.takeIf { it.isNotBlank() }
-        ?: userInput.query.takeIf { it.isNotBlank() }
-        ?: ""
-    if (direct.isNotBlank()) return direct
-    val itemsText = userInput.items.mapNotNull { it.text.takeIf { t -> t.isNotBlank() } }.joinToString("\n")
-    return itemsText
+    val direct = userInput.user_response.takeIf { it.isNotBlank() } ?: userInput.query.takeIf { it.isNotBlank() } ?: ""
+    return direct.ifBlank { userInput.items.mapNotNull { it.text.takeIf { t -> t.isNotBlank() } }.joinToString("\n") }
 }
 
 internal fun extractUserAttachments(userInput: CortexStepUserInput?, stepIndex: Int): List<ChatAttachment> {
     if (userInput == null) return emptyList()
     val list = mutableListOf<ChatAttachment>()
-
     userInput.media.forEachIndexed { idx, media ->
         val resolvedMime = media.mime_type
-        val cleanUri = (media.uri).removePrefix("file://")
+        val cleanUri = media.uri.removePrefix("file://")
         val base64Data = if (media.inline_data.size > 0) media.inline_data.base64() else ""
-        if (resolvedMime.isBlank() && cleanUri.isBlank() && base64Data.isBlank()) {
-            return@forEachIndexed
-        }
+        if (resolvedMime.isBlank() && cleanUri.isBlank() && base64Data.isBlank()) return@forEachIndexed
         val isAud = resolvedMime.startsWith("audio/") || cleanUri.endsWith(".m4a", true) || cleanUri.endsWith(".mp3", true) || cleanUri.endsWith(".wav", true) || cleanUri.endsWith(".ogg", true)
         val isImg = resolvedMime.startsWith("image/") || cleanUri.endsWith(".png", true) || cleanUri.endsWith(".jpg", true) || cleanUri.endsWith(".jpeg", true) || cleanUri.endsWith(".webp", true) || cleanUri.endsWith(".gif", true) || cleanUri.endsWith(".svg", true)
-        val dur = (media.duration_seconds).toInt()
+        val dur = media.duration_seconds.toInt()
         val resolvedName = when {
             media.display_name.isNotBlank() && !media.display_name.startsWith("attachment_") -> media.display_name
             media.description.isNotBlank() -> media.description
-            isAud -> if (dur > 0) {
-                val mins = dur / 60
-                val secs = dur % 60
-                "Voice Note (${String.format("%d:%02d", mins, secs)})"
-            } else "Voice Note"
+            isAud -> if (dur > 0) "Voice Note (${String.format("%d:%02d", dur / 60, dur % 60)})" else "Voice Note"
             isImg -> "Image"
             else -> "attachment_$idx"
         }
         list.add(
             ChatAttachment(
-                id = "att_${stepIndex}_$idx",
-                name = resolvedName,
-                path = cleanUri,
-                isImage = isImg,
-                isAudio = isAud,
-                durationSeconds = dur,
-                mimeType = resolvedMime.ifBlank { if (isAud) "audio/mp4" else if (isImg) "image/jpeg" else "" },
-                base64 = if (base64Data.isNotBlank()) base64Data else null
+                id = "att_${stepIndex}_$idx", name = resolvedName, path = cleanUri, isImage = isImg, isAudio = isAud,
+                durationSeconds = dur, mimeType = resolvedMime.ifBlank { if (isAud) "audio/mp4" else if (isImg) "image/jpeg" else "" },
+                base64 = base64Data.ifBlank { null }
             )
         )
     }
-
     userInput.images.forEachIndexed { idx, img ->
-        val cleanUri = (img.uri).removePrefix("file://")
+        val cleanUri = img.uri.removePrefix("file://")
         val base64Data = img.base64_data
         if (cleanUri.isNotBlank() || base64Data.isNotBlank()) {
-            val mime = img.mime_type.takeIf { it.isNotBlank() } ?: "image/jpeg"
             list.add(
                 ChatAttachment(
-                    id = "att_${stepIndex}_img_$idx",
-                    name = img.caption.takeIf { it.isNotBlank() } ?: "Image",
-                    path = cleanUri,
-                    isImage = true,
-                    isAudio = false,
-                    durationSeconds = 0,
-                    mimeType = mime,
-                    base64 = if (base64Data.isNotBlank()) base64Data else null
+                    id = "att_${stepIndex}_img_$idx", name = img.caption.takeIf { it.isNotBlank() } ?: "Image",
+                    path = cleanUri, isImage = true, isAudio = false, durationSeconds = 0,
+                    mimeType = img.mime_type.takeIf { it.isNotBlank() } ?: "image/jpeg",
+                    base64 = base64Data.ifBlank { null }
                 )
             )
         }
     }
-
     return deduplicateUserAttachments(list)
 }
 
-/**
- * Deduplicates user message attachments extracted from overlapping sources
- * (e.g. `userInput.media` + `userInput.images` + hidden path blocks), merging
- * richer path/base64/name fields into the first occurrence so 2 images stay 2.
- */
 internal fun deduplicateUserAttachments(items: List<ChatAttachment>): List<ChatAttachment> {
     if (items.size <= 1) return items
     val result = mutableListOf<ChatAttachment>()
     val byPath = mutableMapOf<String, Int>()
     val byPayload = mutableMapOf<String, Int>()
-
-    fun normalizedPath(path: String): String =
-        path.trim().removePrefix("file://").trimEnd('/')
-
+    fun normalizedPath(path: String): String = path.trim().removePrefix("file://").trimEnd('/')
     fun payloadFingerprint(att: ChatAttachment): String? {
         val b64 = att.base64?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val mime = att.mimeType.orEmpty().lowercase()
-        return "$mime:${b64.length}:${b64.take(64)}:${b64.takeLast(64)}"
+        return "${att.mimeType.orEmpty().lowercase()}:${b64.length}:${b64.take(64)}:${b64.takeLast(64)}"
     }
-
-    fun isGenericName(name: String): Boolean =
-        name.isBlank() || name.equals("Image", ignoreCase = true) ||
-            name.equals("Attachment", ignoreCase = true) || name.startsWith("attachment_")
+    fun isGenericName(name: String): Boolean = name.isBlank() || name.equals("Image", true) || name.equals("Attachment", true) || name.startsWith("attachment_")
 
     for (att in items) {
         val normPath = normalizedPath(att.path)
         val fingerprint = payloadFingerprint(att)
-        val existingIdx = (if (normPath.isNotEmpty()) byPath[normPath] else null)
-            ?: (if (fingerprint != null) byPayload[fingerprint] else null)
-
+        val existingIdx = (if (normPath.isNotEmpty()) byPath[normPath] else null) ?: (if (fingerprint != null) byPayload[fingerprint] else null)
         if (existingIdx != null) {
             val prev = result[existingIdx]
             val merged = prev.copy(
@@ -844,8 +683,7 @@ internal fun deduplicateUserAttachments(items: List<ChatAttachment>): List<ChatA
                 durationSeconds = if (prev.durationSeconds > 0) prev.durationSeconds else att.durationSeconds
             )
             result[existingIdx] = merged
-            val mergedPath = normalizedPath(merged.path)
-            if (mergedPath.isNotEmpty()) byPath[mergedPath] = existingIdx
+            normalizedPath(merged.path).takeIf { it.isNotEmpty() }?.let { byPath[it] = existingIdx }
             payloadFingerprint(merged)?.let { byPayload[it] = existingIdx }
         } else {
             val idx = result.size
@@ -859,46 +697,19 @@ internal fun deduplicateUserAttachments(items: List<ChatAttachment>): List<ChatA
 
 internal fun extractTitleFromSystemMessage(msgText: String): String {
     val clean = msgText.trim()
-    if (clean.startsWith("Schedule timer:", ignoreCase = true) || clean.startsWith("Schedule timer", ignoreCase = true)) {
-        return "Schedule Timer"
-    }
-    if (clean.startsWith("Timer has expired", ignoreCase = true)) {
-        return "Timer Expired"
-    }
-    if (clean.startsWith("Task completed:", ignoreCase = true)) {
-        return "Task Completed"
-    }
+    if (clean.startsWith("Schedule timer", ignoreCase = true)) return "Schedule Timer"
+    if (clean.startsWith("Timer has expired", ignoreCase = true)) return "Timer Expired"
+    if (clean.startsWith("Task completed:", ignoreCase = true)) return "Task Completed"
     if (clean.contains("[Message]", ignoreCase = true)) {
         val prefix = clean.substringBefore("[Message]").trim().removeSuffix(":")
-        if (prefix.isNotBlank() && prefix.length <= 40) {
-            return prefix
-        }
-        return "System Notification"
+        return if (prefix.isNotBlank() && prefix.length <= 40) prefix else "System Notification"
     }
     val firstLine = clean.lines().firstOrNull()?.trim() ?: ""
     if (firstLine.contains(":") && firstLine.indexOf(":") in 3..40) {
         val candidate = firstLine.substringBefore(":").trim()
-        if (!candidate.contains("\n") && candidate.length <= 40) {
-            return candidate
-        }
+        if (!candidate.contains("\n") && candidate.length <= 40) return candidate
     }
     return if (firstLine.isNotBlank() && firstLine.length <= 40) firstLine else "System Notification"
-}
-
-private fun formatUnifiedDiffLines(lines: List<UnifiedDiffLine>?): String? {
-    if (lines.isNullOrEmpty()) return null
-    return lines.joinToString("\n") { line ->
-        val text = line.text
-        when (line.type) {
-            UnifiedDiffLineType.UNIFIED_DIFF_LINE_TYPE_INSERT ->
-                if (text.startsWith("+")) text else "+$text"
-            UnifiedDiffLineType.UNIFIED_DIFF_LINE_TYPE_DELETE ->
-                if (text.startsWith("-")) text else "-$text"
-            UnifiedDiffLineType.UNIFIED_DIFF_LINE_TYPE_UNCHANGED ->
-                if (text.startsWith(" ") || text.startsWith("@@") || text.startsWith("+++") || text.startsWith("---")) text else " $text"
-            else -> text
-        }
-    }
 }
 
 private fun addedFileDiff(content: String): String =

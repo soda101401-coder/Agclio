@@ -12,7 +12,9 @@ import ai.antigem.domain.model.TurnUsageStats
 import exa.language_server_pb.AgentMessage
 import exa.language_server_pb.AgentStateUpdate
 import exa.language_server_pb.BackgroundTask
+import exa.language_server_pb.CascadeRunStatus
 import exa.language_server_pb.CortexErrorDetails
+import exa.language_server_pb.HookStatus
 import exa.language_server_pb.MessageDeliveryStrategy
 import exa.language_server_pb.Step
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,6 +77,18 @@ class TrajectoryEngine(internal val attachmentContext: android.content.Context? 
     internal val turnCostByKey = LinkedHashMap<String, Double>()
     internal var backgroundTasks: List<BackgroundTask> = emptyList()
 
+    // Live AgentStateUpdate metadata & subtrajectory tracking
+    internal val stepHooks = LinkedHashMap<Int, HookStatus>()
+    var openElsewhere: Boolean = false
+        internal set
+    var liveDiffFileCount: Int? = null
+        internal set
+    var consumedCreditsSummary: String? = null
+        internal set
+    internal val subtrajectorySteps = LinkedHashMap<String, MutableMap<Int, Step>>()
+    internal val subtrajectoryStatuses = LinkedHashMap<String, CascadeRunStatus>()
+    internal var latestTaskBoundary: Triple<String?, String?, String?> = Triple(null, null, null)
+
     // Tier 1: Immutable cache of finished turns (Turns 0 to N-1)
     internal val completedTurns = mutableListOf<ChatTurn>()
 
@@ -95,6 +109,8 @@ class TrajectoryEngine(internal val attachmentContext: android.content.Context? 
     var conversationId: String = ""
         internal set
     var isRunning: Boolean = false
+        internal set
+    var isCanceling: Boolean = false
         internal set
     var isWaitingInteraction: Boolean = false
         internal set

@@ -152,6 +152,26 @@ data class AgentRunSnapshot(
     val turnId: String? = null,
     /** A terminal result was observed for [turnId], not inferred from idle, disconnect, or transcript history. */
     val terminalConfirmed: Boolean = false,
+    /** Scheduled retry epoch ms from ModelRequestStatus.retry_at when retrying/rate-limited. */
+    val retryAtEpochMs: Long? = null,
+    /** True when the daemon reports CASCADE_RUN_STATUS_CANCELING. */
+    val isCanceling: Boolean = false,
+    /** Active hook display name from AgentStateUpdate.active_hook or step_hooks. */
+    val activeHookName: String? = null,
+    /** Current task_boundary mode (PLANNING / EXECUTION / VERIFICATION). */
+    val taskMode: String? = null,
+    /** Current task_boundary title. */
+    val taskName: String? = null,
+    /** Current task_boundary status line. */
+    val taskStatus: String? = null,
+    /** Latest live activity summary from subtrajectory_updates. */
+    val liveSubagentActivity: String? = null,
+    /** True when AgentStateUpdate.open_elsewhere indicates another client has this conversation open. */
+    val openElsewhere: Boolean = false,
+    /** Count of modified files reported by live trajectory_file_diffs_update. */
+    val liveDiffFileCount: Int? = null,
+    /** Compact credit usage summary from AgentStateUpdate.credit_usage_summary. */
+    val consumedCreditsSummary: String? = null,
 ) {
     val isActive: Boolean get() = phase.isActive
     val effectiveLabel: String get() = label.ifBlank { phase.defaultLabel() }

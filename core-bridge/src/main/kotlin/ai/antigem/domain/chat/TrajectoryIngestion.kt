@@ -22,9 +22,12 @@ import exa.language_server_pb.CortexErrorDetails
 import exa.language_server_pb.CortexStepErrorMessage
 import exa.language_server_pb.CortexStepStatus
 import exa.language_server_pb.CortexStepType
+import exa.language_server_pb.CreditUsageSummary
 import exa.language_server_pb.ExecutorTerminationReason
 import exa.language_server_pb.PendingAgentMessagesUpdate
 import exa.language_server_pb.Step
+import exa.language_server_pb.TrajectoryFileDiffsUpdate
+import exa.language_server_pb.TrajectoryUpdate
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -60,7 +63,7 @@ fun TrajectoryEngine.ingestBackfilledHistory(fullSteps: List<Step>): List<ChatTu
         if (idx >= fullSteps.size || !merged.containsKey(idx)) merged[idx] = step
     }
     val sorted = merged.toSortedMap()
-    ingestInitialFullSync(sorted.keys.toList(), sorted.values.toList(), isRunning)
+    ingestInitialFullSync(sorted.keys.toList(), sorted.values.toList(), isRunning || isCanceling)
     val turns = getTurns()
     _turns.value = turns
     return turns
@@ -78,6 +81,15 @@ private fun isStepWaitingInteraction(step: Step): Boolean {
     return step.status == CortexStepStatus.CORTEX_STEP_STATUS_WAITING ||
         step.requested_interaction != null ||
         (isAskChoice && !isTerminal)
+}
+
+internal fun TrajectoryEngine.activeBackgroundTasks(): List<BackgroundTask> = backgroundTasks.filter { task ->
+    val isDaemon = task.task_snapshot?.is_daemon == true
+    val stepStatus = task.step?.status
+    val isStepFinished = stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_DONE ||
+        stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_ERROR ||
+        stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED
+    !isDaemon && !isStepFinished
 }
 
 internal fun TrajectoryEngine.projectQueuedMessages(): List<QueuedEntry> = pendingAgentMessages.mapNotNull { m ->
@@ -121,6 +133,57 @@ internal fun TrajectoryEngine.applyBackgroundTasksUpdate(u: BackgroundTasksUpdat
     backgroundTasks = next.mapNotNull { it }
 }
 
+internal fun TrajectoryEngine.applyFileDiffsUpdate(u: TrajectoryFileDiffsUpdate) {
+    liveDiffFileCount = when {
+        u.total_length > 0 -> u.total_length
+        u.trajectory_file_diffs.isNotEmpty() -> u.trajectory_file_diffs.count { !it.is_noop }
+        else -> 0
+    }
+}
+
+internal fun TrajectoryEngine.applyCreditUsageSummary(summary: CreditUsageSummary) {
+    val totalCredits = summary.consumed_credits
+        .asSequence()
+        .flatMap { it.credits.asSequence() }
+        .filter { it.credit_amount > 0L }
+        .sumOf { it.credit_amount }
+    consumedCreditsSummary = if (totalCredits > 0L) "$totalCredits 积分" else null
+}
+
+internal fun TrajectoryEngine.applySubtrajectoryUpdates(updates: Map<String, TrajectoryUpdate>) {
+    for ((subId, trajUpdate) in updates) {
+        if (subId.isBlank()) continue
+        val status = trajUpdate.status
+        if (trajUpdate.killed || trajUpdate.fully_idle || status == CascadeRunStatus.CASCADE_RUN_STATUS_IDLE) {
+            subtrajectoryStatuses[subId] = CascadeRunStatus.CASCADE_RUN_STATUS_IDLE
+        } else if (status != CascadeRunStatus.CASCADE_RUN_STATUS_UNSPECIFIED) {
+            subtrajectoryStatuses[subId] = status
+        }
+        val stepsUpdate = trajUpdate.steps_update ?: continue
+        val steps = stepsUpdate.steps
+        val map = subtrajectorySteps.getOrPut(subId) { LinkedHashMap() }
+        if (stepsUpdate.total_length in 1..map.size) {
+            map.keys.retainAll { it < stepsUpdate.total_length }
+        }
+        val indices = stepsUpdate.indices.takeIf { it.isNotEmpty() } ?: steps.indices.toList()
+        for (i in steps.indices) {
+            val stepIdx = indices.getOrNull(i) ?: i
+            map[stepIdx] = steps[i]
+        }
+    }
+}
+
+internal fun TrajectoryEngine.recordTaskBoundary(step: Step) {
+    val tb = step.task_boundary ?: return
+    val mode = tb.mode.name
+        .takeUnless { it == "AGENT_MODE_UNSPECIFIED" }
+        ?.removePrefix("AGENT_MODE_")
+        ?: latestTaskBoundary.first
+    val name = tb.task_name.takeIf { it.isNotBlank() } ?: latestTaskBoundary.second
+    val status = tb.task_status.takeIf { it.isNotBlank() } ?: latestTaskBoundary.third
+    latestTaskBoundary = Triple(mode, name, status)
+}
+
 /**
  * Resets state when switching conversations.
  */
@@ -132,6 +195,11 @@ internal fun TrajectoryEngine.resetImpl(newConversationId: String, force: Boolea
             conversationId = newConversationId
         }
         trajectoryId = ""
+        isCanceling = false
+        stepHooks.clear()
+        subtrajectorySteps.clear()
+        subtrajectoryStatuses.clear()
+        latestTaskBoundary = Triple(null, null, null)
         userRespondedStepIndices.clear()
         activeStepsMap.clear()
         return
@@ -139,6 +207,7 @@ internal fun TrajectoryEngine.resetImpl(newConversationId: String, force: Boolea
     conversationId = newConversationId
     trajectoryId = ""
     isRunning = false
+    isCanceling = false
     isWaitingInteraction = false
     fullyIdle = true
     totalStepsLength = 0
@@ -160,6 +229,13 @@ internal fun TrajectoryEngine.resetImpl(newConversationId: String, force: Boolea
     latestSessionCostUsd = null
     turnCostByKey.clear()
     backgroundTasks = emptyList()
+    stepHooks.clear()
+    openElsewhere = false
+    liveDiffFileCount = null
+    consumedCreditsSummary = null
+    subtrajectorySteps.clear()
+    subtrajectoryStatuses.clear()
+    latestTaskBoundary = Triple(null, null, null)
     _turns.value = emptyList()
     _artifacts.value = emptyList()
     _runState.value = AgentRunSnapshot.IDLE.copy(conversationId = newConversationId)
@@ -216,6 +292,7 @@ internal fun TrajectoryEngine.submitUserPromptImpl(text: String, attachments: Li
 
 internal fun TrajectoryEngine.cancelRunningImpl() {
     isRunning = false
+    isCanceling = false
     isWaitingInteraction = false
     pendingUserTurn?.let { pending ->
         val alreadyPresent = completedTurns.any { it is ChatTurn.User && it.stepIndex == pending.stepIndex }
@@ -238,6 +315,7 @@ internal fun TrajectoryEngine.cancelRunningImpl() {
             phase = AgentRunPhase.CANCELED,
             label = "",
             targetObject = null,
+            isCanceling = false,
             updatedAtMs = now
         )
     }
@@ -259,17 +337,28 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
     val liveTerminationReason = executorMeta?.termination_reason
     val executionError = executorMeta?.execution_error
 
-    // Hub rule (main.js `kg`): a conversation is running iff its own `status` is RUNNING.
-    // `executorLoopStatus` is not used by the hub for the running indicator, and a mid-run rehydration snapshot
-    // only carries historical `executor_metadatas` (e.g. terminationReason=NO_TOOL_CALL from the previous turn)
-    // while the current executor is still running and absent from the snapshot.
-    val daemonRunning = status == CascadeRunStatus.CASCADE_RUN_STATUS_RUNNING
-    val daemonIdle = status == CascadeRunStatus.CASCADE_RUN_STATUS_IDLE || update.fully_idle
-    fullyIdle = update.fully_idle
-
     update.pending_agent_messages_update?.let { applyPendingMessagesUpdate(it) }
     update.cost_summary?.let { applyCostSummary(it) }
     update.background_tasks_update?.let { applyBackgroundTasksUpdate(it) }
+    update.trajectory_file_diffs_update?.let { applyFileDiffsUpdate(it) }
+    update.credit_usage_summary?.let { applyCreditUsageSummary(it) }
+    if (update.subtrajectory_updates.isNotEmpty()) {
+        applySubtrajectoryUpdates(update.subtrajectory_updates)
+    }
+    stepHooks.clear()
+    stepHooks.putAll(update.step_hooks)
+    openElsewhere = update.open_elsewhere
+
+    // RUNNING and BUSY both represent active execution; CANCELING stays active until the daemon
+    // reaches IDLE. Never treat the conversation as idle while RUNNING/BUSY/CANCELING or while
+    // active background tasks remain.
+    val daemonCanceling = status == CascadeRunStatus.CASCADE_RUN_STATUS_CANCELING
+    val daemonRunning = status == CascadeRunStatus.CASCADE_RUN_STATUS_RUNNING ||
+        status == CascadeRunStatus.CASCADE_RUN_STATUS_BUSY
+    val activeBgTasks = activeBackgroundTasks()
+    val daemonIdle = status == CascadeRunStatus.CASCADE_RUN_STATUS_IDLE &&
+        (update.fully_idle || activeBgTasks.isEmpty())
+    fullyIdle = update.fully_idle
 
     val stepsUpdate = update.main_trajectory_update?.steps_update
 
@@ -293,7 +382,7 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
             missingPrefixByEngine[this] = firstIndex
         }
         if (isInitialFullSync) {
-            ingestInitialFullSync(effectiveIndices, effectiveSteps, daemonRunning)
+            ingestInitialFullSync(effectiveIndices, effectiveSteps, daemonRunning || daemonCanceling)
         } else {
             ingestIncrementalDeltas(effectiveIndices, effectiveSteps, totalLength)
         }
@@ -301,7 +390,7 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
 
     val frameLastStepError = update.main_trajectory_update?.last_step_error.realError()
 
-    val terminationErrorMsg = if (daemonRunning) null else when (liveTerminationReason) {
+    val terminationErrorMsg = if (daemonRunning || daemonCanceling) null else when (liveTerminationReason) {
         ExecutorTerminationReason.EXECUTOR_TERMINATION_REASON_ERROR -> {
             executionError?.takeIf { it.isNotBlank() } ?: "执行过程中出错了"
         }
@@ -362,6 +451,7 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
     }
 
     isRunning = daemonRunning
+    isCanceling = daemonCanceling
 
     if (daemonIdle) {
         val pending = pendingUserTurn
@@ -418,7 +508,7 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
     // Rehydration can carry earlier executions in the same trajectory. Match the native result
     // to the currently observed turn's step boundary before calling it terminal.
     val currentTermination = executorMeta?.takeIf {
-        !daemonRunning && daemonIdle && it.last_step_idx >= activeTurnStartStep
+        !daemonRunning && !daemonCanceling && daemonIdle && it.last_step_idx >= activeTurnStartStep
     }?.termination_reason
     updateRunState(update, currentTermination)
     return result
@@ -451,6 +541,7 @@ internal fun TrajectoryEngine.ingestInitialFullSync(indices: List<Int>, steps: L
     activeStepsMap.clear()
     activeTurnStartStep = 0
     pendingUserTurn = null
+    latestTaskBoundary = Triple(null, null, null)
 
     val endSteps = turnEndSteps()
     synchronized(turnEndStepsByEngine) { endSteps.clear() }
@@ -463,6 +554,7 @@ internal fun TrajectoryEngine.ingestInitialFullSync(indices: List<Int>, steps: L
     for (i in steps.indices) {
         val stepIndex = indices.getOrNull(i) ?: i
         val step = steps[i]
+        recordTaskBoundary(step)
 
         if (step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null) {
             hasUserInputStep = true
@@ -546,6 +638,7 @@ internal fun TrajectoryEngine.ingestIncrementalDeltas(indices: List<Int>, steps:
     for (i in steps.indices) {
         val stepIndex = indices.getOrNull(i) ?: (activeTurnStartStep + i)
         val step = steps[i]
+        recordTaskBoundary(step)
 
         if (step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null) {
             finalizeActiveTurn()
