@@ -206,7 +206,10 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     }
     val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
-    fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
+    fun local(name: String, path: String): McpDraft {
+        val port = bridge.instance.listeningPort() ?: bridge.instance.boundPort
+        return McpDraft(name = name, url = "http://127.0.0.1:$port$path", headers = lines(deviceHeaders))
+    }
     val presets = listOf(
         OpenCodeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
         OpenCodeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
@@ -434,7 +437,10 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         val name = draftValue?.name.orEmpty()
         val added = name.isNotBlank() && servers.any { it.name == name }
         AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, draftValue != null && !added && location != null && !loading) {
-            if (draftValue != null && location != null && !loading) draft = draftValue
+            if (draftValue != null && location != null && !loading) {
+                if (draftValue.url.startsWith("http://127.0.0.1:")) bridge.instance.start(context)
+                draft = draftValue
+            }
         }
     })
 

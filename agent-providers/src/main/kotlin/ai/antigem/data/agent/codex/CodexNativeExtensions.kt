@@ -562,12 +562,21 @@ internal suspend fun CodexChatBackend.mcpListImpl(threadId: String?, expectedTar
         val pluginId = st.str("pluginId")
         val configurable = name in cfg && pluginId == null
         val config = if (configurable) cfg[name].obj() ?: JsonObject(emptyMap()) else JsonObject(emptyMap())
+        val toolCount = st.o("tools")?.size ?: st.a("tools")?.size ?: 0
+        val toolsError = st.str("toolsError")?.takeIf { it.isNotBlank() }
+        val status = st.str("runtimeStatus")
+            ?: when {
+                config["enabled"] == JsonPrimitive(false) -> "disabled"
+                toolsError != null -> "failed"
+                toolCount > 0 -> "connected"
+                else -> null
+            }
         McpServer(
             name = name,
             config = config,
-            status = st.str("runtimeStatus") ?: if (config["enabled"] == JsonPrimitive(false)) "disabled" else null,
-            error = st.str("toolsError") ?: statusError.takeIf { st == null },
-            toolCount = st.o("tools")?.size ?: 0,
+            status = status,
+            error = toolsError ?: statusError.takeIf { st == null },
+            toolCount = toolCount,
             authStatus = st.str("authStatus"),
             configurable = configurable,
             pluginId = pluginId,

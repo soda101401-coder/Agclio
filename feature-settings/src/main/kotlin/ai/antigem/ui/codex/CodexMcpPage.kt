@@ -121,7 +121,10 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     }
     val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
-    fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
+    fun local(name: String, path: String): McpDraft {
+        val port = bridge.instance.listeningPort() ?: bridge.instance.boundPort
+        return McpDraft(name = name, url = "http://127.0.0.1:$port$path", headers = lines(deviceHeaders))
+    }
     val presets = listOf(
         CodexMcpPreset(stringResource(R.string.settings_section_terminal_title), stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
         CodexMcpPreset(stringResource(R.string.settings_section_themes_title), stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
@@ -261,7 +264,10 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
             val name = draftValue?.name.orEmpty()
             val added = name.isNotBlank() && servers.any { it.name == name }
             AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, draftValue != null && !added) {
-                if (draftValue != null) draft = draftValue
+                if (draftValue != null) {
+                    if (draftValue.url.startsWith("http://127.0.0.1:")) bridge.instance.start(context)
+                    draft = draftValue
+                }
             }
         })
     }

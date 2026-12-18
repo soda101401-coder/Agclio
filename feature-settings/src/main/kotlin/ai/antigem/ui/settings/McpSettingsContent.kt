@@ -244,7 +244,7 @@ internal fun McpSubScreen(
                     } catch (_: Exception) { "" }
                 }
                 val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
-                val local = "http://127.0.0.1:${bridge.DEFAULT_PORT}"
+                val local = "http://127.0.0.1:${bridge.instance.listeningPort() ?: bridge.instance.boundPort}"
                 val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
                 fun localSpec(name: String, path: String) =
                     ai.antigem.domain.model.McpServerSpec(serverName = name, serverUrl = "$local$path", headers = deviceHeaders)
@@ -271,7 +271,11 @@ internal fun McpSubScreen(
                                 onClick = {
                                     showPresets = false
                                     if (p.onClick != null) p.onClick.invoke()
-                                    else if (p.spec != null) { serverToEdit = found?.spec ?: p.spec; showDialog = true }
+                                    else if (p.spec != null) {
+                                        if (p.spec.serverUrl.startsWith("http://127.0.0.1:")) bridge.instance.start(context)
+                                        serverToEdit = found?.spec ?: p.spec
+                                        showDialog = true
+                                    }
                                 })
                         }
                     }

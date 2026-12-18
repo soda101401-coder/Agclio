@@ -171,8 +171,10 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     }
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
     val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
-    fun local(name: String, path: String) =
-        ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = deviceHeaders)
+    fun local(name: String, path: String): ClaudeMcpAddRequest {
+        val port = bridge.instance.listeningPort() ?: bridge.instance.boundPort
+        return ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:$port$path", headers = deviceHeaders)
+    }
     val presets = listOf(
         ClaudeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
         ClaudeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
@@ -368,6 +370,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
         val busy = req != null && req.name in ops
         AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, req != null && !added && !busy) {
             if (req != null) {
+                if (req.url.startsWith("http://127.0.0.1:")) bridge.instance.start(context)
                 addDraft = req
                 showAddCard = true
             }
