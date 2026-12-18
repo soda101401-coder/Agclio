@@ -144,16 +144,13 @@ fun LocalTerminalContent(
         onDispose {}
     }
 
-    val authPreferences = remember { AuthPreferences.getInstance(context) }
-    val initialFontSizeSp = remember { authPreferences.getTerminalFontSizeSync() }
-    val savedFontSize by authPreferences.terminalFontSize.collectAsState(initial = initialFontSizeSp)
-    val savedCursorStyleState = authPreferences.terminalCursorStyle.collectAsState(initial = "BAR")
-    val savedCursorStyle by savedCursorStyleState
-    val savedBufferSizeState = authPreferences.terminalBufferSize.collectAsState(initial = 5000)
-    val savedBufferSize by savedBufferSizeState
-
+    val terminalDisplay = remember { AuthPreferences.getInstance(context).terminalDisplay }
+    val appearance by terminalDisplay.current.collectAsState()
+    val initialFontSizeSp = remember { appearance.fontSize }
+    val savedFontSize = appearance.fontSize
+    val savedCursorStyle = appearance.cursorStyle
+    val savedBufferSize = appearance.bufferSize
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val coroutineScope = rememberCoroutineScope()
 
     val isExited by activeSession.isExited.collectAsState()
     val title by activeSession.title.collectAsState()
@@ -344,11 +341,8 @@ fun LocalTerminalContent(
                 currentTerminalViewState = currentTerminalViewState,
                 ctrlStateHolder = ctrlStateHolder,
                 altStateHolder = altStateHolder,
-                savedCursorStyleState = savedCursorStyleState,
-                savedBufferSizeState = savedBufferSizeState,
                 density = density,
-                authPreferences = authPreferences,
-                coroutineScope = coroutineScope,
+                onFontSizeChanged = terminalDisplay::setFontSize,
                 showKeyboardOnOpen = showKeyboardOnOpen,
                 onClose = onClose,
                 modifier = Modifier.weight(1f)

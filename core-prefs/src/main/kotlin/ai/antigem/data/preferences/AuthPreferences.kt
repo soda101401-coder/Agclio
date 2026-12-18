@@ -7,12 +7,16 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val Context.dataStore by preferencesDataStore(name = "auth_prefs")
@@ -69,10 +73,6 @@ class AuthPreferences(context: Context) {
         val PREFERRED_MODEL_KEY = stringPreferencesKey("preferred_model_key")
         val PREFERRED_MODEL_NAME = stringPreferencesKey("preferred_model_name")
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode") // "SYSTEM", "DARK", "LIGHT"
-        val TERMINAL_FONT_SIZE = androidx.datastore.preferences.core.intPreferencesKey("terminal_font_size")
-        val TERMINAL_CURSOR_STYLE = stringPreferencesKey("terminal_cursor_style")
-        val TERMINAL_BUFFER_SIZE = androidx.datastore.preferences.core.intPreferencesKey("terminal_buffer_size")
-        val TERMINAL_THEME = stringPreferencesKey("terminal_theme")
         val DEFAULT_APPROVAL_SCOPE = stringPreferencesKey("default_approval_scope")
         private val COMPLETED_TOOL_FOLD_MIN = androidx.datastore.preferences.core.intPreferencesKey("completed_tool_fold_min")
         val GROUP_CHATS_BY_WORKSPACE = androidx.datastore.preferences.core.booleanPreferencesKey("group_chats_by_workspace")
@@ -385,19 +385,22 @@ class AuthPreferences(context: Context) {
     val themeMode: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[APP_THEME_MODE] ?: "DARK"
     }
-    fun getTerminalFontSizeSync(): Int = syncPrefs.getInt("terminal_font_size", 14)
-
-    val terminalFontSize: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[TERMINAL_FONT_SIZE] ?: 14
-    }
-    val terminalCursorStyle: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[TERMINAL_CURSOR_STYLE] ?: "BAR"
-    }
-    val terminalBufferSize: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[TERMINAL_BUFFER_SIZE] ?: 5000
-    }
-    val terminalTheme: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[TERMINAL_THEME] ?: "DEFAULT"
+    val terminalDisplay: TerminalDisplayPreferences by lazy {
+        TerminalDisplayPreferences(syncPrefs).also { terminal ->
+            if (terminal.needsMigration) CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val legacy = context.dataStore.data.first()
+                    terminal.migrateLegacy(
+                        legacy[androidx.datastore.preferences.core.intPreferencesKey(TerminalDisplayPreferences.FONT_SIZE)],
+                        legacy[stringPreferencesKey(TerminalDisplayPreferences.CURSOR_STYLE)],
+                        legacy[androidx.datastore.preferences.core.intPreferencesKey(TerminalDisplayPreferences.BUFFER_SIZE)],
+                        legacy[stringPreferencesKey(TerminalDisplayPreferences.THEME)],
+                    )
+                } catch (failure: IOException) {
+                    android.util.Log.w("AuthPreferences", "Could not load legacy terminal display preferences", failure)
+                }
+            }
+        }
     }
 
     val termuxSshHost: Flow<String> = sshSettings.map { it.host }
@@ -678,29 +681,6 @@ class AuthPreferences(context: Context) {
     suspend fun saveShowContextUsage(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[SHOW_CONTEXT_USAGE] = enabled
-        }
-    }
-
-    private fun SharedPreferences.Editor.writeTerminalPreferences(fontSize: Int, cursorStyle: String, bufferSize: Int, theme: String) {
-        putInt("terminal_font_size", fontSize)
-        putString("terminal_cursor_style", cursorStyle)
-        putInt("terminal_buffer_size", bufferSize)
-        putString("terminal_theme", theme)
-    }
-
-    fun saveTerminalPreferencesSync(fontSize: Int, cursorStyle: String = "BAR", bufferSize: Int = 20000, theme: String = "DEFAULT") {
-        syncPrefs.edit().apply {
-            writeTerminalPreferences(fontSize, cursorStyle, bufferSize, theme)
-        }.apply()
-    }
-
-    suspend fun saveTerminalPreferences(fontSize: Int, cursorStyle: String, bufferSize: Int, theme: String) {
-        commitSyncPrefs { writeTerminalPreferences(fontSize, cursorStyle, bufferSize, theme) }
-        context.dataStore.edit { prefs ->
-            prefs[TERMINAL_FONT_SIZE] = fontSize
-            prefs[TERMINAL_CURSOR_STYLE] = cursorStyle
-            prefs[TERMINAL_BUFFER_SIZE] = bufferSize
-            prefs[TERMINAL_THEME] = theme
         }
     }
 

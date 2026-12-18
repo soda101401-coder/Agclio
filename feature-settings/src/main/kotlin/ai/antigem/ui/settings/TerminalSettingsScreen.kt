@@ -58,10 +58,8 @@ internal fun TerminalSettingsScreen(
     val persistedSshPort by authPrefs.termuxSshPort.collectAsState(initial = null)
     val persistedSshUser by authPrefs.termuxSshUser.collectAsState(initial = null)
     val persistedSshPass by authPrefs.termuxSshPass.collectAsState(initial = null)
-    val persistedFontSize by authPrefs.terminalFontSize.collectAsState(initial = null)
-    val persistedCursorStyle by authPrefs.terminalCursorStyle.collectAsState(initial = null)
-    val persistedBufferSize by authPrefs.terminalBufferSize.collectAsState(initial = null)
-    val persistedTheme by authPrefs.terminalTheme.collectAsState(initial = null)
+    val terminalDisplay = authPrefs.terminalDisplay
+    val appearance by terminalDisplay.current.collectAsState()
 
     val sshHost = persistedSshHost ?: "127.0.0.1"
     val sshPort = persistedSshPort ?: 8022
@@ -72,31 +70,14 @@ internal fun TerminalSettingsScreen(
     var sshTestStatus by remember { mutableStateOf<String?>(null) }
     var sshTestTone by remember { mutableStateOf(DsStatusTone.NEUTRAL) }
 
-    var fontSizeState by remember { mutableIntStateOf(persistedFontSize ?: 14) }
+    var fontSizeState by remember { mutableIntStateOf(appearance.fontSize) }
     var isDraggingFontSlider by remember { mutableStateOf(false) }
-    var cursorStyleState by remember { mutableStateOf(persistedCursorStyle ?: "BAR") }
-    var bufferSizeState by remember { mutableIntStateOf(persistedBufferSize ?: 5000) }
-    var themeState by remember { mutableStateOf(persistedTheme ?: "DEFAULT") }
+    val cursorStyleState = appearance.cursorStyle
+    val bufferSizeState = appearance.bufferSize
     var expandedAppearanceRow by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(persistedFontSize) {
-        val value = persistedFontSize
-        if (value != null && !isDraggingFontSlider) fontSizeState = value
-    }
-    LaunchedEffect(persistedCursorStyle) {
-        persistedCursorStyle?.let { cursorStyleState = it }
-    }
-    LaunchedEffect(persistedBufferSize) {
-        persistedBufferSize?.let { bufferSizeState = it }
-    }
-    LaunchedEffect(persistedTheme) {
-        persistedTheme?.let { themeState = it }
-    }
-
-    fun saveTerminalPreferences(fontSize: Int, cursorStyle: String, bufferSize: Int, theme: String) {
-        settingsWriteScope.launch {
-            authPrefs.saveTerminalPreferences(fontSize, cursorStyle, bufferSize, theme)
-        }
+    LaunchedEffect(appearance.fontSize) {
+        if (!isDraggingFontSlider) fontSizeState = appearance.fontSize
     }
 
     fun toggleAppearanceRow(id: String) {
@@ -244,7 +225,7 @@ internal fun TerminalSettingsScreen(
                                             fontSizeState = kotlin.math.round(it).toInt()
                                         },
                                         onValueChangeFinished = {
-                                            saveTerminalPreferences(fontSizeState, cursorStyleState, bufferSizeState, themeState)
+                                            terminalDisplay.setFontSize(fontSizeState)
                                             isDraggingFontSlider = false
                                         },
                                         valueRange = 10f..24f,
@@ -275,10 +256,7 @@ internal fun TerminalSettingsScreen(
                                             bottom = AgclioDesign.spacing.lg
                                         )
                                 ) {
-                                    SettingsSegments(cursorOptions, cursorStyleState) { style ->
-                                        cursorStyleState = style
-                                        saveTerminalPreferences(fontSizeState, style, bufferSizeState, themeState)
-                                    }
+                                    SettingsSegments(cursorOptions, cursorStyleState, terminalDisplay::setCursorStyle)
                                 }
                             }
                         }
@@ -304,10 +282,7 @@ internal fun TerminalSettingsScreen(
                                             bottom = AgclioDesign.spacing.lg
                                         )
                                 ) {
-                                    SettingsSegments(bufferOptions, clampedBuffer) { size ->
-                                        bufferSizeState = size
-                                        saveTerminalPreferences(fontSizeState, cursorStyleState, size, themeState)
-                                    }
+                                    SettingsSegments(bufferOptions, clampedBuffer, terminalDisplay::setBufferSize)
                                 }
                             }
                         }

@@ -2,7 +2,6 @@ package ai.antigem.ui.components
 
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.dsReadableForeground
 import android.content.Context
@@ -37,7 +36,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -52,11 +50,8 @@ internal fun LocalTerminalViewHost(
     currentTerminalViewState: MutableState<TerminalView?>,
     ctrlStateHolder: MutableState<ModifierState>,
     altStateHolder: MutableState<ModifierState>,
-    savedCursorStyleState: State<String>,
-    savedBufferSizeState: State<Int>,
     density: Density,
-    authPreferences: AuthPreferences,
-    coroutineScope: CoroutineScope,
+    onFontSizeChanged: (Int) -> Unit,
     showKeyboardOnOpen: Boolean,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -65,8 +60,6 @@ internal fun LocalTerminalViewHost(
     var currentTerminalView by currentTerminalViewState
     var ctrlState by ctrlStateHolder
     var altState by altStateHolder
-    val savedCursorStyle by savedCursorStyleState
-    val savedBufferSize by savedBufferSizeState
 
     Box(
         modifier = modifier
@@ -94,20 +87,7 @@ internal fun LocalTerminalViewHost(
                                             terminalTextSize = newSize
                                             currentTerminalView?.setTextSize(terminalTextSize)
                                             val newSp = (newSize / density.density).roundToInt().coerceIn(8, 28)
-                                            authPreferences.saveTerminalPreferencesSync(
-                                                fontSize = newSp,
-                                                cursorStyle = savedCursorStyle,
-                                                bufferSize = savedBufferSize,
-                                                theme = "DEFAULT"
-                                            )
-                                            coroutineScope.launch {
-                                                authPreferences.saveTerminalPreferences(
-                                                    fontSize = newSp,
-                                                    cursorStyle = savedCursorStyle,
-                                                    bufferSize = savedBufferSize,
-                                                    theme = "DEFAULT"
-                                                )
-                                            }
+                                            onFontSizeChanged(newSp)
                                         }
                                         return 1.0f
                                     }

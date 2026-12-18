@@ -83,7 +83,7 @@ Tap the **Switch Tab** arrow on the floating pill to open the sessions menu:
 
 - You can resize terminal text at any time by performing a **two-finger pinch gesture** directly on the terminal view.
 - Pinching smoothly steps font sizes between **16 sp** and **60 sp**.
-- The chosen font size is automatically saved to your app preferences and remembered across sessions.
+- The terminal and Terminal & Shell settings share the same font size. Pinching saves just the font size when you change it, even if you close the terminal immediately.
 
 ---
 
