@@ -268,6 +268,7 @@
     <string name="workspace_folder_browser_dialog_create_folder_inside">"Create folder inside: %1$s"</string>
     <string name="workspace_folder_browser_dialog_create">"Create"</string>
     <string name="agent_working_spinner_running">Working</string>
+    <string name="agent_working_spinner_steps">%1$d steps</string>
     <string name="artifact_download_no_file">"No artifact file to download"</string>
     <string name="artifact_download_saved">"%1$s saved to Downloads"</string>
     <string name="artifact_download_open">"Open"</string>

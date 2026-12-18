@@ -161,4 +161,168 @@ class ChatTailWorkingRowTest {
         assertEquals(0, capsule.categoryCounts.sumOf { it.count })
         assertTrue(capsule.isRunning)
     }
+
+    @Test fun singleStateTraceFoldsInPlaceWhenProseStartsAndSupportsInterleavedWaves() {
+        val u1 = message("u1")
+        val wave1 = ChatFeedItem.CompletedTools(
+            firstBlockKey = "w1", count = 2, expanded = false, isRunning = false
+        )
+        val commentary = ChatFeedItem.AssistantBlock(
+            messageId = "a1",
+            blockIndex = 0,
+            block = ai.antigem.ui.components.MarkdownBlock.Paragraph("我先定位了相关文件。"),
+            isFirst = true,
+            isLast = false
+        )
+        val wave2 = ChatFeedItem.CompletedTools(
+            firstBlockKey = "w2", count = 1, expanded = false, isRunning = true
+        )
+        val finalAnswer = ChatFeedItem.AssistantBlock(
+            messageId = "a1",
+            blockIndex = 1,
+            block = ai.antigem.ui.components.MarkdownBlock.Paragraph("全部改完并通过校验。"),
+            isFirst = false,
+            isLast = true
+        )
+        val reading = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.READING)
+        val generating = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.GENERATING)
+
+        // Wave 1 active at tail: wave1 hosts live Trace in place
+        val wave1Feed = listOf(ChatFeedItem.User(u1), wave1)
+        assertEquals(wave1.key, activeTailTraceKey(wave1Feed, reading))
+        assertFalse(isStreamingProseAtTail(wave1Feed, reading))
+
+        // Prose starts after wave1 (Gemini or Codex commentary): wave1 folds in place immediately
+        val commentaryFeed = wave1Feed + commentary
+        assertEquals(null, activeTailTraceKey(commentaryFeed, generating))
+        assertTrue(isStreamingProseAtTail(commentaryFeed, generating))
+
+        // Codex Wave 2 starts below commentary: wave2 becomes live Trace at bottom while wave1 stays folded
+        val wave2Feed = commentaryFeed + wave2
+        assertEquals(wave2.key, activeTailTraceKey(wave2Feed, reading))
+        assertFalse(isStreamingProseAtTail(wave2Feed, reading))
+
+        // Final answer starts after wave2: wave2 folds in place immediately
+        val finalFeed = wave2Feed + finalAnswer
+        assertEquals(null, activeTailTraceKey(finalFeed, generating))
+        assertTrue(isStreamingProseAtTail(finalFeed, generating))
+
+        // Turn settled (workingSnapshot == null): nothing is live
+        assertEquals(null, activeTailTraceKey(wave2Feed, null))
+    }
+
+    @Test fun liveTraceHeadlineExtractsExactToolTargetOrThoughtAndFallsBackCleanly() {
+        val thinkingSnap = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.THINKING)
+
+        // 1. Running file read with explicit path
+        val readTool = StructuredBlock.ToolExecution(
+            id = "r1",
+            toolCallId = "r1",
+            nativeEventId = "r1",
+            toolCall = ToolCall(
+                id = "r1",
+                toolType = ToolType.VIEW_FILE,
+                command = "view",
+                status = "RUNNING",
+                filePaths = listOf("feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatTimeline.kt")
+            )
+        )
+        assertEquals(
+            "读取 ChatTimeline.kt",
+            liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 0, readTool)), thinkingSnap, "运行中")
+        )
+
+        // 2. Running shell command
+        val bashTool = StructuredBlock.ToolExecution(
+            id = "b1",
+            toolCallId = "b1",
+            nativeEventId = "b1",
+            toolCall = ToolCall(
+                id = "b1",
+                toolType = ToolType.BASH,
+                command = "git log -n 5",
+                status = "RUNNING"
+            )
+        )
+        assertEquals(
+            "执行 git log -n 5",
+            liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 1, bashTool)), thinkingSnap, "运行中")
+        )
+
+        // 3. Streaming thought headline when model exposes thoughtText
+        val thought = ChatFeedItem.AssistantThinking(
+            messageId = "a1",
+            thoughtText = "**分析状态流转**\n**优化界面预览方案以提升视觉层次**",
+            durationMs = null,
+            isStreaming = true
+        )
+        assertEquals(
+            "优化界面预览方案以提升视觉层次",
+            liveTraceHeadline(listOf(thought), thinkingSnap, "运行中")
+        )
+
+        // 4. Black-box thinking falls back cleanly without fabrication
+        assertEquals(
+            "思考中",
+            liveTraceHeadline(emptyList(), thinkingSnap, "运行中")
+        )
+    }
+
+    @Test fun traceAutoExpandsWhileLiveAndAutoFoldsOnSettle() {
+        // Live trace with records auto-expands
+        assertTrue(
+            resolveTraceExpanded(
+                isLiveTrace = true,
+                hasRecords = true,
+                feedExpanded = false,
+                firstBlockKey = "w1",
+                expandedToolRuns = emptySet(),
+                collapsedLiveTraceKeys = emptySet()
+            )
+        )
+        // Live trace without records stays collapsed
+        assertFalse(
+            resolveTraceExpanded(
+                isLiveTrace = true,
+                hasRecords = false,
+                feedExpanded = false,
+                firstBlockKey = "w1",
+                expandedToolRuns = emptySet(),
+                collapsedLiveTraceKeys = emptySet()
+            )
+        )
+        // User manually collapses live trace -> stays collapsed while live
+        assertFalse(
+            resolveTraceExpanded(
+                isLiveTrace = true,
+                hasRecords = true,
+                feedExpanded = false,
+                firstBlockKey = "w1",
+                expandedToolRuns = emptySet(),
+                collapsedLiveTraceKeys = setOf("w1")
+            )
+        )
+        // Turn settles or prose starts -> auto-folds shut in place
+        assertFalse(
+            resolveTraceExpanded(
+                isLiveTrace = false,
+                hasRecords = true,
+                feedExpanded = false,
+                firstBlockKey = "w1",
+                expandedToolRuns = emptySet(),
+                collapsedLiveTraceKeys = emptySet()
+            )
+        )
+        // User taps settled trace -> opens vertical rail on demand
+        assertTrue(
+            resolveTraceExpanded(
+                isLiveTrace = false,
+                hasRecords = true,
+                feedExpanded = false,
+                firstBlockKey = "w1",
+                expandedToolRuns = setOf("w1"),
+                collapsedLiveTraceKeys = emptySet()
+            )
+        )
+    }
 }

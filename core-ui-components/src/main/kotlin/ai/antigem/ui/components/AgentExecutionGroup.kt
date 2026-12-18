@@ -286,7 +286,7 @@ fun AgentThinkingDisclosure(
                 tint = foreground,
                 modifier = Modifier
                     .size(AgclioDesign.sizes.agentExecutionIcon)
-                    .agentIconShimmer(active = isStreaming, color = foreground)
+                    .agentIconShimmer(active = isStreaming && !LocalSuppressChildExecutionShimmer.current, color = foreground)
             )
         },
         compact = true,

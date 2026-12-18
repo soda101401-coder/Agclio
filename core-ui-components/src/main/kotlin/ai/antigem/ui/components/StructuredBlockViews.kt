@@ -11,7 +11,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRollingText
@@ -34,13 +33,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -278,6 +282,7 @@ fun TurnExecutionSummaryCard(
     noticeCount: Int = 0,
     activePhase: AgentRunPhase? = null,
     failureCount: Int = 0,
+    hasDetails: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val countsLabel = remember(categoryCounts, thinkingCount, noticeCount) {
@@ -290,98 +295,147 @@ fun TurnExecutionSummaryCard(
     val dark = isAppInDarkTheme()
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
-    val primaryTitle = when {
-        summaryText.isNotBlank() -> summaryText
+    val needsAttention = activePhase?.needsAttention == true
+    val isAnimating = isRunning && !needsAttention && !AgclioDesign.reducedMotion
+    val liveForeground = contentColors.runIndicator(activePhase, agentThinkingForeground(true))
+    val settledTitle = when {
+        !isRunning && summaryText.isNotBlank() -> summaryText
         countsLabel.isNotBlank() -> countsLabel
         else -> "执行记录"
     }
+    val primaryTitle = if (isRunning) {
+        summaryText.takeIf { it.isNotBlank() }
+            ?: activePhase?.defaultLabel()
+            ?: settledTitle
+    } else {
+        settledTitle
+    }
     val secondaryCount = when {
+        isRunning -> null
         summaryText.isNotBlank() -> null
         countsLabel.isNotBlank() -> null
         else -> "$stepCount 项"
     }
-    val statusSuffix = if (failureCount > 0) "$failureCount 项未通过" else null
+    val statusSuffix = if (!isRunning && failureCount > 0) "$failureCount 项未通过" else null
     val statusColor = contentColors.error
     val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
-    val stripShape = RoundedCornerShape(11.dp)
-    val stripColor = scheme.onSurface.copy(alpha = if (dark) 0.055f else 0.038f)
+    val headerIcon = if (isRunning) {
+        workingPhaseIcon(activePhase)
+    } else {
+        if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent
+    }
+    val headerTint = when {
+        isRunning -> liveForeground
+        failureCount > 0 -> contentColors.error
+        else -> scheme.onSurfaceVariant
+    }
+    val titleColor = when {
+        isRunning -> liveForeground
+        expanded -> scheme.onSurface
+        else -> scheme.onSurfaceVariant
+    }
+    val railColor = scheme.onSurface.copy(alpha = if (dark) 0.14f else 0.12f)
+    val headerShape = RoundedCornerShape(10.dp)
 
-    // Full-width flush inset strip: borderless low-contrast tint aligned with prose column,
-    // unfolding vertically in place with zero width jump.
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = stripShape,
-        color = stripColor,
-        contentColor = scheme.onSurface,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
+    // Unified single-state Trace: live header shimmers in place with diagonal icon highlight,
+    // settles into a quiet collapsible disclosure with a vertical left rail and zero layout jump.
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(headerShape)
+                .clickable(onClick = onToggle)
+                .heightIn(min = 32.dp)
+                .padding(horizontal = 4.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = headerIcon,
+                contentDescription = null,
+                tint = headerTint,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .heightIn(min = 32.dp)
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                    .size(AgclioDesign.sizes.agentExecutionIcon)
+                    .agentIconShimmer(active = isAnimating, color = liveForeground)
+            )
+            Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
-                Icon(
-                    imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
-                    contentDescription = null,
-                    tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                DsRollingText(
+                    text = primaryTitle,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .agentLabelShimmer(active = isAnimating, color = liveForeground),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Medium,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
+                if (!secondaryCount.isNullOrBlank()) {
                     DsRollingText(
-                        text = primaryTitle,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        text = "· $secondaryCount",
+                        style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                if (!statusSuffix.isNullOrBlank()) {
+                    DsRollingText(
+                        text = "· $statusSuffix",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Medium,
-                        color = scheme.onSurface,
+                        color = statusColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!secondaryCount.isNullOrBlank()) {
-                        DsRollingText(
-                            text = "· $secondaryCount",
-                            style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                    if (!statusSuffix.isNullOrBlank()) {
-                        DsRollingText(
-                            text = "· $statusSuffix",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Medium,
-                            color = statusColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
+            }
+            if (isRunning && stepCount > 0) {
+                Text(
+                    text = stringResource(R.string.agent_working_spinner_steps, stepCount),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Medium,
+                    color = liveForeground.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            if (content != null && (hasDetails || stepCount > 0 || expanded)) {
                 Icon(
                     imageVector = DsRoundedIcons.Right,
                     contentDescription = null,
-                    tint = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
                     modifier = Modifier
                         .size(AgclioDesign.iconSizes.sm)
                         .graphicsLayer { rotationZ = chevronRotation.value }
                 )
             }
-            DsExpandableContent(expanded = expanded && content != null) {
-                DsHairlineDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(AgclioDesign.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
+        }
+        DsExpandableContent(expanded = expanded && content != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val railX = 11.dp.toPx()
+                        val strokeWidth = 1.5.dp.toPx()
+                        val vInset = 4.dp.toPx()
+                        if (size.height > vInset * 2f) {
+                            drawLine(
+                                color = railColor,
+                                start = Offset(railX, vInset),
+                                end = Offset(railX, size.height - vInset),
+                                strokeWidth = strokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                    .padding(start = 22.dp, top = 2.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                CompositionLocalProvider(LocalSuppressChildExecutionShimmer provides isRunning) {
                     content?.invoke(this)
                 }
             }

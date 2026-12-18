@@ -46,18 +46,18 @@ data class ChatContentColors private constructor(private val values: List<Color>
 
     companion object {
         private fun palette(vararg colors: Long) = ChatContentColors(colors.map { Color(it) })
-        private val focusedLight = palette(0xFF3F3F46, 0xFF0369A1, 0xFF0369A1, 0xFF4338CA, 0xFF4338CA, 0xFF4338CA, 0xFF0369A1, 0xFF15803D, 0xFFC81E1E, 0xFF925600, 0xFF0369A1)
-        private val focusedDark = palette(0xFFD4D4D8, 0xFF38BDF8, 0xFF38BDF8, 0xFF818CF8, 0xFF818CF8, 0xFF818CF8, 0xFF38BDF8, 0xFF4ADE80, 0xFFF87171, 0xFFFBBF24, 0xFF38BDF8)
-        private val classicLight = palette(0xFF353535, 0xFF175AC4, 0xFF175AC4, 0xFF5053B7, 0xFFA34D16, 0xFF006E73, 0xFF006E73, 0xFF08783A, 0xFFC52F42, 0xFF855800, 0xFF175AC4)
-        private val classicDark = palette(0xFFE6E6E6, 0xFF81B2FF, 0xFF81B2FF, 0xFFA5A7FF, 0xFFFFAF75, 0xFF5FD1D2, 0xFF5FD1D2, 0xFF65D995, 0xFFFF858E, 0xFFEFC35C, 0xFF81B2FF)
+        private val focusedLight = palette(0xFF5046E5, 0xFF0369A1, 0xFF0369A1, 0xFF4338CA, 0xFF4338CA, 0xFF4338CA, 0xFF0369A1, 0xFF15803D, 0xFFC81E1E, 0xFF925600, 0xFF0369A1)
+        private val focusedDark = palette(0xFFA5B4FC, 0xFF38BDF8, 0xFF38BDF8, 0xFF818CF8, 0xFF818CF8, 0xFF818CF8, 0xFF38BDF8, 0xFF4ADE80, 0xFFF87171, 0xFFFBBF24, 0xFF38BDF8)
+        private val classicLight = palette(0xFF4F46E5, 0xFF175AC4, 0xFF175AC4, 0xFF5053B7, 0xFFA34D16, 0xFF006E73, 0xFF006E73, 0xFF08783A, 0xFFC52F42, 0xFF855800, 0xFF175AC4)
+        private val classicDark = palette(0xFFA5B4FC, 0xFF81B2FF, 0xFF81B2FF, 0xFFA5A7FF, 0xFFFFAF75, 0xFF5FD1D2, 0xFF5FD1D2, 0xFF65D995, 0xFFFF858E, 0xFFEFC35C, 0xFF81B2FF)
         private fun applePalette(dark: Boolean) = AppleChatPalette.colors(dark).let {
             palette(it.activity, it.reading, it.searching, it.execution, it.editing,
                 it.collaboration, it.interaction, it.success, it.error, it.warning, it.link)
         }
         private val appleLight = applePalette(false)
         private val appleDark = applePalette(true)
-        private val vividLight = palette(0xFF303030, 0xFF007695, 0xFF6D28D9, 0xFFC13B08, 0xFFBE185D, 0xFF2146C7, 0xFF007A59, 0xFF397500, 0xFFCF2035, 0xFF896000, 0xFF2146C7)
-        private val vividDark = palette(0xFFF4F4F4, 0xFF38D9FF, 0xFFB58AFF, 0xFFFF7849, 0xFFFF68AE, 0xFF7394FF, 0xFF37E6B2, 0xFFACED56, 0xFFFF5369, 0xFFFFD83D, 0xFF7394FF)
+        private val vividLight = palette(0xFF5B4BDB, 0xFF007695, 0xFF6D28D9, 0xFFC13B08, 0xFFBE185D, 0xFF2146C7, 0xFF007A59, 0xFF397500, 0xFFCF2035, 0xFF896000, 0xFF2146C7)
+        private val vividDark = palette(0xFFA78BFA, 0xFF38D9FF, 0xFFB58AFF, 0xFFFF7849, 0xFFFF68AE, 0xFF7394FF, 0xFF37E6B2, 0xFFACED56, 0xFFFF5369, 0xFFFFD83D, 0xFF7394FF)
 
         fun forTheme(dark: Boolean, preset: ChatPalettePreset = ChatPalettePreset.FOCUSED): ChatContentColors =
             when (preset) {

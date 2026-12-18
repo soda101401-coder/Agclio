@@ -205,7 +205,7 @@ fun AgentToolCallCard(
                         tint = statusColor,
                         modifier = Modifier
                             .size(AgclioDesign.sizes.agentExecutionIcon)
-                            .agentIconShimmer(active = isRunning, color = statusColor)
+                            .agentIconShimmer(active = isRunning && !LocalSuppressChildExecutionShimmer.current, color = statusColor)
                     )
                 }
 

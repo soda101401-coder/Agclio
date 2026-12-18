@@ -31,12 +31,12 @@ object AppMessageEnterMotion {
 
     // Agent working/thinking status relay: overlaps the tail of the user bubble spring
     // instead of waiting for the full mathematical convergence tail (~300ms+).
-    const val STATUS_RELAY_MAX_WAIT_MS = 120L
-    const val STATUS_STIFFNESS = 460f
+    const val STATUS_RELAY_MAX_WAIT_MS = 64L
+    const val STATUS_STIFFNESS = 420f
     const val STATUS_DAMPING_RATIO = Spring.DampingRatioNoBouncy
     const val STATUS_ALPHA_RAMP = 0.45f
-    const val STATUS_START_SCALE = 0.96f
-    const val STATUS_OFFSET_Y_DP = 8f
+    const val STATUS_START_SCALE = 0.97f
+    const val STATUS_OFFSET_Y_DP = 6f
     val StatusOrigin = TransformOrigin(0f, 0.5f)
 
     fun springSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =

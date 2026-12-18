@@ -201,6 +201,13 @@ internal fun ChatTimeline(
     val isAtBottom = state.isAtBottom
     val showScrollButton = state.showScrollButton
     val workingSnapshot = state.workingSnapshot
+    val activeTraceKey = remember(feedItems, workingSnapshot) {
+        activeTailTraceKey(feedItems, workingSnapshot)
+    }
+    val showTailWorkingSpinner = remember(feedItems, workingSnapshot, activeTraceKey) {
+        workingSnapshot != null && activeTraceKey == null && !isStreamingProseAtTail(feedItems, workingSnapshot)
+    }
+    var collapsedLiveTraceKeys by remember(currentConv?.id) { mutableStateOf(emptySet<String>()) }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
 
     fun rejectTool(toolCall: ToolCall, messageId: String) {
@@ -298,7 +305,7 @@ internal fun ChatTimeline(
                             }
                         }
                     } else if (feedItems.isNotEmpty()) {
-                        val bottomIndex = feedItems.size + (if (workingSnapshot != null) 1 else 0) +
+                        val bottomIndex = feedItems.size + (if (showTailWorkingSpinner) 1 else 0) +
                             (if ((state.backgroundTaskCount ?: 0) > 0) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         // One layout-time owner for initial open, send, streaming, footer replacement
@@ -436,31 +443,61 @@ internal fun ChatTimeline(
                                             }
                                         }
                                         is ChatFeedItem.CompletedTools -> {
-                                            val isExpanded = feedItem.expanded || feedItem.firstBlockKey in expandedToolRuns
-                                            if (feedItem.count > 0 || isExpanded) Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                                                    .then(dsObjectItemMotion(appearanceOnly = true))
-                                            ) {
-                                                ai.antigem.ui.components.TurnExecutionSummaryCard(
-                                                    summaryText = "",
-                                                    stepCount = feedItem.count,
-                                                    categoryCounts = feedItem.categoryCounts,
-                                                    thinkingCount = feedItem.thinkingCount,
-                                                    noticeCount = feedItem.noticeCount,
-                                                    failureCount = feedItem.failureCount,
-                                                    expanded = isExpanded,
-                                                    isRunning = false,
-                                                    onToggle = {
-                                                        callbacks.onSetExpandedToolRuns(
-                                                            if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
-                                                            else expandedToolRuns + feedItem.firstBlockKey
+                                            val isLiveTrace = feedItem.key == activeTraceKey && workingSnapshot != null
+                                            val hasRecords = feedItem.records.isNotEmpty()
+                                            val isExpanded = resolveTraceExpanded(
+                                                isLiveTrace = isLiveTrace,
+                                                hasRecords = hasRecords,
+                                                feedExpanded = feedItem.expanded,
+                                                firstBlockKey = feedItem.firstBlockKey,
+                                                expandedToolRuns = expandedToolRuns,
+                                                collapsedLiveTraceKeys = collapsedLiveTraceKeys
+                                            )
+                                            if (isLiveTrace || feedItem.count > 0 || isExpanded) {
+                                                val liveSummary = if (isLiveTrace) {
+                                                    liveTraceHeadline(
+                                                        records = feedItem.records,
+                                                        snapshot = workingSnapshot,
+                                                        fallback = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agent_working_spinner_running)
+                                                    )
+                                                } else ""
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp, vertical = 3.dp)
+                                                        .then(dsObjectItemMotion(appearanceOnly = true))
+                                                ) {
+                                                    ai.antigem.ui.components.TurnExecutionSummaryCard(
+                                                        summaryText = liveSummary,
+                                                        stepCount = feedItem.count,
+                                                        categoryCounts = feedItem.categoryCounts,
+                                                        thinkingCount = feedItem.thinkingCount,
+                                                        noticeCount = feedItem.noticeCount,
+                                                        activePhase = if (isLiveTrace) workingSnapshot?.phase else null,
+                                                        failureCount = feedItem.failureCount,
+                                                        hasDetails = hasRecords,
+                                                        expanded = isExpanded,
+                                                        isRunning = isLiveTrace,
+                                                        onToggle = {
+                                                            if (isLiveTrace) {
+                                                                collapsedLiveTraceKeys =
+                                                                    if (isExpanded) collapsedLiveTraceKeys + feedItem.firstBlockKey
+                                                                    else collapsedLiveTraceKeys - feedItem.firstBlockKey
+                                                            } else {
+                                                                callbacks.onSetExpandedToolRuns(
+                                                                    if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
+                                                                    else expandedToolRuns + feedItem.firstBlockKey
+                                                                )
+                                                            }
+                                                        }
+                                                    ) {
+                                                        ExecutionRecordDetails(
+                                                            feedItem.records,
+                                                            renderExecutionRecord,
+                                                            modifier = Modifier.heightIn(max = if (isLiveTrace) 220.dp else 420.dp),
+                                                            bounded = true
                                                         )
                                                     }
-                                                ) {
-                                                    ExecutionRecordDetails(feedItem.records, renderExecutionRecord,
-                                                        modifier = Modifier.heightIn(max = 420.dp), bounded = true)
                                                 }
                                             }
                                         }
@@ -673,7 +710,7 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (workingSnapshot != null) {
+                                    if (showTailWorkingSpinner && workingSnapshot != null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             val workingEnter = userEnterTracker.workingRowEnterSpec(workingSnapshot.phase)
                                             val workingModifier = if (workingEnter != null) {
@@ -770,4 +807,127 @@ internal fun ChatTimeline(
         isAgyChat = isAgyChat,
         hasMessages = messages.isNotEmpty()
     )
+}
+
+/**
+ * Returns the key of the trailing CompletedTools group in the active turn if no prose
+ * has started after it yet. Once prose (AssistantBlock) or AssistantFooter appears after
+ * a tool group, or the turn settles, that group folds in place instead of staying live.
+ */
+internal fun activeTailTraceKey(
+    feedItems: List<ChatFeedItem>,
+    workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot?
+): String? {
+    if (workingSnapshot == null) return null
+    for (i in feedItems.lastIndex downTo 0) {
+        when (val item = feedItems[i]) {
+            is ChatFeedItem.User -> if (!item.message.isSupplement) return null
+            is ChatFeedItem.CompletedTools -> return item.key
+            is ChatFeedItem.AssistantBlock,
+            is ChatFeedItem.AssistantFooter -> return null
+            else -> Unit
+        }
+    }
+    return null
+}
+
+/**
+ * True when the active turn is already streaming prose at the timeline tail, so a separate
+ * bottom "Generating" spinner is unnecessary while tokens are visibly arriving.
+ */
+internal fun isStreamingProseAtTail(
+    feedItems: List<ChatFeedItem>,
+    workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot?
+): Boolean {
+    if (workingSnapshot == null || workingSnapshot.phase != ai.antigem.domain.model.AgentRunPhase.GENERATING) {
+        return false
+    }
+    for (i in feedItems.lastIndex downTo 0) {
+        when (val item = feedItems[i]) {
+            is ChatFeedItem.User -> if (!item.message.isSupplement) return false
+            is ChatFeedItem.AssistantBlock -> return true
+            is ChatFeedItem.CompletedTools,
+            is ChatFeedItem.AssistantFooter -> return false
+            else -> Unit
+        }
+    }
+    return false
+}
+
+/**
+ * Builds a precise, truthful live headline for an active Trace header directly from the
+ * currently running ToolCall or streaming AssistantThinking record, falling back to the
+ * run snapshot label when the model does not expose step details.
+ */
+internal fun liveTraceHeadline(
+    records: List<ChatFeedItem>,
+    snapshot: ai.antigem.domain.model.AgentRunSnapshot?,
+    fallback: String
+): String {
+    val runningTool = records.asReversed().firstNotNullOfOrNull { item ->
+        val block = (item as? ChatFeedItem.Structured)?.block as? ai.antigem.domain.model.StructuredBlock.ToolExecution
+        block?.toolCall?.takeIf { it.status.equals("RUNNING", ignoreCase = true) }
+    }
+    if (runningTool != null) {
+        val rawTarget = runningTool.filePaths.firstOrNull()
+            ?.trim()
+            ?.trimEnd('/', '\\')
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('\\')
+            ?.takeIf { it.isNotBlank() }
+            ?: runningTool.actionTitle?.trim()?.takeIf { it.isNotBlank() }
+            ?: runningTool.command.lineSequence().firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+        val target = rawTarget?.let { if (it.length > 32) it.take(31) + "…" else it }
+        return when (runningTool.toolType) {
+            ToolType.VIEW_FILE -> if (target != null) "读取 $target" else "读取文件"
+            ToolType.EDIT_FILE -> if (target != null) "编辑 $target" else "编辑文件"
+            ToolType.LIST_DIR -> if (target != null) "查看 $target" else "查看目录"
+            ToolType.GREP_SEARCH, ToolType.FIND -> if (target != null) "搜索 $target" else "搜索代码"
+            ToolType.BASH -> if (target != null) "执行 $target" else "执行命令"
+            ToolType.SEARCH_WEB -> if (target != null) "搜索 $target" else "联网搜索"
+            ToolType.READ_URL -> if (target != null) "读取 $target" else "读取网页"
+            ToolType.MCP -> "调用 ${runningTool.name.ifBlank { "MCP 工具" }}"
+            ToolType.GENERATE_IMAGE -> "生成图片"
+            else -> target ?: ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
+        }
+    }
+
+    val streamingThought = records.asReversed().firstNotNullOfOrNull { item ->
+        (item as? ChatFeedItem.AssistantThinking)?.takeIf { it.isStreaming }?.thoughtText
+    }
+    if (!streamingThought.isNullOrBlank()) {
+        val headline = streamingThought.lineSequence()
+            .map { line ->
+                line.trim()
+                    .trimStart('#', '*', '-', '>', ' ')
+                    .trimEnd('*', ' ')
+            }
+            .lastOrNull { it.isNotBlank() }
+        if (!headline.isNullOrBlank()) {
+            return if (headline.length > 36) headline.take(35) + "…" else headline
+        }
+    }
+
+    return ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
+}
+
+/**
+ * Determines whether a unified Trace block should display its vertical-rail step list:
+ * - While actively running at the turn tail with at least one record, it auto-expands
+ *   so the user can watch steps live unless manually collapsed.
+ * - The instant prose begins after the block or the turn settles, it auto-folds shut in place
+ *   unless explicitly expanded in settled history.
+ */
+internal fun resolveTraceExpanded(
+    isLiveTrace: Boolean,
+    hasRecords: Boolean,
+    feedExpanded: Boolean,
+    firstBlockKey: String,
+    expandedToolRuns: Set<String>,
+    collapsedLiveTraceKeys: Set<String>
+): Boolean {
+    if (isLiveTrace && hasRecords) {
+        return firstBlockKey !in collapsedLiveTraceKeys
+    }
+    return feedExpanded || firstBlockKey in expandedToolRuns
 }
