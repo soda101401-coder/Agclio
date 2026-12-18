@@ -13,7 +13,7 @@ class DshAgentPresetControlTest {
 
     @Test fun fixedPresetUsesOnlyCurrentSessionAndNeverOffersAWrite() {
         val fixed = lock("""{"agentPresetSelectable":false,"agentPreset":"chat","permissions":{"currentValue":"auto"}}""")!!
-        val current = dshAgentPresetControl(presets, "standard", fixed.forSession("session"))!!
+        val current = dshAgentPresetControl(presets, "standard", fixed.forSession("session"), draft = false)!!
         assertEquals("agent_preset", current.id)
         assertEquals("chat", current.selectedId)
         assertEquals(AgentControlType.READ_ONLY, current.type)
@@ -26,10 +26,15 @@ class DshAgentPresetControlTest {
 
     @Test fun missingNameNeverUsesDefaultOrPreviousSession() {
         val fixed = lock("""{"agentPresetSelectable":false}""")!!
-        val row = dshAgentPresetControl(presets, "standard", fixed)!!
+        val row = dshAgentPresetControl(presets, "standard", fixed, draft = false)!!
         assertNull(row.selectedId)
         assertFalse(row.label.contains("标准"))
         assertTrue(row.choices.isEmpty())
+    }
+
+    @Test fun defaultSelectionIsNotPresentedAsAnUnknownLivePreset() {
+        assertNull(dshAgentPresetControl(presets, "", null, draft = false)?.selectedId)
+        assertEquals("standard", dshAgentPresetControl(presets, "", null, draft = true)?.selectedId)
     }
 
     @Test fun unknownOrSelectableKeepsExistingPicker() {
@@ -37,10 +42,10 @@ class DshAgentPresetControlTest {
             """{"agentPresetSelectable":true}""", """{"permissions":{"currentValue":"read-only"}}""").forEach {
             assertNull(lock(it))
         }
-        val row = dshAgentPresetControl(presets, "chat", null)!!
+        val row = dshAgentPresetControl(presets, "chat", null, draft = false)!!
         assertEquals(AgentControlType.SELECT, row.type)
         assertEquals("chat", row.selectedId)
         assertEquals(2, row.choices.size)
-        assertNull(dshAgentPresetControl(presets.take(1), "", null))
+        assertNull(dshAgentPresetControl(presets.take(1), "", null, draft = false))
     }
 }
