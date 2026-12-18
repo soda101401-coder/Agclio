@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,7 +90,7 @@ internal enum class SkillsRegionFilter { ALL, CN, OFFICIAL }
 
 /**
  * 统一「发现广场」单页信息流（符合 V1 UI 标准）：
- * 顶部单行「类型切换 + 锚定来源/筛选浮层」，零多层堆叠胶囊；
+ * 顶部「类型切换 + 锚定来源/筛选浮层」宽屏同排，窄屏按可用宽度折行；
  * 彩色品牌图标提供扫读锚点，文档与完整元数据收敛至自适应详情底部抽屉。
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -511,7 +512,7 @@ internal fun UnifiedExtensionsPlaza(
             value = query,
             onValueChange = { query = it },
             placeholder = searchPlaceholder,
-            clearDescription = stringResource(R.string.ext_plaza_cancel),
+            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
             modifier = Modifier.fillMaxWidth(),
             onSearch = {
                 scope.launch {
@@ -525,15 +526,17 @@ internal fun UnifiedExtensionsPlaza(
             }
         )
 
-        // Single compact row: primary type tabs on the left, collapsed anchored source/filter menu on the right.
-        Row(
+        // Keep the source trigger reachable when type tabs no longer fit on one line.
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 DsPresetChip(stringResource(R.string.ext_plaza_type_mcp), activeType == PlazaExtensionType.MCP, onClick = {
                     activeType = PlazaExtensionType.MCP

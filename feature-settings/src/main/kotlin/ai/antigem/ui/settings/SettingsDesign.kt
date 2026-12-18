@@ -604,7 +604,7 @@ internal fun <T> SettingsPickerSubPage(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = searchPlaceholder,
-                clearDescription = stringResource(R.string.accounts_ui_close),
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                 modifier = Modifier.fillMaxWidth()
             )
         }
