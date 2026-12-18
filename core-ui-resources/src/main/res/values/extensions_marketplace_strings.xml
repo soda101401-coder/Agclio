@@ -54,6 +54,14 @@
     <string name="ext_plaza_add_type_mcp">Remote MCP</string>
     <string name="ext_plaza_add_type_skill">GitHub Skill</string>
     <string name="ext_plaza_add_type_plugin">Plugin Source</string>
+    <string name="ext_plaza_add_name">Name</string>
+    <string name="ext_plaza_add_mcp_url">Remote MCP URL</string>
+    <string name="ext_plaza_add_mcp_transport_help">Supports Streamable HTTP or SSE</string>
+    <string name="ext_plaza_add_github_repo">GitHub repository</string>
+    <string name="ext_plaza_add_repo_example">owner/repo, e.g. %1$s</string>
+    <string name="ext_plaza_add_display_name_optional">Display name (optional)</string>
+    <string name="ext_plaza_add_display_name_help">Leave blank to use the repository name</string>
+    <string name="ext_plaza_add_marketplace_repo">Plugin marketplace repository</string>
     <string name="ext_plaza_add_to_library">Add to Library</string>
     <string name="ext_plaza_installed_configure">Manage</string>
     <string name="ext_plaza_type_mcp">MCP</string>

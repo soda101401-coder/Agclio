@@ -122,7 +122,7 @@ internal fun ExternalExtensionAddCard(
                             0 -> DsTextField(
                                 value = nameInput,
                                 onValueChange = { nameInput = it },
-                                label = "名称",
+                                label = stringResource(R.string.ext_plaza_add_name),
                                 placeholder = "my-remote-mcp",
                                 singleLine = true,
                                 enabled = !submitting,
@@ -131,9 +131,9 @@ internal fun ExternalExtensionAddCard(
                             1 -> DsTextField(
                                 value = targetInput,
                                 onValueChange = { targetInput = it },
-                                label = "远程 MCP 地址",
+                                label = stringResource(R.string.ext_plaza_add_mcp_url),
                                 placeholder = "https://example.com/mcp",
-                                supportingText = "支持 Streamable HTTP / SSE",
+                                supportingText = stringResource(R.string.ext_plaza_add_mcp_transport_help),
                                 singleLine = true,
                                 enabled = !submitting,
                                 modifier = Modifier.fillMaxWidth()
@@ -159,8 +159,8 @@ internal fun ExternalExtensionAddCard(
                             DsTextField(
                                 value = targetInput,
                                 onValueChange = { targetInput = it },
-                                label = "GitHub 仓库",
-                                placeholder = "owner/repo，如 vercel-labs/agent-skills",
+                                label = stringResource(R.string.ext_plaza_add_github_repo),
+                                placeholder = stringResource(R.string.ext_plaza_add_repo_example, "vercel-labs/agent-skills"),
                                 singleLine = true,
                                 enabled = !submitting,
                                 modifier = Modifier.fillMaxWidth()
@@ -169,8 +169,8 @@ internal fun ExternalExtensionAddCard(
                             DsTextField(
                                 value = nameInput,
                                 onValueChange = { nameInput = it },
-                                label = "显示名称（可选）",
-                                placeholder = "留空则自动使用仓库名",
+                                label = stringResource(R.string.ext_plaza_add_display_name_optional),
+                                placeholder = stringResource(R.string.ext_plaza_add_display_name_help),
                                 singleLine = true,
                                 enabled = !submitting,
                                 modifier = Modifier.fillMaxWidth()
@@ -196,8 +196,8 @@ internal fun ExternalExtensionAddCard(
                             DsTextField(
                                 value = targetInput,
                                 onValueChange = { targetInput = it },
-                                label = "插件市场仓库",
-                                placeholder = "owner/repo，如 wshobson/agents",
+                                label = stringResource(R.string.ext_plaza_add_marketplace_repo),
+                                placeholder = stringResource(R.string.ext_plaza_add_repo_example, "wshobson/agents"),
                                 singleLine = true,
                                 enabled = !submitting,
                                 modifier = Modifier.fillMaxWidth()

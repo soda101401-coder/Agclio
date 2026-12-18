@@ -54,6 +54,14 @@
     <string name="ext_plaza_add_type_mcp">远程 MCP</string>
     <string name="ext_plaza_add_type_skill">GitHub Skill</string>
     <string name="ext_plaza_add_type_plugin">插件市场源</string>
+    <string name="ext_plaza_add_name">名称</string>
+    <string name="ext_plaza_add_mcp_url">远程 MCP 地址</string>
+    <string name="ext_plaza_add_mcp_transport_help">支持 Streamable HTTP / SSE</string>
+    <string name="ext_plaza_add_github_repo">GitHub 仓库</string>
+    <string name="ext_plaza_add_repo_example">owner/repo，如 %1$s</string>
+    <string name="ext_plaza_add_display_name_optional">显示名称（可选）</string>
+    <string name="ext_plaza_add_display_name_help">留空则自动使用仓库名</string>
+    <string name="ext_plaza_add_marketplace_repo">插件市场仓库</string>
     <string name="ext_plaza_add_to_library">添加到扩展库</string>
     <string name="ext_plaza_installed_configure">管理</string>
     <string name="ext_plaza_type_mcp">MCP</string>
