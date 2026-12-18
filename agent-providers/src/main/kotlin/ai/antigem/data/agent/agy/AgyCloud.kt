@@ -4,11 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
-import ai.antigem.data.remote.AgyBridgeService
-import ai.antigem.data.remote.RemoteServerManager
 import exa.language_server_pb.AuthMode
 import exa.language_server_pb.AuthResult
 import exa.language_server_pb.BackendType
@@ -30,6 +27,7 @@ import exa.language_server_pb.Resource
 import exa.language_server_pb.Resources
 import exa.language_server_pb.SandboxHttpHeader
 import exa.language_server_pb.UpdateProjectRequest
+import exa.language_server_pb.WarmUpEnvironmentRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -39,16 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString.Companion.toByteString
-import java.io.ByteArrayOutputStream
-import java.net.Proxy
-import java.net.URLDecoder
-import java.util.concurrent.TimeUnit
 
 /**
  * Antigravity cloud agents (what Antigravity calls Remote Agents): chats that run in a Google-managed VM with the
@@ -60,8 +49,6 @@ import java.util.concurrent.TimeUnit
  */
 object AgyCloud {
     private val BACKEND = BackendType.BACKEND_TYPE_REMOTE_AICODE
-    private const val WARM_UP_ENVIRONMENT_PATH = "/exa.language_server_pb.LanguageServerService/WarmUpEnvironment"
-    private val GRPC_MEDIA_TYPE = "application/grpc".toMediaType()
     const val WEB_URL = "https://antigravity.google.com/remote"
 
     enum class CloudEnvironmentState { UNKNOWN, ACTIVE, PAUSED, RESUMING }
@@ -400,11 +387,8 @@ object AgyCloud {
     }
 
     /**
-     * Resumes a paused cloud conversation environment via the verified Hub gRPC RPC
-     * `exa.language_server_pb.LanguageServerService/WarmUpEnvironment` (`WarmUpEnvironmentRequest { cascade_id = 1 }`).
-     *
-     * Uses the bound Hub H2/gRPC transport directly until `WarmUpEnvironment` is added to the filtered
-     * `protocol-agy-proto/src/main/proto/LanguageServerService.proto` Wire schema.
+     * Resumes a paused cloud conversation environment via the typed Wire RPC
+     * `exa.language_server_pb.LanguageServerService/WarmUpEnvironment`.
      */
     suspend fun resumeEnvironment(conversationId: String): Result<Unit> = withContext(Dispatchers.IO) {
         val id = conversationId.trim()
@@ -413,58 +397,9 @@ object AgyCloud {
         val origin = resourceOrigin()
         _environmentStates.update { it + (id to CloudEnvironmentState.RESUMING) }
         _environmentErrors.update { it - id }
-        val result = runCatching {
+        val result = withAgyHubAccount(origin.endpoint) { client ->
             checkOrigin(origin)
-            val rustOwned = LocalServerManager.ownsAgyHub()
-            val remoteOwned = RemoteServerManager.usesManagedRustAgy()
-            val rust = if (rustOwned) {
-                LocalServerManager.agyHubRpcBindingForCascade(id)
-                    ?: LocalServerManager.currentAgyHubRpcBinding()
-                    ?: error("Rust Hub RPC 未确认")
-            } else null
-            val hubBase = (rust?.let { "http://127.0.0.1:${it.port}" } ?: origin.endpoint)
-                .let { if (it.contains("://")) it else "http://$it" }
-                .trimEnd('/')
-                .toHttpUrl()
-            require(hubBase.username.isEmpty() && hubBase.password.isEmpty() && hubBase.query == null && hubBase.fragment == null)
-            val token = rust?.csrf
-                ?: AgyBridgeService.instance.fetchServerStatus(origin.bridge)?.csrfToken?.takeIf { it.isNotBlank() }
-                ?: error("无法确认当前 Hub 的认证状态。")
-            val framedHeader = rust?.framedHeader?.takeIf { it.isNotBlank() } ?: AuthPreferences.currentFramedHeader
-            val edge = AuthPreferences.edgeHeader()
-            checkOrigin(origin)
-
-            val clientBuilder = SharedHttpClient.root.newBuilder()
-                .protocols(if (hubBase.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1) else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .callTimeout(45, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(false)
-                .followRedirects(false)
-                .followSslRedirects(false)
-            if (rustOwned || remoteOwned) clientBuilder.proxy(Proxy.NO_PROXY)
-
-            val requestBuilder = Request.Builder()
-                .url(hubBase.toString().trimEnd('/') + WARM_UP_ENVIRONMENT_PATH)
-                .header("User-Agent", "antiGem-Android-Native")
-                .header("X-Grpc-Web", "1")
-                .header("TE", "trailers")
-                .header(framedHeader, token)
-                .post(encodeWarmUpEnvironmentGrpcFrame(id).toRequestBody(GRPC_MEDIA_TYPE))
-            edge?.let { (name, value) -> requestBuilder.header(name, value) }
-
-            clientBuilder.build().newCall(requestBuilder.build()).execute().use { response ->
-                response.body?.bytes()
-                val trailers = runCatching { response.trailers() }.getOrNull()
-                val grpcStatus = response.header("grpc-status") ?: trailers?.get("grpc-status")
-                val grpcMessage = (response.header("grpc-message") ?: trailers?.get("grpc-message"))
-                    ?.let { raw -> runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw) }
-                if (!response.isSuccessful) {
-                    error(grpcMessage?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}")
-                }
-                if (grpcStatus != null && grpcStatus != "0") {
-                    error(grpcMessage?.takeIf { it.isNotBlank() } ?: "gRPC status $grpcStatus")
-                }
-            }
+            client.WarmUpEnvironment().execute(WarmUpEnvironmentRequest(cascade_id = id))
             checkOrigin(origin)
         }
         result.fold(
@@ -479,29 +414,6 @@ object AgyCloud {
                 Result.failure(Exception(friendly, err))
             }
         )
-    }
-
-    /** Encodes a 5-byte gRPC frame containing `WarmUpEnvironmentRequest { string cascade_id = 1; }`. */
-    private fun encodeWarmUpEnvironmentGrpcFrame(cascadeId: String): ByteArray {
-        val utf8 = cascadeId.toByteArray(Charsets.UTF_8)
-        val proto = ByteArrayOutputStream(utf8.size + 8)
-        proto.write(0x0A) // field 1, wire type 2 (length-delimited)
-        var len = utf8.size
-        while (len > 0x7F) {
-            proto.write((len and 0x7F) or 0x80)
-            len = len ushr 7
-        }
-        proto.write(len)
-        proto.write(utf8)
-        val payload = proto.toByteArray()
-        val frame = ByteArray(5 + payload.size)
-        frame[0] = 0 // uncompressed gRPC frame
-        frame[1] = ((payload.size ushr 24) and 0xFF).toByte()
-        frame[2] = ((payload.size ushr 16) and 0xFF).toByte()
-        frame[3] = ((payload.size ushr 8) and 0xFF).toByte()
-        frame[4] = (payload.size and 0xFF).toByte()
-        System.arraycopy(payload, 0, frame, 5, payload.size)
-        return frame
     }
 
     // ------------------------------------------------------------------------------------------------ remote resources

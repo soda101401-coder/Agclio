@@ -594,6 +594,7 @@ internal suspend fun AgyChatBackend.executeStream(
                 clientMessageId = clientMessageId,
                 cloud = conv.isCloud,
                 compactScope = compactScope,
+                planningMode = securityManager.effectivePlanningMode(),
             )
 
             if (sendRes.isFailure) {
@@ -624,7 +625,8 @@ internal suspend fun AgyChatBackend.executeStream(
                             hubUrl = hubUrl,
                             deliveryStrategy = deliveryStrategy,
                             clientMessageId = clientMessageId,
-                            cloud = conv.isCloud
+                            cloud = conv.isCloud,
+                            planningMode = securityManager.effectivePlanningMode(),
                         )
                     }
                 }

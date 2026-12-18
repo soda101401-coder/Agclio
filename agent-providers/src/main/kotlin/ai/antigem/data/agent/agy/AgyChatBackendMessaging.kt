@@ -413,7 +413,8 @@ internal fun AgyChatBackend.sendQueuedNowImpl(id: String) {
                 hubUrl = origin.hub,
                 deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
                 clientMessageId = clientMessageId, rawMedia = entry.media, cloud = conv.isCloud,
-                isSupplement = true
+                isSupplement = true,
+                planningMode = securityManager.effectivePlanningMode()
             ).getOrThrow()
             accepted = true
             updateSupplementDelivery(key, ai.antigem.domain.model.SupplementDelivery.WAITING_FOR_AGENT)

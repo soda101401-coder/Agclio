@@ -209,8 +209,9 @@ class AgyHubClient {
         cloud: Boolean = false,
         isSupplement: Boolean = false,
         compactScope: SlashCommandsCache.Scope? = null,
+        planningMode: Boolean? = null,
     ): Result<Unit> =
-        chatService.sendUserPrompt(cascadeId, text, modelEnum, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud, isSupplement, compactScope)
+        chatService.sendUserPrompt(cascadeId, text, modelEnum, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud, isSupplement, compactScope, planningMode = planningMode)
 
     suspend fun deleteAgentMessage(cascadeId: String, messageId: String,
         hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> =

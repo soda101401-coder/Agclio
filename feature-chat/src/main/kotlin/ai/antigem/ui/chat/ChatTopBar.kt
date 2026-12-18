@@ -11,10 +11,16 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.dsReadableForeground
+import ai.antigem.ui.drawer.countNeedsYouSessions
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,13 +35,20 @@ import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -52,7 +65,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -126,6 +142,54 @@ internal fun ChatTopBar(
         MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.055f)
     )
     val topControlShadow = 0.dp
+    val activeRunStates by viewModel.activeRunStates.collectAsStateWithLifecycle()
+    val acpSessions by viewModel.acpBackend.sessions.collectAsStateWithLifecycle()
+    val openCodeConnected by viewModel.openCodeBackend.focusedEventStreamConnected.collectAsStateWithLifecycle()
+    val openCodeChildren by viewModel.openCodeBackend.childInteractions.collectAsStateWithLifecycle()
+    val dshConnected by viewModel.dshBackend.connected.collectAsStateWithLifecycle()
+    val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
+    val connectedAcpIds = remember(acpSessions) {
+        acpSessions.keys.filterTo(HashSet()) { id ->
+            acpSessions[id]?.let { it.connected && !it.connecting } == true
+        }
+    }
+    val unavailableNativeAgents = remember(openCodeConnected, dshConnected) {
+        buildSet {
+            if (!openCodeConnected) add(AgentKind.OPENCODE)
+            if (!dshConnected) add(AgentKind.DSH)
+        }
+    }
+    val openCodeChildWaits = remember(openCodeConnected, openCodeChildren) {
+        if (!openCodeConnected) emptyMap() else buildMap {
+            for (child in openCodeChildren) {
+                if (child.needsApproval) put(child.sessionId, AgentRunPhase.WAITING_APPROVAL)
+                else if (child.needsInput) put(child.sessionId, AgentRunPhase.WAITING_INPUT)
+            }
+        }
+    }
+    val needsYouCount = remember(
+        conversations,
+        activeRunStates,
+        currentConv?.id,
+        connectedAcpIds,
+        unavailableNativeAgents,
+        paseoConnected,
+        openCodeChildWaits,
+    ) {
+        countNeedsYouSessions(
+            conversations = conversations,
+            runStates = activeRunStates,
+            excludeConversationId = currentConv?.id,
+            connectedAcpIds = connectedAcpIds,
+            unavailableNativeAgents = unavailableNativeAgents,
+            paseoConnected = paseoConnected,
+            openCodeChildWaits = openCodeChildWaits,
+        )
+    }
+    val showNeedsYouBadge = needsYouCount > 0 &&
+        conversationBackStack.isEmpty() &&
+        !drawerState.isOpen &&
+        drawerState.targetValue != DrawerValue.Open
     val reducedMotion = AgclioDesign.reducedMotion
     var showAgentDropdown by remember { mutableStateOf(false) }
     var showWorkspaceDropdown by remember { mutableStateOf(false) }
@@ -389,27 +453,62 @@ internal fun ChatTopBar(
                     }
                 }
             ) { openRecent ->
-                DsCircleIconButton(
-                    icon = if (conversationBackStack.isNotEmpty()) DsRoundedIcons.Back else DsRoundedIcons.Menu,
-                    contentDescription = if (conversationBackStack.isNotEmpty()) {
-                        stringResource(R.string.agent_approval_panel_back)
-                    } else {
-                        stringResource(R.string.chat_screen_open_drawer)
-                    },
-                    onClick = {
-                        if (conversationBackStack.isNotEmpty()) onNavigateBackConversation()
-                        else scope.launch { drawerState.open() }
-                    },
+                Box(
                     modifier = Modifier
                         .padding(start = 12.dp, end = 6.dp)
                         .graphicsLayer { sideChrome(-1f) },
-                    containerColor = topControlBase,
-                    border = topControlBorder,
-                    shadowElevation = topControlShadow,
-                    separatedSurface = true,
-                    onLongClick = openRecent,
-                    longClickLabel = stringResource(R.string.agclio_gesture_recent)
-                )
+                ) {
+                    DsCircleIconButton(
+                        icon = if (conversationBackStack.isNotEmpty()) DsRoundedIcons.Back else DsRoundedIcons.Menu,
+                        contentDescription = if (conversationBackStack.isNotEmpty()) {
+                            stringResource(R.string.agent_approval_panel_back)
+                        } else {
+                            stringResource(R.string.chat_screen_open_drawer)
+                        },
+                        onClick = {
+                            if (conversationBackStack.isNotEmpty()) onNavigateBackConversation()
+                            else scope.launch { drawerState.open() }
+                        },
+                        containerColor = topControlBase,
+                        border = topControlBorder,
+                        shadowElevation = topControlShadow,
+                        separatedSurface = true,
+                        onLongClick = openRecent,
+                        longClickLabel = stringResource(R.string.agclio_gesture_recent)
+                    )
+                    AnimatedVisibility(
+                        visible = showNeedsYouBadge,
+                        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                            scaleIn(initialScale = 0.72f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
+                        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
+                            scaleOut(targetScale = 0.72f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 3.dp, y = (-2).dp),
+                    ) {
+                        val badgeColor = AppColors.warning
+                        val badgeLabel = if (needsYouCount > 9) "9+" else needsYouCount.toString()
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                .background(badgeColor, CircleShape)
+                                .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = dsReadableForeground(badgeColor, Color.White),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         },
         actions = {

@@ -4,7 +4,7 @@ package exa.language_server_pb;
 
 // Filtered subset for Android app compilation
 
-// Service: LanguageServerService (90 Methods)
+// Service: LanguageServerService (91 Methods)
 service LanguageServerService {
   rpc Heartbeat (HeartbeatRequest) returns (HeartbeatResponse);
   rpc GetRemoteControlInfo (GetRemoteControlInfoRequest) returns (GetRemoteControlInfoResponse);
@@ -40,6 +40,7 @@ service LanguageServerService {
   rpc RevertToCascadeStep (RevertToCascadeStepRequest) returns (RevertToCascadeStepResponse);
   rpc HandleCascadeUserInteraction (HandleCascadeUserInteractionRequest) returns (HandleCascadeUserInteractionResponse);
   rpc DeleteCascadeTrajectory (DeleteCascadeTrajectoryRequest) returns (DeleteCascadeTrajectoryResponse);
+  rpc WarmUpEnvironment (WarmUpEnvironmentRequest) returns (WarmUpEnvironmentResponse);
   rpc FetchSandboxPort (FetchSandboxPortRequest) returns (FetchSandboxPortResponse);
   rpc GetTrajectoryFileDiffs (GetTrajectoryFileDiffsRequest) returns (GetTrajectoryFileDiffsResponse);
   rpc GetCodeActionDiff (GetCodeActionDiffRequest) returns (GetCodeActionDiffResponse);
@@ -11977,6 +11978,13 @@ message Viewport {
 
 message WaitToolConfig {
   bool enabled = 1;
+}
+
+message WarmUpEnvironmentRequest {
+  string cascade_id = 1;
+}
+
+message WarmUpEnvironmentResponse {
 }
 
 message WebSource {

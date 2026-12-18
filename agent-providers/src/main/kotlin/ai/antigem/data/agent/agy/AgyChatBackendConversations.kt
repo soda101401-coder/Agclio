@@ -173,16 +173,11 @@ internal fun AgyChatBackend.observeChatOptionsImpl(modelId: String): Flow<List<A
                     )
                 }
             }.distinctUntilChanged()
-            val observedHubMode = ai.antigem.data.remote.services.AgyProjectService.instance.lastObservedPlanningMode(url)
-            if (observedHubMode == "PLANNING_MODE_ON" || observedHubMode == "PLANNING_MODE_OFF") {
-                setPlanningMode(observedHubMode)
-            }
-            val modeControls = combine(settings, planningMode) { pair, currentMode ->
+            val modeControls = combine(settings, securityManager.planningMode) { pair, currentMode ->
                 pair?.let {
-                    val effectiveMode = ai.antigem.data.remote.services.AgyProjectService.instance
-                        .lastObservedPlanningMode(url)
+                    val effectiveMode = currentMode
                         .takeIf { it == "PLANNING_MODE_ON" || it == "PLANNING_MODE_OFF" }
-                        ?: currentMode
+                        ?: "PLANNING_MODE_OFF"
                     AgentControl(
                         id = "mode",
                         label = "模式",
@@ -232,24 +227,7 @@ internal fun AgyChatBackend.selectConfirmedChatOptionImpl(conversationId: String
         "permission" -> if (choiceId in setOf("inherit", "manual", "smart", "wide", "auto"))
             securityManager.applySecurityPreset(project, choiceId, onComplete) else onComplete(false)
         "mode" -> if (choiceId in setOf("PLANNING_MODE_ON", "PLANNING_MODE_OFF")) {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val pinned = runCatching { AgyHubPinnedOperation.capture() }.getOrNull()
-            if (pinned == null) {
-                onComplete(false)
-            } else {
-                backendScope.launch(pinned) {
-                    val res = ai.antigem.data.remote.services.AgyProjectService.instance
-                        .writeGlobalUserSettings(hubUrl = hubUrl, planningMode = choiceId)
-                    if (res.isSuccess) {
-                        setPlanningMode(choiceId)
-                        securityManager.loadSecurityAndProjectSettings(hubUrl)
-                        onComplete(true)
-                    } else {
-                        uiHooks.onErrorMessage("模式切换失败：${res.exceptionOrNull()?.message ?: "Hub 未确认"}")
-                        onComplete(false)
-                    }
-                }
-            }
+            securityManager.updateGlobalPlanningMode(choiceId, onComplete)
         } else onComplete(false)
         "review" -> if (choiceId in setOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_AUTO", "ARTIFACT_REVIEW_MODE_TURBO")) {
             if (project != null) securityManager.updateProjectReview(project, choiceId, onComplete)

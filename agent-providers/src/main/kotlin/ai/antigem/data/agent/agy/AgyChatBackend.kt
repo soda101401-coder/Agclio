@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
+import ai.antigem.data.preferences.AgyChatModelPrefs
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.remote.AgyHubClient
@@ -186,19 +187,6 @@ class AgyChatBackend(
 
     internal val bootCache = AgyBootCache(application)
 
-    private val backendPrefs by lazy {
-        application.applicationContext.getSharedPreferences("agy_backend_prefs_v1", android.content.Context.MODE_PRIVATE)
-    }
-
-    internal val _planningMode = MutableStateFlow("PLANNING_MODE_OFF")
-    val planningMode: StateFlow<String> = _planningMode.asStateFlow()
-
-    fun setPlanningMode(mode: String) {
-        val normalized = if (mode == "PLANNING_MODE_ON") "PLANNING_MODE_ON" else "PLANNING_MODE_OFF"
-        _planningMode.value = normalized
-        backendPrefs.edit().putString("planning_mode", normalized).apply()
-    }
-
     /** Live state for an inline `/btw` side question branched off the active conversation. */
     data class SideQuestionState(
         val parentConversationId: String,
@@ -218,10 +206,7 @@ class AgyChatBackend(
     fun dismissSideQuestion() = dismissSideQuestionImpl()
 
     init {
-        _planningMode.value = backendPrefs.getString("planning_mode", "PLANNING_MODE_OFF")
-            ?.takeIf { it == "PLANNING_MODE_ON" || it == "PLANNING_MODE_OFF" }
-            ?: "PLANNING_MODE_OFF"
-        restorePersistedChatModels()
+        chatModels.putAll(AgyChatModelPrefs.loadAll(application))
         // moving a model to another quota group, or switching the pill between 5h and 7d, updates the pill right away
         ai.antigem.domain.model.ModelGroupPrefs.init(application)
         restoreBootCache()
@@ -621,41 +606,16 @@ class AgyChatBackend(
     /** The model each chat was last given (the picker shows it when the chat is opened). */
     internal val chatModels = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    private fun restorePersistedChatModels() {
-        runCatching {
-            val raw = backendPrefs.getString("chat_models_v1", null) ?: return
-            val obj = org.json.JSONObject(raw)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val chatId = keys.next()
-                val modelId = obj.optString(chatId, "")
-                if (chatId.isNotBlank() && modelId.isNotBlank()) chatModels[chatId] = modelId
-            }
-        }
-    }
-
     internal fun persistChatModel(chatId: String, modelId: String) {
         if (chatId.isBlank() || modelId.isBlank()) return
-        synchronized(chatModels) {
-            chatModels[chatId] = modelId
-            saveChatModelsLocked()
-        }
+        chatModels[chatId] = modelId
+        AgyChatModelPrefs.put(application, chatId, modelId)
     }
 
     internal fun removePersistedChatModel(chatId: String) {
         if (chatId.isBlank()) return
-        synchronized(chatModels) {
-            if (chatModels.remove(chatId) != null) saveChatModelsLocked()
-        }
-    }
-
-    private fun saveChatModelsLocked() {
-        runCatching {
-            val entries = chatModels.entries.toList().takeLast(500)
-            val obj = org.json.JSONObject()
-            for ((k, v) in entries) obj.put(k, v)
-            backendPrefs.edit().putString("chat_models_v1", obj.toString()).apply()
-        }
+        chatModels.remove(chatId)
+        AgyChatModelPrefs.remove(application, chatId)
     }
 
     fun rememberChatModel(chatId: String, modelId: String) {

@@ -266,6 +266,59 @@ internal fun ChatHistoryDrawerHost(
                 onTerminateInstance = { id ->
                     viewModel.terminateInstance(id)
                 },
+                onInlineApprove = { conv ->
+                    val stepIndex = conv.waitingStepIndex
+                    if (stepIndex != null) {
+                        scope.launch {
+                            val hubUrl = viewModel.agyBackend.activeHubUrl(conv.id)
+                            ai.antigem.data.remote.services.AgyChatService.instance.handleCascadeUserInteraction(
+                                cascadeId = conv.id,
+                                stepIndex = stepIndex,
+                                trajectoryId = conv.waitingTrajectoryId.orEmpty(),
+                                allow = true,
+                                interactionType = conv.waitingInteractionType ?: "permission",
+                                hubUrl = hubUrl,
+                            ).onFailure { err ->
+                                if (err is kotlinx.coroutines.CancellationException) throw err
+                                AppToastHelper.showToast(err.message ?: "审批失败", ChatToastType.ERROR)
+                            }
+                        }
+                    }
+                },
+                onInlineDeny = { conv ->
+                    val stepIndex = conv.waitingStepIndex
+                    if (stepIndex != null) {
+                        scope.launch {
+                            val hubUrl = viewModel.agyBackend.activeHubUrl(conv.id)
+                            ai.antigem.data.remote.services.AgyChatService.instance.handleCascadeUserInteraction(
+                                cascadeId = conv.id,
+                                stepIndex = stepIndex,
+                                trajectoryId = conv.waitingTrajectoryId.orEmpty(),
+                                allow = false,
+                                interactionType = conv.waitingInteractionType ?: "permission",
+                                hubUrl = hubUrl,
+                            ).onFailure { err ->
+                                if (err is kotlinx.coroutines.CancellationException) throw err
+                                AppToastHelper.showToast(err.message ?: "拒绝失败", ChatToastType.ERROR)
+                            }
+                        }
+                    }
+                },
+                onStopConversation = { id ->
+                    val target = conversations.firstOrNull { it.id == id }
+                    if (target == null || target.paseo || target.acpProvider != null || target.agent == AgentKind.AGY) {
+                        viewModel.terminateInstance(id)
+                    } else {
+                        viewModel.stopConversationFromNotification(id)
+                    }
+                },
+                onTogglePinConversation = { id, pinned ->
+                    ai.antigem.data.preferences.PinnedChats.setPinned(id, pinned)
+                    val target = conversations.firstOrNull { it.id == id }
+                    if (target != null && target.agent == AgentKind.AGY && !target.paseo && target.acpProvider == null) {
+                        viewModel.agyBackend.setPinned(id, pinned)
+                    }
+                },
                 onClose = { scope.launch { drawerState.close() } },
                 onAccounts = { onOpenAccounts() },
                 // The project picker is a modal over the drawer, not a chat navigation action.

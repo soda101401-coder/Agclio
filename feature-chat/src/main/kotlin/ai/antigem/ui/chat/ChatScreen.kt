@@ -18,6 +18,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DrawerValue
@@ -25,7 +27,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -92,6 +97,7 @@ fun ChatScreen(
     val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsStateWithLifecycle()
     val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
+    val activeSideQuestion by viewModel.agyBackend.activeSideQuestion.collectAsStateWithLifecycle()
 
     val mode = ChatAgentMode(currentConv, newChatAgent)
     val listedConversationId = remember(conversations, currentConv?.id) {
@@ -680,6 +686,15 @@ fun ChatScreen(
                     onDockedQuestionChanged = { dockedQuestionId = it },
                 )
             }
+
+            ChatBtwSideQuestionCard(
+                sideQuestion = activeSideQuestion,
+                visible = activeSideQuestion?.parentConversationId == currentConv?.id &&
+                    isVisible && dialogs.settingsRequest == null &&
+                    !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open,
+                onDismiss = viewModel.agyBackend::dismissSideQuestion,
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp).zIndex(5f),
+            )
 
             ChatScreenDialogsHost(
                 viewModel = viewModel,

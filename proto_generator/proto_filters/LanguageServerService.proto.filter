@@ -114,4 +114,5 @@ ListResourceProviders
 ListAvailableResources
 ListRemotePlugins
 DisconnectRemotePlugin
+WarmUpEnvironment
 FetchSandboxPort
