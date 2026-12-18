@@ -46,7 +46,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -413,11 +412,7 @@ internal fun ProjectsBackupRestorePage(
                         }
                         val hasSelection = selectedCount > 0
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize(
-                                    animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                                ),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -434,7 +429,10 @@ internal fun ProjectsBackupRestorePage(
                             AnimatedContent(
                                 targetState = hasSelection,
                                 transitionSpec = {
-                                    AppMotion.Transitions.capsuleContent(reducedMotion) using SizeTransform(clip = false)
+                                    AppMotion.Transitions.capsuleContent(reducedMotion) using
+                                        SizeTransform(clip = false) { _, _ ->
+                                            AppMotion.Springs.snappy(reducedMotion)
+                                        }
                                 },
                                 label = "projects_selection_bar_actions"
                             ) { active ->
