@@ -38,7 +38,9 @@ internal fun DshBackendService.refreshRunState(sessionId: String?) {
             pendingInputCount = questionsForSession,
             isCompactingOverride = compactingCommand
         ).let { snapshot ->
-            val pending = pendingOptimisticMessage?.takeIf { it.sessionId == sid }
+            val pending = pendingOptimisticMessage?.takeIf {
+                it.sessionId == sid && System.currentTimeMillis() - it.message.createdAt < OPTIMISTIC_MESSAGE_TIMEOUT_MS
+            }
             if (snapshot.phase == AgentRunPhase.IDLE && pending != null)
                 snapshot.copy(phase = AgentRunPhase.WAITING_MODEL, startedAtMs = pending.message.createdAt)
             else snapshot
@@ -134,6 +136,13 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
                     throw cancelled
                 } catch (e: Exception) {
                     Log.w(TAG, "session/follow interrupted for $sessionId: ${e.message}")
+                    val pending = pendingOptimisticMessage
+                    if (pending != null &&
+                        (pending.sessionId.isBlank() || pending.sessionId == sessionId) &&
+                        System.currentTimeMillis() - pending.message.createdAt >= OPTIMISTIC_MESSAGE_TIMEOUT_MS
+                    ) {
+                        pending.message.renderClientId?.let(::clearOptimisticUserMessageImpl)
+                    }
                 }
                 streamPublisher.cancel()
                 delay(reconnectBackoffMs)
@@ -189,7 +198,14 @@ internal fun DshBackendService.publishFollowTranscript(
     bindPendingLocalSentImages(sessionId, transcript)
     val rawMsgs = transcript.toChatMessages()
     val enrichedMsgs = enrichMessagesWithTurnCosts(rawMsgs)
-    val pendingOpt = pendingOptimisticMessage
+    val pendingOpt = pendingOptimisticMessage?.let { pending ->
+        if (System.currentTimeMillis() - pending.message.createdAt >= OPTIMISTIC_MESSAGE_TIMEOUT_MS) {
+            pendingOptimisticMessage = null
+            null
+        } else {
+            pending
+        }
+    }
     val msgs = if (pendingOpt != null && (pendingOpt.sessionId.isBlank() || pendingOpt.sessionId == sessionId)) {
         val newUsers = enrichedMsgs.asSequence().filter { it.role == MessageRole.USER }.drop(pendingOpt.baseUserCount)
         val pendingClientId = pendingOpt.message.renderClientId
@@ -284,10 +300,16 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
     val hostWindow = transcript?.contextWindow
     val hostOccupancy = transcript?.contextOccupancyTokens
     val hostThreshold = transcript?.autoCompactionThresholdTokens
-    val isCompacting = (transcript?.isCompacting == true) || (localCompactingSessionId == sessionId)
+    val isCompacting = (transcript != null && transcript.isRunning && transcript.isCompacting) ||
+        (localCompactingSessionId == sessionId)
     val compactionCount = transcript?.contextCompactionCount ?: 0
     val lastCompaction = transcript?.lastContextCompaction
-    if (usages.isEmpty() && hostWindow == null && hostOccupancy == null && !isCompacting && compactionCount == 0) return
+    if (usages.isEmpty() && hostWindow == null && hostOccupancy == null && !isCompacting && compactionCount == 0) {
+        if (_contextState.value.isCompacting) {
+            _contextState.value = ContextWindowState.EMPTY
+        }
+        return
+    }
     val now = System.currentTimeMillis()
     var totalIn = 0L
     var totalOut = 0L

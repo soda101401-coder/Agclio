@@ -1,8 +1,8 @@
 package ai.antigem.data.agent
 
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -18,33 +18,77 @@ internal class AgentCoalescingTask(
     private val intervalMs: Long,
     private val action: suspend () -> Unit,
 ) {
+    private val lock = Any()
     private var pending: Job? = null
-    private val dirty = AtomicBoolean(false)
+    private var running = false
+    private var dirty = false
     @Volatile
     private var lastRunAtNs: Long = 0L
 
     fun schedule() {
-        dirty.set(true)
-        if (pending?.isActive == true) return
-        val intervalNs = intervalMs * 1_000_000L
-        val elapsedNs = System.nanoTime() - lastRunAtNs
-        val initialDelayMs = if (lastRunAtNs == 0L || elapsedNs >= intervalNs) 0L
-        else ((intervalNs - elapsedNs) / 1_000_000L).coerceAtLeast(1L)
-        pending = scope.launch(context) {
-            if (initialDelayMs > 0L) delay(initialDelayMs)
-            while (dirty.getAndSet(false)) {
-                lastRunAtNs = System.nanoTime()
-                action()
-                if (intervalMs > 0L) {
-                    delay(intervalMs)
+        val jobToStart: Job = synchronized(lock) {
+            dirty = true
+            if (running && pending?.isCancelled != true && pending?.isCompleted != true) return
+            val intervalNs = intervalMs * 1_000_000L
+            val elapsedNs = System.nanoTime() - lastRunAtNs
+            val initialDelayMs = if (lastRunAtNs == 0L || elapsedNs >= intervalNs) 0L
+            else ((intervalNs - elapsedNs) / 1_000_000L).coerceAtLeast(1L)
+            running = true
+            var created: Job? = null
+            val job = scope.launch(context, start = CoroutineStart.LAZY) {
+                try {
+                    if (initialDelayMs > 0L) delay(initialDelayMs)
+                    while (true) {
+                        val shouldRun = synchronized(lock) {
+                            if (dirty) {
+                                dirty = false
+                                true
+                            } else {
+                                if (pending === created) {
+                                    running = false
+                                    pending = null
+                                }
+                                false
+                            }
+                        }
+                        if (!shouldRun) break
+                        lastRunAtNs = System.nanoTime()
+                        action()
+                        if (intervalMs > 0L) {
+                            delay(intervalMs)
+                        }
+                    }
+                } finally {
+                    synchronized(lock) {
+                        if (pending === created) {
+                            running = false
+                            pending = null
+                        }
+                    }
+                }
+            }
+            created = job
+            pending = job
+            job
+        }
+        if (!jobToStart.start()) {
+            synchronized(lock) {
+                if (pending === jobToStart && (jobToStart.isCancelled || jobToStart.isCompleted)) {
+                    running = false
+                    pending = null
                 }
             }
         }
     }
 
     fun cancel() {
-        dirty.set(false)
-        pending?.cancel()
-        pending = null
+        val jobToCancel = synchronized(lock) {
+            dirty = false
+            running = false
+            val current = pending
+            pending = null
+            current
+        }
+        jobToCancel?.cancel()
     }
 }

@@ -75,6 +75,8 @@ internal fun CodexTranscript.loadHistoryImpl(stored: List<JsonObject>, active: B
     if (!active) {
         for (t in turns.values) if (t.status == "inProgress") t.status = "interrupted"
         awaitingStart = false
+        isCompacting = false
+        clearTransientTurnStates()
     }
     // prompts sent a moment ago stay until their user message shows up
     val seen = turns.values.flatMap { t -> t.items.values.mapNotNull { it.json.str("clientId") } }.toSet()
@@ -255,10 +257,22 @@ internal fun CodexTranscript.applyImpl(method: String, p: JsonObject): Boolean {
                 }
             }
         }
+        "thread/compacted" -> {
+            val changed = isCompacting || awaitingStart
+            isCompacting = false
+            awaitingStart = false
+            cachedUsageSummary = null
+            return changed
+        }
         "item/started", "item/completed" -> {
             val o = p.o("item") ?: return false
-            val t = turn(turnId) ?: return false
-            val id = o.str("id") ?: return false
+            val compactionCompleted = method == "item/completed" && o.str("type") == "contextCompaction"
+            if (compactionCompleted) {
+                isCompacting = false
+                cachedUsageSummary = null
+            }
+            val t = turn(turnId) ?: return compactionCompleted
+            val id = o.str("id") ?: return compactionCompleted
             val existing = t.items[id]
             if (existing == null) t.items[id] = itemOf(o) else fillFromJson(existing, o)
             val it = t.items[id]!!
@@ -435,9 +449,19 @@ internal fun CodexTranscript.applyImpl(method: String, p: JsonObject): Boolean {
         }
         "error" -> {
             if (p.str("willRetry") == "true") return false
-            val t = turns[turnId ?: return false] ?: return false
+            val hadTransient = isCompacting || awaitingStart
+            isCompacting = false
+            awaitingStart = false
+            clearTransientTurnStates()
+            val t = turnId?.let { turns[it] } ?: turns.values.lastOrNull { it.status == "inProgress" }
+            if (t == null) return hadTransient
             t.projectionVersion++
             p.o("error")?.let { t.error = it }
+            if (t.status == "inProgress") {
+                t.status = "failed"
+                t.turnUsage?.let { tu -> t.turnUsage = tu.copy(isLive = false) }
+                finishStreaming(t, false)
+            }
         }
         else -> return false
     }

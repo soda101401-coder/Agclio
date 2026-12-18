@@ -144,6 +144,7 @@ internal fun AcpChatBackend.sendImpl(
                     generating = true,
                     error = null,
                     turnPhase = AgentRunPhase.WAITING_MODEL,
+                    openCodeCompactionId = null,
                     transcript = it.transcript.copy(
                         messages = if (firstPrompt == null) {
                             val stagedAssistant = optimisticAssistant.copy(
@@ -462,16 +463,19 @@ internal fun AcpChatBackend.sendImpl(
         val nativeOutcome = if (explicitOutcome == null ||
             explicitOutcome.kind in setOf(AgyFailureKind.UNKNOWN, AgyFailureKind.INTERRUPTED))
             hookOutcome ?: explicitOutcome else explicitOutcome
-        it.copy(
-        canSteer = false,
-        error = nativeOutcome?.takeUnless { outcome -> outcome.kind == AgyFailureKind.CANCELLED }?.notice() ?: it.error,
-        turnPhase = nativeOutcome?.let { agyOutcomePhase(it) } ?: when (result.str("stopReason")) {
+        val nextPhase = nativeOutcome?.let { agyOutcomePhase(it) } ?: when (result.str("stopReason")) {
             "cancelled" -> AgentRunPhase.CANCELED
             "end_turn" -> AgentRunPhase.COMPLETED
             "max_tokens", "max_turn_requests", "refusal" -> AgentRunPhase.INTERRUPTED
             else -> AgentRunPhase.IDLE
-        },
-    ) }
+        }
+        it.copy(
+            canSteer = false,
+            error = nativeOutcome?.takeUnless { outcome -> outcome.kind == AgyFailureKind.CANCELLED }?.notice() ?: it.error,
+            turnPhase = nextPhase,
+            openCodeCompactionId = if (nextPhase.isTerminal || nextPhase == AgentRunPhase.IDLE) null else it.openCodeCompactionId,
+        )
+    }
     executor.cancel?.cancel()
     }
 }
@@ -704,7 +708,7 @@ internal fun AcpChatBackend.cancelImpl(id: String, stillOwned: (() -> Boolean)? 
     val cancellation = scope.launch(start = CoroutineStart.LAZY) {
         if (stillOwned?.invoke() == false) return@launch
         change(id, persist = true) {
-            it.copy(canSteer = false, transcript = it.transcript.dropPendingSupplements())
+            it.copy(canSteer = false, openCodeCompactionId = null, transcript = it.transcript.dropPendingSupplements())
         }
         executor.steering?.cancel()
         cancelApprovals(id, root.takeIf { nativeAgy && it.isNotBlank() })

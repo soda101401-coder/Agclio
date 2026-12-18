@@ -530,10 +530,42 @@ internal fun OpenCodeChatBackend.startWatchdog() {
     if (watchdogJob?.isActive == true) return
     watchdogJob = backendScope.launch(worker) {
         var noticeShown = false
+        var lastReconcileAt = 0L
         while (isActive && transcript.isTurnActive) {
             delay(5_000)
-            if (attachedId == null || !transcript.isTurnActive) break
-            val quiet = System.currentTimeMillis() - lastActivityAt
+            val id = attachedId ?: break
+            if (!transcript.isTurnActive) break
+            val now = System.currentTimeMillis()
+            val quiet = now - lastActivityAt
+            if (quiet >= STALL_NOTICE_MS && id in created && now - lastReconcileAt >= 15_000L) {
+                lastReconcileAt = now
+                val started = turnStartedAt
+                val scope = client.activeLocations().firstOrNull { ownsFocusedSession(it) }
+                if (scope != null) {
+                    val active = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                        client.get("/session/active", scope).getOrNull().obj().o("data")
+                    }
+                    val locationValid = try {
+                        client.verifyLocation(scope)
+                        true
+                    } catch (_: OpenCodeLocationChangedException) {
+                        false
+                    }
+                    if (locationValid && active != null && !active.containsKey(id) &&
+                        attachedId == id && transcript.isTurnActive && turnStartedAt == started
+                    ) {
+                        if (running.remove(id)) conversationCatalog.publish()
+                        transcript.apply("session.idle", JsonObject(emptyMap()))
+                        emitNow()
+                        onTurnFinished()
+                        if (!reload(id, scope, recentOnly = true)) {
+                            reload(id, scope)
+                        }
+                        break
+                    }
+                }
+            }
+            if (attachedId != id || !transcript.isTurnActive) break
             if (!transcript.isWaitingOnModel) {
                 if (noticeShown) {
                     if (transcript.retries == 0) transcript.setNotice(null)
@@ -653,6 +685,7 @@ internal suspend fun OpenCodeChatBackend.handleEvent(e: JsonObject, scope: OpenC
         turnStartedAt = System.nanoTime()
         startWatchdog()
     }
+    val wasTurnActive = transcript.isTurnActive
     val changed = transcript.apply(type, d)
     if (changed && (type == "session.inbox.delivered" || type == "session.inbox.cancelled")) {
         val itemId = d.str("inboxID")
@@ -681,6 +714,16 @@ internal suspend fun OpenCodeChatBackend.handleEvent(e: JsonObject, scope: OpenC
                 if (attachedId != id || transcript.isTurnActive || turnStartedAt != started || !reload(id, scope, recentOnly = true))
                     scheduleHistoryRefresh(scope)
             }
+            return
+        }
+        "session.idle" -> if (changed) {
+            emitNow()
+            if (wasTurnActive && !transcript.isTurnActive) onTurnFinished()
+            return
+        }
+        "session.status" -> if (changed && (d.o("status") ?: d).str("type") == "idle") {
+            emitNow()
+            if (wasTurnActive && !transcript.isTurnActive) onTurnFinished()
             return
         }
         "session.model.selected" -> OpenCodeTranscript.modelRef(d.o("model"))?.let {

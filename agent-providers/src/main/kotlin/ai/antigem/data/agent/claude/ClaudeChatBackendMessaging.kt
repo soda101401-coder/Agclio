@@ -359,6 +359,9 @@ internal fun ClaudeChatBackend.stopStreamingImpl() {
 
 internal suspend fun ClaudeChatBackend.interruptAttachedTurn() {
     if (socket == null) {
+        awaitingProcess = false
+        endCompactingNotice()
+        clearStartupNotice()
         transcript.endTurn()
         emitNow()
         return

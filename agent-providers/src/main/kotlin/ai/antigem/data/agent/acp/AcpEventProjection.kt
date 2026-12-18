@@ -119,7 +119,7 @@ internal fun projectOpenCodeAcpActivity(retry: JsonObject?, compactionId: String
     val id = marker?.text("messageId")?.takeIf { it.isNotBlank() }
     val nextCompaction = when (marker?.text("status")) {
         "started" -> id ?: compactionId
-        "completed", "failed" -> if (id != null && id == compactionId) null else compactionId
+        "completed", "failed" -> if (id == null || id == compactionId) null else compactionId
         else -> compactionId
     }
     return nextRetry to nextCompaction

@@ -300,9 +300,11 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate)
         pendingUserTurn?.text
             ?: completedTurns.lastOrNull { it is ChatTurn.User && !it.isSupplement }?.let { (it as ChatTurn.User).text }
     )
-    val isCompacting = activeStepsMap.values.any {
-        it.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT && isStepStatusActive(it.status)
-    } || (isRunning && activeSlashCommand == "compact")
+    val isCompacting = isRunning && (
+        activeStepsMap.values.any {
+            it.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT && isStepStatusActive(it.status)
+        } || activeSlashCommand == "compact"
+    )
 
     val currentModel = turnModel(activeStepsMap.values)
         ?: completedTurns.filterIsInstance<ChatTurn.Assistant>().lastOrNull()?.modelId
@@ -518,9 +520,11 @@ internal fun TrajectoryEngine.updateRunState(
             step.type != CortexStepType.CORTEX_STEP_TYPE_USER_INPUT &&
             (step.type != CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE || !step.planner_response?.response.isNullOrBlank())
     }
-    val isCompacting = sortedActiveSteps.values.any {
-        it.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT && isStepStatusActive(it.status)
-    } || (isRunning && activeSlashCommand == "compact" && !hasActiveNonCheckpointWork)
+    val isCompacting = isRunning && (
+        sortedActiveSteps.values.any {
+            it.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT && isStepStatusActive(it.status)
+        } || (activeSlashCommand == "compact" && !hasActiveNonCheckpointWork)
+    )
 
     val modelReq = update.execution_status?.model_request
     val initLabel = update.execution_status?.initialization?.takeIf { it.isNotBlank() }

@@ -273,7 +273,12 @@ class PaseoChatBackend(
         }
         client.onDisconnected = { reason ->
             submittedPermissions.clear()
-            _permissions.update { entries -> entries.mapValues { (_, item) -> item.copy(responding = false) } }
+            _permissions.value = emptyMap()
+            turnPhases.update { phases ->
+                phases.mapValues { (_, phase) ->
+                    if (phase.isActive) AgentRunPhase.INTERRUPTED else phase
+                }
+            }
             for (replica in timelineReplicas.values) synchronized(replica) {
                 replica.generation++
                 replica.pending.clear()

@@ -26,7 +26,9 @@ import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import kotlinx.serialization.json.JsonElement
 import android.util.Log
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -380,16 +382,20 @@ internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: Stri
     if (!isCompact) {
         return@withRpc client.executeCommand(sid, commandLine)
     }
-    localCompactingSessionId = sid
-    refreshRunState(sid)
-    updateTelemetry(sid, _messages.value)
+    withContext(transcriptWorker) {
+        localCompactingSessionId = sid
+        refreshRunState(sid)
+        updateTelemetry(sid, _messages.value)
+    }
     try {
         client.executeCommand(sid, commandLine)
     } finally {
-        if (localCompactingSessionId == sid) {
-            localCompactingSessionId = null
-            refreshRunState(sid)
-            updateTelemetry(sid, _messages.value)
+        withContext(NonCancellable + transcriptWorker) {
+            if (localCompactingSessionId == sid) {
+                localCompactingSessionId = null
+                refreshRunState(sid)
+                updateTelemetry(sid, _messages.value)
+            }
         }
     }
 }

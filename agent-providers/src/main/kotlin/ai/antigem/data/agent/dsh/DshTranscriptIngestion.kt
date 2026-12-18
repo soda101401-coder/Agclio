@@ -27,8 +27,41 @@ internal fun DshTranscript.applyFollowFrameImpl(frame: JsonElement, runtimeId: S
                 fileLinks.observe(it, event, runtimeId, client)
             }
             recordDurableEvent(event)
+            applyLiveProjectionFields(obj)
         }
         "assistant-stream" -> applyAssistantStream(obj)
+        "projection", "projections", "state", "status" -> applyLiveProjectionFields(obj)
+        else -> applyLiveProjectionFields(obj)
+    }
+}
+
+private fun DshTranscript.applyLiveProjectionFields(obj: JsonObject) {
+    val rawProjections = (obj["projections"] as? JsonObject) ?: (obj["projection"] as? JsonObject)
+    val values = (rawProjections?.get("values") as? JsonObject) ?: rawProjections
+    val stateObj = (obj["state"] as? JsonObject) ?: (obj["status"] as? JsonObject)
+
+    val contextPressureObj = (values?.get("contextPressure") as? JsonObject)
+        ?: (obj["contextPressure"] as? JsonObject)
+        ?: (stateObj?.get("contextPressure") as? JsonObject)
+        ?: if (rawProjections?.str("name") == "contextPressure") rawProjections["value"] as? JsonObject else null
+    applyContextPressureProjection(contextPressureObj)
+
+    val runningBool = rawProjections?.bool("running")
+        ?: values?.bool("running")
+        ?: stateObj?.bool("running")
+        ?: obj.bool("running")
+    if (runningBool != null) {
+        val wasRunning = running
+        running = runningBool
+        if (!runningBool) {
+            compacting = false
+            if (wasRunning && terminalPhase == AgentRunPhase.IDLE) {
+                terminalPhase = AgentRunPhase.COMPLETED
+            }
+        }
+        if (wasRunning != runningBool) {
+            invalidateDurableProjection()
+        }
     }
 }
 
@@ -56,7 +89,6 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
     goalState = DshExtensionsProtocol.decodeGoalState(values?.get("goal"))
     agentTeamState = DshExtensionsProtocol.decodeAgentTeamState(values?.get("agentTeam"))
     applyInboxProjection(values?.get("inbox") as? JsonObject)
-    applyContextPressureProjection(values?.get("contextPressure") as? JsonObject)
 
     val historyRecords = (snapshot["records"] as? JsonArray) ?: (snapshot["events"] as? JsonArray)
     historyRecords?.forEach { el ->
@@ -86,7 +118,11 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
     if (runningBool != null) {
         running = runningBool
     }
-    if (!running) terminalPhase = AgentRunPhase.IDLE
+    applyContextPressureProjection(values?.get("contextPressure") as? JsonObject)
+    if (!running) {
+        compacting = false
+        terminalPhase = AgentRunPhase.IDLE
+    }
     invalidateDurableProjection()
 }
 
@@ -129,18 +165,22 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
     val data = (event["data"] as? JsonObject) ?: event
     when (event.str("type")) {
         "request/context" -> {
+            compacting = false
             data.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
         }
         "turn/start" -> {
             if (fresh) liveFailures?.beginTurn(conversationId)
             running = true
+            compacting = false
             terminalPhase = AgentRunPhase.IDLE
             turnStartedAtMs = event.long("timestamp") ?: System.currentTimeMillis()
         }
         "context/compacting", "compaction/start", "compaction/started", "session/compacting" -> {
             compacting = true
         }
-        "context/compacted", "compaction/applied", "session/compacted" -> {
+        "context/compacted", "compaction/applied", "session/compacted",
+        "compaction/end", "compaction/completed", "compaction/done",
+        "context/compaction-completed", "context/compaction-done" -> {
             compacting = false
             if (isNewEvent) compactionCount += 1
             val beforeTokens = data.int("beforeTokens")
@@ -181,12 +221,21 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
             }
             clearDraft()
         }
-        "turn/error", "session/error" -> if (fresh) {
-            event.dshFailure()?.let { failure ->
-                liveFailures?.recordDshFailure(conversationId, failure.message, event.str("type").orEmpty(), seq, failure.code)
+        "turn/error", "session/error" -> {
+            running = false
+            compacting = false
+            terminalPhase = AgentRunPhase.FAILED
+            clearDraft()
+            if (fresh) {
+                event.dshFailure()?.let { failure ->
+                    liveFailures?.recordDshFailure(conversationId, failure.message, event.str("type").orEmpty(), seq, failure.code)
+                }
             }
         }
-        "assistant/message" -> clearDraft()
+        "assistant/message" -> {
+            compacting = false
+            clearDraft()
+        }
         "session/title" -> (data.str("title") ?: event.str("title"))?.takeIf { it.isNotBlank() }?.let { title = it }
         "agent/inbox/spliced" -> if (fresh) applyInboxSplice(data)
         "permission/preset" -> {
@@ -330,13 +379,16 @@ private fun DshTranscript.applyAssistantStream(frame: JsonObject) {
         attemptStartTimes.putIfAbsent(attemptId, frameTime)
     }
     val chunk = (inner["chunk"] as? JsonObject) ?: inner
-    if (attemptId != null && attemptId !in attemptFirstTokenTimes) {
-        val isVisibleDelta = when (chunk.str("type")) {
-            "text-delta", "reasoning-delta" -> !(chunk.str("delta") ?: chunk.str("text")).isNullOrEmpty()
-            "tool-call-delta" -> !(chunk.str("argumentsDelta") ?: chunk.str("delta")).isNullOrEmpty() || !chunk.str("name").isNullOrBlank()
-            else -> false
+    val isVisibleDelta = when (chunk.str("type")) {
+        "text-delta", "reasoning-delta" -> !(chunk.str("delta") ?: chunk.str("text")).isNullOrEmpty()
+        "tool-call-delta" -> !(chunk.str("argumentsDelta") ?: chunk.str("delta")).isNullOrEmpty() || !chunk.str("name").isNullOrBlank()
+        else -> false
+    }
+    if (isVisibleDelta) {
+        compacting = false
+        if (attemptId != null && attemptId !in attemptFirstTokenTimes) {
+            attemptFirstTokenTimes[attemptId] = frameTime
         }
-        if (isVisibleDelta) attemptFirstTokenTimes[attemptId] = frameTime
     }
     applyAssistantChunk(chunk)
 }
@@ -385,8 +437,9 @@ internal fun DshTranscript.runSnapshotImpl(
     val phase = when {
         hasPendingApproval -> AgentRunPhase.WAITING_APPROVAL
         hasPendingQuestion -> AgentRunPhase.WAITING_INPUT
-        compacting || isCompactingOverride -> AgentRunPhase.COMPACTING
+        isCompactingOverride -> AgentRunPhase.COMPACTING
         !running -> terminalPhase
+        compacting -> AgentRunPhase.COMPACTING
         activeTool != null -> when (classifyToolType(activeTool)) {
             ToolType.MCP -> AgentRunPhase.CALLING_MCP
             ToolType.VIEW_FILE, ToolType.LIST_DIR -> AgentRunPhase.READING

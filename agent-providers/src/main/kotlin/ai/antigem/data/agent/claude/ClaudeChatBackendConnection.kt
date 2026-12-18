@@ -191,7 +191,7 @@ internal fun ClaudeChatBackend.retryConnectionsImpl() {
         val id = attachedId ?: return@launch
         if (store.currentConversation.value?.id != id) return@launch
         // a chat not on disk yet has no history to reload: just reconnect (its output is in the bridge buffer)
-        if (isOnDisk(id)) loadAndAttach(id) else ensureConnected(id)
+        if (isOnDisk(id)) loadAndAttach(id) else ensureConnected(id, isReconnect = true)
     }
     backendScope.launch { refreshSessions() }
 }
@@ -201,7 +201,7 @@ internal fun ClaudeChatBackend.onAppForegroundedImpl() {
     backendScope.launch(worker) {
         val id = attachedId ?: return@launch
         if (socketJob?.isActive != true) {
-            if (isOnDisk(id)) loadAndAttach(id) else ensureConnected(id)
+            if (isOnDisk(id)) loadAndAttach(id) else ensureConnected(id, isReconnect = true)
         }
     }
 }
@@ -334,24 +334,27 @@ internal fun ClaudeChatBackend.finishReplay() {
     replayUntilSeq = null
     replayDeadline?.cancel()
     replayDeadline = null
+    if (!transcript.isTurnActive) endCompactingNotice()
     emitNow()
     _isLoadingConversation.value = false
 }
 
-internal fun ClaudeChatBackend.ensureConnected(id: String) {
+internal fun ClaudeChatBackend.ensureConnected(id: String, isReconnect: Boolean = false) {
     if (socketJob?.isActive == true) return
     if (client.ownsRustChat(id) && !awaitingProcess && !processLive && outbox.isEmpty()) return
-    connect(id, if (lastSeq >= 0) lastSeq + 1 else -1)
+    connect(id, if (lastSeq >= 0) lastSeq + 1 else -1, isReconnect = isReconnect)
 }
 
-internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: Long = 0L) {
+internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: Long = 0L, isReconnect: Boolean = false) {
     socketJob?.cancel()
     socketJob = backendScope.launch(worker) {
         if (initialDelayMs > 0L) delay(initialDelayMs)
         var nextSince = since
         var backoffMs = 1_500L
+        var reconnecting = isReconnect
         while (isActive && attachedId == id) {
             var terminal = false
+            var flushedOutbox = false
             client.connect(id, nextSince, spawnConfig()).collect { ev ->
                 when (ev) {
                     is ClaudeSocketEvent.Opened -> {
@@ -360,9 +363,12 @@ internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: 
                         while (outbox.isNotEmpty()) {
                             if (!ev.socket.send(outbox.first())) break
                             outbox.removeFirst()
+                            flushedOutbox = true
                         }
                     }
-                    is ClaudeSocketEvent.Frame -> if (attachedId == id) handleFrame(ev.frame)
+                    is ClaudeSocketEvent.Frame -> if (attachedId == id) {
+                        handleFrame(ev.frame, staleAwaiting = reconnecting && !flushedOutbox && outbox.isEmpty())
+                    }
                     is ClaudeSocketEvent.Closed -> {
                         socket = null
                         if (ev.error != null) Log.w(TAG, "socket closed: ${ev.error}")
@@ -376,6 +382,7 @@ internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: 
             }
             socket = null
             if (attachedId != id || terminal) break
+            reconnecting = true
             delay(backoffMs)
             backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
             nextSince = if (lastSeq >= 0) lastSeq + 1 else -1
@@ -397,7 +404,7 @@ internal fun ClaudeChatBackend.spawnConfig(mcpConfig: JsonObject? = null): Bridg
     )
 }
 
-internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame) {
+internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame, staleAwaiting: Boolean = false) {
     when (frame.type) {
         "bridge_line" -> {
             val seq = frame.seq ?: return
@@ -463,8 +470,30 @@ internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame) {
             }
             val replayTarget = replayUntilSeq
             if (replayTarget != null) {
-                // old output being replayed while the chat opens: no side effects, show it once at the end.
-                // Every buffered line counts, control replies included (often the newest line).
+                // old output being replayed while the chat opens: track compaction/terminal state transitions
+                // so replay never leaves stale compacting flags, then show the transcript once at the end.
+                if (data != null && !isReply) {
+                    when (type) {
+                        "result" -> endCompactingNotice()
+                        "system" -> when (data["subtype"]?.jsonPrimitive?.contentOrNull) {
+                            "status" -> {
+                                transcript.permissionMode?.let { _permissionMode.value = it }
+                                if (data["status"]?.jsonPrimitive?.contentOrNull == "compacting") {
+                                    _isCompacting.value = true
+                                    _startupStatus.value = "正在压缩对话…"
+                                } else endCompactingNotice()
+                            }
+                            "compact_boundary" -> {
+                                endCompactingNotice()
+                                val compactChatId = attachedId ?: store.currentConversation.value?.id
+                                ai.antigem.data.context.GlobalContext.forget(compactChatId)
+                                ai.antigem.data.memory.AgentMemory.resendAfterCompaction(compactChatId)
+                                if (!compactChatId.isNullOrBlank()) synchronized(workspaceAgentsDelivered) { workspaceAgentsDelivered.remove(compactChatId) }
+                                contextReceipts.clear()
+                            }
+                        }
+                    }
+                }
                 if (seq >= replayTarget) finishReplay()
                 return
             }
@@ -543,7 +572,14 @@ internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame) {
                     }
                     // no process and nothing sent on this connection: a turn shown as running is over (the
                     // process exited while we were away). A just-sent message starts the process itself.
-                    if (!st.live && transcript.isTurnActive && !awaitingProcess) transcript.endTurn()
+                    if (!st.live) {
+                        endCompactingNotice()
+                        if (staleAwaiting) awaitingProcess = false
+                        if (!awaitingProcess) {
+                            clearStartupNotice()
+                            if (transcript.isTurnActive) transcript.endTurn()
+                        }
+                    }
                     if (replayUntilSeq != null && st.next_seq - 1 <= lastSeq) finishReplay()
                     // a running process may use other settings than this app last showed for the chat
                     if (st.live) backendScope.launch(worker) { syncApplied() }

@@ -56,8 +56,17 @@ private fun OpenCodeTranscript.replaceHistory(items: List<JsonObject>, active: B
     }
     isTurnActive = active
     if (!active) {
+        compacting = false
+        compactionBeforeTokens = null
+        retryNotice = null
+        retries = 0
+        retryStatusActive = false
+        isRateLimited = false
+        pendingPermissions.clear()
+        pendingForms.clear()
         for (msg in messages.values) for (part in msg.parts) {
             part.streaming = false
+            part.awaitingPermission = false
             if (part.kind == Part.Kind.TOOL && part.toolStatus == "RUNNING") part.toolStatus = "TERMINATED"
         }
     }
@@ -181,8 +190,13 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
         "session.execution.succeeded" -> { lastTurnOutcome = "succeeded"; endTurn(null) }
         "session.idle" -> {
             // Legacy idle is a liveness signal, not a new execution result.
-            if (!isTurnActive) return false
-            lastTurnOutcome = lastTurnOutcome ?: "succeeded"
+            val hasUnsettledState = compacting || retryStatusActive || pendingPermissions.isNotEmpty() || pendingForms.isNotEmpty()
+            if (!isTurnActive && !hasUnsettledState) return false
+            if (isTurnActive) lastTurnOutcome = lastTurnOutcome ?: "succeeded"
+            compacting = false
+            retryStatusActive = false
+            retryNotice = null
+            isRateLimited = false
             endTurn(null)
         }
         "session.execution.interrupted" -> { lastTurnOutcome = "interrupted"; endTurn(null) }
@@ -191,8 +205,13 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
             val status = d.o("status") ?: d
             when (status.str("type")) {
                 "idle" -> {
-                    if (!isTurnActive) return false
-                    lastTurnOutcome = lastTurnOutcome ?: "succeeded"
+                    val hasUnsettledState = compacting || retryStatusActive || pendingPermissions.isNotEmpty() || pendingForms.isNotEmpty()
+                    if (!isTurnActive && !hasUnsettledState) return false
+                    if (isTurnActive) lastTurnOutcome = lastTurnOutcome ?: "succeeded"
+                    compacting = false
+                    retryStatusActive = false
+                    retryNotice = null
+                    isRateLimited = false
                     endTurn(null)
                 }
                 "busy" -> {
@@ -413,14 +432,21 @@ internal fun OpenCodeTranscript.endTurn(error: JsonObject?) {
     isTurnActive = false
     retryNotice = null
     compacting = false
+    compactionBeforeTokens = null
     isRateLimited = false
     retryStatusActive = false
+    pendingPermissions.clear()
+    pendingForms.clear()
     for (msg in messages.values) {
         msg.pending = false
         var changed = false
         for (p in msg.parts) {
             if (p.streaming) {
                 p.streaming = false
+                changed = true
+            }
+            if (p.awaitingPermission) {
+                p.awaitingPermission = false
                 changed = true
             }
             if (p.kind == Part.Kind.TOOL && p.toolStatus == "RUNNING") {

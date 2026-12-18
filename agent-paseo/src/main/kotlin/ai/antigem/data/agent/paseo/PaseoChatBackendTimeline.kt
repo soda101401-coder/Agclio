@@ -33,7 +33,7 @@ internal fun paseoTimelineItemPhase(item: JSONObject): AgentRunPhase? {
         "assistant_message" -> AgentRunPhase.GENERATING
         "compaction" -> {
             val status = item.optString("status").lowercase()
-            if (status == "completed" || status == "done" || status == "failed") AgentRunPhase.WAITING_MODEL
+            if (status == "completed" || status == "done" || status == "failed") AgentRunPhase.IDLE
             else AgentRunPhase.COMPACTING
         }
         "tool_call" -> {
@@ -366,8 +366,22 @@ internal fun PaseoChatBackend.acceptTimelineEvent(id: String, payload: JSONObjec
                 applyTimelineRow(id, replica.messages, row, live = true)
                 if (turnPhases.value[id]?.isActive == true) {
                     paseoTimelineItemPhase(item)?.let { nextPhase ->
-                        turnPhases.update { current ->
-                            if (current[id]?.isActive == true) current + (id to nextPhase) else current
+                        if (nextPhase == AgentRunPhase.IDLE) {
+                            val responding = _conversations.value.firstOrNull { it.id == id }?.isRunning == true
+                            if (responding) {
+                                turnPhases.update { current ->
+                                    if (current[id] == AgentRunPhase.COMPACTING) current - id else current
+                                }
+                            } else {
+                                turnPhases.update { current ->
+                                    if (current[id]?.isActive == true) current + (id to AgentRunPhase.IDLE) else current
+                                }
+                                setAgentRunning(id, false)
+                            }
+                        } else {
+                            turnPhases.update { current ->
+                                if (current[id]?.isActive == true) current + (id to nextPhase) else current
+                            }
                         }
                     }
                 }

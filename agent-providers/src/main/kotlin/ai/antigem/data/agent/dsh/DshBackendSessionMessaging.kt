@@ -24,6 +24,7 @@ import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,6 +33,8 @@ import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.DEFAULT_SESSION_TITLE
 
 // Session management, model catalog/presets, messaging, queue, approvals, user questions, optimistic messages, and checkpoints.
+
+internal const val OPTIMISTIC_MESSAGE_TIMEOUT_MS = 30_000L
 
 internal fun DshBackendService.reasoningEffortLabel(effort: String): String = when (effort.lowercase()) {
     "off" -> "关闭"
@@ -161,6 +164,12 @@ internal fun DshBackendService.stageOptimisticUserMessageImpl(
         startedAtMs = now,
         updatedAtMs = now
     )
+    scope.launch(transcriptWorker) {
+        delay(OPTIMISTIC_MESSAGE_TIMEOUT_MS)
+        if (pendingOptimisticMessage?.id == id) {
+            clearOptimisticUserMessageImpl(requestId)
+        }
+    }
     return requestId
 }
 
@@ -462,6 +471,7 @@ internal suspend fun DshBackendService.sendMessageImpl(
     )
     reqId
 }.onFailure { e ->
+    optimisticRequestId?.let(::clearOptimisticUserMessageImpl)
     if (expectedSession == null) reportError(e.message)
 }
 
@@ -594,6 +604,10 @@ internal suspend fun DshBackendService.stopStreamingImpl() {
     val client = rpc ?: return
     val sessionId = _currentConversation.value?.id ?: return
     runCatching { client.cancelSession(sessionId) }
+    pendingOptimisticMessage?.takeIf { it.sessionId.isBlank() || it.sessionId == sessionId }?.let { pending ->
+        pendingOptimisticMessage = null
+        _messages.value = _messages.value.filterNot { it.id == pending.id }
+    }
     activeTranscript?.markInterrupted()
     _isStreaming.value = false
     refreshRunState(sessionId)

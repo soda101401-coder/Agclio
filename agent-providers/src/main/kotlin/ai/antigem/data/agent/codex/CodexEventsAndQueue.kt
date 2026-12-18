@@ -506,6 +506,7 @@ internal suspend fun CodexChatBackend.handleFrame(f: JsonObject, stream: EventSt
                     // every running turn ended with the process
                     running.removeAll { threadOnBinding(it, binding) }
                     conversationCatalog.publish()
+                    if (attachedId?.let { threadOnBinding(it, binding) } == true) _notice.value = null
                     resync(binding)
                     f.str("error")?.takeIf { it.isNotBlank() }?.let { _toasts.tryEmit("Codex 已停止：${it.take(160)}") }
                 }
@@ -574,10 +575,14 @@ internal suspend fun CodexChatBackend.handleNotification(method: String, p: Json
             if (resolved != null && (resolved.threadId == attachedId || tid == attachedId)) emitNow()
         }
         "thread/status/changed" -> if (tid != null) {
-            val active = p.o("status").str("type") == "active"
+            val statusType = p.o("status").str("type")
+            val active = statusType == "active"
             if (if (active) running.add(tid) else running.remove(tid)) conversationCatalog.publish()
-            if (!active && tid == attachedId && transcript.isTurnActive && p.o("status").str("type") == "idle") {
+            val reconnecting = _notice.value?.startsWith("Reconnecting", ignoreCase = true) == true
+            if (!active && tid == attachedId && statusType in setOf("idle", "systemError", "notLoaded") &&
+                (transcript.isTurnActive || transcript.isCompacting || _isStreaming.value || reconnecting)) {
                 transcript.settleAll()
+                if (reconnecting) _notice.value = null
                 messagePublisher.schedule()
             }
         }
@@ -651,6 +656,9 @@ internal suspend fun CodexChatBackend.handleNotification(method: String, p: Json
         "turn/started" -> { turnStartedAt = System.nanoTime(); _notice.value = null }
         "error" -> if (p.str("willRetry") == "true") {
             _notice.value = "Reconnecting… ${p.o("error").str("message").orEmpty().take(140)}"
+            messagePublisher.schedule()
+        } else if (_notice.value != null) {
+            _notice.value = null
             messagePublisher.schedule()
         }
         "model/safetyBuffering/updated",
@@ -774,6 +782,7 @@ internal fun CodexChatBackend.titlePrompt(subject: String) : String {
 internal suspend fun CodexChatBackend.resync(binding: RustCodexRuntime.Binding?) {
     scheduleHistoryRefresh(binding)
     val id = attachedId?.takeIf { threadOnBinding(it, binding) } ?: return
+    _notice.value = null
     effectivePermissionJob?.cancel(); effectivePermissionJob = null
     _effectivePermission.value = null
     sessionPermissionChoices.remove(id)
@@ -802,6 +811,10 @@ internal fun CodexChatBackend.emitNowImpl() {
     }
     _messages.value = transcript.toChatMessages(id, awaiting, question)
     _pendingApprovals.value = mine.filter { !it.isQuestion }
+    if (!transcript.isTurnActive && !transcript.isCompacting &&
+        _notice.value?.startsWith("Reconnecting", ignoreCase = true) == true) {
+        _notice.value = null
+    }
     _isStreaming.value = transcript.isTurnActive
     _lastPlan.value = if (transcript.isTurnActive) null else transcript.lastPlan
     _runState.value = transcript.buildRunSnapshot(id, awaiting, question, _notice.value)

@@ -164,18 +164,8 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
         else if (System.currentTimeMillis() - claudeAccount.usageUpdatedAt.value > 30 * 60_000L)
             claudeAccount.refreshUsage(force = true, recheckSignIn = true)
     }
-    if (isOpenCodeEnabled && shouldRestore(AgentKind.OPENCODE)) {
-        val openCodeHealthyLiveStream = !forceReconnect &&
-            openCodeBackend.state.value == ai.antigem.data.agent.opencode.OpenCodeState.READY &&
-            (openCodeBackend.isCurrentChatActivelyRunning.value || openCodeBackend.conversations.value.any { it.isRunning })
-        if (!openCodeHealthyLiveStream) openCodeBackend.onAppForegrounded()
-    }
-    if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) {
-        val preserveCodexLiveProjection = !forceReconnect &&
-            codexBackend.state.value == ai.antigem.data.agent.codex.CodexState.READY &&
-            (codexBackend.isCurrentChatActivelyRunning.value || codexBackend.conversations.value.any { it.isRunning })
-        if (!preserveCodexLiveProjection) codexBackend.onAppForegrounded()
-    }
+    if (isOpenCodeEnabled && shouldRestore(AgentKind.OPENCODE)) openCodeBackend.onAppForegrounded()
+    if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) codexBackend.onAppForegrounded()
     if (isDshEnabled && shouldRestore(AgentKind.DSH)) dshBackend.onAppForegrounded()
     // Normal returns are handled by observeAgentResidency; a network change may not change focus.
     if (forceReconnect && ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground) {

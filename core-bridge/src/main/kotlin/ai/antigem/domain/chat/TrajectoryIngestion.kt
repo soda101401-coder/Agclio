@@ -112,6 +112,7 @@ internal fun TrajectoryEngine.resetImpl(newConversationId: String, force: Boolea
 }
 
 private val LEADING_SLASH_COMMAND_REGEX = Regex("""^/([A-Za-z][A-Za-z0-9_-]*)(?:\s|$)""")
+private const val PENDING_TURN_IDLE_CLEAR_MS = 3_000L
 
 /** Extracts a leading slash command name (e.g. "/compact" -> "compact"), ignoring file paths like "/opt/foo". */
 internal fun parseLeadingSlashCommand(text: String?): String? {
@@ -159,6 +160,7 @@ internal fun TrajectoryEngine.submitUserPromptImpl(text: String, attachments: Li
 
 internal fun TrajectoryEngine.cancelRunningImpl() {
     isRunning = false
+    isWaitingInteraction = false
     pendingUserTurn?.let { pending ->
         val alreadyPresent = completedTurns.any { it is ChatTurn.User && it.stepIndex == pending.stepIndex }
         if (!alreadyPresent) {
@@ -166,7 +168,15 @@ internal fun TrajectoryEngine.cancelRunningImpl() {
         }
     }
     pendingUserTurn = null
+    finalizeActiveTurn()
+    activeStepsMap.clear()
     val now = System.currentTimeMillis()
+    if (_contextState.value.isCompacting) {
+        _contextState.value = _contextState.value.copy(
+            isCompacting = false,
+            updatedAtMs = now
+        )
+    }
     if (_runState.value.isActive) {
         _runState.value = _runState.value.copy(
             phase = AgentRunPhase.CANCELED,
@@ -290,8 +300,18 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
 
     isRunning = daemonRunning
 
-    if (daemonIdle && effectiveSteps.isNotEmpty()) {
-        pendingUserTurn = null
+    if (daemonIdle) {
+        val pending = pendingUserTurn
+        val createdAt = pending?.createdAt
+        if (effectiveSteps.isNotEmpty() ||
+            (pending != null && (
+                parseLeadingSlashCommand(pending.text) != null ||
+                    createdAt == null ||
+                    System.currentTimeMillis() - createdAt >= PENDING_TURN_IDLE_CLEAR_MS
+            ))
+        ) {
+            pendingUserTurn = null
+        }
     }
 
     val hasPendingInteraction = activeStepsMap.any { (stepIdx, step) ->

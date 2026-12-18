@@ -485,10 +485,23 @@ internal fun CodexChatBackend.compactImpl() {
     val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
     backendScope.launch(worker) {
         if (id !in created) { _toasts.tryEmit("暂无可压缩的内容。"); return@launch }
-        if (transcript.isTurnActive) { _toasts.tryEmit("请先等待回复完成"); return@launch }
+        if (transcript.isTurnActive || transcript.isCompacting) { _toasts.tryEmit("请先等待回复完成"); return@launch }
+        if (attachedId == id) {
+            transcript.awaitingStart = true
+            transcript.isCompacting = true
+            emitNow()
+        }
         _isStreaming.value = true
         client.rpc("thread/compact/start", buildJsonObject { put("threadId", id) })
-            .onFailure { _isStreaming.value = false; _toasts.tryEmit("无法压缩：${it.message}") }
+            .onFailure {
+                if (attachedId == id) {
+                    transcript.awaitingStart = false
+                    transcript.isCompacting = false
+                    emitNow()
+                }
+                _isStreaming.value = false
+                _toasts.tryEmit("无法压缩：${it.message}")
+            }
     }
 }
 
@@ -497,12 +510,23 @@ internal fun CodexChatBackend.startReviewImpl(instructions: String?) {
     backendScope.launch(worker) {
         if (transcript.isTurnActive) { _toasts.tryEmit("请先等待回复完成"); return@launch }
         val id = if (conv.id in created) conv.id else createThread(conv) ?: return@launch
+        if (attachedId == id) {
+            transcript.awaitingStart = true
+            emitNow()
+        }
         _isStreaming.value = true
         client.rpc("review/start", buildJsonObject {
             put("threadId", id)
             put("target", if (instructions == null) buildJsonObject { put("type", "uncommittedChanges") }
             else buildJsonObject { put("type", "custom"); put("instructions", instructions) })
-        }).onFailure { _isStreaming.value = false; _toasts.tryEmit("无法启动审查：${it.message}") }
+        }).onFailure {
+            if (attachedId == id) {
+                transcript.awaitingStart = false
+                emitNow()
+            }
+            _isStreaming.value = false
+            _toasts.tryEmit("无法启动审查：${it.message}")
+        }
     }
 }
 

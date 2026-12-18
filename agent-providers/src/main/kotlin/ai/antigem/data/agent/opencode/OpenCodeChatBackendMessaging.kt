@@ -289,6 +289,11 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
         if (slashLocation != null && store.currentConversation.value?.let {
                 it.id == conv.id && it.workspaceUri == conv.workspaceUri
             } != true) {
+            if (store.currentConversation.value?.id == conv.id) {
+                _isStreaming.value = transcript.isTurnActive && attachedId == conv.id
+            } else if (attachedId == conv.id || attachedId == null) {
+                _isStreaming.value = false
+            }
             onNotSent(conv.id)
             return@launch
         }
