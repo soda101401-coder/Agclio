@@ -29,6 +29,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import android.util.Log
+import ai.antigem.data.files.AttachedFiles
+import ai.antigem.domain.chat.TrajectoryEngine.Companion.CLIENT_MSG_TAG_PREFIX
 import java.util.UUID
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
@@ -247,13 +249,28 @@ internal fun AgyChatBackend.sendQueuedNowImpl(id: String) {
         queueActions.remove(key)
         return
     }
-    val clientMessageId = UUID.randomUUID().toString()
+    // Promoting a queued message keeps its original client identity: the native queue entry
+    // already carries this tag, and its attachments were saved under it.
+    val originalClientMessageId = entry.tags
+        .firstOrNull { it.startsWith(CLIENT_MSG_TAG_PREFIX) }
+        ?.removePrefix(CLIENT_MSG_TAG_PREFIX)
+        ?.takeIf { it.isNotBlank() }
+    val clientMessageId = originalClientMessageId ?: UUID.randomUUID().toString()
     val tag = ai.antigem.data.remote.services.AgyChatService.clientMsgTag(clientMessageId)
+    val (restoredText, restoredAttachments) = AttachedFiles.restoreMessage(
+        application, conv.id, "agy", originalClientMessageId ?: clientMessageId, entry.text,
+        emptyList(), inlineTextInPrompt = true
+    )
+    val (visibleText, inlineAttachments) = AttachedFiles.extract(
+        restoredText, "agy_supplement_${clientMessageId}"
+    )
+    val pendingAttachments = (restoredAttachments + inlineAttachments).distinctBy { it.name to it.path }
     pendingSupplements.update { it + (key to ChatMessage(
         id = "agy_supplement_$clientMessageId",
         conversationId = conv.id,
         role = MessageRole.USER,
-        content = entry.text,
+        content = visibleText,
+        attachments = pendingAttachments,
         checkpointKey = clientMessageId,
         isSupplement = true,
         supplementDelivery = ai.antigem.domain.model.SupplementDelivery.SENDING
@@ -423,6 +440,10 @@ internal fun AgyChatBackend.revertAndEditLastUserMessageImpl(targetMsg: ChatMess
             _isStreaming.value = false
             isPromptInFlight = false
             _messages.value = current.take(index)
+            dropPendingSupplements(conv.id)
+            clearOptimisticSend()
+            trajectoryEngine.cancelRunning()
+            _streamRun.value = StreamRunState(conv.id, loopRunning = false, fullyIdle = true)
             if (targetMsg.attachments.isNotEmpty()) _attachments.value = targetMsg.attachments
             onRestored(cleanText)
             if (targetStep < 0) {

@@ -75,6 +75,7 @@ class AgyChatBackend(
     // A send-now belongs to the visible feed until the native trajectory echoes its exact id.
     // Keep these local rows out of the shared transcript and its caches.
     internal val pendingSupplements = MutableStateFlow<Map<QueueKey, ChatMessage>>(emptyMap())
+    internal var supplementSettleJob: Job? = null
 
     override val messages: StateFlow<List<ChatMessage>> = combine(
         _messages, _currentConversation, pendingSupplements

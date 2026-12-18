@@ -154,6 +154,7 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
 
                             _messages.value = msgs
                             reconcileSupplements(conversationId, msgs)
+                            settleSupplementAfterIdle(conversationId, fullyIdle)
                             if (historyChunk) adoptChatModelFromHistory(conversationId, msgs)
                         }
                     }
@@ -754,6 +755,20 @@ internal fun AgyChatBackend.stopStreamingImpl() {
         if (result.isFailure) {
             uiHooks.onErrorMessage("无法确认 AGY 已取消任务：${result.exceptionOrNull()?.message ?: "原生服务未确认"}")
             return@launch
+        }
+        // A supplement still waiting for its native echo will not be delivered into a canceled turn.
+        dropPendingSupplements(conv.id)
+        if (_optimisticSend.value?.conversationId == conv.id) clearOptimisticSend()
+        // A confirmed cancel settles the foreground turn now; background work remains visible
+        // through the native frames that keep arriving on the persistent stream.
+        trajectoryEngine.cancelRunning()
+        _isStreaming.value = false
+        if (activeStreamConversationId == conv.id) {
+            _streamRun.value = StreamRunState(
+                conv.id,
+                loopRunning = false,
+                fullyIdle = _streamRun.value?.takeIf { it.conversationId == conv.id }?.fullyIdle ?: true,
+            )
         }
         // RPC success acknowledges cancellation, not termination of all work.
         // Keep receiving native trajectory state, including final tool updates.
