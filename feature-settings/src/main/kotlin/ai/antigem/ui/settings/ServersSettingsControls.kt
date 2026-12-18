@@ -241,9 +241,8 @@ internal fun AgyHubOwnerControls() {
     val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
     val scope = rememberCoroutineScope()
     val statuses by LocalServerManager.agyHubStatuses.collectAsState()
-    val currentRuntime by RuntimeEnvironments.observeCurrent(context).collectAsState(
-        initial = remember { RuntimeEnvironments.current(context) }
-    )
+    val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = remember(context) { RuntimeEnvironments.current(context) })
     val currentRuntimeLabel = when (currentRuntime.identity.type) {
         ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
         ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX ->
