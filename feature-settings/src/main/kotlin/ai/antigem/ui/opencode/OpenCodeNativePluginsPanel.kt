@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import ai.antigem.ui.settings.SettingsSection
 
 internal enum class OpenCodePluginLoadStatus { LOADED, FAILED, UNCONFIRMED }
 
@@ -79,11 +78,10 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
     LaunchedEffect(backend, project?.path, revision) {
         pageOperation.run { reload() }
     }
-    SettingsSection(
-        footer = resources.getString(R.string.agclio_opencode_native_plugin_scope)
-    ) {
+    DsSpacedColumn(Modifier.fillMaxWidth(), verticalSpacing = AgclioDesign.spacing.sm) {
         DsSectionHeader(
             title = resources.getString(R.string.agclio_opencode_native_plugin_title),
+            modifier = Modifier.fillMaxWidth(),
             trailingAction = if (canInstall) {
                 {
                     DsTopBarExpandButton(
@@ -223,6 +221,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                 }
             }
         }
+        DsSectionFooter(text = resources.getString(R.string.agclio_opencode_native_plugin_scope))
     }
 
     confirm?.let { plugin ->

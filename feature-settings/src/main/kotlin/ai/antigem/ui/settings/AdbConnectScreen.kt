@@ -121,7 +121,7 @@ fun AdbConnectScreen(cardBg: Color) {
         val manualConnectTitle = stringResource(
             if (remoteMode) R.string.settings_form_adb_server_port else R.string.settings_form_adb_connect_other
         )
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
             DsSectionHeader(
                 title = stringResource(R.string.agy_cloud_ui_connect),
                 trailingAction = {
@@ -310,7 +310,7 @@ fun AdbConnectScreen(cardBg: Color) {
         }
         val manualPairEnabled = installed && state.pairing !is Pairing.InProgress
         val manualPairTitle = stringResource(R.string.adb_connect_screen_pair_manually_instead)
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
             DsSectionHeader(
                 title = manualPairTitle,
                 trailingAction = {
