@@ -182,13 +182,19 @@ internal fun FileExplorerContent(
                                     }
                                     onDispose { listBounce.onPullReleased = null }
                                 }
-                                val folders = paneVisible.count { it.isDir }
+                                val (folders, bytes) = remember(paneVisible) {
+                                    var folderCount = 0
+                                    var fileBytes = 0L
+                                    for (entry in paneVisible) {
+                                        if (entry.isDir) folderCount++ else fileBytes += entry.size
+                                    }
+                                    folderCount to fileBytes
+                                }
                                 val files = paneVisible.size - folders
                                 val summary = buildString {
                                     append(pluralStringResource(R.plurals.agclio_file_ui_folders, folders, folders))
                                     append("  ·  ")
                                     append(pluralStringResource(R.plurals.agclio_file_ui_files, files, files))
-                                    val bytes = paneVisible.filter { !it.isDir }.sumOf { it.size }
                                     if (bytes > 0) append("  ·  ${FileKinds.formatSize(bytes)}")
                                     if (isCurrentPath && state.searching && state.deep && state.deepTruncated) append(stringResource(R.string.agclio_file_ui_more_results))
                                 }
