@@ -308,12 +308,20 @@ internal suspend fun DshRpcClient.setPermissionPresetImpl(sessionId: String, pre
     if (resultObj?.str("kind") == "success") {
         return dshConfirmedPermissionPreset(resultObj)
     }
+    setTypedPermissionPreset(sessionId, trimmed)?.let { return it }
+    val cmdErr = resultObj?.takeIf { it.str("kind") == "error" }?.str("text")
+    if (!cmdErr.isNullOrBlank()) throw IllegalStateException(cmdErr)
+    return null
+}
+
+/** Typed write returns the effective selection, unlike the human-readable /permission command. */
+internal suspend fun DshRpcClient.setTypedPermissionPreset(sessionId: String, preset: String): String? {
     val res = try {
         call(
             "permissionPresets/set",
             requestArgs {
                 put("sessionId", JsonPrimitive(sessionId))
-                put("preset", JsonPrimitive(trimmed))
+                put("preset", JsonPrimitive(preset))
             }
         )
     } catch (e: DshRemoteException) {
@@ -322,17 +330,14 @@ internal suspend fun DshRpcClient.setPermissionPresetImpl(sessionId: String, pre
                 "permissionPresets/set",
                 buildJsonObject {
                     put("sessionId", JsonPrimitive(sessionId))
-                    put("preset", JsonPrimitive(trimmed))
+                    put("preset", JsonPrimitive(preset))
                 }
             )
         } else {
             throw e
         }
     } as? JsonObject
-    dshConfirmedPermissionPreset(res)?.let { return it }
-    val cmdErr = resultObj?.takeIf { it.str("kind") == "error" }?.str("text")
-    if (!cmdErr.isNullOrBlank()) throw IllegalStateException(cmdErr)
-    return null
+    return dshConfirmedPermissionPreset(res)
 }
 
 internal fun dshConfirmedPermissionPreset(reply: JsonObject?): String? =
@@ -416,24 +421,36 @@ internal suspend fun DshRpcClient.selectModelImpl(
     model: String,
     reasoningEffort: String?
 ): DshModelSelection {
-    val res = call(
-        "session/selectModel",
-        requestArgs {
-            put("sessionId", JsonPrimitive(sessionId))
-            put("provider", JsonPrimitive(provider))
-            put("model", JsonPrimitive(model))
-            reasoningEffort?.takeIf { it.isNotBlank() }?.let {
-                put("reasoningEffort", JsonPrimitive(it))
-            }
-        }
-    ) as? JsonObject
-    val selected = res?.get("selected") as? JsonObject
+    val selected = requestDshModelSelection(sessionId, provider, model, reasoningEffort)?.get("selected") as? JsonObject
     return DshModelSelection(
         provider = selected?.str("provider") ?: provider,
         model = selected?.str("model") ?: model,
         reasoningEffort = selected?.str("reasoningEffort") ?: reasoningEffort
     )
 }
+
+internal suspend fun DshRpcClient.selectConfirmedModel(
+    sessionId: String,
+    provider: String,
+    model: String
+): DshModelSelection = decodeDshSelectedModel(requestDshModelSelection(sessionId, provider, model, null))
+
+private suspend fun DshRpcClient.requestDshModelSelection(
+    sessionId: String,
+    provider: String,
+    model: String,
+    reasoningEffort: String?
+): JsonObject? = call(
+    "session/selectModel",
+    requestArgs {
+        put("sessionId", JsonPrimitive(sessionId))
+        put("provider", JsonPrimitive(provider))
+        put("model", JsonPrimitive(model))
+        reasoningEffort?.takeIf { it.isNotBlank() }?.let {
+            put("reasoningEffort", JsonPrimitive(it))
+        }
+    }
+) as? JsonObject
 
 internal suspend fun DshRpcClient.setProviderKeyImpl(apiKey: String, ref: String) {
     require(apiKey.isNotBlank()) { "API key must not be blank" }

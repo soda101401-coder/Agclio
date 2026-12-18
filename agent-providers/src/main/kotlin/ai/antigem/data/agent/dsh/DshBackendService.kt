@@ -262,6 +262,7 @@ class DshBackendService(
         }
 
     @Volatile
+    @Volatile internal var stagedAgentPreset: DshDraftAgentPreset? = null
     internal var pendingWorkspaceCwd: String? = null
 
     internal val hydratedImagePaths = ConcurrentHashMap<String, String>()

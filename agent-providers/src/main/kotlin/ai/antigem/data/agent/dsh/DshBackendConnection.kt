@@ -360,7 +360,8 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     _permissionPresets.value = emptyList()
     _activePermissionPreset.value = if (_currentConversation.value == null) preferences.defaultPermissionPreset.value else ""
     _agentPresets.value = emptyList()
-    _activeAgentPreset.value = ""
+    if (stopLocalEngine || stagedAgentPreset?.origin != currentCacheOrigin()) stagedAgentPreset = null
+    _activeAgentPreset.value = stagedAgentPreset?.id.orEmpty()
     _planModeActive.value = false
     _actionCards.value = emptyList()
     _goalState.value = null

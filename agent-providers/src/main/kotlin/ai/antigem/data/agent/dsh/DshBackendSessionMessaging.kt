@@ -262,6 +262,10 @@ internal fun DshBackendService.setWorkspaceOfNewChatImpl(path: String): Conversa
     val normalized = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, path).takeIf { it.isNotBlank() }
     val conv = _currentConversation.value
     if (conv != null && (_messages.value.isNotEmpty() || conv.id.isNotBlank())) return null
+    if (pendingWorkspaceCwd != normalized && stagedAgentPreset != null) {
+        stagedAgentPreset = null
+        _activeAgentPreset.value = ""
+    }
     pendingWorkspaceCwd = normalized
     if (conv == null) return null
     val updated = conv.copy(
@@ -288,7 +292,9 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
             ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
                 ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
     )
-    val created = client.createSession(cwd = effectiveCwd)
+    val staged = stagedAgentPreset?.takeIf { it.origin == currentCacheOrigin() }?.id
+    val created = client.createSession(cwd = effectiveCwd, agentPreset = staged)
+    if (staged != null) check(created.agentPreset == staged) { "DSH did not confirm agent preset $staged." }
     val desiredModel = _selectedModelId.value
     if (desiredModel.contains(':')) {
         val (provider, model) = desiredModel.split(':', limit = 2)
@@ -315,6 +321,7 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
         firstPromptHandoff = draftPrompt?.message?.renderClientId?.let {
             FirstPromptHandoff("", created.sessionId, it)
         })
+    created.agentPreset?.let { _activeAgentPreset.value = it }
     if (confirmed != null && confirmed != desiredPerm) showAdjustedPermission(confirmed)
     DshChatBackend.activeInstance?.takeIf { it.service === this }?.localTeam?.onSessionCreated(
         sessionId = created.sessionId,
@@ -371,6 +378,8 @@ internal fun DshBackendService.resetForNewChatImpl() {
     followJob = null
     activeTranscript = null
     pendingWorkspaceCwd = null
+    stagedAgentPreset = null
+    _activeAgentPreset.value = ""
     pendingOptimisticMessage = null
     _currentConversation.value = null
     _error.value = null
@@ -403,7 +412,11 @@ internal fun DshBackendService.selectSessionImpl(
             workspaceUri = initialCwd?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
             workingDirectory = initialCwd
         )
-    if (_currentConversation.value?.id != sessionId) _activePermissionPreset.value = confirmedPermission.orEmpty()
+    if (_currentConversation.value?.id != sessionId) {
+        stagedAgentPreset = null
+        _activeAgentPreset.value = ""
+        _activePermissionPreset.value = confirmedPermission.orEmpty()
+    }
     _currentConversation.value = conv.copy(hasUnread = false, firstPromptHandoff = firstPromptHandoff)
     _error.value = null
     val draftRun = _runState.value
@@ -497,18 +510,6 @@ private suspend fun DshBackendService.updateQueueOnce(itemId: String, remove: Bo
         if (_currentConversation.value?.id == session) reportError("未确认待处理消息变更，请核对队列")
         Result.failure(failure)
     }
-}
-
-internal suspend fun DshBackendService.selectAgentPresetImpl(presetId: String, sessionId: String?): Result<Unit> = withRpc { client ->
-    val trimmed = presetId.trim()
-    if (trimmed.isEmpty()) return@withRpc
-    if (!canSelectAgentPreset(sessionId)) return@withRpc
-    client.selectAgentPreset(trimmed)
-    if (!canSelectAgentPreset(sessionId)) return@withRpc
-    _activeAgentPreset.value = trimmed
-    refreshPresets()
-}.onFailure { err ->
-    _toasts.tryEmit("切换预设失败：${err.message ?: "未知错误"}")
 }
 
 internal suspend fun DshBackendService.changeComposerPlanMode(conversationId: String, planning: Boolean) {

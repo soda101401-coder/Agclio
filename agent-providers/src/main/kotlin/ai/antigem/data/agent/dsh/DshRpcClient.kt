@@ -400,7 +400,7 @@ class DshRpcClient(
 
     suspend fun listAgentPresets(): List<DshAgentPreset> = listAgentPresetsImpl()
 
-    suspend fun selectAgentPreset(presetId: String) = selectAgentPresetImpl(presetId)
+    suspend fun selectAgentPreset(agentId: String, presetId: String) = selectDshAgentPreset(agentId, presetId, ::call)
 
     /** Dispatches a user verb (`enable`, `approve`, `dismiss`, etc.) on a DSH action card. */
     suspend fun actOnActionCard(

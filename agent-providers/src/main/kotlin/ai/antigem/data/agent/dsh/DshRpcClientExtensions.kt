@@ -371,10 +371,6 @@ internal suspend fun DshRpcClient.listPermissionPresetsWithDefaultImpl(): Pair<L
 internal suspend fun DshRpcClient.listAgentPresetsImpl(): List<DshAgentPreset> =
     DshExtensionsProtocol.decodeAgentPresets(call("agentPresets/list"))
 
-internal suspend fun DshRpcClient.selectAgentPresetImpl(presetId: String) {
-    call("agentPresets/select", buildJsonObject { put("agentPreset", JsonPrimitive(presetId)) })
-}
-
 internal suspend fun DshRpcClient.actOnActionCardImpl(
     sessionId: String,
     cardId: String,

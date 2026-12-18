@@ -38,7 +38,7 @@ internal fun dshAgentPresetControl(
     return AgentControl(
         id = "agent_preset", label = "预设", placement = AgentControlPlacement.QUICK,
         selectedId = active.takeIf { id -> presets.any { it.id == id } }
-            ?: presets.firstOrNull { it.isDefault }?.id ?: presets.first().id,
+            ?: presets.firstOrNull { it.isDefault }?.id,
         choices = presets.map { AgentControlChoice(it.id, agentPresetLabel(it), it.description.orEmpty()) }
     )
 }
@@ -49,4 +49,23 @@ private fun agentPresetLabel(preset: DshAgentPreset): String = when (preset.id.l
     "minimal" -> "极简"
     "cordis", "creator" -> "创造"
     else -> preset.name.ifBlank { preset.id }
+}
+
+internal data class DshDraftAgentPreset(val origin: String, val id: String)
+
+internal suspend fun DshBackendService.selectAgentPresetImpl(presetId: String, sessionId: String?): Result<Unit> {
+    if (!canSelectAgentPreset(sessionId) || presetId.isBlank()) return Result.success(Unit)
+    if (sessionId.isNullOrBlank()) {
+        stagedAgentPreset = DshDraftAgentPreset(currentCacheOrigin(), presetId)
+        _activeAgentPreset.value = presetId
+        return Result.success(Unit)
+    }
+    return withRpc(replaySafe = false) { client ->
+        val chat = _currentConversation.value?.takeIf { it.id == sessionId } ?: return@withRpc
+        if (!canSelectAgentPreset(sessionId)) return@withRpc
+        val selected = client.selectAgentPreset(chat.sessionId, presetId)
+        if (rpc === client && _currentConversation.value?.id == sessionId) _activeAgentPreset.value = selected
+    }.onFailure { err ->
+        if (_currentConversation.value?.id == sessionId) _toasts.tryEmit("切换预设失败：${err.message ?: "未知错误"}")
+    }
 }

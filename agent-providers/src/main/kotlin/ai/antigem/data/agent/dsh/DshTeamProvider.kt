@@ -100,24 +100,23 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
             ?: error("DSH RPC is unavailable.")
 
         val cwd = request.worktreePath?.takeIf { it.isNotBlank() } ?: binding.cwd
-        val created = rpc.createSession(cwd = cwd)
-        val childId = created.sessionId
-
-        val targetModel = request.profile.modelId.takeIf { it.contains(':') }
-            ?: backend.selectedModelId.value.takeIf { it.contains(':') }
-        if (targetModel != null) {
-            val (provider, model) = targetModel.split(':', limit = 2)
-            runCatching {
-                rpc.selectModel(childId, provider = provider, model = model)
-            }.onFailure { if (it is CancellationException) throw it }
-        }
-        val permissionPreset = if (request.readOnly) "read-only" else "workspace-write"
-        runCatching {
-            rpc.setPermissionPreset(childId, permissionPreset)
-        }.onFailure { if (it is CancellationException) throw it }
-
-        if (request.teamMcpEndpoint != null) {
-            upsertDshTeamMcp(rpc, childId, request.teamMcpEndpoint)
+        val targetModel = request.profile.modelId.ifBlank { backend.selectedModelId.value }.takeIf { it.isNotBlank() }
+        val childId = rpc.createSession(cwd = cwd).sessionId
+        check(childId.isNotBlank()) { "DSH did not return a child session ID." }
+        val permission = if (request.readOnly) "read-only" else "workspace-write"
+        try {
+            confirmDshTeamSelections(targetModel, permission,
+                selectModel = { provider, model -> rpc.selectConfirmedModel(childId, provider, model) },
+                selectPermission = { rpc.setTypedPermissionPreset(childId, permission) },
+            )
+            if (request.teamMcpEndpoint != null) {
+                upsertDshTeamMcp(rpc, childId, request.teamMcpEndpoint)
+            }
+        } catch (failure: Exception) {
+            withContext(NonCancellable) {
+                runCatching { rpc.archiveSession(childId) }.exceptionOrNull()?.let(failure::addSuppressed)
+            }
+            throw failure
         }
 
         return Child(
