@@ -10,7 +10,6 @@
     <string name="shared_mcp_remove">移除</string>
     <string name="shared_mcp_scope">分配作用于当前本机运行环境。工具加载和授权由 Agent 原生处理。编辑共享配置前请先解除分配。</string>
     <string name="shared_mcp_terminal">终端</string>
-    <string name="shared_mcp_android">Android 自动化</string>
     <string name="shared_mcp_theme">主题</string>
     <string name="shared_mcp_draft_paste">粘贴 JSON 草稿</string>
     <string name="shared_mcp_draft_invalid">mcpServers 只保留一个服务，仅填 HTTPS 域名地址。请勿附带密钥、命令或其他字段。</string>

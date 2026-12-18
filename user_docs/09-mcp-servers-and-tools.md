@@ -33,20 +33,21 @@ Paste only the JSON. Check the server name and full address before saving. This 
 
 ## ⚡ 2. Quick Presets & Built-In Integrations
 
-In the MCP settings, **Presets** provides pre-configured server templates:
+In the MCP settings, **Presets** provides pre-configured server templates for servers you add by hand:
 
 | Preset Name | Subtitle / Function | Transport & Connection |
 | :--- | :--- | :--- |
 | **Terminal** | *Run commands in the terminal* | Local bridge `/terminal` (`terminal_mcp`) for running shell commands and inspecting build processes |
-| **Android** | *Tap, type & read this phone* | Local bridge `/android` (`android_automation_mcp`) for device automation, screen reading, and UI interaction |
 | **Theme** | *Create & switch app themes* | Local bridge `/theme` (`theme_mcp`) for generating, previewing, and applying custom app color schemes |
 | **Stitch** | *Google Stitch UI design · API key* | Remote SSE endpoint (`https://stitch.googleapis.com/mcp`) for generating UI prototypes using Google Stitch (requires entering your `X-Goog-Api-Key` in HTTP headers) |
+
+Android phone control is not in **Presets** or Shared MCP. Granting Accessibility in **Settings → Android Automation** automatically injects the same Android MCP configuration into every enabled local model; no per-model setup is needed. The built-in `/automation <task>` command expands into the model instructions for calling these tools. See [Control this phone](#control-this-phone).
 
 For a shorter Android view, request `android_get_ui_tree` with `compact: true` on an unlocked phone. This reads only the active window. Pass its snapshot token as `since_snapshot` on the next read for a diff. An entry like `e12>e20` means the same row now uses `e20`. A changed window, missing baseline or incomplete list gives a fresh snapshot. Omit these options for the normal tree.
 
 For several steps on one screen, use `android_batch` with the latest complete default compact snapshot. It supports tap, replace text, scroll and wait for visible text. In review mode, review the entire list in Android Automation and return to the original app after approving. An accepted action is not proof that the page changed. Check the result with a wait, or request `include_final_snapshot` for one final view. If it stops, check the completed count, refresh the view and do not repeat the whole list.
 
-Tapping any preset tile opens the editor with all required arguments pre-filled, making it easy to configure or activate in seconds. If a preset is already active, its tile displays an added badge.
+Tapping any of these preset tiles opens the editor with all required arguments pre-filled, making it easy to configure or activate in seconds. If a preset is already active, its tile displays an added badge.
 
 ---
 
@@ -131,6 +132,8 @@ The **Configured Servers** section lists all active connections:
 ## Control this phone
 
 Open **Settings → Android Automation** and grant Accessibility. That is the only switch: every enabled local model automatically receives the same Android MCP phone tools, with no per-model setup. Supported local ACP (including Antigravity) and managed Codex receive a per-session connection on the next new or restored chat; Claude, OpenCode, DSH and native Antigravity configurations receive the same Android MCP preset in their native MCP configuration and retry automatically when a backend finishes starting. Existing native or manual phone setups take precedence without being duplicated, and active chats are not restarted. Remote and custom launch commands do not receive this connection. Turning Accessibility off removes the app-managed assignments; your own manual setups are left untouched.
+
+The built-in `/automation <task>` command is the prompt entry: sending it injects the current phone-tool instructions into that message so the model checks for the `android_` tools, follows the approval mode and verifies each action. If a chat was already running when Accessibility was enabled, start a new or restored chat or reload its tools. Unedited copies of older built-in `/automation` prompts are upgraded automatically; edited copies are left alone.
 
 - **Confirm high-risk actions** is the default. Routine navigation runs directly. Review sensitive or unidentified taps, submissions, intents, app management and shell commands within 45 seconds in the notification or settings. Detection relies on screen labels and can miss actions. Returning to a different screen may invalidate approval.
 - **Fully automatic** persists for all connected Android MCP clients. They can send messages, pay or delete data without another Agclio prompt. Android and client permission prompts can still appear.

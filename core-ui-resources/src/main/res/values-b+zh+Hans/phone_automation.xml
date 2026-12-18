@@ -15,7 +15,6 @@
     <string name="phone_system_offline">请先启动并授权 Shizuku</string>
     <string name="phone_preset_summary">读取和操作这台手机</string>
     <string name="phone_preset_unavailable">本机手机服务未连接</string>
-    <string name="phone_preset_android_unavailable">Android · 本机服务未连接</string>
     <string name="phone_preset_old_address">手机服务地址已变更。编辑后可刷新地址。</string>
     <string name="phone_preset_old_address_assigned">手机服务地址已变更。取消分配、编辑后再分配。</string>
     <string name="phone_models_auto_note">开启无障碍后，所有已启用的本机模型自动获得同一套 Android MCP 手机工具，无需逐个配置。</string>

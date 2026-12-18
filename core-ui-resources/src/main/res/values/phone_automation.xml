@@ -15,7 +15,6 @@
     <string name="phone_system_offline">Start Shizuku and grant access first</string>
     <string name="phone_preset_summary">View and control this phone</string>
     <string name="phone_preset_unavailable">Local phone service is not connected</string>
-    <string name="phone_preset_android_unavailable">Android · Local service not connected</string>
     <string name="phone_preset_old_address">Old phone address. Edit to use the current address.</string>
     <string name="phone_preset_old_address_assigned">Old phone address. Unassign, edit, then reassign.</string>
     <string name="phone_models_auto_note">Accessibility on: every enabled local model gets the same Android MCP phone tools automatically, with no per-model setup.</string>

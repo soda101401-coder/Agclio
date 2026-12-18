@@ -24,6 +24,12 @@ object CustomSlashCommands {
     /** Names of built-in commands already offered once, so a deleted one doesn't come back; new built-ins still do. */
     private const val SEEDED = "seeded_defaults"
     val NAME = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,47}")
+    /** Unedited copies of older built-in /automation prompts, including the legacy AntiGem wording. */
+    private val LEGACY_AUTOMATION_HASHES = setOf(
+        "1c6c77f5a92b46be24d2098c5fa9e40040a0ed81cae271938cc65e02b9601e43",
+        "9351187bcb8519837f38a0e171897d54d0a70a5ae32b44e6d01203a8a78137f1",
+        "2e7b7d372414740457cb78c12ac236c5ea0a4fca542ef711d980e283e688f326",
+    )
 
     /** Built-in commands, added once and then edited or deleted like the user's own. */
     val DEFAULTS = listOf(
@@ -72,7 +78,7 @@ object CustomSlashCommands {
         val legacy = commands.indexOfFirst { cmd ->
             cmd.name == "automation" && cmd.pluginId.isEmpty() && cmd.skill.isEmpty() &&
                 java.security.MessageDigest.getInstance("SHA-256").digest(cmd.expansion.toByteArray())
-                    .joinToString("") { "%02x".format(it) } == "1c6c77f5a92b46be24d2098c5fa9e40040a0ed81cae271938cc65e02b9601e43"
+                    .joinToString("") { "%02x".format(it) } in LEGACY_AUTOMATION_HASHES
         }
         if (legacy >= 0) commands[legacy] = commands[legacy].copy(
             expansion = DEFAULTS.first { it.name == "automation" }.expansion
