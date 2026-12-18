@@ -1,0 +1,540 @@
+package ai.antigem.ui.drawer
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.acp.AcpProvider
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.ui.chat.ChatAcpBrand
+import ai.antigem.ui.chat.acpBrand
+import ai.antigem.ui.components.AcpAgentIcon
+import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.BrandLogoSizes
+import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.components.agentLabelShimmer
+import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+private const val QUICK_CHATS_COLLAPSED_LIMIT = 3
+
+/**
+ * Tier 1 — Lightweight Status Shortcut Layer (zero height when empty, NO white DsGroupedCard).
+ * - Running strip: thin tinted capsule with S01 [agentLabelShimmer] (no breathing dots).
+ * - Pinned strip: compact horizontal scrollable pill chips.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ChatHistoryV5StatusTier(
+    runTargets: List<DrawerRunTarget>,
+    acpProviders: List<AcpProvider>,
+    pinnedChats: List<Conversation>,
+    isOpen: Boolean,
+    colors: ColorScheme,
+    onSelectConversation: (String) -> Unit,
+    onUnpinConversation: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val runningIds = remember(runTargets) { runTargets.map { it.conversation.id }.toSet() }
+    val nonRunningPinned = remember(pinnedChats, runningIds) {
+        pinnedChats.filterNot { it.id in runningIds }
+    }
+    if (runTargets.isEmpty() && nonRunningPinned.isEmpty()) return
+
+    val isDark = isAppInDarkTheme()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (runTargets.isNotEmpty()) {
+            val single = runTargets.singleOrNull()
+            var popupExpanded by remember(isOpen, single != null) { mutableStateOf(false) }
+            val waitingCount = runTargets.count { it.kind.needsUser }
+            val workingCount = runTargets.size - waitingCount
+            val waitingText = waitingCount.takeIf { it > 0 }?.let {
+                pluralStringResource(R.plurals.drawer_sessions_need_you, it, it)
+            }
+            val workingText = workingCount.takeIf { it > 0 }?.let {
+                pluralStringResource(R.plurals.drawer_sessions_working, it, it)
+            }
+            val summaryText = if (waitingText != null && workingText != null) {
+                stringResource(R.string.drawer_sessions_summary, waitingText, workingText)
+            } else {
+                waitingText ?: workingText.orEmpty()
+            }
+            val accentColor = if (waitingCount > 0) AppColors.warning else colors.primary
+            val stripBg = accentColor.copy(alpha = if (isDark) 0.16f else 0.09f)
+            val interaction = remember { MutableInteractionSource() }
+
+            Box(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressScaleFeedback(interaction, pressedScale = 0.985f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(stripBg)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = {
+                                if (single != null) onSelectConversation(single.conversation.id)
+                                else popupExpanded = !popupExpanded
+                            },
+                        )
+                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (single != null) {
+                        HistoryV5AgentBadge(
+                            brand = single.conversation.acpBrand(acpProviders),
+                            native = single.conversation.agent,
+                            size = BrandLogoSizes.Capsule,
+                            fallbackIconSize = 16.dp,
+                            tint = accentColor,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = DsRoundedIcons.Runtime,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        text = if (single != null) {
+                            single.conversation.title.ifBlank {
+                                single.conversation.subagentRole.orEmpty().ifBlank { single.conversation.id }
+                            }
+                        } else {
+                            summaryText
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .agentLabelShimmer(
+                                active = waitingCount == 0,
+                                color = colors.onSurface,
+                            ),
+                    )
+                    Text(
+                        text = if (single != null) {
+                            if (single.kind.needsUser) stringResource(R.string.drawer_session_needs_you)
+                            else stringResource(R.string.drawer_running_session_view)
+                        } else {
+                            stringResource(R.string.chat_history_drawer_live_running)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor,
+                        maxLines = 1,
+                    )
+                }
+
+                DsAnchoredPopup(
+                    expanded = popupExpanded && isOpen && single == null,
+                    preferAbove = false,
+                    onDismissRequest = { popupExpanded = false },
+                ) {
+                    runTargets.forEach { target ->
+                        val conv = target.conversation
+                        key(conv.id) {
+                            DsActionItem(
+                                leadingIcon = {
+                                    HistoryV5AgentBadge(
+                                        brand = conv.acpBrand(acpProviders),
+                                        native = conv.agent,
+                                        size = BrandLogoSizes.Menu,
+                                        fallbackIconSize = 20.dp,
+                                        tint = colors.onSurface,
+                                    )
+                                },
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = conv.title.ifBlank { conv.id },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                if (target.kind.needsUser) R.string.drawer_session_needs_you
+                                                else R.string.drawer_session_working
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (target.kind.needsUser) AppColors.warning else colors.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    popupExpanded = false
+                                    onSelectConversation(conv.id)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (nonRunningPinned.isNotEmpty()) {
+            val chipFill = if (isDark) {
+                colors.surfaceContainerHigh.copy(alpha = 0.85f)
+            } else {
+                colors.surface.copy(alpha = 0.82f)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                nonRunningPinned.forEach { conv ->
+                    val interaction = remember { MutableInteractionSource() }
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 200.dp)
+                            .pressScaleFeedback(interaction, pressedScale = 0.95f)
+                            .clip(CircleShape)
+                            .background(chipFill)
+                            .combinedClickable(
+                                interactionSource = interaction,
+                                indication = LocalIndication.current,
+                                onClick = { onSelectConversation(conv.id) },
+                                onLongClick = { onUnpinConversation(conv.id) },
+                            )
+                            .padding(horizontal = 11.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = DsRoundedIcons.Pin,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = conv.title.ifBlank { conv.id },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tier 2 — Primary Elevated Container Card (`DsGroupedCard`, 22dp borderless).
+ * Every row is a flat workspace entry with squircle folder icon + count + `›` chevron.
+ * Tapping pushes into Level-2 Workspace detail; long-pressing opens workspace details.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ChatHistoryV5WorkspaceCard(
+    workspaces: List<Pair<String, List<Conversation>>>,
+    acpProviders: List<AcpProvider>,
+    groupLabels: Map<String, String>,
+    runningConversationIds: Set<String>,
+    showAgentContext: Boolean,
+    sectionTitle: String,
+    colors: ColorScheme,
+    onOpenWorkspace: (groupKey: String, label: String) -> Unit,
+    onShowWorkspaceDetails: (Triple<String, String, String?>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (workspaces.isEmpty()) return
+    val isDark = isAppInDarkTheme()
+    val squircleBg = if (isDark) {
+        colors.surfaceContainerHighest.copy(alpha = 0.72f)
+    } else {
+        colors.primary.copy(alpha = 0.08f)
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = sectionTitle,
+                style = AgclioDesign.typography.sectionTitle,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.chat_history_drawer_workspace_count, workspaces.size),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+            )
+        }
+        DsGroupedCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp),
+        ) {
+            workspaces.forEachIndexed { index, (groupKey, chats) ->
+                if (index > 0) {
+                    DsInsetDivider(startIndent = 60.dp)
+                }
+                val first = chats.first()
+                val label = groupLabels[groupKey] ?: historyWorkspaceLabel(groupKey, first)
+                val description = historyWorkspaceDescription(groupKey, first)
+                val localPath = groupKey.removePrefix("path:").takeIf { groupKey.startsWith("path:") && it.isNotBlank() }
+                val isLive = chats.any { it.id in runningConversationIds }
+                val interaction = remember { MutableInteractionSource() }
+                val agentLabel = if (showAgentContext) {
+                    historyV5WorkspaceAgentLabel(chats, acpProviders)
+                } else null
+                val subtitle = listOfNotNull(agentLabel, description.takeIf { it.isNotBlank() && it != label })
+                    .joinToString(" · ")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressScaleFeedback(interaction, pressedScale = 0.99f)
+                        .combinedClickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            onClick = { onOpenWorkspace(groupKey, label) },
+                            onLongClick = { onShowWorkspaceDetails(Triple(label, description, localPath)) },
+                        )
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(squircleBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = DsRoundedIcons.Folder,
+                            contentDescription = null,
+                            tint = if (isDark) colors.onSurfaceVariant else colors.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            style = AgclioDesign.typography.rowTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.agentLabelShimmer(active = isLive, color = colors.onSurface),
+                        )
+                        if (subtitle.isNotBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = chats.size.toString(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                        )
+                        Icon(
+                            imageVector = DsRoundedIcons.Right,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tier 3 — Unassigned Leaf Chats sitting directly on canvas (NO white card).
+ * Caps to 3 recent rows by default with a smooth inline expand/collapse toggle.
+ */
+@Composable
+internal fun ChatHistoryV5QuickChatsHeader(
+    count: Int,
+    colors: ColorScheme,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.chat_history_drawer_quick_chats),
+                style = AgclioDesign.typography.sectionTitle,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.chat_history_drawer_no_workspace),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant.copy(alpha = 0.65f),
+            )
+        }
+        Text(
+            text = stringResource(R.string.chat_history_drawer_quick_chat_count, count),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+        )
+    }
+}
+
+@Composable
+internal fun ChatHistoryV5QuickChatsToggle(
+    expanded: Boolean,
+    hiddenCount: Int,
+    colors: ColorScheme,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .pressScaleFeedback(interaction, pressedScale = 0.97f)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onToggle,
+            )
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (expanded) {
+                stringResource(R.string.chat_history_drawer_quick_chats_less)
+            } else {
+                stringResource(R.string.chat_history_drawer_quick_chats_more, hiddenCount)
+            },
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurfaceVariant,
+        )
+        Icon(
+            imageVector = if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+internal fun quickChatCollapsedLimit(): Int = QUICK_CHATS_COLLAPSED_LIMIT
+
+
+@Composable
+internal fun HistoryV5AgentBadge(
+    brand: ChatAcpBrand?,
+    native: AgentKind?,
+    size: Dp,
+    fallbackIconSize: Dp,
+    tint: Color,
+) {
+    when {
+        brand != null -> AcpAgentIcon(
+            registryId = brand.registryId,
+            name = brand.name,
+            iconUrl = brand.iconUrl,
+            containerSize = size,
+            iconSize = size,
+            showContainer = false,
+        )
+        native != null -> AgentBrandLogo(native, size = size, tone = BrandLogoTone.BrandColor, tint = tint)
+        else -> Icon(DsRoundedIcons.Runtime, null, tint = tint, modifier = Modifier.size(fallbackIconSize))
+    }
+}
+
+internal fun historyV5WorkspaceAgentLabel(
+    chats: List<Conversation>,
+    acpProviders: List<AcpProvider>,
+): String? = chats.asSequence().map { chat ->
+    val brand = chat.acpBrand(acpProviders)
+    val id = chat.acpProvider?.takeIf { brand != null }
+    (id ?: chat.agent.name) to (brand?.name ?: chat.agent.label())
+}.distinctBy { it.first }.take(2).toList().singleOrNull()?.second

@@ -65,4 +65,14 @@
     <string name="chat_history_drawer_unarchive_short">Unarchive</string>
     <string name="chat_history_drawer_workspace_archived">Archived "%1$s"</string>
     <string name="chat_history_drawer_workspace_unarchived">Unarchived "%1$s"</string>
+    <string name="chat_history_drawer_pull_workbench_hint">Pull down for workbench</string>
+    <string name="chat_history_drawer_collapse_workbench_hint">Tap to collapse</string>
+    <string name="chat_history_drawer_pull_workbench_armed">Release for workbench</string>
+    <string name="chat_history_drawer_quick_chats">Quick chats</string>
+    <string name="chat_history_drawer_quick_chats_more">Show %1$d more</string>
+    <string name="chat_history_drawer_quick_chats_less">Show less</string>
+    <string name="chat_history_drawer_live_running">Running</string>
+    <string name="chat_history_drawer_switch_engine">Switch engine</string>
+    <string name="chat_history_drawer_workspace_count">%1$d</string>
+    <string name="chat_history_drawer_quick_chat_count">%1$d</string>
 </resources>
