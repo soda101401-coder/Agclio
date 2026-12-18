@@ -1,8 +1,10 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.StructuredBlock
 
 internal fun hasChatAttachedStatus(
@@ -82,4 +84,75 @@ internal fun mergeHubSubagentConversations(
         )
     }
     return merged
+}
+
+private fun formatRunTaskModeLabel(mode: String?): String? = when (mode?.trim()?.uppercase()) {
+    "PLANNING", "AGENT_MODE_PLANNING" -> "规划"
+    "EXECUTION", "AGENT_MODE_EXECUTION" -> "执行"
+    "VERIFICATION", "AGENT_MODE_VERIFICATION" -> "验证"
+    else -> mode?.trim()?.takeIf { it.isNotBlank() }
+}
+
+/**
+ * Overlays live run-level task boundary metadata (e.g. AGY task_boundary mode/title/status)
+ * into the unified workspace execution plan slot rather than emitting persistent status rows in chat.
+ */
+internal fun mergeRunSnapshotPlan(
+    plan: StructuredBlock.PlanProgress?,
+    snapshot: AgentRunSnapshot?,
+): StructuredBlock.PlanProgress? {
+    if (snapshot == null || !snapshot.isActive) return plan
+    val taskName = snapshot.taskName?.trim()?.takeIf { it.isNotBlank() }
+    val taskStatus = snapshot.taskStatus?.trim()?.takeIf { it.isNotBlank() }
+    if (taskName == null && taskStatus == null) return plan
+    val modeLabel = formatRunTaskModeLabel(snapshot.taskMode)
+    val liveTitle = when {
+        modeLabel != null && taskName != null -> "$modeLabel · $taskName"
+        taskName != null -> taskName
+        modeLabel != null -> modeLabel
+        else -> "当前任务"
+    }
+    if (plan != null) {
+        val useLiveTitle = plan.title.isBlank() || plan.title == "任务计划" || plan.title.equals("Execution Plan", ignoreCase = true)
+        return plan.copy(
+            title = if (useLiveTitle) liveTitle else plan.title,
+            markdownSummary = if (plan.markdownSummary.isBlank() && taskStatus != null) taskStatus else plan.markdownSummary,
+        )
+    }
+    return StructuredBlock.PlanProgress(
+        id = "run-task:${snapshot.conversationId}",
+        timestampMs = snapshot.updatedAtMs,
+        status = ExecutionState.RUNNING,
+        title = liveTitle,
+        steps = listOfNotNull(taskStatus?.let { PlanStepItem(text = it, status = "in_progress") }),
+    )
+}
+
+/**
+ * Overlays live subagent activity text from AgentRunSnapshot onto the unified subagent list
+ * consumed by the shared execution status capsule/popover across all models.
+ */
+internal fun mergeRunSnapshotSubagents(
+    subagents: List<StructuredBlock.SubagentActivity>,
+    snapshot: AgentRunSnapshot?,
+): List<StructuredBlock.SubagentActivity> {
+    if (snapshot == null || !snapshot.isActive) return subagents
+    val liveActivity = snapshot.liveSubagentActivity?.trim()?.takeIf { it.isNotBlank() } ?: return subagents
+    val activeIdx = subagents.indexOfLast { it.status.isActive }
+    if (activeIdx >= 0) {
+        val current = subagents[activeIdx]
+        if (current.taskPrompt == liveActivity) return subagents
+        return subagents.toMutableList().apply {
+            this[activeIdx] = current.copy(taskPrompt = liveActivity)
+        }
+    }
+    val roleFallback = snapshot.taskName?.trim()?.takeIf { it.isNotBlank() } ?: "子任务"
+    return subagents + StructuredBlock.SubagentActivity(
+        id = "run-subagent:${snapshot.conversationId}",
+        sequence = subagents.size,
+        timestampMs = snapshot.updatedAtMs,
+        status = ExecutionState.RUNNING,
+        role = roleFallback,
+        taskPrompt = liveActivity,
+    )
 }

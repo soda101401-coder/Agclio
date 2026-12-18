@@ -17,8 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -71,14 +77,35 @@ internal fun workingPhaseIcon(phase: AgentRunPhase?): ImageVector = when (phase)
     null -> DsRoundedIcons.Reasoning
 }
 
-/** Shared live status label formatter for both initial thinking rows and active in-place Trace headers. */
-fun agentWorkingStatusLabel(snapshot: AgentRunSnapshot?, fallback: String): String = when {
-    snapshot == null -> fallback
-    snapshot.label.isNotBlank() -> snapshot.label
-    snapshot.phase == AgentRunPhase.RETRYING && snapshot.retryAttempt > 0 -> {
-        if (snapshot.maxRetries > 0) "${snapshot.phase.defaultLabel()} (${snapshot.retryAttempt}/${snapshot.maxRetries})"
-        else "${snapshot.phase.defaultLabel()} (#${snapshot.retryAttempt})"
+private fun formatRetryLabel(snapshot: AgentRunSnapshot, nowMs: Long): String {
+    val base = snapshot.phase.defaultLabel()
+    val remainSec = snapshot.retryAtEpochMs?.let { ((it - nowMs) / 1000L).coerceAtLeast(0L) }
+    val attemptPart = when {
+        snapshot.retryAttempt > 0 && snapshot.maxRetries > 0 -> "(${snapshot.retryAttempt}/${snapshot.maxRetries})"
+        snapshot.retryAttempt > 0 -> "(#${snapshot.retryAttempt})"
+        else -> null
     }
+    return buildString {
+        append(base)
+        if (remainSec != null && remainSec > 0L) append(" · ${remainSec}s")
+        if (attemptPart != null) append(" $attemptPart")
+    }
+}
+
+/** Shared live status label formatter for both initial thinking rows and active in-place Trace headers. */
+fun agentWorkingStatusLabel(
+    snapshot: AgentRunSnapshot?,
+    fallback: String,
+    nowMs: Long = System.currentTimeMillis(),
+): String = when {
+    snapshot == null -> fallback
+    snapshot.isCanceling -> "正在取消..."
+    (snapshot.phase == AgentRunPhase.RETRYING || snapshot.phase == AgentRunPhase.RATE_LIMITED) &&
+        (snapshot.retryAtEpochMs != null || snapshot.retryAttempt > 0) -> formatRetryLabel(snapshot, nowMs)
+    snapshot.label.isNotBlank() -> snapshot.label
+    !snapshot.activeHookName.isNullOrBlank() &&
+        (snapshot.phase == AgentRunPhase.RUNNING_COMMAND || snapshot.phase == AgentRunPhase.WAITING_MODEL) ->
+        "正在执行钩子 · ${snapshot.activeHookName}"
     snapshot.phase == AgentRunPhase.DELEGATING && snapshot.activeSubagentCount > 1 ->
         "${snapshot.phase.defaultLabel()} (${snapshot.activeSubagentCount})"
     else -> snapshot.effectiveLabel
@@ -90,7 +117,17 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     val active = snapshot?.isActive ?: true
     val needsAttention = snapshot?.phase?.needsAttention == true
     val isAnimating = active && !needsAttention && !AgclioDesign.reducedMotion
-    val label = agentWorkingStatusLabel(snapshot, stringResource(R.string.agent_working_spinner_running))
+    val retryAt = snapshot?.retryAtEpochMs
+    var nowMs by remember(retryAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(retryAt) {
+        if (retryAt == null) return@LaunchedEffect
+        while (isActive && System.currentTimeMillis() < retryAt + 1000L) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+        nowMs = System.currentTimeMillis()
+    }
+    val label = agentWorkingStatusLabel(snapshot, stringResource(R.string.agent_working_spinner_running), nowMs)
     val foreground = workingForeground(active, snapshot?.phase)
     val textStyle = TextStyle(
         fontSize = 12.5.sp,

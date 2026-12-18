@@ -112,13 +112,19 @@ internal fun ChatScreenScaffold(
     val taskMessages = remember(currentConv?.id, messages, isReadOnlyChat) {
         if (isReadOnlyChat) emptyList() else chatChromeTaskMessages(currentConv?.id, messages)
     }
-    val latestPlan = remember(taskMessages) { activeSessionPlan(taskMessages) }
+    val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
+    val latestPlan = remember(taskMessages, liveRunSnapshot) {
+        mergeRunSnapshotPlan(activeSessionPlan(taskMessages), liveRunSnapshot)
+    }
     // Token updates do not change which child conversations belong to this chat.
     val hubChildren = remember(currentConv?.id, conversations, isReadOnlyChat) {
         if (isReadOnlyChat) emptyList() else hubSubagentConversations(currentConv?.id, conversations)
     }
-    val activeSubagents = remember(taskMessages, hubChildren) {
-        mergeHubSubagentConversations(activeSessionSubagents(taskMessages), hubChildren)
+    val activeSubagents = remember(taskMessages, hubChildren, liveRunSnapshot) {
+        mergeRunSnapshotSubagents(
+            mergeHubSubagentConversations(activeSessionSubagents(taskMessages), hubChildren),
+            liveRunSnapshot,
+        )
     }
     val topBarShowLocalRuntime = isTopWorkspaceCard && !mode.isPaseo && currentConv?.isCloud != true &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
