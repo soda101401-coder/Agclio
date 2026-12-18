@@ -183,7 +183,7 @@ private fun ArtifactDeliveryFrame(modifier: Modifier, content: @Composable () ->
     )
 }
 
-private fun artifactTypeTag(name: String, uri: String): String {
+internal fun artifactTypeTag(name: String, uri: String): String {
     val ext = name.ifBlank { uri }.substringBefore('#').substringBefore('?')
         .substringAfterLast('.', "").uppercase()
     return when (ext) {

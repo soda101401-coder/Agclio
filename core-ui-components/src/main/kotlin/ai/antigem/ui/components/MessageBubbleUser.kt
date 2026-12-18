@@ -109,9 +109,14 @@ fun UserMessageBubble(
             message.attachments.filter { !it.isAudio && !imageAtts.contains(it) }
         }
         val displayContent = remember(message.content) { formatUserDisplayContent(message.content) }
-        val hasTextContent = displayContent.isNotBlank() &&
-            !(audioAtts.isNotEmpty() && (displayContent == "Voice note" || displayContent == "Voice message"))
-        val hasBubbleBody = supplement || audioAtts.isNotEmpty() || docAtts.isNotEmpty() ||
+        val isPlaceholderOnly = isAttachmentPlaceholderText(
+            displayContent = displayContent,
+            hasAudio = audioAtts.isNotEmpty(),
+            hasImage = imageAtts.isNotEmpty(),
+            hasDoc = docAtts.isNotEmpty(),
+        )
+        val hasTextContent = displayContent.isNotBlank() && !isPlaceholderOnly
+        val hasBubbleBody = supplement || audioAtts.isNotEmpty() ||
             message.viaVoice || !message.voiceLine.isNullOrBlank() || hasTextContent
 
         Column(
@@ -128,6 +133,15 @@ fun UserMessageBubble(
             UserMessageImagesGrid(
                 attachments = imageAtts,
                 onImageClick = { previewImageUrl = it }
+            )
+            if (docAtts.isNotEmpty() || hasBubbleBody) {
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+        if (!supplement && docAtts.isNotEmpty()) {
+            UserMessageDocumentsCard(
+                attachments = docAtts,
+                onLongClick = { showUserActions = !showUserActions }
             )
             if (hasBubbleBody) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -181,10 +195,13 @@ fun UserMessageBubble(
                     ChatAudioPlayer(attachment = att)
                 }
 
-                // 3. Document / other attachments
-                if (docAtts.isNotEmpty()) {
+                // 3. Document / other attachments (only inside supplement bubbles; normal sends render above as a unified card)
+                if (supplement && docAtts.isNotEmpty()) {
                     for (doc in docAtts) {
-                        UserMessageDocumentItem(attachment = doc)
+                        UserMessageDocumentItem(
+                            attachment = doc,
+                            onLongClick = { showUserActions = !showUserActions }
+                        )
                     }
                 }
 
@@ -229,7 +246,7 @@ fun UserMessageBubble(
                         }
                     }
                 }
-                if (displayContent.isNotBlank() && !(audioAtts.isNotEmpty() && (displayContent == "Voice note" || displayContent == "Voice message"))) {
+                if (hasTextContent) {
                     Column {
                         SelectionContainer {
                             Text(
@@ -423,6 +440,18 @@ fun UserMessageBubble(
             }
         }
     }
+}
+
+private fun isAttachmentPlaceholderText(
+    displayContent: String,
+    hasAudio: Boolean,
+    hasImage: Boolean,
+    hasDoc: Boolean,
+): Boolean {
+    if (hasAudio && (displayContent == "Voice note" || displayContent == "Voice message")) return true
+    if (hasImage && displayContent == "Image") return true
+    if ((hasDoc || hasImage || hasAudio) && displayContent == "Attachment") return true
+    return false
 }
 
 private fun formatUserDisplayContent(content: String): String {
