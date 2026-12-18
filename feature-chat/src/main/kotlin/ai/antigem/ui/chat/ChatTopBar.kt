@@ -142,54 +142,6 @@ internal fun ChatTopBar(
         MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.055f)
     )
     val topControlShadow = 0.dp
-    val activeRunStates by viewModel.activeRunStates.collectAsStateWithLifecycle()
-    val acpSessions by viewModel.acpBackend.sessions.collectAsStateWithLifecycle()
-    val openCodeConnected by viewModel.openCodeBackend.focusedEventStreamConnected.collectAsStateWithLifecycle()
-    val openCodeChildren by viewModel.openCodeBackend.childInteractions.collectAsStateWithLifecycle()
-    val dshConnected by viewModel.dshBackend.connected.collectAsStateWithLifecycle()
-    val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
-    val connectedAcpIds = remember(acpSessions) {
-        acpSessions.keys.filterTo(HashSet()) { id ->
-            acpSessions[id]?.let { it.connected && !it.connecting } == true
-        }
-    }
-    val unavailableNativeAgents = remember(openCodeConnected, dshConnected) {
-        buildSet {
-            if (!openCodeConnected) add(AgentKind.OPENCODE)
-            if (!dshConnected) add(AgentKind.DSH)
-        }
-    }
-    val openCodeChildWaits = remember(openCodeConnected, openCodeChildren) {
-        if (!openCodeConnected) emptyMap() else buildMap {
-            for (child in openCodeChildren) {
-                if (child.needsApproval) put(child.sessionId, AgentRunPhase.WAITING_APPROVAL)
-                else if (child.needsInput) put(child.sessionId, AgentRunPhase.WAITING_INPUT)
-            }
-        }
-    }
-    val needsYouCount = remember(
-        conversations,
-        activeRunStates,
-        currentConv?.id,
-        connectedAcpIds,
-        unavailableNativeAgents,
-        paseoConnected,
-        openCodeChildWaits,
-    ) {
-        countNeedsYouSessions(
-            conversations = conversations,
-            runStates = activeRunStates,
-            excludeConversationId = currentConv?.id,
-            connectedAcpIds = connectedAcpIds,
-            unavailableNativeAgents = unavailableNativeAgents,
-            paseoConnected = paseoConnected,
-            openCodeChildWaits = openCodeChildWaits,
-        )
-    }
-    val showNeedsYouBadge = needsYouCount > 0 &&
-        conversationBackStack.isEmpty() &&
-        !drawerState.isOpen &&
-        drawerState.targetValue != DrawerValue.Open
     val reducedMotion = AgclioDesign.reducedMotion
     var showAgentDropdown by remember { mutableStateOf(false) }
     var showWorkspaceDropdown by remember { mutableStateOf(false) }
@@ -476,38 +428,17 @@ internal fun ChatTopBar(
                         onLongClick = openRecent,
                         longClickLabel = stringResource(R.string.agclio_gesture_recent)
                     )
-                    AnimatedVisibility(
-                        visible = showNeedsYouBadge,
-                        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleIn(initialScale = 0.72f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
-                        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
-                            scaleOut(targetScale = 0.72f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
+                    NeedsYouDrawerBadge(
+                        viewModel = viewModel,
+                        conversations = conversations,
+                        currentConversationId = currentConv?.id,
+                        conversationBackStackEmpty = conversationBackStack.isEmpty(),
+                        drawerState = drawerState,
+                        reducedMotion = reducedMotion,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .offset(x = 3.dp, y = (-2).dp),
-                    ) {
-                        val badgeColor = AppColors.warning
-                        val badgeLabel = if (needsYouCount > 9) "9+" else needsYouCount.toString()
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                .background(badgeColor, CircleShape)
-                                .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
-                                .padding(horizontal = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = badgeLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    lineHeight = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = dsReadableForeground(badgeColor, Color.White),
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    )
                 }
             }
         },
@@ -602,6 +533,97 @@ internal fun allocateAgentCapsuleWidths(available: Int, minimum: List<Int>, pref
         }
     }
     return allocated
+}
+
+@Composable
+private fun NeedsYouDrawerBadge(
+    viewModel: ChatViewModel,
+    conversations: List<Conversation>,
+    currentConversationId: String?,
+    conversationBackStackEmpty: Boolean,
+    drawerState: DrawerState,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val activeRunStates by viewModel.activeRunStates.collectAsStateWithLifecycle()
+    val acpSessions by viewModel.acpBackend.sessions.collectAsStateWithLifecycle()
+    val openCodeConnected by viewModel.openCodeBackend.focusedEventStreamConnected.collectAsStateWithLifecycle()
+    val openCodeChildren by viewModel.openCodeBackend.childInteractions.collectAsStateWithLifecycle()
+    val dshConnected by viewModel.dshBackend.connected.collectAsStateWithLifecycle()
+    val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
+    val connectedAcpIds = remember(acpSessions) {
+        acpSessions.keys.filterTo(HashSet()) { id ->
+            acpSessions[id]?.let { it.connected && !it.connecting } == true
+        }
+    }
+    val unavailableNativeAgents = remember(openCodeConnected, dshConnected) {
+        buildSet {
+            if (!openCodeConnected) add(AgentKind.OPENCODE)
+            if (!dshConnected) add(AgentKind.DSH)
+        }
+    }
+    val openCodeChildWaits = remember(openCodeConnected, openCodeChildren) {
+        if (!openCodeConnected) emptyMap() else buildMap {
+            for (child in openCodeChildren) {
+                if (child.needsApproval) put(child.sessionId, AgentRunPhase.WAITING_APPROVAL)
+                else if (child.needsInput) put(child.sessionId, AgentRunPhase.WAITING_INPUT)
+            }
+        }
+    }
+    val needsYouCount = remember(
+        conversations,
+        activeRunStates,
+        currentConversationId,
+        connectedAcpIds,
+        unavailableNativeAgents,
+        paseoConnected,
+        openCodeChildWaits,
+    ) {
+        countNeedsYouSessions(
+            conversations = conversations,
+            runStates = activeRunStates,
+            excludeConversationId = currentConversationId,
+            connectedAcpIds = connectedAcpIds,
+            unavailableNativeAgents = unavailableNativeAgents,
+            paseoConnected = paseoConnected,
+            openCodeChildWaits = openCodeChildWaits,
+        )
+    }
+    val showNeedsYouBadge = needsYouCount > 0 &&
+        conversationBackStackEmpty &&
+        !drawerState.isOpen &&
+        drawerState.targetValue != DrawerValue.Open
+
+    AnimatedVisibility(
+        visible = showNeedsYouBadge,
+        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+            scaleIn(initialScale = 0.72f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
+        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
+            scaleOut(targetScale = 0.72f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
+        modifier = modifier,
+    ) {
+        val badgeColor = AppColors.warning
+        val badgeLabel = if (needsYouCount > 9) "9+" else needsYouCount.toString()
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                .background(badgeColor, CircleShape)
+                .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = badgeLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = dsReadableForeground(badgeColor, Color.White),
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 internal fun nativeAgentForCustomAcp(provider: ai.antigem.data.agent.acp.AcpProvider): ai.antigem.domain.model.AgentKind? {

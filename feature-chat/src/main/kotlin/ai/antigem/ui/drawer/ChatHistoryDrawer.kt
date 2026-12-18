@@ -117,8 +117,8 @@ fun ChatHistoryDrawer(
     openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
     showExitConfirmDialog: Boolean = false,
     onDismissExit: () -> Unit = {},
-    onInlineApprove: ((Conversation) -> Unit)? = null,
-    onInlineDeny: ((Conversation) -> Unit)? = null,
+    onInlineApprove: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
+    onInlineDeny: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
     onStopConversation: ((String) -> Unit)? = null,
     onTogglePinConversation: ((String, Boolean) -> Unit)? = null,
 ) {

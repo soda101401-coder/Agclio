@@ -338,17 +338,23 @@ internal fun AgentViewRowSubtitle(
     }
 }
 
+private val NON_INLINE_APPROVABLE_INTERACTIONS = setOf("ask_question", "elicitation", "deploy")
+
 /**
  * Compact iOS-aligned inline Approve / Deny action pills for Needs you rows with a pending waitingStepIndex.
  */
 @Composable
 internal fun AgentViewInlineApprovalBar(
     conv: Conversation,
-    onApprove: ((Conversation) -> Unit)?,
-    onDeny: ((Conversation) -> Unit)?,
+    onApprove: ((Conversation, (Boolean) -> Unit) -> Unit)?,
+    onDeny: ((Conversation, (Boolean) -> Unit) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    if (conv.waitingStepIndex == null || (onApprove == null && onDeny == null)) return
+    if (
+        conv.waitingStepIndex == null ||
+        conv.waitingInteractionType?.lowercase() in NON_INLINE_APPROVABLE_INTERACTIONS ||
+        (onApprove == null && onDeny == null)
+    ) return
 
     val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
@@ -375,7 +381,7 @@ internal fun AgentViewInlineApprovalBar(
                         onClick = {
                             submitted = true
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onApprove(conv)
+                            onApprove(conv) { ok -> if (!ok) submitted = false }
                         },
                     )
                     .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -413,7 +419,7 @@ internal fun AgentViewInlineApprovalBar(
                         onClick = {
                             submitted = true
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onDeny(conv)
+                            onDeny(conv) { ok -> if (!ok) submitted = false }
                         },
                     )
                     .padding(horizontal = 10.dp, vertical = 4.dp),

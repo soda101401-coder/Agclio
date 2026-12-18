@@ -5,6 +5,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -40,7 +41,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,10 +93,21 @@ internal fun ChatBtwSideQuestionCard(
         val isDark = isAppInDarkTheme()
         val haptic = LocalHapticFeedback.current
         var expanded by remember(current.parentConversationId, current.question) { mutableStateOf(true) }
+        var autoFollow by remember(current.parentConversationId, current.question) { mutableStateOf(true) }
         val scrollState = rememberScrollState()
 
-        LaunchedEffect(current.answer.length, current.isRunning) {
-            if (expanded && current.isRunning && scrollState.maxValue > 0) {
+        LaunchedEffect(scrollState) {
+            snapshotFlow {
+                scrollState.isScrollInProgress to (scrollState.maxValue - scrollState.value <= 48)
+            }.collect { (inProgress, nearBottom) ->
+                if (inProgress) {
+                    autoFollow = nearBottom
+                }
+            }
+        }
+
+        LaunchedEffect(current.answer.length, current.isRunning, expanded, autoFollow) {
+            if (expanded && current.isRunning && autoFollow && scrollState.maxValue > 0) {
                 scrollState.scrollTo(scrollState.maxValue)
             }
         }
@@ -132,9 +144,12 @@ internal fun ChatBtwSideQuestionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f),
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f),
+                            ),
                     ) {
                         Text(
                             text = "/btw",
@@ -205,12 +220,9 @@ internal fun ChatBtwSideQuestionCard(
                     ) {
                         if (current.answer.isNotBlank()) {
                             SelectionContainer {
-                                Text(
-                                    text = current.answer,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        lineHeight = 20.sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                MarkdownContent(
+                                    content = current.answer,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }

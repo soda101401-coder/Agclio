@@ -266,41 +266,49 @@ internal fun ChatHistoryDrawerHost(
                 onTerminateInstance = { id ->
                     viewModel.terminateInstance(id)
                 },
-                onInlineApprove = { conv ->
+                onInlineApprove = { conv, onResult ->
                     val stepIndex = conv.waitingStepIndex
-                    if (stepIndex != null) {
+                    if (stepIndex == null) {
+                        onResult(false)
+                    } else {
                         scope.launch {
                             val hubUrl = viewModel.agyBackend.activeHubUrl(conv.id)
-                            ai.antigem.data.remote.services.AgyChatService.instance.handleCascadeUserInteraction(
+                            val result = ai.antigem.data.remote.services.AgyChatService.instance.handleCascadeUserInteraction(
                                 cascadeId = conv.id,
                                 stepIndex = stepIndex,
                                 trajectoryId = conv.waitingTrajectoryId.orEmpty(),
                                 allow = true,
                                 interactionType = conv.waitingInteractionType ?: "permission",
                                 hubUrl = hubUrl,
-                            ).onFailure { err ->
+                            )
+                            result.onFailure { err ->
                                 if (err is kotlinx.coroutines.CancellationException) throw err
                                 AppToastHelper.showToast(err.message ?: "审批失败", ChatToastType.ERROR)
                             }
+                            onResult(result.isSuccess)
                         }
                     }
                 },
-                onInlineDeny = { conv ->
+                onInlineDeny = { conv, onResult ->
                     val stepIndex = conv.waitingStepIndex
-                    if (stepIndex != null) {
+                    if (stepIndex == null) {
+                        onResult(false)
+                    } else {
                         scope.launch {
                             val hubUrl = viewModel.agyBackend.activeHubUrl(conv.id)
-                            ai.antigem.data.remote.services.AgyChatService.instance.handleCascadeUserInteraction(
+                            val result = ai.antigem.data.remote.services.AgyChatService.instance.handleCascadeUserInteraction(
                                 cascadeId = conv.id,
                                 stepIndex = stepIndex,
                                 trajectoryId = conv.waitingTrajectoryId.orEmpty(),
                                 allow = false,
                                 interactionType = conv.waitingInteractionType ?: "permission",
                                 hubUrl = hubUrl,
-                            ).onFailure { err ->
+                            )
+                            result.onFailure { err ->
                                 if (err is kotlinx.coroutines.CancellationException) throw err
                                 AppToastHelper.showToast(err.message ?: "拒绝失败", ChatToastType.ERROR)
                             }
+                            onResult(result.isSuccess)
                         }
                     }
                 },

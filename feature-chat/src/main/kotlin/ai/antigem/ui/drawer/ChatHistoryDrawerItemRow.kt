@@ -123,8 +123,8 @@ internal fun ChatHistoryItemRow(
     onTogglePin: (() -> Unit)? = null,
     claudeActions: ClaudeDrawerActions? = null,
     isNeedsYou: Boolean = conv.awaitingApproval || conv.waitingStepCount > 0,
-    onInlineApprove: ((Conversation) -> Unit)? = null,
-    onInlineDeny: ((Conversation) -> Unit)? = null,
+    onInlineApprove: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
+    onInlineDeny: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
     onStopConversation: ((String) -> Unit)? = null
 ) {
     var menuExpanded by remember(conv.id) { mutableStateOf(false) }
