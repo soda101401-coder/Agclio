@@ -11,6 +11,8 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -73,6 +75,7 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
     onRequestDiscardFile: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val diffLoadFailed = stringResource(R.string.ide_git_commit_diff_failed)
 
     var commitDetailsCache by remember { mutableStateOf<Map<String, GitCommitDetails>>(emptyMap()) }
     var expandedCommitHash by remember { mutableStateOf<String?>(null) }
@@ -354,7 +357,11 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                             onOpenFileDiff = { filePath ->
                                 val projPath = activeProject?.path ?: return@CommitLogRow
                                 scope.launch {
-                                    val diffText = GitApiClient.getCommitFileDiff(projPath, commit.hash, filePath) ?: ""
+                                    val diffText = GitApiClient.getCommitFileDiff(projPath, commit.hash, filePath)
+                                    if (diffText == null) {
+                                        AppToastHelper.showToast(diffLoadFailed, ChatToastType.ERROR)
+                                        return@launch
+                                    }
                                     IdeDaemonManager.openDiffTab(filePath, diffText, false, commit.hash, diffReviewWorkspace = projPath)
                                 }
                             }

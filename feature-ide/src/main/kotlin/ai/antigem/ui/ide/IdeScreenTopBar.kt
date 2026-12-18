@@ -77,6 +77,7 @@ internal fun IdeNavigationDrawerSheet(
     onProjectChanged: (String) -> Unit,
     onOpenFileManager: () -> Unit
 ) {
+    val diffLoadFailed = stringResource(R.string.agclio_git_workbench_diff_failed)
     ai.antigem.theme.DarkWorkspaceTheme {
         ModalDrawerSheet(
             drawerState = drawerState,
@@ -141,7 +142,11 @@ internal fun IdeNavigationDrawerSheet(
                                 coroutineScope.launch {
                                     val projectPath = activeProject.path
                                     val result = GitApiClient.getDiff(projectPath, filePath, isStaged)
-                                    IdeDaemonManager.openDiffTab(filePath, result?.diff.orEmpty(), isStaged, diffReviewWorkspace = projectPath)
+                                    if (result == null) {
+                                        AppToastHelper.showToast(diffLoadFailed, ChatToastType.ERROR)
+                                        return@launch
+                                    }
+                                    IdeDaemonManager.openDiffTab(filePath, result.diff, isStaged, diffReviewWorkspace = projectPath)
                                     drawerState.close()
                                 }
                             },
