@@ -6,6 +6,7 @@ import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.protocol.dsh.DshAgentPreset
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -66,7 +67,13 @@ internal suspend fun DshBackendService.selectAgentPresetImpl(presetId: String, s
         sessionControlMutex.withLock {
             if (target.client !== client || dshSessionTarget(sessionId) != target || !canSelectAgentPreset(sessionId)) return@withLock
             val selected = client.selectAgentPreset(target.nativeId, presetId)
-            if (dshSessionTarget(sessionId) == target) _activeAgentPreset.value = selected
+            withContext(transcriptWorker) {
+                if (dshSessionTarget(sessionId) != target) return@withContext
+                val transcript = activeTranscript?.takeIf { it.conversationId == sessionId }
+                if (transcript == null || transcript.controlProjection.acceptLegacyPresetAcknowledgement(selected)) {
+                    _activeAgentPreset.value = selected
+                }
+            }
         }
     }.onFailure { err ->
         if (_currentConversation.value?.id == sessionId) _toasts.tryEmit("切换预设失败：${err.message ?: "未知错误"}")

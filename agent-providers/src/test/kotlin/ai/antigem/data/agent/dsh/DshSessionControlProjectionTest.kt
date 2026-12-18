@@ -75,6 +75,16 @@ class DshSessionControlProjectionTest {
         assertEquals(false, p.agentPresetSelectable)
     }
 
+    @Test fun latePresetAcknowledgementCannotOverwriteNativePreset() {
+        val p = DshSessionControlProjection()
+        assertTrue(p.acceptLegacyPresetAcknowledgement("legacy"))
+        assertEquals("legacy", p.agentPreset)
+        assertTrue(p.acceptBaseline(obj("""{"kind":"sequenced","asOfSeq":1,"values":{"agentPreset":"standard"}}""")))
+        assertTrue(p.acceptChange(obj("""{"seq":2,"changes":[{"key":"agentPreset","val":"minimal"}]}""")))
+        assertFalse(p.acceptLegacyPresetAcknowledgement("standard"))
+        assertEquals("minimal", p.agentPreset)
+    }
+
     @Test fun slashClassificationPreservesNativePlanAndPermissionText() {
         listOf("/plan", "/plan off", "/plan full prompt", "  /plan\nmore", "/permission read-only").forEach {
             assertTrue(isDshSessionControlCommand(it))

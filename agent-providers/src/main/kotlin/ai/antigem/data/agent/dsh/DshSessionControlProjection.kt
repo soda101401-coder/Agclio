@@ -34,6 +34,12 @@ internal class DshSessionControlProjection {
     private var openingPermission = false
     private var nativeSeq: Int? = null
 
+    fun acceptLegacyPresetAcknowledgement(selected: String): Boolean {
+        if (nativeSeq != null) return false
+        agentPreset = selected
+        return true
+    }
+
     fun acceptOpening(projections: JsonObject?) {
         if (nativeSeq != null) return
         val values = projections?.get("values") as? JsonObject ?: projections
