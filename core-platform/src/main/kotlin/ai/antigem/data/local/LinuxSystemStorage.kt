@@ -34,14 +34,18 @@ object LinuxSystemStorage {
     private val skipped = listOf("dev", "proc", "sys", "opt/agclio/cli", "opt/agclio/tools",
         "opt/agclio/bridge", "opt/agclio/projects", "opt/agclio/agent-data", "opt/agclio/agent-cache",
         "run/agclio-bridge")
-    private fun under(path: String, prefix: String) = path == prefix || path.startsWith("$prefix/")
+    private val packageDatabases = listOf("var/lib/dpkg", "var/lib/rpm", "usr/lib/sysimage/rpm", "lib/apk/db")
+    private val packageCaches = listOf("var/cache/apt", "var/lib/apt/lists", "var/cache/apk", "var/cache/dnf", "var/cache/libdnf5")
+
+    private fun under(path: String, prefix: String): Boolean =
+        path.startsWith(prefix) && (path.length == prefix.length || path[prefix.length] == '/')
 
     internal fun category(relative: String): Category? = when {
         skipped.any { under(relative, it) } -> null
         projections.any { under(relative, it) } -> Category.PROJECTIONS
         under(relative, "root") || under(relative, "home") -> Category.HOME
-        listOf("var/lib/dpkg", "var/lib/rpm", "usr/lib/sysimage/rpm", "lib/apk/db").any { under(relative, it) } -> Category.PACKAGE_DATABASE
-        listOf("var/cache/apt", "var/lib/apt/lists", "var/cache/apk", "var/cache/dnf", "var/cache/libdnf5").any { under(relative, it) } -> Category.PACKAGE_CACHE
+        packageDatabases.any { under(relative, it) } -> Category.PACKAGE_DATABASE
+        packageCaches.any { under(relative, it) } -> Category.PACKAGE_CACHE
         else -> Category.ROOTFS
     }
 

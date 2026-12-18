@@ -83,6 +83,12 @@ class LinuxSystemManagementTest {
         assertEquals(LinuxSystemStorage.Category.ROOTFS, category("usr/bin/git"))
         assertNull(category("opt/agclio/projects/a"))
         assertNull(category("proc/meminfo"))
+        assertEquals(LinuxSystemStorage.Category.PACKAGE_DATABASE, category("var/lib/dpkg"))
+        assertEquals(LinuxSystemStorage.Category.PACKAGE_CACHE, category("var/cache/apt/"))
+        assertEquals(LinuxSystemStorage.Category.ROOTFS, category("var/lib/dpkg-backup/status"))
+        assertEquals(LinuxSystemStorage.Category.ROOTFS, category("var/cache/aptitude/cache"))
+        assertEquals(LinuxSystemStorage.Category.ROOTFS, category("opt/agclio/projects-old/a"))
+        assertEquals(LinuxSystemStorage.Category.ROOTFS, category("proc-info/meminfo"))
         assertEquals(LinuxSystemStorage.Category.ROOTFS, category("root-other/file"))
     }
 }
