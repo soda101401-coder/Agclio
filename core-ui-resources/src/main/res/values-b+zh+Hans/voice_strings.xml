@@ -109,6 +109,7 @@
     <string name="voice_local_srv_section">共享本机离线语音服务</string>
     <string name="voice_local_srv_title">SenseVoice 离线识别（STT）</string>
     <string name="voice_local_srv_checking">正在检查本机语音服务…</string>
+    <string name="voice_local_engine_missing">模型已安装 · 补装共享语音引擎即可使用</string>
     <string name="voice_local_srv_not_installed">未安装 · 需下载引擎与约 239 MB 模型</string>
     <string name="voice_local_srv_not_installed_reuse_dsh">未安装 · 将复用 DSH 引擎，仅下载约 239 MB 模型</string>
     <string name="voice_local_srv_installing">正在安装离线语音引擎…</string>

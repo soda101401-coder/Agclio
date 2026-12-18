@@ -109,6 +109,7 @@
     <string name="voice_local_srv_section">Shared Local Offline Voice</string>
     <string name="voice_local_srv_title">SenseVoice STT (sherpa-onnx)</string>
     <string name="voice_local_srv_checking">Checking local voice service…</string>
+    <string name="voice_local_engine_missing">Model installed · install the shared voice engine to use it</string>
     <string name="voice_local_srv_not_installed">Not installed · downloads engine and 239 MB model</string>
     <string name="voice_local_srv_not_installed_reuse_dsh">Not installed · reuses DSH engine, downloads 239 MB model</string>
     <string name="voice_local_srv_installing">Installing local voice engine…</string>

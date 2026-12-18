@@ -81,6 +81,9 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
 
     val isBusy = state.phase == LocalVoiceServerPhase.INSTALLING || state.phase == LocalVoiceServerPhase.STARTING
 
+    val showServiceActions = runtimeId != null && !isBusy &&
+        state.phase != LocalVoiceServerPhase.IDLE && state.phase != LocalVoiceServerPhase.CHECKING
+
     val sttSubtitle = when {
         state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING ->
             stringResource(R.string.voice_local_srv_checking)
@@ -91,6 +94,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
             stringResource(R.string.voice_local_srv_starting)
         state.phase == LocalVoiceServerPhase.ERROR ->
             state.detail.ifBlank { stringResource(R.string.voice_error) }
+        state.hasModel && !state.hasEngine -> stringResource(R.string.voice_local_engine_missing)
         !state.hasModel ->
             if (state.reusedDshEngine) stringResource(R.string.voice_local_srv_not_installed_reuse_dsh)
             else stringResource(R.string.voice_local_srv_not_installed)
@@ -110,6 +114,9 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
             else state.detail.ifBlank { stringResource(R.string.voice_local_srv_installing) }
         state.phase == LocalVoiceServerPhase.STARTING ->
             stringResource(R.string.voice_local_srv_starting)
+        state.phase == LocalVoiceServerPhase.ERROR ->
+            state.detail.ifBlank { stringResource(R.string.voice_error) }
+        state.hasTtsModel && !state.hasEngine -> stringResource(R.string.voice_local_engine_missing)
         !state.hasTtsModel ->
             if (state.reusedDshEngine || state.hasEngine) stringResource(R.string.voice_local_tts_not_installed_reuse)
             else stringResource(R.string.voice_local_tts_not_installed)
@@ -128,8 +135,8 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                 subtitle = sttSubtitle,
                 trailing = {
                     when {
-                        isBusy || state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING -> Unit
-                        !state.hasModel -> {
+                        !showServiceActions -> Unit
+                        !state.hasModel || !state.hasEngine -> {
                             DsButton(
                                 text = stringResource(R.string.voice_local_srv_install),
                                 onClick = {
@@ -179,8 +186,8 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                 subtitle = ttsSubtitle,
                 trailing = {
                     when {
-                        isBusy || state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING -> Unit
-                        !state.hasTtsModel -> {
+                        !showServiceActions -> Unit
+                        !state.hasTtsModel || !state.hasEngine -> {
                             DsButton(
                                 text = stringResource(R.string.voice_local_tts_install),
                                 onClick = {
@@ -232,7 +239,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                 }
             )
         }
-        if (!state.hasModel || !state.hasTtsModel) {
+        if (runtimeId != null && (!state.hasModel || !state.hasTtsModel)) {
             add {
                 DsSettingsRow(
                     title = stringResource(R.string.voice_local_srv_mirror),
