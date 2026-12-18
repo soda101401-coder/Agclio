@@ -13,7 +13,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -31,7 +30,7 @@ internal fun ChatViewModel.installPhoneAutomationSync() {
     AutomationControl.initialize(app)
     viewModelScope.launch {
         merge(
-            AutomationControl.accessibilityRunning.distinctUntilChanged().map { Unit },
+            AutomationControl.accessibilityRunning.map { Unit },
             enabledAgents.map { Unit },
             dshBackend.connected.map { Unit },
             openCodeBackend.state.map { Unit },
