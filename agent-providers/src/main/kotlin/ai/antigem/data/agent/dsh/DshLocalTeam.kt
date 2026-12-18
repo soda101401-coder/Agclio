@@ -179,7 +179,8 @@ class DshLocalTeam internal constructor(private val dsh: DshChatBackend) {
 
     private fun canDispatch(id: String): Boolean {
         if (!dsh.service.connected.value) return false
-        if (dsh.service.planModeActive.value) return false
+        val plan = dsh.service._sessionControls.value?.takeIf { it.sessionId == dsh.service.currentConversation.value?.id }?.plan
+        if (plan?.active == true || plan?.target == true) return false
         if (dsh.service.activePermissionPreset.value == "read-only") return false
         val current = dsh.service.currentConversation.value
         if (current != null && current.id == id) {

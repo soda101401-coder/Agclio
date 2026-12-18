@@ -61,6 +61,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -112,6 +116,7 @@ class DshBackendService(
     internal val transcriptWorker = Dispatchers.IO.limitedParallelism(1)
     internal val connectionTransitions = DshConnectionTransitions()
     internal val catalogRefreshMutex = Mutex()
+    internal val sessionControlMutex = Mutex()
     internal val userDisconnected = AtomicBoolean(false)
 
     internal val _connected = MutableStateFlow(false)
@@ -135,10 +140,21 @@ class DshBackendService(
     internal val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
+    internal val _sessionControls = MutableStateFlow<DshSessionControlState?>(null)
     internal val _selectedModelId = MutableStateFlow(preferences.selectedModel.value)
-    val selectedModelId: StateFlow<String> = _selectedModelId.asStateFlow()
+    val selectedModelId: StateFlow<String> = combine(_selectedModelId, _currentConversation, _sessionControls, modelCatalog) { draft, chat, control, catalog ->
+        val session = control?.takeIf { it.sessionId == chat?.id && it.modelKnown }
+        if (session == null) draft else (session.model ?: catalog.defaultSelection)?.compositeId.orEmpty()
+    }.stateIn(scope, SharingStarted.Eagerly, _selectedModelId.value)
 
-    val reasoningEffort: StateFlow<String> get() = preferences.reasoningEffort
+    val reasoningEffort: StateFlow<String> = combine(preferences.reasoningEffort, _currentConversation, _sessionControls, modelCatalog) { draft, chat, control, catalog ->
+        val session = control?.takeIf { it.sessionId == chat?.id && it.modelKnown }
+        when {
+            session == null -> draft
+            session.model != null -> session.model.reasoningEffort.orEmpty()
+            else -> catalog.defaultSelection?.reasoningEffort.orEmpty()
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, preferences.reasoningEffort.value)
 
     internal val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
@@ -188,8 +204,8 @@ class DshBackendService(
     internal val _activeAgentPreset = MutableStateFlow("")
     val activeAgentPreset: StateFlow<String> = _activeAgentPreset.asStateFlow()
 
-    internal val _planModeActive = MutableStateFlow(false)
-    val planModeActive: StateFlow<Boolean> = _planModeActive.asStateFlow()
+    val planModeActive: StateFlow<Boolean> = _sessionControls.map { it?.plan?.active == true }
+        .stateIn(scope, SharingStarted.Eagerly, false)
 
     internal val _actionCards = MutableStateFlow<List<DshActionCard>>(emptyList())
     internal val _goalState = MutableStateFlow<DshGoalState?>(null)
@@ -261,9 +277,9 @@ class DshBackendService(
             agentPresetLock.value = value?.agentPresetLock
         }
 
-    @Volatile
+    @Volatile internal var stagedPermissionPreset: DshDraftAgentPreset? = null
     @Volatile internal var stagedAgentPreset: DshDraftAgentPreset? = null
-    internal var pendingWorkspaceCwd: String? = null
+    @Volatile internal var pendingWorkspaceCwd: String? = null
 
     internal val hydratedImagePaths = ConcurrentHashMap<String, String>()
     internal val pendingLocalSentImages = ConcurrentHashMap<String, ArrayDeque<List<DshPromptImage>>>()
@@ -445,13 +461,13 @@ class DshBackendService(
     suspend fun sendQueuedNow(itemId: String): Result<Unit> = sendQueuedNowImpl(itemId)
     suspend fun deleteQueued(itemId: String): Result<Unit> = deleteQueuedImpl(itemId)
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> = setDefaultPermissionPresetImpl(preset)
-    suspend fun setPermissionPreset(preset: String): Result<Unit> = setPermissionPresetImpl(preset)
+    suspend fun setPermissionPreset(preset: String, conversationId: String?): Result<Unit> = setPermissionPresetImpl(preset, conversationId)
     internal fun canSelectAgentPreset(sessionId: String?): Boolean =
         sessionId.orEmpty() == _currentConversation.value?.id.orEmpty() && agentPresetLock.value?.forSession(sessionId) == null
 
     suspend fun selectAgentPreset(presetId: String, sessionId: String? = currentConversation.value?.id): Result<Unit> =
         if (canSelectAgentPreset(sessionId)) selectAgentPresetImpl(presetId, sessionId) else Result.success(Unit)
-    suspend fun exitPlanMode(): Result<Unit> = exitPlanModeImpl()
+    suspend fun exitPlanMode(conversationId: String): Result<Unit> = changeComposerPlanMode(conversationId, planning = false)
     suspend fun actOnActionCard(
         cardId: String,
         verb: String,
@@ -461,8 +477,9 @@ class DshBackendService(
     suspend fun regenerateMessage(messageId: String): Result<Unit> = regenerateMessageImpl(messageId)
     suspend fun editMessage(messageId: String): Result<String> = editMessageImpl(messageId)
     suspend fun stopStreaming() = stopStreamingImpl()
-    suspend fun selectModel(compositeModelId: String, reasoningEffort: String? = null): Result<Unit> = selectModelImpl(compositeModelId, reasoningEffort)
-    suspend fun setReasoningEffort(effort: String): Result<Unit> = setReasoningEffortImpl(effort)
+    suspend fun selectModel(compositeModelId: String, reasoningEffort: String? = null, conversationId: String? = currentConversation.value?.id): Result<Unit> =
+        selectModelImpl(compositeModelId, reasoningEffort, conversationId)
+    suspend fun setReasoningEffort(effort: String, conversationId: String?): Result<Unit> = setReasoningEffortImpl(effort, conversationId)
     suspend fun respondApproval(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = respondApprovalImpl(eventId, allow, reason)
     suspend fun approveAndSwitchPermissionPreset(
         eventId: String,
@@ -545,7 +562,7 @@ class DshBackendService(
     suspend fun restartMcpServer(name: String): Result<Unit> = restartMcpServerImpl(name)
     suspend fun refreshSlashCommandsAndSkills(sessionId: String? = _currentConversation.value?.sessionId) = refreshSlashCommandsAndSkillsImpl(sessionId)
     internal fun slashCommandUnavailableReason(commandLine: String): String? = slashCommandUnavailableReasonImpl(commandLine)
-    suspend fun executeSlashCommand(commandLine: String): Result<JsonElement> = executeSlashCommandImpl(commandLine)
+    suspend fun executeSlashCommand(commandLine: String, expectedId: String? = null): Result<JsonElement> = executeSlashCommandImpl(commandLine, expectedId)
     fun dismissAccountAlert() = dismissAccountAlertImpl()
     fun dismissAccountNotification(id: String) = dismissAccountNotificationImpl(id)
     suspend fun refreshAccountNotifications(): Result<List<DshAccountNotification>> = refreshAccountNotificationsImpl()

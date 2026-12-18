@@ -372,11 +372,19 @@ internal fun DshBackendService.slashCommandUnavailableReasonImpl(commandLine: St
     return context.getString(ai.antigem.core.resources.R.string.slash_compact_empty_history)
 }
 
-internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: String): Result<JsonElement> = withRpc { client ->
+internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: String, expectedId: String?): Result<JsonElement> =
+    withRpc(replaySafe = !isDshSessionControlCommand(commandLine)) { client ->
     _error.value = null
     slashCommandUnavailableReason(commandLine)?.let { throw IllegalStateException(it) }
     val sid = _currentConversation.value?.sessionId?.takeIf { it.isNotBlank() }
         ?: createAndSelectSession().getOrThrow()
+    val conversationId = expectedId ?: _currentConversation.value?.id
+    check(conversationId == _currentConversation.value?.id) { "SESSION_CHANGED" }
+    if (isDshSessionControlCommand(commandLine)) {
+        val target = dshSessionTarget(conversationId)
+        check(target != null && target.client === client && target.nativeId == sid) { "SESSION_CHANGED" }
+        return@withRpc executeDshSessionControl(target, commandLine)
+    }
     val isCompact = commandLine.trim().substringBefore(' ').substringBefore('\n')
         .equals("/compact", ignoreCase = true)
     if (!isCompact) {

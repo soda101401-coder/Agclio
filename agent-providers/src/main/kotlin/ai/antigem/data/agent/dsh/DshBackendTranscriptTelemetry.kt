@@ -91,7 +91,7 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
         _messages.value = emptyList()
     }
     _queuedMessages.value = emptyList()
-    _planModeActive.value = false
+    _sessionControls.value = null
     localCompactingSessionId = null
     _actionCards.value = emptyList()
     _contextState.value = ContextWindowState.EMPTY
@@ -99,6 +99,7 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
 
     lastFollowRunning = false
     followJob = scope.launch(transcriptWorker) {
+        launch { observeDshSessionControls(sessionId, transcript) }
         val streamPublisher = AgentCoalescingTask(
             scope = this,
             context = transcriptWorker,
@@ -122,9 +123,6 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
                             ?.get("type")
                             ?.let { (it as? JsonPrimitive)?.contentOrNull }
                         transcript.applyLocalFollowFrame(frame, linkRuntimeId, client)
-                        if (frameType == "snapshot" && activeTranscript === transcript) {
-                            agentPresetLock.value = transcript.agentPresetLock
-                        }
                         if (frameType == "assistant-stream") {
                             streamPublisher.schedule()
                         } else {
@@ -253,19 +251,13 @@ internal fun DshBackendService.publishFollowTranscript(
     if (!includeHeavyMetadata) return
 
     _queuedMessages.value = transcript.queuedMessages()
-    _planModeActive.value = transcript.isPlanModeActive
+    publishDshSessionControls(sessionId, transcript)
     _actionCards.value = transcript.activeActionCards()
     _goalState.value = transcript.currentGoal
     _agentTeamState.value = transcript.currentAgentTeam
     val missingImages = transcript.missingImageRefs()
     if (missingImages.isNotEmpty()) {
         hydrateHistoricalImages(sessionId, missingImages, transcript)
-    }
-    if (_currentConversation.value?.id == sessionId && activeTranscript === transcript) {
-        transcript.currentPermissionPreset?.takeIf { it.isNotBlank() }?.let { _activePermissionPreset.value = it }
-    }
-    transcript.currentAgentPreset?.takeIf { it.isNotBlank() }?.let {
-        _activeAgentPreset.value = it
     }
     updateTelemetry(sessionId, msgs)
     _trajectory.value = transcript.buildTrajectorySnapshot()

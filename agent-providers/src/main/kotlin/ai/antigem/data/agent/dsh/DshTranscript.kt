@@ -46,10 +46,10 @@ class DshTranscript(
     )
     internal var running = false
     internal var title: String? = null
-    internal var permissionPreset: String? = null
-    internal var agentPreset: String? = null
-    internal var agentPresetLock: DshAgentPresetLock? = null
-    internal var planModeActive: Boolean = false
+    internal val controlProjection = DshSessionControlProjection()
+    internal val agentPresetLock: DshAgentPresetLock?
+        get() = if (controlProjection.agentPresetSelectable == false)
+            DshAgentPresetLock(conversationId, controlProjection.agentPreset) else null
     internal var snapshotTodos: List<PlanStepItem> = emptyList()
     internal val actionCardProposals = LinkedHashMap<String, DshActionCard>()
     internal val actionCardDecisions = HashMap<String, String>()
@@ -130,16 +130,8 @@ class DshTranscript(
     val contextCompactionCount: Int get() = compactionCount
     val lastContextCompaction: ContextCompactionRecord? get() = lastCompactionRecord
     val sessionTitle: String? get() = title
-    val currentPermissionPreset: String? get() = permissionPreset
+    val currentPermissionPreset: String? get() = controlProjection.permission
 
-    /** Mirrors a confirmed host permission-preset switch until the follow event lands. */
-    fun setLocalPermissionPreset(preset: String) {
-        val trimmed = preset.trim()
-        if (trimmed.isNotEmpty()) permissionPreset = trimmed
-    }
-
-    val currentAgentPreset: String? get() = agentPreset
-    val isPlanModeActive: Boolean get() = planModeActive
     val currentGoal: DshGoalState? get() = goalState
     val currentAgentTeam: DshAgentTeamState? get() = agentTeamState
 

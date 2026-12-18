@@ -421,25 +421,33 @@ class DshChatBackend(
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
         combine(
-            combine(modelCatalog, reasoningEffort) { a, b -> a to b },
+            combine(modelCatalog, reasoningEffort, currentConversation) { catalog, effort, chat -> Triple(catalog, effort, chat == null) },
             combine(permissionPresets, activePermissionPreset, currentConversation) { presets, active, chat ->
                 Triple(presets, active, chat == null)
             },
             combine(agentPresets, activeAgentPreset, service.agentPresetLock, currentConversation) { presets, active, lock, chat ->
                 dshAgentPresetControl(presets, active, lock?.forSession(chat?.id))
             },
-            combine(currentConversation, connected, service.isStreaming, slashCommands, planModeActive) { chat, online, running, commands, planning ->
-                if (chat?.sessionId.isNullOrBlank() || chat?.readOnly == true || !online || running ||
+            combine(currentConversation, connected, slashCommands, service._sessionControls) { chat, online, commands, projection ->
+                if (chat?.sessionId.isNullOrBlank() || chat?.readOnly == true || !online ||
                     commands.none { it.type == "command" && it.command.equals("/plan", ignoreCase = true) }
-                ) null else AgentControl(
-                    id = "plan_mode",
-                    label = "Mode",
-                    selectedId = if (planning) "plan" else "execute",
-                    choices = listOf(AgentControlChoice("execute", "Execute"), AgentControlChoice("plan", "Plan")),
-                    category = "mode",
-                )
+                ) null else {
+                    val plan = projection?.takeIf { it.sessionId == chat?.id }?.plan
+                    val pending = if (plan?.pending == true) app.getString(R.string.dsh_plan_pending) else ""
+                    AgentControl(
+                        id = "plan_mode",
+                        label = "Mode",
+                        selectedId = plan?.let { if (it.target) "plan" else "execute" },
+                        nativeSnapshotOnly = true,
+                        choices = listOf(
+                            AgentControlChoice("execute", "Execute", description = if (plan?.target == false) pending else ""),
+                            AgentControlChoice("plan", "Plan", description = if (plan?.target == true) pending else ""),
+                        ),
+                        category = "mode",
+                    )
+                }
             }
-        ) { (catalog, selectedEffort), (permPresets, activePerm, draft), presetControl, planControl ->
+        ) { (catalog, selectedEffort, draftModel), (permPresets, activePerm, draft), presetControl, planControl ->
             val controls = ArrayList<AgentControl>(4)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             val spec = if (modelId.isBlank()) {
@@ -454,10 +462,11 @@ class DshChatBackend(
             if (efforts.size > 1) {
                 val active = selectedEffort.takeIf { it in efforts }
                     ?: spec?.defaultReasoningEffort?.takeIf { it in efforts }
-                    ?: efforts.firstOrNull()
+                    ?: if (draftModel) efforts.firstOrNull() else null
                 controls += AgentControl(
                     id = "reasoning",
                     label = "推理",
+                    nativeSnapshotOnly = !draftModel,
                     selectedId = active,
                     choices = efforts.map { effort ->
                         AgentControlChoice(
@@ -527,13 +536,13 @@ class DshChatBackend(
             }
             "reasoning" -> scope.launch {
                 if (modelId.contains(':')) {
-                    service.selectModel(modelId, reasoningEffort = choiceId)
+                    service.selectModel(modelId, reasoningEffort = choiceId, conversationId = conversationId)
                 } else {
-                    service.setReasoningEffort(choiceId)
+                    service.setReasoningEffort(choiceId, conversationId)
                 }
             }
             "permission_preset" -> scope.launch {
-                service.setPermissionPreset(choiceId).onFailure { err ->
+                service.setPermissionPreset(choiceId, conversationId).onFailure { err ->
                     android.util.Log.w("DshChatBackend", "setPermissionPreset($choiceId) failed: ${err.message}")
                 }
             }
@@ -580,9 +589,8 @@ class DshChatBackend(
     }
 
     fun exitPlanMode() {
-        scope.launch {
-            service.exitPlanMode()
-        }
+        val conversationId = service.currentConversation.value?.id ?: return
+        scope.launch { service.exitPlanMode(conversationId) }
     }
 
     fun actOnActionCard(cardId: String, verb: String, payload: JsonObject? = null) {
@@ -627,9 +635,8 @@ class DshChatBackend(
     }
 
     override fun selectModel(modelId: String) {
-        scope.launch {
-            service.selectModel(modelId)
-        }
+        val conversationId = service.currentConversation.value?.id
+        scope.launch { service.selectModel(modelId, conversationId = conversationId) }
     }
 
     override fun startNewChat() {

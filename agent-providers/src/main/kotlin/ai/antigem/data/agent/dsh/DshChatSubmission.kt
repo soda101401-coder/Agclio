@@ -143,7 +143,7 @@ internal class DshChatSubmission(
                 return@launch
             }
             val result = if (isHostSlashCommand) {
-                service.executeSlashCommand(text).map { "cmd-${System.currentTimeMillis()}" }
+                service.executeSlashCommand(text, expectedId = sessionId).map { "cmd-${System.currentTimeMillis()}" }
             } else {
                 service.sendMessageImpl(wireText, images, fileReceiptIds, expectedSession = sessionId,
                     optimisticRequestId = optimisticRequestId)

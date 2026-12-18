@@ -52,7 +52,7 @@ internal fun DshBackendService.restoreBootCache() {
             _permissionPresets.value = cached.presets
             if (!cached.defaultId.isNullOrBlank()) catalogDefaultPermissionPreset = cached.defaultId
             val current = _activePermissionPreset.value
-            if (_currentConversation.value == null && (current.isBlank() || cached.presets.none { it.id == current })) {
+            if (_currentConversation.value == null && stagedPermissionPreset == null && (current.isBlank() || cached.presets.none { it.id == current })) {
                 val resolved = resolvePreferredPermissionPreset(cached.presets)
                 if (resolved.isNotBlank()) _activePermissionPreset.value = resolved
             }
@@ -356,13 +356,14 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     _pendingApprovals.value = emptyList()
     _pendingQuestions.value = emptyList()
     _queuedMessages.value = emptyList()
-    _planModeActive.value = false
     _permissionPresets.value = emptyList()
-    _activePermissionPreset.value = if (_currentConversation.value == null) preferences.defaultPermissionPreset.value else ""
+    if (stopLocalEngine || stagedPermissionPreset?.origin != currentCacheOrigin()) stagedPermissionPreset = null
+    _activePermissionPreset.value = if (_currentConversation.value == null)
+        stagedPermissionPreset?.id ?: preferences.defaultPermissionPreset.value else ""
     _agentPresets.value = emptyList()
     if (stopLocalEngine || stagedAgentPreset?.origin != currentCacheOrigin()) stagedAgentPreset = null
     _activeAgentPreset.value = stagedAgentPreset?.id.orEmpty()
-    _planModeActive.value = false
+    _sessionControls.value = null
     _actionCards.value = emptyList()
     _goalState.value = null
     _agentTeamState.value = null

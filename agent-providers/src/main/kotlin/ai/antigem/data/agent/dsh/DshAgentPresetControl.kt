@@ -5,6 +5,7 @@ import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.protocol.dsh.DshAgentPreset
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -61,10 +62,12 @@ internal suspend fun DshBackendService.selectAgentPresetImpl(presetId: String, s
         return Result.success(Unit)
     }
     return withRpc(replaySafe = false) { client ->
-        val chat = _currentConversation.value?.takeIf { it.id == sessionId } ?: return@withRpc
-        if (!canSelectAgentPreset(sessionId)) return@withRpc
-        val selected = client.selectAgentPreset(chat.sessionId, presetId)
-        if (rpc === client && _currentConversation.value?.id == sessionId) _activeAgentPreset.value = selected
+        val target = dshSessionTarget(sessionId) ?: return@withRpc
+        sessionControlMutex.withLock {
+            if (target.client !== client || dshSessionTarget(sessionId) != target || !canSelectAgentPreset(sessionId)) return@withLock
+            val selected = client.selectAgentPreset(target.nativeId, presetId)
+            if (dshSessionTarget(sessionId) == target) _activeAgentPreset.value = selected
+        }
     }.onFailure { err ->
         if (_currentConversation.value?.id == sessionId) _toasts.tryEmit("切换预设失败：${err.message ?: "未知错误"}")
     }

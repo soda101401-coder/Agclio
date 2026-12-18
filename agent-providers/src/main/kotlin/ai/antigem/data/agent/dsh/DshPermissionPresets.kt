@@ -24,54 +24,36 @@ internal suspend fun DshBackendService.syncHostDefaultPermissionPreset(client: D
     }
 }
 
-internal fun DshBackendService.recordConfirmedPermission(client: DshRpcClient, sessionId: String, effective: String?) {
-    if (effective == null || rpc !== client || _currentConversation.value?.id != sessionId) return
-    _activePermissionPreset.value = effective
-    activeTranscript?.takeIf { it.conversationId == sessionId }?.setLocalPermissionPreset(effective)
-}
-
 internal fun DshBackendService.showAdjustedPermission(effective: String) {
     _toasts.tryEmit("受当前项目或宿主策略限制，权限已调整为「${permissionPresetDisplayLabel(effective)}」")
 }
 
-internal suspend fun DshBackendService.setDefaultPermissionPresetImpl(preset: String): Result<Unit> =
-    savePermissionSelection(preset.trim(), syncDefaultFirst = true)
+internal suspend fun DshBackendService.setDefaultPermissionPresetImpl(preset: String): Result<Unit> {
+    val value = preset.trim()
+    preferences.setDefaultPermissionPreset(value)
+    if (_currentConversation.value == null && stagedPermissionPreset == null) {
+        _activePermissionPreset.value = resolvePreferredPermissionPreset()
+    }
+    if (value.isNotEmpty()) rpc?.let { syncHostDefaultPermissionPreset(it, value) }
+    return Result.success(Unit)
+}
 
-internal suspend fun DshBackendService.setPermissionPresetImpl(preset: String): Result<Unit> =
-    preset.trim().takeIf { it.isNotEmpty() }?.let { savePermissionSelection(it, syncDefaultFirst = false) }
-        ?: Result.success(Unit)
-
-private suspend fun DshBackendService.savePermissionSelection(preset: String, syncDefaultFirst: Boolean): Result<Unit> {
-    val sessionId = _currentConversation.value?.id?.takeIf { it.isNotBlank() }
-    preferences.setDefaultPermissionPreset(preset)
-    if (sessionId == null) _activePermissionPreset.value = preset.ifEmpty { resolvePreferredPermissionPreset() }
-    if (preset.isEmpty()) return Result.success(Unit)
-    val client = rpc
-    if (client == null) {
-        if (sessionId != null) _toasts.tryEmit(context.getString(R.string.dsh_preset_session_unconfirmed))
+internal suspend fun DshBackendService.setPermissionPresetImpl(preset: String, conversationId: String?): Result<Unit> {
+    val value = preset.trim()
+    if (value.isEmpty()) return Result.success(Unit)
+    if (conversationId.isNullOrBlank() && _currentConversation.value?.id.isNullOrBlank()) {
+        stagedPermissionPreset = DshDraftAgentPreset(currentCacheOrigin(), value)
+        _activePermissionPreset.value = value
         return Result.success(Unit)
     }
-    if (sessionId == null || syncDefaultFirst) syncHostDefaultPermissionPreset(client, preset)
-    if (sessionId == null) return Result.success(Unit)
-    if (rpc !== client || _currentConversation.value?.id != sessionId) return Result.success(Unit)
+    val target = dshSessionTarget(conversationId) ?: return Result.failure(IllegalStateException("SESSION_CHANGED"))
     return runCatching {
-        val effective = client.setPermissionPreset(sessionId, preset)
-        if (rpc !== client || _currentConversation.value?.id != sessionId ||
-            preferences.defaultPermissionPreset.value != preset) return@runCatching
-        recordConfirmedPermission(client, sessionId, effective)
-        if (effective != null && effective != preset) {
-            preferences.setDefaultPermissionPreset(effective)
-            showAdjustedPermission(effective)
-        } else if (effective == null && _activePermissionPreset.value != preset) {
-            _toasts.tryEmit(context.getString(R.string.dsh_preset_session_unconfirmed))
-        }
-        if (!syncDefaultFirst) syncHostDefaultPermissionPreset(client, effective ?: preset)
+        executeDshSessionControl(target, "/permission $value")
+        Unit
     }.onFailure {
         if (it is CancellationException) throw it
-        if (rpc === client && _currentConversation.value?.id == sessionId &&
-            preferences.defaultPermissionPreset.value == preset) {
-            _toasts.tryEmit(context.getString(R.string.dsh_preset_session_failed))
-            Log.w(TAG, "permission preset switch failed: ${it.message}")
+        if (dshSessionTarget(conversationId) == target) {
+            _toasts.tryEmit(it.message ?: context.getString(R.string.dsh_preset_session_failed))
         }
     }
 }

@@ -1,0 +1,128 @@
+package ai.antigem.data.agent.dsh
+
+import ai.antigem.protocol.dsh.DshModelSelection
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+
+internal data class DshPlanMode(val active: Boolean, val pending: Boolean = false) {
+    val target: Boolean get() = active != pending
+}
+
+internal data class DshSessionControlState(
+    val sessionId: String, val plan: DshPlanMode?, val model: DshModelSelection?, val modelKnown: Boolean,
+)
+
+/** One projection per followed session. An exact Host baseline supersedes legacy follow events. */
+internal class DshSessionControlProjection {
+    var plan: DshPlanMode? = null
+        private set
+    var permission: String? = null
+        private set
+
+    var model: DshModelSelection? = null
+        private set
+    var modelKnown = false
+        private set
+    var agentPreset: String? = null
+        private set
+    var agentPresetSelectable: Boolean? = null
+        private set
+    private var openingPlan = false
+    private var openingPermission = false
+    private var nativeSeq: Int? = null
+
+    fun acceptOpening(projections: JsonObject?) {
+        if (nativeSeq != null) return
+        val values = projections?.get("values") as? JsonObject ?: projections
+        plan = dshPlanMode(values?.get("plan") as? JsonObject)
+        permission = (values?.get("permissions") as? JsonObject)?.str("currentValue")
+        openingPlan = plan != null
+        openingPermission = permission != null
+        setModel(values?.get("modelSelection") as? JsonObject)
+        agentPreset = values?.str("agentPreset")
+        agentPresetSelectable = (values?.get("agentPresetSelectable") as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+    }
+
+    fun acceptBaseline(reply: JsonObject): Boolean {
+        if (reply.str("kind") != "sequenced") return false
+        val seq = (reply["asOfSeq"] as? JsonPrimitive)?.intOrNull ?: return false
+        val values = reply["values"] as? JsonObject ?: return false
+        if (nativeSeq?.let { seq < it } == true) return false
+        plan = dshPlanMode(values["plan"] as? JsonObject)
+        permission = (values["permissions"] as? JsonObject)?.str("currentValue")
+        setModel(values["modelSelection"] as? JsonObject)
+        agentPreset = values.str("agentPreset")
+        agentPresetSelectable = (values["agentPresetSelectable"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+        nativeSeq = seq
+        return true
+    }
+
+    fun acceptChange(frame: JsonObject): Boolean {
+        val baseline = nativeSeq ?: return false
+        val seq = (frame["seq"] as? JsonPrimitive)?.intOrNull ?: return false
+        if (seq <= baseline) return false
+        val changes = frame["changes"] as? JsonArray ?: return false
+        var changed = false
+        changes.forEach {
+            val change = it as? JsonObject ?: return@forEach
+            val value = change["val"] as? JsonObject
+            when (change.str("key")) {
+                "plan" -> { plan = dshPlanMode(value); changed = true }
+                "permissions" -> { permission = value?.str("currentValue"); changed = true }
+                "modelSelection" -> { setModel(value); changed = true }
+                "agentPreset" -> {
+                    agentPreset = (change["val"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    changed = true
+                }
+                "agentPresetSelectable" -> {
+                    agentPresetSelectable = (change["val"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+                    changed = true
+                }
+            }
+        }
+        nativeSeq = seq
+        return changed
+    }
+
+    private fun setModel(value: JsonObject?) {
+        modelKnown = value?.containsKey("next") == true
+        val next = value?.get("next") as? JsonObject
+        val provider = next?.str("provider")?.takeIf { it.isNotBlank() }
+        val name = next?.str("model")?.takeIf { it.isNotBlank() }
+        model = if (provider != null && name != null) DshModelSelection(provider, name, next.str("reasoningEffort")) else null
+    }
+
+    /** Compatibility when the Host lacks the native projection subscription. */
+    fun acceptLegacyEvent(type: String?, data: JsonObject, fromSnapshot: Boolean) {
+        if (nativeSeq != null) return
+        when (type) {
+            "plan/mode", "plan-mode/changed", "plan/state" ->
+                if (!fromSnapshot || !openingPlan) dshPlanMode(data)?.let { plan = it }
+            "plan-mode/entered", "plan/enter" -> if (!fromSnapshot || !openingPlan) plan = DshPlanMode(true)
+            "plan-mode/exited", "plan/exit" -> if (!fromSnapshot || !openingPlan) plan = DshPlanMode(false)
+            "permission/preset", "approval/policy" -> if (!fromSnapshot || !openingPermission) {
+                (data.str("currentValue") ?: data.str("preset"))?.takeIf { it.isNotBlank() }?.let { permission = it }
+            }
+        }
+    }
+}
+
+private fun dshPlanMode(value: JsonObject?): DshPlanMode? {
+    val active = (value?.get("active") as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
+    val pending = (value["pending"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+    return DshPlanMode(active, pending)
+}
+
+internal fun isDshSessionControlCommand(line: String): Boolean =
+    line.trimStart().takeWhile { !it.isWhitespace() }.lowercase() in setOf("/plan", "/permission")
+
+/** Recheck after waiting for an earlier command; do not retarget a queued user action. */
+internal suspend fun <T, R> executeDshBound(
+    target: T, current: () -> T?, execute: suspend (T) -> R,
+): R {
+    check(current() == target) { "SESSION_CHANGED" }
+    return execute(target)
+}

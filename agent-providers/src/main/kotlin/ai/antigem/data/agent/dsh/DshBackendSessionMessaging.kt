@@ -22,7 +22,11 @@ import ai.antigem.protocol.dsh.DshPromptImage
 import ai.antigem.protocol.dsh.DshSessionRefCandidate
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import android.util.Log
+import ai.antigem.protocol.dsh.DshModelSelection
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,7 +70,6 @@ internal fun DshBackendService.resolveValidatedReasoningEffort(
     val supported = spec.reasoningEfforts
     if (supported.isEmpty()) {
         if (candidate != null) {
-            preferences.setReasoningEffort("")
             if (notifyOnAdjust) {
                 _toasts.tryEmit("当前模型不支持推理档位调节，已按模型默认能力运行")
             }
@@ -75,7 +78,6 @@ internal fun DshBackendService.resolveValidatedReasoningEffort(
     }
     if (candidate != null && candidate in supported) return candidate
     val fallback = spec.defaultReasoningEffort?.takeIf { it in supported } ?: supported.first()
-    preferences.setReasoningEffort(fallback)
     if (notifyOnAdjust && candidate != null && candidate != fallback) {
         _toasts.tryEmit(
             "当前模型不支持「${reasoningEffortLabel(candidate)}」推理档位，已切换为「${reasoningEffortLabel(fallback)}」"
@@ -234,7 +236,7 @@ internal suspend fun DshBackendService.refreshPresetsImpl() {
                 bootCache.savePermissionPresets(currentCacheOrigin(), presets, catalogDefault)
                 if (!catalogDefault.isNullOrBlank()) catalogDefaultPermissionPreset = catalogDefault
                 val current = _activePermissionPreset.value
-                if (_currentConversation.value == null && (current.isBlank() || presets.none { it.id == current })) {
+                if (_currentConversation.value == null && stagedPermissionPreset == null && (current.isBlank() || presets.none { it.id == current })) {
                     val resolved = resolvePreferredPermissionPreset(presets)
                     if (resolved.isNotBlank()) _activePermissionPreset.value = resolved
                 }
@@ -264,7 +266,12 @@ internal fun DshBackendService.setWorkspaceOfNewChatImpl(path: String): Conversa
     if (conv != null && (_messages.value.isNotEmpty() || conv.id.isNotBlank())) return null
     if (pendingWorkspaceCwd != normalized && stagedAgentPreset != null) {
         stagedAgentPreset = null
+        stagedPermissionPreset = null
         _activeAgentPreset.value = ""
+    }
+    if (pendingWorkspaceCwd != normalized && stagedPermissionPreset != null) {
+        stagedPermissionPreset = null
+        _activePermissionPreset.value = resolvePreferredPermissionPreset()
     }
     pendingWorkspaceCwd = normalized
     if (conv == null) return null
@@ -292,6 +299,7 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
             ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
                 ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
     )
+    val draftPermission = stagedPermissionPreset?.takeIf { it.origin == currentCacheOrigin() }?.id
     val staged = stagedAgentPreset?.takeIf { it.origin == currentCacheOrigin() }?.id
     val created = client.createSession(cwd = effectiveCwd, agentPreset = staged)
     if (staged != null) check(created.agentPreset == staged) { "DSH did not confirm agent preset $staged." }
@@ -307,9 +315,19 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
             client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
         }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
     }
-    val desiredPerm = _activePermissionPreset.value.trim()
-        .ifEmpty { preferences.defaultPermissionPreset.value.trim() }
-    val confirmed = if (desiredPerm.isNotEmpty()) {
+    val desiredPerm = draftPermission ?: resolvePreferredPermissionPreset()
+    val confirmed = if (draftPermission != null) {
+        try {
+            client.setTypedPermissionPreset(created.sessionId, draftPermission).also {
+                check(it == draftPermission) { "DSH did not confirm the selected permission preset." }
+            }
+        } catch (failure: Exception) {
+            withContext(NonCancellable) {
+                runCatching { client.archiveSession(created.sessionId) }.exceptionOrNull()?.let(failure::addSuppressed)
+            }
+            throw failure
+        }
+    } else if (desiredPerm.isNotEmpty()) {
         runCatching { client.setPermissionPreset(created.sessionId, desiredPerm) }
             .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "apply default permission preset failed: ${it.message}") }
             .getOrNull()
@@ -378,6 +396,7 @@ internal fun DshBackendService.resetForNewChatImpl() {
     followJob = null
     activeTranscript = null
     pendingWorkspaceCwd = null
+    stagedPermissionPreset = null
     stagedAgentPreset = null
     _activeAgentPreset.value = ""
     pendingOptimisticMessage = null
@@ -386,7 +405,7 @@ internal fun DshBackendService.resetForNewChatImpl() {
     _messages.value = emptyList()
     _queuedMessages.value = emptyList()
     _isStreaming.value = false
-    _planModeActive.value = false
+    _sessionControls.value = null
     _actionCards.value = emptyList()
     _goalState.value = null
     _agentTeamState.value = null
@@ -414,6 +433,7 @@ internal fun DshBackendService.selectSessionImpl(
         )
     if (_currentConversation.value?.id != sessionId) {
         stagedAgentPreset = null
+        stagedPermissionPreset = null
         _activeAgentPreset.value = ""
         _activePermissionPreset.value = confirmedPermission.orEmpty()
     }
@@ -512,31 +532,6 @@ private suspend fun DshBackendService.updateQueueOnce(itemId: String, remove: Bo
     }
 }
 
-internal suspend fun DshBackendService.changeComposerPlanMode(conversationId: String, planning: Boolean) {
-    val chat = _currentConversation.value?.takeIf { it.id == conversationId && !it.readOnly } ?: return
-    val nativeId = chat.sessionId.takeIf { it.isNotBlank() } ?: return
-    if (!connected.value || isStreaming.value || planModeActive.value == planning) return
-    withRpc(replaySafe = false) { client ->
-        if (client.listCommands(nativeId).none { it.name.equals("plan", ignoreCase = true) }) return@withRpc
-        val current = _currentConversation.value ?: return@withRpc
-        if (rpc !== client || current.id != chat.id || current.sessionId != nativeId ||
-            current.readOnly || isStreaming.value || planModeActive.value == planning
-        ) return@withRpc
-        client.executeCommand(nativeId, if (planning) "/plan" else "/plan off")
-    }.onFailure {
-        if (_currentConversation.value?.id == conversationId) {
-            _toasts.tryEmit(it.message ?: context.getString(ai.antigem.core.resources.R.string.dsh_plan_switch_failed))
-        }
-    }
-}
-
-/** Leaves DSH plan mode via the official `/plan off` host command. */
-internal suspend fun DshBackendService.exitPlanModeImpl(): Result<Unit> = withRpc { client ->
-    val sessionId = _currentConversation.value?.id ?: return@withRpc
-    client.executeCommand(sessionId, "/plan off")
-    _planModeActive.value = false
-}
-
 /** Executes an action card verb (`enable`, `approve`, `dismiss`) and updates local state. */
 internal suspend fun DshBackendService.actOnActionCardImpl(
     cardId: String,
@@ -614,35 +609,55 @@ internal suspend fun DshBackendService.stopStreamingImpl() {
     refreshRunState(sessionId)
 }
 
-internal suspend fun DshBackendService.selectModelImpl(compositeModelId: String, reasoningEffort: String? = null): Result<Unit> = withRpc { client ->
-    val parts = compositeModelId.split(':', limit = 2)
-    require(parts.size == 2) { "模型 ID 格式应为 provider:model" }
-    val (provider, model) = parts
-    val requestedEffort = reasoningEffort ?: preferences.reasoningEffort.value.takeIf { it.isNotBlank() }
-    val effectiveEffort = resolveValidatedReasoningEffort(
-        compositeModelId = compositeModelId,
-        requestedEffort = requestedEffort,
-        notifyOnAdjust = true
-    )
-    preferences.setSelectedModel(compositeModelId)
-    if (effectiveEffort != null) {
-        preferences.setReasoningEffort(effectiveEffort)
+internal suspend fun DshBackendService.selectModelImpl(
+    compositeModelId: String, reasoningEffort: String?, conversationId: String?,
+): Result<Unit> {
+    val requested = _currentConversation.value
+    if (requested?.id.orEmpty() != conversationId.orEmpty()) return Result.failure(IllegalStateException("SESSION_CHANGED"))
+    val target = dshSessionTarget(requested?.id)
+    if (!requested?.id.isNullOrBlank() && target == null) {
+        return Result.failure(IllegalStateException("DSH session is unavailable"))
     }
-    _selectedModelId.value = compositeModelId
-
-    val sessionId = _currentConversation.value?.id ?: return@withRpc
-    client.selectModel(sessionId, provider = provider, model = model, reasoningEffort = effectiveEffort)
-}.onFailure { err ->
-    _toasts.tryEmit("切换模型或推理档位失败：${err.message ?: "未知错误"}")
+    return runCatching {
+        val parts = compositeModelId.split(':', limit = 2)
+        require(parts.size == 2) { "模型 ID 格式应为 provider:model" }
+        val (provider, model) = parts
+        sessionControlMutex.withLock {
+            check(_currentConversation.value?.id == requested?.id) { "SESSION_CHANGED" }
+            val effort = resolveValidatedReasoningEffort(
+                compositeModelId, reasoningEffort ?: this.reasoningEffort.value.ifBlank { null }, notifyOnAdjust = true,
+            )
+            val selected = if (target != null) {
+                check(dshSessionTarget(target.id) == target) { "SESSION_CHANGED" }
+                // Both entry points send the same request. Legacy Hosts may omit fields;
+                // current Hosts project their exact selection independently.
+                target.client.selectModel(target.nativeId, provider, model, effort).also {
+                    check(dshSessionTarget(target.id) == target) { "SESSION_CHANGED" }
+                }
+            } else DshModelSelection(provider, model, effort)
+            preferences.setSelectedModel(selected.compositeId)
+            preferences.setReasoningEffort(selected.reasoningEffort.orEmpty())
+            _selectedModelId.value = selected.compositeId
+        }
+    }.onFailure { err ->
+        if (err is CancellationException) throw err
+        if (_currentConversation.value?.id == requested?.id) {
+            _toasts.tryEmit("切换模型或推理档位失败：${err.message ?: "未知错误"}")
+        }
+    }
 }
 
-internal suspend fun DshBackendService.setReasoningEffortImpl(effort: String): Result<Unit> {
-    val activeModel = _selectedModelId.value.takeIf { it.contains(':') }
+internal suspend fun DshBackendService.setReasoningEffortImpl(effort: String, conversationId: String?): Result<Unit> {
+    if (_currentConversation.value?.id.orEmpty() != conversationId.orEmpty()) return Result.failure(IllegalStateException("SESSION_CHANGED"))
+    val activeModel = selectedModelId.value.takeIf { it.contains(':') }
     if (activeModel == null) {
+        if (!_currentConversation.value?.id.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("DSH session model is unconfirmed"))
+        }
         preferences.setReasoningEffort(effort)
         return Result.success(Unit)
     }
-    return selectModel(activeModel, reasoningEffort = effort)
+    return selectModel(activeModel, reasoningEffort = effort, conversationId = conversationId)
 }
 
 internal suspend fun DshBackendService.respondApprovalImpl(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = withRpc { client ->
@@ -666,12 +681,9 @@ internal suspend fun DshBackendService.approveAndSwitchPermissionPresetImpl(
     val sid = sessionId.ifBlank { _currentConversation.value?.id.orEmpty() }
     if (sid.isNotBlank()) {
         runCatching {
-            val effective = client.setPermissionPreset(sid, preset)
-            recordConfirmedPermission(client, sid, effective)
-            if (effective == null && rpc === client && _currentConversation.value?.id == sid &&
-                _activePermissionPreset.value != preset) {
-                _toasts.tryEmit(context.getString(ai.antigem.core.resources.R.string.dsh_preset_session_unconfirmed))
-            }
+            val target = dshSessionTarget(sid)
+            if (target != null && target.client === client) executeDshSessionControl(target, "/permission $preset")
+            else client.setPermissionPreset(sid, preset) // approval may belong to a background session
         }.onFailure {
             if (it is CancellationException) throw it
             Log.w(TAG, "setPermissionPreset($preset) failed: ${it.message}")
@@ -779,16 +791,5 @@ internal fun DshBackendService.applyModelCatalog(catalog: DshModelCatalog, persi
             _selectedModelId.value = matched.id
         }
     }
-    if (preferences.reasoningEffort.value.isBlank()) {
-        catalog.defaultSelection?.reasoningEffort?.takeIf { it.isNotBlank() }?.let {
-            preferences.setReasoningEffort(it)
-        }
-    }
-    if (_selectedModelId.value.isNotBlank()) {
-        resolveValidatedReasoningEffort(
-            compositeModelId = _selectedModelId.value,
-            requestedEffort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() },
-            notifyOnAdjust = false
-        )
-    }
+
 }

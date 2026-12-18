@@ -8,6 +8,8 @@ The **Chat Screen** is your primary workspace for talking to AI agents, asking q
 
 Use **+ → Gallery** and pick one image. Drag over the preview to draw up to three numbered boxes. **Undo box** removes the last box. Add the marked copy to the current draft or add the original without edits. The source file is untouched and nothing is sent automatically. Selecting more than one image adds them through the usual attachment flow. ACP sessions without native image support keep the original attachment option.
 
+DSH 的计划模式在等待下一个步骤时会提示，快捷面板与 `/plan` 使用同一会话状态；`/plan off` 不发送消息给模型。聊天里的权限选择只用于当前会话（新聊天只用于这次草稿）；未来会话的默认权限在 DSH 设置中修改。
+
 ## 💬 1. Understanding the Chat Screen Layout & Controls
 
 When you are on the Chat screen, you will see:

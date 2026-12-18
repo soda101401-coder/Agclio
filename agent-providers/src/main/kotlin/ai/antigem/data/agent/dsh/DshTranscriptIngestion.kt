@@ -76,14 +76,7 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
     val rawProjections = snapshot["projections"] as? JsonObject
     val values = (rawProjections?.get("values") as? JsonObject) ?: rawProjections
     values?.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
-    agentPresetLock = dshAgentPresetLock(conversationId, values)
-    values?.str("agentPreset")?.takeIf { it.isNotBlank() }?.let { agentPreset = it }
-    permissionPreset = (values?.get("permissions") as? JsonObject)?.str("currentValue")?.takeIf { it.isNotBlank() }
-    (values?.get("plan") as? JsonObject)?.let { planObj ->
-        val active = planObj.bool("active") == true
-        val pending = planObj.bool("pending") == true
-        planModeActive = if (pending) !active else active
-    }
+    controlProjection.acceptOpening(rawProjections)
     snapshotTodos = parseTodoItems(values?.get("todos") as? JsonArray)
     applyActionCardsProjection(values?.get("actionCards") as? JsonObject)
     goalState = DshExtensionsProtocol.decodeGoalState(values?.get("goal"))
@@ -238,21 +231,9 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
         }
         "session/title" -> (data.str("title") ?: event.str("title"))?.takeIf { it.isNotBlank() }?.let { title = it }
         "agent/inbox/spliced" -> if (fresh) applyInboxSplice(data)
-        "permission/preset" -> {
-            val preset = data.str("preset") ?: event.str("preset")
-            if (!preset.isNullOrBlank()) permissionPreset = preset
-        }
-        "approval/policy" -> {
-            val preset = data.str("preset") ?: data.str("currentValue")
-            if (!preset.isNullOrBlank()) permissionPreset = preset
-        }
-        "plan-mode/entered", "plan/enter" -> planModeActive = true
-        "plan-mode/exited", "plan/exit" -> planModeActive = false
-        "plan-mode/changed", "plan/state" -> {
-            val active = data.bool("active")
-            val pending = data.bool("pending") == true
-            if (active != null) planModeActive = if (pending) !active else active
-        }
+        "permission/preset", "approval/policy", "plan/mode", "plan-mode/entered", "plan/enter",
+        "plan-mode/exited", "plan/exit", "plan-mode/changed", "plan/state" ->
+            controlProjection.acceptLegacyEvent(event.str("type"), data, fromSnapshot)
         "todo/write" -> {
             val parsed = parseTodoItems(data["todos"] as? JsonArray)
             snapshotTodos = parsed
