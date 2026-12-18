@@ -77,7 +77,7 @@ internal class TopBarContextHudState {
     var codexBackend by mutableStateOf<CodexChatBackend?>(null)
     var agentLabel by mutableStateOf("")
     var activeAgent by mutableStateOf(AgentKind.AGY)
-    var activeCustomAcp by mutableStateOf<ai.antigem.data.agent.acp.AcpProvider?>(null)
+    var activeAcpBrand by mutableStateOf<ChatAcpBrand?>(null)
     var isPaseoChat by mutableStateOf(false)
     var paseoProvider by mutableStateOf<String?>(null)
     var modelId by mutableStateOf<String?>(null)
@@ -263,7 +263,7 @@ private fun HudHeader(state: TopBarContextHudState) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                val customAcp = state.activeCustomAcp
+                val customAcp = state.activeAcpBrand
                 if (customAcp != null) {
                     ai.antigem.ui.components.AcpAgentIcon(
                         registryId = customAcp.registryId,

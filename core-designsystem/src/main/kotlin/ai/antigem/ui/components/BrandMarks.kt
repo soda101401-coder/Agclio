@@ -113,6 +113,20 @@ object BrandMarks {
         AgentKind.DSH -> DEEPSEEK
     }
 
+    /** Bundled ACP agent identities; use the Registry icon for other known agents. */
+    fun forAcpAgent(registryId: String?): BrandMarkSpec? = when (registryId?.trim()?.lowercase()) {
+        "agy", "antigravity-acp" -> ANTIGRAVITY
+        "claude", "claude-acp" -> CLAUDE
+        "codex", "codex-acp" -> CODEX
+        "opencode", "opencode-v2" -> OPENCODE
+        "dsh", "deepseek-harness" -> DEEPSEEK
+        "gemini" -> GEMINI
+        "qwen-code" -> QWEN
+        "kimi", "kimi-code" -> KIMI
+        "github-copilot", "github-copilot-cli" -> COPILOT
+        else -> null
+    }
+
     /**
      * 2. Model brand mapping (prefers explicit model id / display name, then falls back to [family]).
      * Returns `null` when the model brand is unknown.

@@ -133,7 +133,17 @@ internal suspend fun AcpChatBackend.scanLocalProvidersImpl(catalog: List<AcpCata
             }
         }
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
-        val presets = AcpRegistry.builtInCliPresets()
+        val catalogById = catalog.associateBy { it.id }
+        val presets = AcpRegistry.builtInCliPresets().map { preset ->
+            val iconId = when (preset.registryId) {
+                "codebuddy" -> "codebuddy-code"
+                "github-copilot" -> "github-copilot-cli"
+                "kilocode" -> "kilo"
+                "pi" -> "pi-acp"
+                else -> preset.registryId
+            }
+            preset.copy(iconUrl = catalogById[iconId]?.iconUrl)
+        }
         val npmLocal = try {
             runtime.installedNpmAcpProviders(catalog)
         } catch (cancelled: CancellationException) {

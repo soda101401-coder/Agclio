@@ -1,6 +1,7 @@
 package ai.antigem.ui.drawer
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.chat.acpBrand
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
@@ -180,25 +181,17 @@ internal fun ChatHistoryItemRow(
                 Icon(DsRoundedIcons.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             } else {
-                val customAcpId = conv.acpProvider?.takeIf {
-                    it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
-                }
-                if (customAcpId != null) {
+                val acpId = conv.acpProvider
+                if (!acpId.isNullOrBlank() && !acpId.equals(conv.agent.name, ignoreCase = true)) {
                     val acpContext = LocalContext.current
                     val acpProviders by remember(acpContext) {
                         ai.antigem.data.agent.acp.AcpPreferences.get(acpContext).providers
                     }.collectAsState()
-                    val matchedAcp = remember(acpProviders, customAcpId) {
-                        acpProviders.firstOrNull { it.id == customAcpId }
-                    }
-                    val acpLabel = conv.acpProviderName?.takeIf { it.isNotBlank() }
-                        ?: matchedAcp?.name
-                        ?: "ACP"
-                    Box(Modifier.semantics { contentDescription = acpLabel }) {
+                    conv.acpBrand(acpProviders)?.let { brand ->
                         AcpAgentIcon(
-                            registryId = matchedAcp?.registryId ?: customAcpId,
-                            name = acpLabel,
-                            iconUrl = matchedAcp?.iconUrl,
+                            registryId = brand.registryId,
+                            name = brand.name,
+                            iconUrl = brand.iconUrl,
                             containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                             iconSize = 13.dp,
                         )

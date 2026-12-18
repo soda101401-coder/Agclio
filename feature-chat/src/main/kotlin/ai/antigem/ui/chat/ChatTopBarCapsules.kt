@@ -92,6 +92,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
     activeAgentLabel: String,
     enabledCustomAcp: List<ai.antigem.data.agent.acp.AcpProvider>,
     activeCustomAcp: ai.antigem.data.agent.acp.AcpProvider?,
+    activeAcpBrand: ChatAcpBrand?,
     showAgentDropdown: Boolean,
     onShowAgentDropdownChange: (Boolean) -> Unit,
     showStatusDot: Boolean,
@@ -354,7 +355,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     AnimatedContent(
-                        targetState = activeAgent to activeAgentLabel,
+                        targetState = Triple(activeAgent, activeAgentLabel, activeAcpBrand),
                         transitionSpec = {
                             AppMotion.Transitions.tickerSlide(
                                 horizontal = true,
@@ -363,17 +364,16 @@ internal fun ChatTopBarGestureSwipeCapsule(
                             )
                         },
                         label = "swipe_capsule_agent_label"
-                    ) { (agent, label) ->
+                    ) { (agent, label, acpBrand) ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            val customForLabel = activeCustomAcp?.takeIf { it.name == label }
-                            if (customForLabel != null) {
+                            if (acpBrand != null) {
                                 ai.antigem.ui.components.AcpAgentIcon(
-                                    registryId = customForLabel.registryId,
-                                    name = customForLabel.name,
-                                    iconUrl = customForLabel.iconUrl,
+                                    registryId = acpBrand.registryId,
+                                    name = acpBrand.name,
+                                    iconUrl = acpBrand.iconUrl,
                                     containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                                     iconSize = 13.dp
                                 )

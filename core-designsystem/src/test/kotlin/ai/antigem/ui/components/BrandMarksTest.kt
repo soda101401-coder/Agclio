@@ -23,6 +23,23 @@ class BrandMarksTest {
     }
 
     @Test
+    fun forAcpAgent_usesAgentIdentityRatherThanApiProviderOrModelBrand() {
+        listOf(
+            "  AGY " to "antigravity", "antigravity-acp" to "antigravity",
+            "claude-acp" to "claude", "codex-acp" to "codex",
+            "opencode" to "opencode", "opencode-v2" to "opencode",
+            "deepseek-harness" to "deepseek", "dsh" to "deepseek",
+            "gemini" to "gemini", "qwen-code" to "qwen",
+            "kimi" to "kimi", "kimi-code" to "kimi",
+            "github-copilot-cli" to "copilot", "github-copilot" to "copilot",
+        ).forEach { (id, mark) ->
+            assertEquals(id, mark, BrandMarks.forAcpAgent(id)?.monoAsset)
+        }
+        listOf(null, "", "some-opencode-proxy", "openai", "dashscope", "claude-sonnet", "cursor", "mistral-vibe")
+            .forEach { id -> assertNull("Avoid guessing a brand for $id", BrandMarks.forAcpAgent(id)) }
+    }
+
+    @Test
     fun forModel_prefersExplicitModelIdentityAndReturnsNullForUnknown() {
         assertEquals("claude", BrandMarks.forModel("claude-sonnet-4-5", "Claude Sonnet 4.5")?.monoAsset)
         assertEquals("gemini", BrandMarks.forModel("gemini-2.5-pro", "Gemini 2.5 Pro")?.monoAsset)

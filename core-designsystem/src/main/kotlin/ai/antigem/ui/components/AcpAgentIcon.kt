@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,10 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
@@ -31,7 +31,7 @@ import kotlin.math.abs
  * 1. Uses authentic full-color bundled [BrandMarks] artwork when available (e.g. Claude, Gemini, Codex, Qwen, DeepSeek).
  * 2. Otherwise loads the official ACP Registry monochrome SVG via Coil [SvgDecoder] and renders it
  *    in a curated vibrant brand color on a soft tinted rounded container.
- * 3. Falls back cleanly to a colorful initial glyph when offline or icon URL is absent.
+ * 3. Keeps an exact bundled match or shows a neutral agent symbol when there is no verified artwork.
  */
 @Composable
 fun AcpAgentIcon(
@@ -43,11 +43,13 @@ fun AcpAgentIcon(
     iconSize: Dp = 20.dp,
     showContainer: Boolean = true,
 ) {
-    val key = (registryId?.takeIf { it.isNotBlank() } ?: name).trim()
-    val brandSpec = remember(key, name) {
-        BrandMarks.forProvider(key, name) ?: BrandMarks.forModel(key, name)
+    val brandSpec = remember(registryId) { BrandMarks.forAcpAgent(registryId) }
+    val hasRegistryArtwork = !iconUrl.isNullOrBlank()
+    val accent = if (brandSpec != null || hasRegistryArtwork) {
+        remember(registryId, name) { acpBrandAccentColor(registryId.orEmpty(), name) }
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val accent = remember(key, name) { acpBrandAccentColor(key, name) }
     val cornerRadius = remember(containerSize) { (containerSize.value * 0.28f).coerceIn(5f, 12f).dp }
     val shape = RoundedCornerShape(cornerRadius)
 
@@ -75,7 +77,7 @@ fun AcpAgentIcon(
             val context = LocalContext.current
             var failed by remember(iconUrl) { mutableStateOf(false) }
             if (failed) {
-                AcpMonogramGlyph(name = name, accent = accent, iconSize = iconSize)
+                AcpAgentFallbackIcon(brandSpec, name, accent, iconSize)
             } else {
                 val request = remember(context, iconUrl) {
                     ImageRequest.Builder(context)
@@ -94,32 +96,30 @@ fun AcpAgentIcon(
                     modifier = Modifier.size(iconSize),
                 )
             }
-        } else if (brandSpec != null) {
-            BrandLogo(
-                spec = brandSpec,
-                size = iconSize,
-                tone = BrandLogoTone.AdaptiveMonochrome,
-                tint = accent,
-                contentDescription = name,
-            )
         } else {
-            AcpMonogramGlyph(name = name, accent = accent, iconSize = iconSize)
+            AcpAgentFallbackIcon(brandSpec, name, accent, iconSize)
         }
     }
 }
 
 @Composable
-private fun AcpMonogramGlyph(name: String, accent: Color, iconSize: Dp) {
-    val glyph = remember(name) {
-        name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "A"
+private fun AcpAgentFallbackIcon(brandSpec: BrandMarkSpec?, name: String, accent: Color, iconSize: Dp) {
+    if (brandSpec != null) {
+        BrandLogo(
+            spec = brandSpec,
+            size = iconSize,
+            tone = BrandLogoTone.AdaptiveMonochrome,
+            tint = accent,
+            contentDescription = name,
+        )
+    } else {
+        Icon(
+            imageVector = DsRoundedIcons.Agent,
+            contentDescription = name,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(iconSize),
+        )
     }
-    val fontSize = remember(iconSize) { (iconSize.value * 0.72f).coerceIn(10f, 18f).sp }
-    Text(
-        text = glyph,
-        color = accent,
-        fontSize = fontSize,
-        fontWeight = FontWeight.SemiBold,
-    )
 }
 
 private val CURATED_ACP_COLORS = listOf(

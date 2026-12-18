@@ -242,9 +242,10 @@ internal fun ChatTopBar(
                 val id = currentConv?.acpProvider?.takeIf { it.isNotBlank() } ?: return@remember null
                 enabledCustomAcp.firstOrNull { it.id == id }
             }
+            val activeAcpBrand = currentConv?.acpBrand(allAcpProviders)
             val activeKey = activeAgent.name
             val activeAgentLabel = when {
-                activeCustomAcp != null -> activeCustomAcp.name
+                activeAcpBrand != null -> activeAcpBrand.name
                 isPaseoChat && ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) == null -> "Paseo"
                 else -> ai.antigem.domain.model.AgentNames.chat(activeAgent)
             }
@@ -301,6 +302,7 @@ internal fun ChatTopBar(
                             activeAgentLabel = activeAgentLabel,
                             enabledCustomAcp = enabledCustomAcp,
                             activeCustomAcp = activeCustomAcp,
+                            activeAcpBrand = activeAcpBrand,
                             showAgentDropdown = showAgentDropdown,
                             onShowAgentDropdownChange = { showAgentDropdown = it },
                             showStatusDot = showStatusDot,
@@ -335,7 +337,7 @@ internal fun ChatTopBar(
                     SideEffect {
                         contextHudState.agentLabel = activeAgentLabel
                         contextHudState.activeAgent = activeAgent
-                        contextHudState.activeCustomAcp = activeCustomAcp
+                        contextHudState.activeAcpBrand = activeAcpBrand
                         contextHudState.isPaseoChat = isPaseoChat
                         contextHudState.paseoProvider = currentConv?.paseoProvider
                         contextHudState.modelId = activeModelId
