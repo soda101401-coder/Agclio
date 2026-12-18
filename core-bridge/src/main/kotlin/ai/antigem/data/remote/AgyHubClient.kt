@@ -45,6 +45,8 @@ class AgyHubClient {
 
         fun formatQuotaResetCountdown(isoString: String?): String =
             AgyModelService.formatQuotaResetCountdown(isoString)
+
+        fun cachedCsrfToken(): String = AgyCsrfManager.token
     }
 
     // ==================== CORE DELEGATES ====================
@@ -57,7 +59,6 @@ class AgyHubClient {
     private val mcpService = AgyMcpService.instance
     private val pluginService = AgyPluginService.instance
 
-    fun cachedCsrfToken(): String = AgyCsrfManager.token
     fun clearCsrfToken() = AgyCsrfManager.clearToken()
 
     // ==================== AUTHENTICATION & USER PROFILE ====================
