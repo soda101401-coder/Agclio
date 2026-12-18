@@ -252,7 +252,11 @@ class CodexBridgeClient(
 
     private suspend fun execute(request: Request, http: OkHttpClient = client,
         localHttp: OkHttpClient = directClient, binding: RustCodexRuntime.Binding? = null,
-        allowLocalStart: Boolean = true): String = withContext(Dispatchers.IO) {
+        allowLocalStart: Boolean = true, expectedRemote: String? = null): String = withContext(Dispatchers.IO) {
+        if (expectedRemote != null) check(AuthPreferences.isRemoteEndpoint() &&
+            AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == expectedRemote.trimEnd('/')) {
+            "Codex 所属连接已切换，请刷新。"
+        }
         val path = request.url.encodedPath
         val local = if (binding != null) {
             requirePinnedBinding(binding)
@@ -277,8 +281,8 @@ class CodexBridgeClient(
         }
     }
 
-    private fun post(path: String, body: JsonElement) =
-        Request.Builder().url(url(path)).post(CodexJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
+    private fun post(path: String, body: JsonElement, target: String = url(path)) =
+        Request.Builder().url(target).post(CodexJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
 
     // ---- Codex protocol (relayed)
 
@@ -289,6 +293,12 @@ class CodexBridgeClient(
         binding: RustCodexRuntime.Binding? = null): Result<JsonElement> =
         rpcEnvelope(method, params, timeoutMs, binding).map { it.result }
 
+    /** Permission catalogs stay on the route captured for the requesting conversation. */
+    internal suspend fun readPermissionPolicy(method: String, params: JsonObject,
+        binding: RustCodexRuntime.Binding?, expectedRemote: String?): Result<JsonElement> =
+        rpcEnvelope(method, params, binding = binding, allowLocalStart = expectedRemote == null,
+            expectedRemote = expectedRemote).map { it.result }
+
     /** A settings preview must not turn an absent or replaced local binding into a launch. */
     internal suspend fun readMcpOverviewConfig(binding: RustCodexRuntime.Binding?): Result<JsonElement> =
         rpcEnvelope("config/read", buildJsonObject { put("includeLayers", false) },
@@ -298,7 +308,7 @@ class CodexBridgeClient(
 
     internal suspend fun rpcEnvelope(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
         binding: RustCodexRuntime.Binding? = null,
-        allowLocalStart: Boolean = true): Result<RpcEnvelope> = runCatching {
+        allowLocalStart: Boolean = true, expectedRemote: String? = null): Result<RpcEnvelope> = runCatching {
         val threadId = params.obj().str("threadId")
         val runtimeId = runtimeIdForThread(threadId)
         check(runtimeId == null || binding == null ||
@@ -316,10 +326,11 @@ class CodexBridgeClient(
             put("params", params ?: JsonObject(emptyMap()))
             timeoutMs?.let { put("timeout_ms", it) }
         }
-        val request = post("/rpc", body)
+        val request = if (expectedRemote == null) post("/rpc", body)
+            else post("/rpc", body, expectedRemote.trimEnd('/') + "/api/codex/rpc")
         val account = method == "account/login/start" || method == "account/login/cancel" || method == "account/logout"
         val reply = if (!allowLocalStart) {
-            execute(request, binding = route, allowLocalStart = false)
+            execute(request, binding = route, allowLocalStart = false, expectedRemote = expectedRemote)
         } else if (account) {
             execute(request, accountHttp, binding = route)
         } else {

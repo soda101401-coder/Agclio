@@ -287,14 +287,23 @@ internal suspend fun CodexChatBackend.resolvePermissionCatalogImpl(policy: Nativ
     } catch (_: Exception) { null }
 }
 
-internal suspend fun CodexChatBackend.nativePolicyImpl(binding: RustCodexRuntime.Binding?, settingsTarget: String?) : Result<NativePolicy> = runCatching {
-    val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null } else null
-    val pinned = if (settingsTarget != null) mcpBinding(null, settingsTarget) else binding ?: client.captureLocalBinding(conversation?.id?.takeIf { it in created })
-    val cwd = conversation?.let { executionDirectory(it) }
+internal suspend fun CodexChatBackend.nativePolicyImpl(
+    binding: RustCodexRuntime.Binding?, settingsTarget: String?, scope: PermissionScope? = null,
+): Result<NativePolicy> = runCatching {
+    val conversation = if (settingsTarget == null && scope == null) {
+        store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null }
+    } else null
+    val pinned = when {
+        scope != null -> binding
+        settingsTarget != null -> mcpBinding(null, settingsTarget)
+        else -> binding ?: client.captureLocalBinding(conversation?.id?.takeIf { it in created })
+    }
+    val cwd = if (scope != null) scope.cwd else conversation?.let { executionDirectory(it, pinned?.runtime) }
+    val remoteHost = scope?.host?.takeIf { pinned == null }
     val diagnostics = mutableListOf<String>()
     val restrictions = linkedMapOf<String, String>()
     val featureRequirements = linkedMapOf<String, Boolean>()
-    val response = client.rpc("configRequirements/read", buildJsonObject {}, binding = pinned)
+    val response = client.readPermissionPolicy("configRequirements/read", buildJsonObject {}, pinned, remoteHost)
     response.onSuccess { raw ->
         val requirements = raw.obj().o("requirements")
         listOf("allowedApprovalPolicies", "allowedSandboxModes", "allowedPermissionProfiles",
@@ -311,11 +320,11 @@ internal suspend fun CodexChatBackend.nativePolicyImpl(binding: RustCodexRuntime
         val seen = mutableSetOf<String>()
         var cursor: String? = null
         repeat(10) {
-            val raw = client.rpc("permissionProfile/list", buildJsonObject {
+            val raw = client.readPermissionPolicy("permissionProfile/list", buildJsonObject {
                 put("limit", 100)
                 cwd?.let { put("cwd", it) }
                 cursor?.let { put("cursor", it) }
-            }, binding = pinned).getOrThrow()
+            }, pinned, remoteHost).getOrThrow()
             val page = raw.obj().a("data") ?: error("Invalid permission profile response")
             check(page.size <= 100)
             for (item in page.mapNotNull { it.obj() }) {

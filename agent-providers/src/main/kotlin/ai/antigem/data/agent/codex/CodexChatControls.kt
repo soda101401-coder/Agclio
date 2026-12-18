@@ -399,14 +399,19 @@ internal suspend fun CodexChatBackend.setNativePermissionProfileImpl(id: String,
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
         ?: error(application.getString(R.string.composer_codex_open))
     check(expectedConversationId == null || conv.id == expectedConversationId) { application.getString(R.string.composer_codex_moved) }
+    val scope = permissionScope(conv)
     val selectionRevision = permissionSelectionRevision.incrementAndGet()
     val validation = conv.id to selectionRevision
     validatingPermission = validation
     try {
         val binding = client.captureLocalBinding(conv.id.takeIf { it in created })
-        val scope = permissionScope(conv)
-        if (binding != null) check(scope.generation == binding.generation) { application.getString(R.string.composer_codex_service) }
-        val profile = nativePolicy(binding).getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
+        if (binding != null) {
+            check(scope.host == binding.runtime.identity.id && scope.generation == binding.generation) {
+                application.getString(R.string.composer_codex_service)
+            }
+        }
+        val profile = nativePolicyImpl(binding, settingsTarget = null, scope = scope)
+            .getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
             ?: error(application.getString(R.string.composer_codex_blocked))
         val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
             ?: error(application.getString(R.string.composer_codex_changed))
@@ -415,7 +420,6 @@ internal suspend fun CodexChatBackend.setNativePermissionProfileImpl(id: String,
         check(permissionSelectionRevision.get() == selectionRevision) { application.getString(R.string.composer_codex_newer) }
         val mode = CodexPreferences.nativeMode(profile.id)
         sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, scope)
-        prefs.setPermissionMode(mode)
         requestedPermission.value = mode
     } finally {
         if (validatingPermission == validation) validatingPermission = null
