@@ -42,7 +42,7 @@ fun DsPageFrame(
 ) {
     Surface(modifier.fillMaxSize(), color = containerColor, contentColor = contentColor) {
         if (overlayHeader) {
-            DsMaterialHost {
+            DsMaterialHost(sourceFill = containerColor) {
                 SubcomposeLayout(
                     Modifier
                         .fillMaxSize()

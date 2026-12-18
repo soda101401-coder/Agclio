@@ -450,7 +450,7 @@ fun ChatHistoryDrawer(
         windowInsets = DrawerDefaults.windowInsets.only(WindowInsetsSides.Horizontal)
     ) {
         MaterialTheme(colorScheme = colors) {
-            DsMaterialHost(enabled = drawerVisible) {
+            DsMaterialHost(enabled = drawerVisible, sourceFill = canvas) {
                 Box(Modifier.fillMaxSize().imePadding()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val reducedMotion = AgclioDesign.reducedMotion

@@ -94,6 +94,7 @@ private fun rememberSystemBackdropBlurEnabled(): Boolean {
 @Composable
 fun DsMaterialHost(
     enabled: Boolean = true,
+    sourceFill: Color = MaterialTheme.colorScheme.background,
     content: @Composable () -> Unit
 ) {
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
@@ -104,7 +105,8 @@ fun DsMaterialHost(
     // Both LIQUID_GLASS and FROSTED share the single Kyant LayerBackdrop capture engine so
     // toggling LIQUID_GLASS <-> FROSTED keeps useBackdrop == true with zero engine swap,
     // while turning blur off or leaving the route releases the full-screen GraphicsLayer.
-    val currentBackdropFill by rememberUpdatedState(MaterialTheme.colorScheme.background)
+    // The canvas can sit outside the captured content subtree. Record its actual fill behind it.
+    val currentBackdropFill by rememberUpdatedState(sourceFill)
     val cachedLiquidBackdrop = if (useBackdrop) {
         rememberLayerBackdrop {
             drawRect(currentBackdropFill)
