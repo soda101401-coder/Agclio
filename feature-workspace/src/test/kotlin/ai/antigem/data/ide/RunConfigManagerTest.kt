@@ -1,6 +1,9 @@
 package ai.antigem.data.ide
 
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RunConfigManagerTest {
@@ -18,6 +21,23 @@ class RunConfigManagerTest {
         val encoded = RunConfigManager.encodeConfigurations(configs)
         val decoded = RunConfigManager.parseConfigurations(encoded)
         assertEquals(configs, decoded)
+    }
+
+    @Test
+    fun runPanelUsesSameProjectCommandPriorityAsIde() = runBlocking {
+        val folder = Files.createTempDirectory("run-config-order").toFile()
+        try {
+            for (path in listOf(RunConfigManager.LEGACY_FILE, RunConfigManager.LEGACY_ANTIGEM_FILE, RunConfigManager.PROJECT_FILE)) {
+                val config = listOf(RunConfiguration(name = path, command = "echo test"))
+                folder.resolve(path).apply { parentFile.mkdirs(); writeText(RunConfigManager.encodeConfigurations(config)) }
+                assertEquals(config, RunConfigManager.loadProject(folder.path))
+                assertEquals(config, RunConfigManager.loadConfigurations(folder.path))
+            }
+            folder.resolve(RunConfigManager.PROJECT_FILE).writeText("{")
+            assertNull(RunConfigManager.loadProject(folder.path))
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     @Test

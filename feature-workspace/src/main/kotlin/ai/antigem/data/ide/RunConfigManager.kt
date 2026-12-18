@@ -39,6 +39,11 @@ object RunConfigManager {
     const val GLOBAL_FILE = ".agclio/global-run.json"
     const val LEGACY_ANTIGEM_GLOBAL_FILE = ".antigem/global-run.json"
 
+    private val projectFiles = listOf(PROJECT_FILE, LEGACY_ANTIGEM_FILE, LEGACY_FILE)
+
+    private fun existingProjectFile(projectPath: String): File? =
+        projectFiles.firstNotNullOfOrNull { File(projectPath, it).takeIf(File::isFile) }
+
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -61,7 +66,7 @@ object RunConfigManager {
     }
 
     fun loadConfigurations(projectPath: String): List<RunConfiguration> {
-        val file = listOf(File(projectPath, PROJECT_FILE), File(projectPath, LEGACY_ANTIGEM_FILE), File(projectPath, LEGACY_FILE)).firstOrNull { it.isFile }
+        val file = existingProjectFile(projectPath)
             ?: return emptyList()
         return try {
             parseConfigurations(file.readText())
@@ -92,7 +97,7 @@ object RunConfigManager {
         val file = getLaunchFile(projectPath)
         if (!file.exists()) {
             // A project that still has the IDE's old file: carry its commands over instead of starting from a sample
-            val legacy = listOf(File(projectPath, LEGACY_ANTIGEM_FILE), File(projectPath, LEGACY_FILE)).firstOrNull { it.isFile }
+            val legacy = existingProjectFile(projectPath)
             if (legacy != null && runCatching { file.writeText(legacy.readText()) }.isSuccess) return file
             val sampleConfigs = mutableListOf<RunConfiguration>()
             if (activeFilePath != null) {
@@ -142,7 +147,7 @@ object RunConfigManager {
 
     /** The project's commands for the Run panel ([PROJECT_FILE], else the IDE's old file). Null = the file is broken. */
     suspend fun loadProject(projectPath: String): List<RunConfiguration>? {
-        val text = readText("$projectPath/$PROJECT_FILE") ?: readText("$projectPath/$LEGACY_FILE") ?: return emptyList()
+        val text = projectFiles.firstNotNullOfOrNull { readText("$projectPath/$it") } ?: return emptyList()
         return runCatching { parseConfigurations(text) }.getOrNull()
     }
 
