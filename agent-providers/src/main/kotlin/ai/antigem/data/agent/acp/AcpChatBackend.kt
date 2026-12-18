@@ -709,7 +709,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         allowExplicitProviderUse(id)
         val session = stateOrNull(id) ?: return
         if (session.connected || session.connecting || session.busy) return
-        run(id, connecting = true, allowCreateSession = true) { _, _, _ -> }
+        this.open(id)
     }
 
     fun send(

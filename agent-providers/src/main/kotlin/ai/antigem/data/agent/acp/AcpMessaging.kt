@@ -166,6 +166,7 @@ internal fun AcpChatBackend.sendImpl(
         }
     ) { executor, client, retained ->
     val current = state(id).transcript
+    val guardedInitialSend = current.awaitingFirstPrompt || firstPrompt != null
     val wireText = if (compactClient == null && current.provider.id == "agy") agyWirePrompt(id, text) else text
     val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
     val allowEmbeddedBlobs = allowsAgyEmbeddedBlobs(id, client)
@@ -361,19 +362,22 @@ internal fun AcpChatBackend.sendImpl(
             onNativeDispatched?.invoke()
             Unit
         }
-        val pendingPrompt = firstPrompt?.takeUnless { firstWritten }
-            ?: return client.prompt(current.conversation.sessionId, content, dispatched)
+        if (!guardedInitialSend || firstWritten) return client.prompt(current.conversation.sessionId, content, dispatched)
         return client.guardedFirstPrompt(current.conversation.sessionId, content,
             beforeWrite = {
-                if (!pendingPrompt.ownsConnection() || !pendingPrompt.beginWire()) {
+                val ownsNativeSession = executors[id] === executor && executor.client === client && client.isOpen &&
+                    stateOrNull(id)?.transcript?.conversation?.sessionId == current.conversation.sessionId
+                if (!ownsNativeSession || (firstPrompt != null && (!firstPrompt.ownsConnection() || !firstPrompt.beginWire()))) {
                     throw CancellationException("ACP first send was cancelled before dispatch")
                 }
-                // Queued sends do not have an optimistic assistant yet.
-                change(id) { state -> state.copy(transcript = state.transcript.copy(
-                    messages = state.transcript.messages + optimisticAssistant.copy(
-                        nativeTurnId = acpNextAssistantTurnId(id, state.transcript.messages)
-                    )
-                )) }
+                if (firstPrompt != null) {
+                    // A send waiting on the connection has no optimistic assistant yet.
+                    change(id) { state -> state.copy(transcript = state.transcript.copy(
+                        messages = state.transcript.messages + optimisticAssistant.copy(
+                            nativeTurnId = acpNextAssistantTurnId(id, state.transcript.messages)
+                        )
+                    )) }
+                }
             },
             onDispatched = {
                 firstWritten = true
@@ -388,7 +392,7 @@ internal fun AcpChatBackend.sendImpl(
             },
         )
     }
-    if (firstPrompt == null) retainSubmittedUser()
+    if (!guardedInitialSend) retainSubmittedUser()
     val promptStartedAt = android.os.SystemClock.elapsedRealtime()
     val result = if (current.provider.id == "agy" && client.supportsAgyPromptSteering) coroutineScope {
         val chain = AgyAcpPromptChain(
@@ -422,7 +426,7 @@ internal fun AcpChatBackend.sendImpl(
         change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
         if (showDeliveryFeedback) observePromptDelivery(
             id, current.conversation.sessionId, executor, checkpointUser.id, optimisticAssistant.id,
-            userRetained = { firstPrompt == null || firstWritten },
+            userRetained = { !guardedInitialSend || firstWritten },
         ) { submitNative(blocks) } else submitNative(blocks)
     }
     // ACP v1 ends the foreground turn when session/prompt returns.

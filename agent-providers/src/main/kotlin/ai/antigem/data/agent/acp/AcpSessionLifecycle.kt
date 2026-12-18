@@ -17,10 +17,7 @@ import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamDeliveryMode
-import ai.antigem.data.agent.team.TeamRuntimeBinding
-import ai.antigem.data.agent.team.teamWorkspace
 import ai.antigem.data.local.AgentPersistentStorage
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.domain.model.AgentKind
@@ -29,7 +26,6 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.MetricSource
@@ -51,10 +47,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,18 +56,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import ai.antigem.data.agent.acp.AcpChatBackend.*
-import ai.antigem.data.agent.acp.AcpChatBackend.Companion.CONTINUATION_PREFIX
 import ai.antigem.data.agent.acp.AcpChatBackend.Companion.str
 import ai.antigem.data.agent.acp.AcpChatBackend.Companion.replaceLast
 
@@ -96,7 +84,6 @@ internal fun AcpChatBackend.createImpl(agent: AgentKind, provider: AcpProvider, 
     mutableSessions.value += conversation.id to SessionState(
         Transcript(conversation, provider, runtimeId = runtime.id, awaitingFirstPrompt = true)
     )
-    if (provider.id == "agy") warmAgyTransport(runtime, selectedDirectory(conversation))
     return conversation
 }
 
@@ -272,7 +259,8 @@ internal fun AcpChatBackend.resolveDirectory(selection: String, runtime: Runtime
 internal fun AcpChatBackend.changeWorkingDirectoryImpl(id: String, selection: String): String? {
     val session = stateOrNull(id) ?: return null
     val executor = executors[id]
-    if (session.busy || executor?.turn?.isActive == true || executor?.steering?.isActive == true) {
+    val preparingDraft = session.transcript.conversation.sessionId.isBlank() && session.connecting && !session.generating
+    if (!preparingDraft && (session.busy || executor?.turn?.isActive == true || executor?.steering?.isActive == true)) {
         return app.getString(R.string.agent_working_directory_busy)
     }
     val runtime = runtimeForSession(id) ?: return "此 ACP 会话的原运行环境不可用。"
@@ -299,9 +287,7 @@ internal fun AcpChatBackend.changeWorkingDirectoryImpl(id: String, selection: St
             ))
         }
     }
-    if (session.transcript.provider.id == "agy" && session.transcript.conversation.sessionId.isBlank()) {
-        warmAgyTransport(runtime, selection)
-    } else open(id)
+    open(id)
     return null
 }
 
@@ -318,9 +304,9 @@ internal fun AcpChatBackend.disconnectAllImpl() {
     sessions.value.keys.toList().forEach { disconnect(it) }
 }
 
-internal fun AcpChatBackend.disconnect(id: String, nativeDeleted: Boolean = false) {
+internal fun AcpChatBackend.disconnect(id: String, nativeDeleted: Boolean = false, preserveDraftModel: Boolean = false) {
     NativeTeamRuntime.get(app).stopRoot(id)
-    draftModels.discard(id)
+    if (!preserveDraftModel) draftModels.discard(id)
     cancelApprovals(id)
     val executor = executors.remove(id) ?: return
     executor.teamEnrollment = null
@@ -452,7 +438,6 @@ internal fun AcpChatBackend.run(
     id: String,
     connecting: Boolean = false,
     generating: Boolean = false,
-    allowCreateSession: Boolean = connecting || generating,
     onNotSent: ((String) -> Unit)? = null,
     onStarted: (() -> Unit)? = null,
     onRollback: (() -> Unit)? = null,
@@ -464,7 +449,7 @@ internal fun AcpChatBackend.run(
         return false
     }
     val state = stateOrNull(id) ?: return false
-    if (!allowCreateSession && state.transcript.conversation.sessionId.isBlank()) return false
+    if (!connecting && !generating && state.transcript.conversation.sessionId.isBlank()) return false
     if (state.transcript.provider.usesManagedAgyAccount && agyAuthBusy(state.transcript.runtimeId)) {
         change(id) { it.copy(error = "AGY 正在登录或退出，请完成账号操作后重试") }
         return false
@@ -492,8 +477,11 @@ internal fun AcpChatBackend.run(
                 checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
             val existing = executor.client?.takeIf { it.isOpen }
             if (requiredClient != null && existing !== requiredClient) return@launch
-            val client = existing ?: connect(id, executor, forPrompt = allowCreateSession) ?: return@launch
-            if (existing != null && executor.sharedAgy == null &&
+            val needsNativeSession = generating && state(id).transcript.conversation.sessionId.isBlank()
+            val client = existing?.takeUnless { needsNativeSession }
+                ?: connect(id, executor, forPrompt = generating, requiredClient = requiredClient)
+                ?: return@launch
+            if (existing != null && !needsNativeSession && executor.sharedAgy == null &&
                 !state(id).transcript.provider.usesManagedAgyAccount &&
                 state(id).transcript.authentication == null) {
                 refreshAgentAccount(id, executor, client)
@@ -598,347 +586,6 @@ internal fun AcpChatBackend.finishTurn(id: String, connected: Boolean, preserveN
                 }
             }
         }
-    }
-}
-
-internal suspend fun AcpChatBackend.connect(id: String, executor: Executor, forPrompt: Boolean): AcpClient? {
-    val record = state(id).transcript
-    if (record.provider.id != "agy") return connectSession(id, executor, forPrompt)
-    val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
-    val key = agyTransportKey(runtime, selectedDirectory(record.conversation)).copy(localTeamChild = id.takeIf(::hasLocalTeamOwner))
-    return agyTransportLocks.getOrPut(key) { Mutex() }.withLock {
-        suspend fun attempt(includeUnverified: Boolean): AcpClient? {
-            val transport = getAgyTransport(runtime, key, retryRejected = true, includeUnverified = includeUnverified)
-            transport.setupId = id
-            return try {
-                connectSession(id, executor, forPrompt, transport)
-            } finally {
-                transport.setupId = null
-                if (executor.client?.isOpen != true && executor.sharedAgy === transport) {
-                    transport.members.remove(id)
-                    executor.sharedAgy = null
-                }
-            }
-        }
-        try {
-            attempt(includeUnverified = false)
-        } catch (failure: AcpRpcException) {
-            if (rpcCode(failure) != -32000) throw failure
-            val reused = withContext(Dispatchers.IO) {
-                AgyAcpCredentialReuse.reuseDifferent(app, runtime)
-            }
-            if (!reused) throw failure
-            attempt(includeUnverified = true)
-        }
-    }
-}
-
-internal suspend fun AcpChatBackend.connectSession(
-    id: String, executor: Executor, forPrompt: Boolean, shared: AgyTransport? = null,
-): AcpClient? {
-    val record = state(id).transcript
-    val conversation = record.conversation
-    if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
-    val revision = ++executor.connectionRevision
-    // Drop only the previous connection's command catalog, before any NEW/LOAD/RESUME events.
-    change(id) { it.copy(connected = false, transcript = it.transcript.withoutCommandCatalog()) }
-    executor.feedbackJob?.cancel()
-    executor.sharedAgy = shared
-    shared?.members?.set(id, executor to revision)
-    change(id) { it.copy(nativeHooksLive = false, nativeHookEvents = emptyList(), nativeMcpCalls = emptyList(),
-        nativeRootTools = emptyMap(), nativeActivityAtMs = 0L) }
-    executor.subagents = null
-    executor.childCheckpoint?.cancel()
-    executor.childCheckpoint = null
-    executor.cachedChildren = record.nativeChildrenHistory
-    executor.cachedDirected = record.nativeDirectedHistory
-    change(id) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
-    val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
-    executor.runtime = runtime
-    val directory = resolveDirectory(selectedDirectory(conversation), runtime)
-    val client = if (shared != null) checkNotNull(shared.client).also { check(it.isOpen) } else {
-        val connection = withContext(NonCancellable + Dispatchers.IO) {
-            executionUnavailable(runtime, record)?.let { error(it) }
-            val teamOpenCode = record.provider.id == "opencode" && hasLocalTeamOwner(id)
-            // Use the normal provider policy, but never add the App's global full-auto override for a delegated worker.
-            val launch = launch(runtime, record.provider, selectedDirectory(conversation), applyPermissionMode = !teamOpenCode)
-            AcpConnection(
-                launch,
-                onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
-                    if (executors[id] === executor && executor.connectionRevision == revision) update(id, executor, envelope)
-                } },
-                onPermission = { request -> requestApproval(id, executor, revision, request) },
-                onElicitation = { request -> requestElicitation(id, executor, revision, request) },
-                urlElicitation = true,
-                onOrderedInteraction = { request, registered ->
-                    if (request.str("method") == "elicitation/create")
-                        requestElicitation(id, executor, revision, request, registered)
-                    else requestApproval(id, executor, revision, request, registered)
-                },
-                onDiagnostic = {},
-                onClosed = { scope.launch {
-                    if (executors[id] === executor && executor.connectionRevision == revision) {
-                        ++executor.connectionRevision
-                        NativeTeamRuntime.get(app).stopRoot(id)
-                        executor.teamEnrollment = null
-                        executor.pendingTeamDeliveries.clear()
-                        cancelApprovals(id)
-                        executor.subagents = null
-                        executor.childCheckpoint?.cancel()
-                        executor.childCheckpoint = null
-                        change(id, persist = true) { it.copy(connected = false, canSteer = false,
-                            nativeHooksLive = false, nativeRootTools = emptyMap(),
-                            nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
-                    }
-                } },
-            )
-        }
-        try {
-            currentCoroutineContext().ensureActive()
-            AcpClient.initialize(connection)
-        } catch (failure: Exception) {
-            connection.close()
-            throw failure
-        }
-    }
-    var teamRegistered = false
-    try {
-        if (shared != null) {
-            val auth = shared.authentication ?: readAgyAuthStatus(client).also { shared.authentication = it }
-            if (auth != null) updateAuth(id, auth)
-        } else if (!record.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
-        if ((record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) && record.accountIdentity != null &&
-            state(id).transcript.authentication?.let { accountIdentity(it, record.provider.id == "agy") } == null
-        ) {
-            withTimeoutOrNull(3_000) { sessions.first { sessions ->
-                val observed = sessions[id]?.transcript?.authentication
-                observed == null && id !in sessions || observed?.str("state") == "unauthenticated" ||
-                    observed?.let { accountIdentity(it, record.provider.id == "agy") } != null
-            } }
-        }
-        checkAccount(id)
-        executionUnavailable(id)?.let { error(it) }
-        val directoryIdentity = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
-            hostWorkspace(selectedDirectory(conversation))?.absolutePath ?: directory else directory
-        val directoryChanged = record.nativeSessionDirectory?.let { it != directoryIdentity } == true
-        // AGY accepts session/load with a different cwd but still runs commands in the original workspace.
-        // OpenCode requires the original directory when loading or resuming.
-        check(record.provider.id != "agy" || !directoryChanged || conversation.sessionId.isBlank()) {
-            "AGY 原生会话工作目录已变化，请恢复原目录或新建会话。不会自动创建替代会话。"
-        }
-        val newNativeSession = directoryChanged && (
-            record.provider.usesManagedAgyAccount || record.provider.id == "opencode" || !client.canRestoreSession
-        )
-        executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
-        // A directory change can also require NEW. A reconnect may restore, never replace, a session.
-        if (!executor.restoring && !forPrompt) {
-            if (shared == null) client.close()
-            return null
-        }
-        if (!executor.restoring) {
-            executor.cachedChildren = emptyList()
-            executor.cachedDirected = emptyList()
-        }
-        executor.backgroundMessageId = null
-        if (newNativeSession || conversation.sessionId.isBlank()) executor.pendingSessionUpdates = emptyList()
-        executor.replay.clear()
-        executor.replayedPlanRemovals.clear()
-        if (!hasLocalTeamOwner(id) && !conversation.readOnly && !conversation.isCloud &&
-            !conversation.paseo && client.supportsHttpMcp
-        ) {
-            executor.teamEnrollment = NativeTeamRuntime.get(app).enrollLocal(depth = 0, allowSpawn = true)
-        }
-        val mcpServers = effectiveMcpServers(
-            record.provider, record.conversation.agent, client, runtime.id,
-            teamMcpEndpoint = localTeamOwner(id)?.teamMcpEndpoint ?: executor.teamEnrollment?.endpoint,
-            readOnly = conversation.readOnly,
-            phoneWorkspace = directory.takeUnless { conversation.readOnly || conversation.isCloud ||
-                conversation.paseo || hasLocalTeamOwner(id) },
-        )
-        // RESUME does not replay history. Keep its early events for the live reducer.
-        // LOAD replays until its successful response, which is observed on the
-        // transport reader before any following notification.
-        if (record.provider.id == "agy") {
-            if (executor.restoring) {
-                executor.subagents = newSubagentProjection(id, conversation.sessionId,
-                    if (client.canLoadSession) AcpChildSetup.LOAD else AcpChildSetup.RESUME)
-                if (!client.canLoadSession) executor.pendingLiveSessionUpdates = mutableListOf()
-            } else {
-                // Until NEW returns its root identity, retain the ordered
-                // notifications without granting any session ownership.
-                executor.pendingLiveSessionUpdates = mutableListOf()
-            }
-        }
-        val onSetupResponse: suspend (JsonObject) -> Unit = { response ->
-            withContext(Dispatchers.Main.immediate) {
-                check(executors[id] === executor && executor.connectionRevision == revision) {
-                    "ACP 会话连接已失效"
-                }
-                val returnedId = resolveAcpSessionIdentity(response.str("sessionId"),
-                    conversation.sessionId.takeIf { executor.restoring })
-                if (record.provider.id == "agy") {
-                    val projection = executor.subagents ?: newSubagentProjection(id, returnedId, AcpChildSetup.NEW)
-                        .also { executor.subagents = it }
-                    projection.completeSetup()
-                    if (!executor.restoring) {
-                        // Register only descendants of the returned root.
-                        // Keep ordinary root notifications for the reducer
-                        // after the application's conversation ID is bound.
-                        val staged = executor.pendingLiveSessionUpdates.orEmpty().toList()
-                        executor.pendingLiveSessionUpdates = staged.filterNot(projection::accept).toMutableList()
-                    }
-                }
-                if (executor.pendingLiveSessionUpdates == null) executor.pendingLiveSessionUpdates = mutableListOf()
-            }
-        }
-        val initialModel = if (executor.restoring) null else draftModels.forNewSession(id, client, directory)
-        var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers,
-            onSetupResponse = onSetupResponse)
-            else client.newSession(directory, mcpServers, initialConfig = listOfNotNull(initialModel?.configuration),
-                beforeWrite = initialModel?.let { request -> { draftModels.requireCurrent(request) } },
-                onSetupResponse = onSetupResponse)
-        // Do not bind an unconfirmed startup model: an explicit retry must validate the same choice.
-        check(initialModel?.confirmedBy(setup) != false) { app.getString(R.string.acp_start_model_unconfirmed) }
-        val sessionId = resolveAcpSessionIdentity(setup.str("sessionId"),
-            conversation.sessionId.takeIf { executor.restoring })
-        // Restored sessions use the Agent's current configuration.
-        // Apply launch preferences only when creating a new native session.
-        if (record.provider.id == "agy" && setup.nativeMode() == "auto" && !ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)) {
-            // A resumed native session may have persisted Auto despite the
-            // local settings change. Only use an advertised standard mode.
-            val preferred = setup.agyNonSandboxMode()
-                ?: error("AGY 原生会话仍使用沙箱自动模式，未返回可用的默认模式。")
-            setup = restoreMode(client, record, sessionId, setup, preferred)
-            check(setup.nativeMode() == preferred) { "AGY 未确认关闭沙箱自动模式。" }
-        } else if (!executor.restoring && record.provider.id != "agy") {
-            setup = restoreMode(client, record, sessionId, setup)
-        }
-        check(client.isOpen && executors[id] === executor && executor.connectionRevision == revision) {
-            "ACP 会话连接已失效"
-        }
-        if (record.provider.id == "agy") {
-            publishAgyAccount(accountSnapshot(client, runtime.id,
-                state(id).transcript.authentication, "authenticated", verified = true))
-        }
-        change(id, persist = true) {
-            val transcript = it.transcript
-            val previousCount = if (newNativeSession) transcript.messages.size else transcript.previousMessageCount
-            val replay = executor.replay.mapNotNull { message ->
-                val content = message.content
-                if (message.role == MessageRole.USER && content.startsWith(CONTINUATION_PREFIX)) {
-                    content.substringAfter('\n', "").trimStart().takeIf(String::isNotEmpty)
-                        ?.let { message.copy(content = it, isStreaming = false) }
-                } else finishAcpMessage(message, terminateUnfinishedWork = record.provider.id != "agy")
-            }
-            it.copy(transcript = transcript.copy(
-                conversation = transcript.conversation.copy(sessionId = sessionId),
-                messages = transcript.messages.take(previousCount) + reconcileAcpHistory(
-                    removeAcpSessionPlans(transcript.messages.drop(previousCount), executor.replayedPlanRemovals),
-                    replay
-                ),
-                initialization = client.initialization,
-                setup = setup,
-                selectedMode = setup.nativeMode(),
-                nativeSessionDirectory = directoryIdentity,
-                previousMessageCount = previousCount,
-                continuationPending = newNativeSession || transcript.continuationPending,
-                updates = if (newNativeSession) emptyList() else transcript.updates,
-                contextUsageAtMs = if (newNativeSession) 0L else transcript.contextUsageAtMs,
-            ))
-        }
-        draftModels.discard(id)
-        val pendingUpdates = executor.pendingSessionUpdates.orEmpty()
-        val pendingLiveUpdates = executor.pendingLiveSessionUpdates.orEmpty()
-        executor.pendingSessionUpdates = null
-        executor.pendingLiveSessionUpdates = null
-        executor.restoring = false
-        executor.client = client
-        val rootEnrollment = executor.teamEnrollment
-        if (rootEnrollment != null && !hasLocalTeamOwner(id)) {
-            val currentState = state(id)
-            val boundWorkspace = teamWorkspace(currentState.transcript.conversation)
-                ?.takeIf { it.startsWith('/') }
-                ?: directory
-            val profile = executor.ownerProfile ?: AgentPersistentStorage.activeProfile(app)
-            val binding = TeamRuntimeBinding(
-                runtime = runtime,
-                workspace = boundWorkspace,
-                cwd = directory,
-                profile = profile,
-                isLive = {
-                    executors[id] === executor &&
-                        executor.connectionRevision == revision &&
-                        executor.client === client &&
-                        client.isOpen &&
-                        executionUnavailable(id) == null
-                },
-            )
-            try {
-                NativeTeamRuntime.get(app).registerRoot(
-                    id = id,
-                    kind = currentState.transcript.conversation.agent,
-                    model = currentState.mapControls(true).controls.modelId.orEmpty(),
-                    title = currentState.transcript.conversation.title,
-                    enrollment = rootEnrollment,
-                    binding = binding,
-                    canDispatch = {
-                        executors[id] === executor &&
-                            executor.connectionRevision == revision &&
-                            executor.client === client &&
-                            client.isOpen &&
-                            stateOrNull(id)?.transcript?.conversation?.readOnly != true
-                    },
-                    deliver = { msg, mode -> acpDeliverTeamMessage(id, msg, mode) },
-                )
-                teamRegistered = true
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Revoked in finally when !teamRegistered
-            }
-        }
-        publishSubagents(id, executor)
-        // Publish the native identity and reconcile history first. The live
-        // queue then goes through the ordinary reducer in transport order.
-        for (envelope in pendingUpdates + pendingLiveUpdates) {
-            if (acpEnvelopeHasSession(envelope, sessionId)) update(id, executor, envelope)
-        }
-        startNativeHookObservation(id, executor, revision, sessionId, runtime.id)
-        return client
-    } catch (failure: Exception) {
-        if (record.provider.id == "agy" && RuntimeEnvironments.current(app).id == runtime.id &&
-            !AuthPreferences.currentRemoteMode && failure !is CancellationException) {
-            val auth = stateOrNull(id)?.transcript?.authentication
-            val needsLogin = auth?.str("state") == "unauthenticated" ||
-                (failure is AcpRpcException && rpcCode(failure) == -32000)
-            if (needsLogin) {
-                shared?.authentication = buildJsonObject { put("state", "unauthenticated") }
-                publishAgyAccount(accountSnapshot(client, runtime.id, null, "unauthenticated"))
-            }
-        }
-        executor.subagents?.failSetup()
-        executor.subagents = null
-        if (shared == null) client.close()
-        else {
-            shared.members.remove(id)
-            executor.sharedAgy = null
-            executor.client = null
-        }
-        throw failure
-    } finally {
-        if (!teamRegistered) {
-            executor.teamEnrollment?.let { pending ->
-                executor.teamEnrollment = null
-                withContext(NonCancellable) {
-                    runCatching { NativeTeamRuntime.get(app).revoke(pending) }
-                }
-            }
-        }
-        executor.restoring = false
-        executor.pendingSessionUpdates = null
-        executor.pendingLiveSessionUpdates = null
-        executor.replay.clear()
-        executor.replayedPlanRemovals.clear()
     }
 }
 

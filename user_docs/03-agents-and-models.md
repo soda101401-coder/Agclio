@@ -118,7 +118,7 @@ If the current chat is already connecting, you can tap Send once without waiting
 
 Open the model panel above the keyboard. **More settings** appears when the current Agent offers additional session options. It uses the Agent's labels and values; an unfamiliar option is not translated into a global permission or reasoning preset. A missing selection means the Agent has not confirmed a matching value.
 
-In a new local ACP chat, open the full model list. Where supported, Agclio loads models automatically; choose **Load models before starting** to retry if necessary. A supporting agent can show its models without creating a conversation. Your selection applies only to that draft. Agclio sends the first message only after the agent confirms the model. If the agent does not offer startup models, start with its default and choose afterward. Opening a draft or changing its settings does not add it to History. It appears after the app writes the first message to the agent connection. Existing conversations and imported native history are kept.
+In a new local ACP chat, Agclio can prepare the connection while you write. The first send opens the native session over that connection. Open the full model list to see startup models where the agent supports them. Your selection applies to the current draft, and Agclio waits for the agent to confirm it before sending. For agents that offer only a default at startup, choose a model after the session opens. The chat enters History when Agclio writes the first message to the agent connection.
 
 ## 🛡️ 6. Permission Modes & Approvals
 

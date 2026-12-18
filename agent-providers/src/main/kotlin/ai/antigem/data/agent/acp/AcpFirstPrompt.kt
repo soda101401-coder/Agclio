@@ -51,16 +51,16 @@ fun AcpChatBackend.openingSessionForFirstSend(id: String): AcpOpeningSession? {
         val ready = currentOwner()?.takeIf { it.connected && !it.busy && !it.connecting && it.error == null }
             ?: return@AcpOpeningSession null
         val client = executor.client?.takeIf { it.isOpen && executor.turn === attempt } ?: return@AcpOpeningSession null
-        val nativeId = ready.transcript.conversation.sessionId.takeIf { it.isNotBlank() } ?: return@AcpOpeningSession null
+        val nativeId = ready.transcript.conversation.sessionId
         val revision = executor.connectionRevision
         val authRevision = executor.authRevision
         AcpFirstPrompt(
             client = client,
             ownsConnection = {
                 currentOwner()?.let { state ->
-                    state.connected && state.elicitations.isEmpty() &&
+                    (state.connected || (nativeId.isBlank() && state.generating)) && state.elicitations.isEmpty() &&
                         (state.transcript.provider.id != "agy" || state.approvals.isEmpty()) &&
-                        state.transcript.conversation.sessionId == nativeId &&
+                        (nativeId.isBlank() || state.transcript.conversation.sessionId == nativeId) &&
                         state.transcript.accountIdentity == ready.transcript.accountIdentity &&
                         executor.authRevision == authRevision && executor.connectionRevision == revision &&
                         executor.client === client && client.isOpen

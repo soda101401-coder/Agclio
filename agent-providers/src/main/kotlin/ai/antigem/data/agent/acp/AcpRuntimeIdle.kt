@@ -21,8 +21,8 @@ internal data class AcpRestorableSession(
 )
 
 /**
- * Only app-owned per-session stdio clients are eligible here. Shared AGY connections
- * are not a per-session process and are not stopped by this adapter.
+ * Only app-owned stdio clients are eligible here. Shared AGY connections are not
+ * stopped by this adapter.
  */
 @MainThread
 fun AcpChatBackend.runtimeIdleCandidates(): List<AcpRuntimeIdleCandidate> =
@@ -32,7 +32,7 @@ fun AcpChatBackend.runtimeIdleCandidates(): List<AcpRuntimeIdleCandidate> =
 fun AcpChatBackend.reclaimRuntimeIdle(candidate: AcpRuntimeIdleCandidate): Boolean {
     val current = runtimeIdleCandidate(candidate.conversationId) ?: return false
     if (!candidate.canReclaim(current)) return false
-    disconnect(current.conversationId)
+    disconnect(current.conversationId, preserveDraftModel = current.owner.nativeId.isBlank())
     return true
 }
 
@@ -47,12 +47,11 @@ private fun AcpChatBackend.runtimeIdleCandidate(id: String): AcpRuntimeIdleCandi
     val state = stateOrNull(id) ?: return null
     val runtimeId = executor.runtime?.id ?: return null
     if (state.transcript.runtimeId != runtimeId || runtimeForSession(id)?.id != runtimeId ||
-        localTeamOwner(id) != null || executor.sharedAgy != null ||
-        state.transcript.provider.usesManagedAgyAccount
+        localTeamOwner(id) != null || executor.sharedAgy != null
     ) return null
     val record = state.transcript
     val nativeId = record.conversation.sessionId
-    if (!client.canRestoreSession || nativeId.isBlank()) return null
+    if (nativeId.isNotBlank() && (!client.canRestoreSession || record.provider.usesManagedAgyAccount)) return null
     val owner = AcpRestorableSession(nativeId, record.nativeSessionDirectory,
         record.conversation.workspaceUri, record.accountIdentity)
     val idle = isSessionIdle(state) && state.connected && !executor.restoring &&

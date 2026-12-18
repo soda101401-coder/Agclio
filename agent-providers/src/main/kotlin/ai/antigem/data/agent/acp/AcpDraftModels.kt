@@ -99,7 +99,7 @@ class AcpDraftModels internal constructor(private val backend: AcpChatBackend) {
 
     fun canLoad(id: String): Boolean = with(backend) {
         stateOrNull(id)?.let {
-            !it.connected && !it.connecting && !it.busy && !hasLocalTeamOwner(id) && origin(id) != null
+            !it.connecting && !it.busy && !hasLocalTeamOwner(id) && origin(id) != null
         } == true
     }
 

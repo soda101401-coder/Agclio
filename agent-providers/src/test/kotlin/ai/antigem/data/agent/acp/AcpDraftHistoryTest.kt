@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.acp
 
+import ai.antigem.data.agent.AgentConnection
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -17,6 +18,15 @@ class AcpDraftHistoryTest {
         val edited = draft.copy(conversation = newChat.copy(workspaceUri = "/work"))
         assertFalse(edited.hasHistory)
         assertNull(AcpChatBackend.SessionState(edited).historyConversation)
+    }
+
+    @Test fun initializedDraftIsReadyToSendBeforeItHasANativeSession() {
+        val prepared = AcpChatBackend.SessionState(draft, connected = true)
+        val controls = prepared.mapControls(connected = true).controls
+        assertEquals(AgentConnection.READY, controls.connection)
+        assertTrue(controls.canSend)
+        assertEquals("", prepared.transcript.conversation.sessionId)
+        assertNull(prepared.historyConversation)
     }
 
     @Test fun nativeSetupAndOptimisticMessagesAreStillNotHistory() {
