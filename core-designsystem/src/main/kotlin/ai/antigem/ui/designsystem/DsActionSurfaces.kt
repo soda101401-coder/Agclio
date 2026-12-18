@@ -334,6 +334,10 @@ fun DsCompactPopoverMotion(
                 scaleXAnim.snapTo(1f)
                 scaleYAnim.snapTo(1f)
                 visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
+            } else if (jellyContainer) {
+                visibility.snapTo(1f)
+                scaleXAnim.snapTo(1f)
+                scaleYAnim.animateTo(1f, AppMotion.Transitions.compactPopoverScaleY(true, motionStyle))
             } else {
                 coroutineScope {
                     launch { visibility.animateTo(1f, AppMotion.popoverReveal(open = true)) }
@@ -348,6 +352,11 @@ fun DsCompactPopoverMotion(
                 scaleYAnim.snapTo(1f)
             } else if (motionStyle == PopupMotionStyle.CRISP) {
                 visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
+            } else if (jellyContainer) {
+                scaleYAnim.animateTo(
+                    AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle),
+                    AppMotion.Transitions.compactPopoverScaleY(false, motionStyle)
+                )
             } else {
                 coroutineScope {
                     launch { visibility.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
@@ -406,6 +415,7 @@ fun DsCompactPopoverMotion(
                     progressProvider = jellyProgress,
                     openRadius = AgclioDesign.radii.popover,
                     visible = { revealReady },
+                    settledProvider = { !closing && !scaleYAnim.isRunning },
                 )
             ) {
                 CompositionLocalProvider(
@@ -465,6 +475,7 @@ fun DsAnchoredPopupMotion(
                 progressProvider = progressProvider,
                 openRadius = AgclioDesign.radii.popover,
                 visible = { revealReady },
+                settledProvider = { visibleState.targetState && visibleState.isIdle },
             )
     ) {
         CompositionLocalProvider(
@@ -567,6 +578,10 @@ fun DsAnchoredPopup(
                 scaleXAnim.snapTo(1f)
                 scaleYAnim.snapTo(1f)
                 alphaAnim.snapTo(1f)
+            } else if (jelly && containerBounds != null) {
+                scaleXAnim.snapTo(1f)
+                alphaAnim.snapTo(1f)
+                scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle))
             } else {
                 coroutineScope {
                     launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.popoverScaleX(true, motionStyle)) }
@@ -584,6 +599,11 @@ fun DsAnchoredPopup(
                 scaleXAnim.snapTo(closedScale)
                 scaleYAnim.snapTo(closedScale)
                 alphaAnim.snapTo(0f)
+            } else if (jelly && containerBounds != null) {
+                scaleYAnim.animateTo(
+                    closedScale,
+                    AppMotion.Transitions.popoverScaleY(false, motionStyle)
+                )
             } else {
                 coroutineScope {
                     launch {
@@ -681,6 +701,7 @@ fun DsAnchoredPopup(
                             progressProvider = jellyProgress,
                             openRadius = AgclioDesign.radii.popover,
                             visible = { origin.value != null },
+                            settledProvider = { expanded && !scaleYAnim.isRunning },
                         )
                 } else {
                     Modifier

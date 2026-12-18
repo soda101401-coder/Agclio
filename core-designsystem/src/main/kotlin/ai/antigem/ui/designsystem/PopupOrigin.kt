@@ -1,7 +1,5 @@
 package ai.antigem.ui.designsystem
 
-import android.graphics.RenderEffect as AndroidRenderEffect
-import android.graphics.Shader
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -10,7 +8,6 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -18,7 +15,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 
 /** Both rectangles are in window pixels. The animated layer includes the shadow inset. */
@@ -164,18 +160,6 @@ internal fun jellyFadeThroughContentAlpha(progress: Float, closing: Boolean): Fl
     }
 }
 
-internal fun jellyFadeThroughContentBlurPx(progress: Float, closing: Boolean, maxBlurPx: Float): Float {
-    val p = progress.coerceIn(0f, 1f)
-    if (p <= 0.01f || p >= 0.985f || maxBlurPx <= 0f) return 0f
-    return if (closing) {
-        val phase = ((p - 0.56f) / 0.44f).coerceIn(0f, 1f)
-        (1f - phase) * maxBlurPx
-    } else {
-        val phase = ((p - 0.18f) / 0.66f).coerceIn(0f, 1f)
-        (1f - phase) * (maxBlurPx * 0.85f)
-    }
-}
-
 private data class JellyContainerClipShape(
     val left: Float,
     val top: Float,
@@ -200,12 +184,14 @@ private data class JellyContainerClipShape(
 /**
  * Draw-phase JELLY-only single-container clip: morphs the rounded-rect silhouette between the
  * anchor trigger and the full card with zero recomposition and zero trapezoidal distortion.
+ * Keeps clip state stable across spring overshoot and releases only once settled at rest.
  */
 internal fun Modifier.dsJellyContainerClip(
     boundsProvider: () -> PopupContainerBounds?,
     progressProvider: () -> Float,
     openRadius: Dp,
     visible: () -> Boolean = { true },
+    settledProvider: () -> Boolean = { false },
 ): Modifier = graphicsLayer {
     if (!visible()) {
         alpha = 0f
@@ -217,8 +203,8 @@ internal fun Modifier.dsJellyContainerClip(
     }
     val progress = progressProvider()
     alpha = jellyShellAlpha(progress)
-    // At rest the original surface keeps drawing into its reserved outer shadow inset.
-    if (progress >= 1f) return@graphicsLayer
+    // Release clip only when settled at rest so underdamped overshoot never flaps clip on/off.
+    if (progress >= 0.999f && settledProvider()) return@graphicsLayer
     val frame = popupContainerFrame(bounds, progress, openRadius.toPx())
     clip = true
     shape = JellyContainerClipShape(
@@ -232,28 +218,21 @@ internal fun Modifier.dsJellyContainerClip(
 
 /**
  * Draw-phase JELLY-only Fade-Through for inner menu content: keeps full natural text width
- * (never squished), gently scales around the anchor alignment, and applies short native GPU blur
- * only during mid-flight transitions (null at rest).
+ * (never squished) and gently scales/fades around the anchor alignment with zero offscreen
+ * RenderEffect blur allocations.
  */
 internal fun Modifier.dsJellyContentFadeThrough(
     boundsProvider: () -> PopupContainerBounds?,
     progressProvider: () -> Float,
     closingProvider: () -> Boolean,
-    maxBlur: Dp = 6.dp,
 ): Modifier = graphicsLayer {
     val bounds = boundsProvider() ?: return@graphicsLayer
     val progress = progressProvider()
     val closing = closingProvider()
     val contentAlpha = jellyFadeThroughContentAlpha(progress, closing)
-    val blurPx = jellyFadeThroughContentBlurPx(progress, closing, maxBlur.toPx())
     val scale = 0.95f + 0.05f * contentAlpha
     transformOrigin = TransformOrigin(bounds.alignX, bounds.alignY)
     scaleX = scale
     scaleY = scale
     alpha = contentAlpha
-    renderEffect = if (blurPx >= 0.5f) {
-        AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
-    } else {
-        null
-    }
 }

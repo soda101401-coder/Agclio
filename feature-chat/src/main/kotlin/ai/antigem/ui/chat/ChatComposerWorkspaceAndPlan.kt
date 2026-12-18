@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -58,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -76,6 +79,8 @@ internal fun ChatComposerExecutionPlanSlot(
     onOpenChild: ((String) -> Unit)? = null,
 ) {
     if (latestPlan == null && subagents.isEmpty()) return
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var processAnchor by remember { mutableStateOf<IntRect?>(null) }
@@ -92,8 +97,10 @@ internal fun ChatComposerExecutionPlanSlot(
                 .dsReportButtonAnchor { processAnchor = it }
                 .dsJellyPopupRebound(processExpanded),
             onClick = {
-                focusManager.clearFocus(force = true)
-                keyboardController?.hide()
+                if (imeInsets.getBottom(density) > 0) {
+                    focusManager.clearFocus(force = true)
+                    keyboardController?.hide()
+                }
                 processExpanded = !processExpanded
             }
         )
@@ -152,6 +159,8 @@ internal fun ChatComposerWorkspaceControl(
     onSelectWorktree: ((path: String, name: String) -> Unit)? = null,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var dotBounds by remember { mutableStateOf<IntRect?>(null) }
@@ -227,8 +236,10 @@ internal fun ChatComposerWorkspaceControl(
                             .dsJellyPopupRebound(workspaceExpanded && openedFromDot)
                     ) {
                         openedFromDot = true
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
+                        if (imeInsets.getBottom(density) > 0) {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                        }
                         onExpandedChange(!workspaceExpanded || !workspaceRuntimeTab)
                         onRuntimeTabChange(true)
                     }
@@ -243,8 +254,10 @@ internal fun ChatComposerWorkspaceControl(
                             interactionSource = workspaceNameInteraction,
                             indication = null
                         ) {
-                            focusManager.clearFocus(force = true)
-                            keyboardController?.hide()
+                            if (imeInsets.getBottom(density) > 0) {
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                            }
                             openedFromDot = false
                             onExpandedChange(!workspaceExpanded || workspaceRuntimeTab)
                             onRuntimeTabChange(false)
