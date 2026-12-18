@@ -108,6 +108,31 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun hidingComposerPlansReusesFeedWhenTheLatestTurnHasNoPlan() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c", role = MessageRole.USER, content = "go"))
+        val supplement = ChatFeedItem.User(prompt.message.copy(id = "extra", isSupplement = true))
+        val oldPlan = ChatFeedItem.Structured("older", StructuredBlock.PlanProgress(id = "older"))
+        val previousTurn = listOf(supplement, oldPlan)
+        val nextTurn = listOf(prompt, oldPlan, prompt.copy(message = prompt.message.copy(id = "next")), tool(0), supplement)
+
+        assertSame(previousTurn, withoutCurrentTurnPlans(previousTurn))
+        assertSame(nextTurn, withoutCurrentTurnPlans(nextTurn))
+    }
+
+    @Test
+    fun hidingComposerPlansRemovesOnlyPlansAfterTheLatestRealPrompt() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c", role = MessageRole.USER, content = "go"))
+        val supplement = ChatFeedItem.User(prompt.message.copy(id = "extra", isSupplement = true))
+        val oldPlan = ChatFeedItem.Structured("older", StructuredBlock.PlanProgress(id = "older"))
+        val first = ChatFeedItem.Structured("reply", StructuredBlock.PlanProgress(id = "first"))
+        val last = ChatFeedItem.Structured("reply", StructuredBlock.PlanProgress(id = "last"))
+        val nonPlan = tool(0)
+        val feed = listOf(oldPlan, prompt, first, supplement, nonPlan, supplement, last)
+
+        assertEquals(listOf(oldPlan, prompt, supplement, nonPlan, supplement), withoutCurrentTurnPlans(feed))
+    }
+
+    @Test
     fun standardFoldsWithLegacyZeroThresholdButDetailedKeepsRecordsSeparate() {
         val records = listOf(tool(0), tool(1, status = "FAILED"))
         val standard = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD)

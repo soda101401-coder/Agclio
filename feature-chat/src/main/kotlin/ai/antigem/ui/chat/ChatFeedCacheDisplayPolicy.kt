@@ -583,9 +583,19 @@ internal fun activeSessionSubagents(messages: List<ChatMessage>): List<Structure
 internal fun withoutCurrentTurnPlans(items: List<ChatFeedItem>): List<ChatFeedItem> {
     val start = items.indexOfLast { it is ChatFeedItem.User && !it.message.isSupplement }
     if (start < 0) return items
-    return items.filterIndexed { index, item ->
-        index <= start || item !is ChatFeedItem.Structured || item.block !is StructuredBlock.PlanProgress
+    val tail = items.listIterator(start + 1)
+    while (tail.hasNext()) {
+        val item = tail.next()
+        if (item !is ChatFeedItem.Structured || item.block !is StructuredBlock.PlanProgress) continue
+        return buildList(items.size - 1) {
+            addAll(items.subList(0, tail.previousIndex()))
+            while (tail.hasNext()) {
+                val next = tail.next()
+                if (next !is ChatFeedItem.Structured || next.block !is StructuredBlock.PlanProgress) add(next)
+            }
+        }
     }
+    return items
 }
 
 /** Project the current turn from the same display feed; never include an older user turn. */
