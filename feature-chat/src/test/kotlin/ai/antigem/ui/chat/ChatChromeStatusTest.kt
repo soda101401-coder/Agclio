@@ -8,6 +8,7 @@ import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.StructuredBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,6 +20,20 @@ class ChatChromeStatusTest {
         val current = ChatMessage(id = "current", conversationId = "current-chat", role = MessageRole.USER, content = "Hello")
         assertEquals(listOf(current), chatChromeTaskMessages("current-chat", listOf(previous, current)))
         assertTrue(chatChromeTaskMessages(null, listOf(current)).isEmpty())
+    }
+
+    @Test
+    fun currentChatStreamingSnapshotDoesNotCopyHistory() {
+        val user = ChatMessage(id = "question", conversationId = "current-chat", role = MessageRole.USER, content = "Hello")
+        val assistant = ChatMessage(
+            id = "reply", conversationId = "current-chat", role = MessageRole.ASSISTANT,
+            content = "Streaming", isStreaming = true,
+        )
+        val snapshot = listOf(user, assistant)
+        assertSame(snapshot, chatChromeTaskMessages("current-chat", snapshot))
+
+        val stale = assistant.copy(id = "stale", conversationId = "previous-chat")
+        assertEquals(snapshot, chatChromeTaskMessages("current-chat", listOf(user, stale, assistant)))
     }
 
     @Test

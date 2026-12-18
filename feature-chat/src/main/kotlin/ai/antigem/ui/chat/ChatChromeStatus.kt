@@ -14,8 +14,12 @@ internal fun hasChatAttachedStatus(
 internal fun chatChromeTaskMessages(
     conversationId: String?,
     messages: List<ChatMessage>,
-): List<ChatMessage> = if (conversationId.isNullOrBlank()) emptyList()
-    else messages.filter { it.conversationId == conversationId }
+): List<ChatMessage> {
+    if (conversationId.isNullOrBlank()) return emptyList()
+    // The stream usually publishes a snapshot owned by one chat. Reuse it without copying history.
+    if (messages.all { it.conversationId == conversationId }) return messages
+    return messages.filter { it.conversationId == conversationId }
+}
 
 private fun Conversation.toSubagentExecutionState(): ExecutionState {
     val raw = runStatus.orEmpty().uppercase()
