@@ -46,6 +46,7 @@ internal fun ControlBlock(
     compactPermissionLabels: Boolean = false,
     type: AgentControlType = AgentControlType.SELECT,
     status: String? = null,
+    unmatchedSelection: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -72,10 +73,10 @@ internal fun ControlBlock(
     }
     val hasSelection = options.any { it.selected }
     val hintText = when {
+        unmatchedSelection -> stringResource(R.string.composer_hint_unmatched)
         status != null -> null
         !hasSelection && title == stringResource(R.string.composer_permission_custom) -> stringResource(R.string.composer_hint_custom)
         !hasSelection && title == stringResource(R.string.composer_permission_syncing) -> stringResource(R.string.composer_hint_pending)
-        !hasSelection && options.isNotEmpty() -> stringResource(R.string.composer_hint_unmatched)
         else -> null
     }
     Column(modifier = modifier) {
@@ -114,6 +115,8 @@ internal fun ControlSelector(
     val optionIds = remember(options) { options.map { it.id } }
     val confirmingLabel = stringResource(R.string.composer_confirming)
     val requestedId = options.firstOrNull { it.requested && (it.confirming || it.prepared) }?.id
+    val preparedChoice = options.firstOrNull { it.requested && it.prepared && !it.selected }
+    val preparedLabel = preparedChoice?.let { stringResource(R.string.composer_control_next_value, it.label) }
     val latestOptions by rememberUpdatedState(options)
     val latestSelectedId by rememberUpdatedState(selectedId)
     val latestRequestedId by rememberUpdatedState(requestedId)
@@ -135,9 +138,10 @@ internal fun ControlSelector(
         // If abbreviated labels collide, preserve their original, distinguishable labels.
         if (shortLabels.distinct().size == shortLabels.size) shortLabels else options.map { it.label }
     }
-    val segmentOptions = remember(options, labels) {
+    val segmentOptions = remember(options, labels, preparedChoice, preparedLabel) {
         options.mapIndexed { index, option ->
-            DsSegmentOption<String?>(value = option.id, label = labels[index], contentDescription = option.label)
+            DsSegmentOption<String?>(value = option.id, label = labels[index],
+                contentDescription = if (option.id == preparedChoice?.id) preparedLabel ?: option.label else option.label)
         }
     }
     val textStyle = controlLabelStyle()
@@ -181,8 +185,9 @@ internal fun ControlSelector(
         val (scroll, widths, widthsById) = layoutMetrics
         val scrollState = rememberScrollState()
         val viewport = constraints.maxWidth
-        LaunchedEffect(scroll, selectedId, widths, viewport) {
-            val index = options.indexOfFirst { it.id == selectedId }
+        val visibleChoiceId = preparedChoice?.id ?: selectedId
+        LaunchedEffect(scroll, visibleChoiceId, widths, viewport) {
+            val index = options.indexOfFirst { it.id == visibleChoiceId }
             if (scroll && index >= 0) {
                 val gap = with(density) { spacing.roundToPx() }
                 val left = with(density) { inset.roundToPx() } + widths.take(index).sum() + index * gap
@@ -220,7 +225,7 @@ internal fun ControlSelector(
                 Text(
                     text = option.label,
                     style = textStyle,
-                    color = contentColor,
+                    color = if (option.value == preparedChoice?.id) MaterialTheme.colorScheme.primary else contentColor,
                     maxLines = 1,
                     softWrap = false
                 )

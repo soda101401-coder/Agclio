@@ -366,6 +366,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                     compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
                     type = group.type,
                     status = composerControlStatus(group.transition, group.options),
+                    unmatchedSelection = group.unmatchedSelection,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

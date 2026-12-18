@@ -21,6 +21,20 @@ import kotlinx.coroutines.flow.update
 internal fun codexPreparedTransition(value: String?): AgentControlTransition? =
     value?.let { AgentControlTransition(it, AgentControlWriteState.PreparedForNextTurn) }
 
+/** Inheritance is the App's next action, not a native permission profile. */
+internal fun projectCodexPermissionControl(
+    id: String, label: String, choices: List<AgentControlChoice>,
+    reportedProfileId: String?, inherit: Boolean, stagedId: String?,
+): AgentControl {
+    val nativeProfiles = id == "permission-profile"
+    val observedId = reportedProfileId.takeIf { nativeProfiles }
+    val nextId = if (inherit) "inherit" else stagedId
+    return AgentControl(
+        id, label, observedId, choices, category = "permission", confirmedWrite = nativeProfiles,
+        transition = codexPreparedTransition(nextId?.takeUnless { it == observedId }),
+    )
+}
+
 internal fun CodexChatBackend.codexControlBinding(
     conversationId: String?, modelId: String, scope: AgentControlScope,
 ): AgentControlBinding? {
@@ -101,7 +115,8 @@ internal fun CodexChatBackend.observeCodexModeControl(): Flow<AgentControl?> =
         current?.let {
             val conv = it.conversation
             val next = staged?.forSession(conv.id, it.key?.owner, conv.workspaceUri, conv.workingDirectory)
-            projectCodexModeControl(conv.id, it.settings?.plan, next, presets.takeIf { modelCatalogOwner?.first == modelCatalogScope() })
+            projectCodexModeControl(conv.id, it.settings?.plan, next,
+                presets.takeIf { modelCatalogOwner?.first == modelCatalogScope() }, application::getString)
         }
     }.distinctUntilChanged()
 

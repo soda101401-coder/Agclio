@@ -116,6 +116,7 @@ class ComposerPresentationResolverTest {
         val group = projectComposerControlGroups(listOf(staged), { it }, onSelect = { _, _ -> }).single()
         assertEquals("standard", group.options.single { it.selected }.id)
         assertEquals("fast", group.options.single { it.requested && it.prepared }.id)
+        assertFalse(group.options.single { it.selected }.prepared)
         assertFalse(group.options.any { it.confirming })
         val binding = AgentControlBinding("owner", control.scope, "a", "native", "/work/a", "model")
         val request = AgentControlRequest(binding, control.id, "fast", control.semantic)
@@ -152,5 +153,18 @@ class ComposerPresentationResolverTest {
         first.options.single { it.id == "native-extended" }.onSelect()
         val after = projectComposerControlGroups(server.controls("a").options, { it }, onSelect = { _, _ -> }).single()
         assertEquals("native-extended", after.options.single { it.selected }.id)
+    }
+
+    @Test fun onlyAnObservedValueOutsideTheOfferedChoicesIsUnmatched() {
+        val raw = AgentControl("permission", "Permission", null,
+            listOf(AgentControlChoice("inherit", "Default"), AgentControlChoice("auto", "Auto")), category = "permission")
+        val controls = listOf(raw, raw.copy(selectedId = "native-custom"), raw.copy(selectedId = "auto"),
+            raw.copy(transition = AgentControlTransition("inherit", AgentControlWriteState.PreparedForNextTurn)))
+        val groups = projectComposerControlGroups(controls, { it }, onSelect = { _, _ -> })
+        assertEquals(listOf(false, true, false, false), groups.map { it.unmatchedSelection })
+        assertTrue(groups[0].options.none { it.selected || it.prepared })
+        assertTrue(groups[1].options.none { it.selected })
+        assertEquals("auto", groups[2].options.single { it.selected }.id)
+        assertEquals("inherit", groups[3].options.single { it.prepared && !it.selected }.id)
     }
 }

@@ -21,23 +21,25 @@ internal fun codexModeChoices(id: String?, plan: Boolean?, presets: List<JsonObj
         if (plan == true || codexCanStagePlan(id, presets) && presets == null) listOf("plan", "build") else emptyList())
         .distinct().sortedBy { it != "build" }
 
-internal fun CodexChatBackend.projectCodexModeControl(
-    id: String?, observed: Boolean?, staged: Boolean?, presets: List<JsonObject>?,
+internal fun projectCodexModeControl(
+    id: String?, observed: Boolean?, staged: Boolean?, presets: List<JsonObject>?, text: (Int) -> String,
 ): AgentControl {
     val ids = codexModeChoices(id, observed == true || staged == true, presets)
     val modes = if (ids.isNotEmpty()) listOf("inherit") + ids else ids
-    return AgentControl("mode", application.getString(R.string.agent_control_mode),
-        observed?.let(::codexModeSelection)?.takeIf { it in modes },
+    val observedId = observed?.let(::codexModeSelection)
+    val nextId = if (observed == null || staged != null) codexModeSelection(staged) else null
+    return AgentControl("mode", text(R.string.agent_control_mode),
+        observedId,
         modes.map {
             val label = when (it) {
                 "plan" -> R.string.quick_permission_plan
                 "build" -> R.string.codex_control_execute
                 else -> R.string.agclio_native_chat_codex_follow_session
             }
-            AgentControlChoice(it, application.getString(label),
-                if (it == "plan" && presets == null) application.getString(R.string.composer_applies_on_send) else "")
+            AgentControlChoice(it, text(label),
+                if (it == "plan" && presets == null) text(R.string.composer_applies_on_send) else "")
         },
-        category = "mode", transition = codexPreparedTransition(staged?.let(::codexModeSelection)))
+        category = "mode", transition = codexPreparedTransition(nextId?.takeIf { it in modes && it != observedId }))
 }
 
 /** All user mode actions stage the same current-chat state, not a second slash-mode flag. */

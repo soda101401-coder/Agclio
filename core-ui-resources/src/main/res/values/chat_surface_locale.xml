@@ -19,7 +19,7 @@
     <string name="composer_permission_syncing">Permissions · Syncing</string>
     <string name="composer_hint_custom">Choose a preset to replace custom rules.</string>
     <string name="composer_hint_pending">Syncing session settings…</string>
-    <string name="composer_hint_unmatched">No matching preset. Project or host rules may apply.</string>
+    <string name="composer_hint_unmatched">The current setting does not match an available preset.</string>
     <string name="composer_applies_on_send">Applies on send</string>
     <string name="composer_confirming">Confirming settings</string>
     <string name="composer_control_next_value">Next turn: %1$s</string>

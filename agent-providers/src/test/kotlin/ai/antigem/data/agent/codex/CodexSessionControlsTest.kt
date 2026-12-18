@@ -1,5 +1,8 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlTransition
+import ai.antigem.data.agent.AgentControlWriteState
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -76,5 +79,28 @@ class CodexSessionControlsTest {
         assertEquals("build", codexModeSelection(false))
         assertTrue(codexCanStagePlan("codex-new-A", null))
         assertFalse(codexCanStagePlan("thread-B", null))
+    }
+
+    @Test fun followsPermissionDefaultWithoutInventingNativeProfile() {
+        val choices = listOf(AgentControlChoice("inherit", "Default"), AgentControlChoice(":read-only", "Read only"))
+        val draft = projectCodexPermissionControl("permission-profile", "Permission", choices, null, true, null)
+        assertNull(draft.selectedId)
+        assertEquals(AgentControlTransition("inherit", AgentControlWriteState.PreparedForNextTurn), draft.transition)
+        val inherited = projectCodexPermissionControl("permission-profile", "Permission", choices, ":read-only", true, null)
+        assertEquals(":read-only", inherited.selectedId)
+        assertEquals(draft.transition, inherited.transition)
+    }
+
+    @Test fun rawPermissionReadbackIsDistinctFromAValidatedNextChoice() {
+        val options = listOf(AgentControlChoice("inherit", "Default"), AgentControlChoice(":read-only", "Read only"))
+        val waiting = projectCodexPermissionControl("permission-profile", "Permission", options, "workspace-custom", false, ":read-only")
+        assertEquals("workspace-custom", waiting.selectedId)
+        assertEquals(AgentControlTransition(":read-only", AgentControlWriteState.PreparedForNextTurn), waiting.transition)
+        val confirmed = projectCodexPermissionControl("permission-profile", "Permission", options, ":read-only", false, ":read-only")
+        assertEquals(":read-only", confirmed.selectedId)
+        assertNull(confirmed.transition)
+        val legacy = projectCodexPermissionControl("permission", "Permission", options, ":read-only", false, null)
+        assertNull(legacy.selectedId)
+        assertNull(legacy.transition)
     }
 }

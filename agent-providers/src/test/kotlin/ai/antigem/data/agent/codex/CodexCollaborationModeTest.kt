@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.agent.AgentControlTransition
+import ai.antigem.data.agent.AgentControlWriteState
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -39,5 +41,21 @@ class CodexCollaborationModeTest {
         assertEquals("native-fallback", codexStartedModel("requested", JsonObject(mapOf("model" to JsonPrimitive("native-fallback")))))
         assertEquals("requested", codexStartedModel("requested", null))
         assertEquals("", codexStartedModel("", null))
+    }
+
+    @Test fun draftFollowsNativeModeWithoutConfirmingExecute() {
+        val control = projectCodexModeControl("codex-new-draft", null, null, null, Int::toString)
+        assertNull(control.selectedId)
+        assertEquals(AgentControlTransition("inherit", AgentControlWriteState.PreparedForNextTurn), control.transition)
+        assertEquals(listOf("inherit", "build", "plan"), control.choices.map { it.id })
+    }
+
+    @Test fun modeReadbackKeepsPreviousModeUntilNativeTurnAppliesChoice() {
+        val waiting = projectCodexModeControl("live", false, true, listOf(plan, build), Int::toString)
+        assertEquals("build", waiting.selectedId)
+        assertEquals(AgentControlTransition("plan", AgentControlWriteState.PreparedForNextTurn), waiting.transition)
+        val current = projectCodexModeControl("live", true, true, listOf(plan, build), Int::toString)
+        assertEquals("plan", current.selectedId)
+        assertNull(current.transition)
     }
 }

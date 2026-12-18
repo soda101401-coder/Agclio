@@ -1,13 +1,14 @@
 package ai.antigem.data.agent.codex
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Codex choices the app remembers: the model and reasoning effort for new chats, and the approval mode. */
-class CodexPreferences(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("codex_prefs", Context.MODE_PRIVATE)
+class CodexPreferences internal constructor(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences("codex_prefs", Context.MODE_PRIVATE))
 
     private val _model = MutableStateFlow(prefs.getString(KEY_MODEL, "").orEmpty())
     /** Model id for new chats; blank = Codex's default model. */

@@ -154,6 +154,7 @@ internal data class ComposerOptionGroup(
     val type: AgentControlType = AgentControlType.SELECT,
     val sessionKey: String? = null,
     val transition: AgentControlTransition? = null,
+    val unmatchedSelection: Boolean = false,
 ) {
     val acp: Boolean get() = sessionKey != null
 }
@@ -177,14 +178,15 @@ internal fun projectComposerControlGroups(
         sessionKey = acpSessionKey,
         title = display.label,
         options = display.composerChoices(transition?.targetId, pending?.inFlight?.choiceId).map { choice ->
+            val requestState = transition?.takeIf { it.targetId == choice.id }?.state
             ComposerControlOption(
                 id = choice.id,
                 label = choice.displayLabel,
                 selected = choice.id == raw.selectedId,
-                requested = transition?.targetId == choice.id,
+                requested = requestState != null,
                 confirmedWrite = raw.confirmedWrite,
-                confirming = transition?.state == AgentControlWriteState.AwaitingNative,
-                prepared = transition?.state == AgentControlWriteState.PreparedForNextTurn,
+                confirming = requestState == AgentControlWriteState.AwaitingNative,
+                prepared = requestState == AgentControlWriteState.PreparedForNextTurn,
                 description = choice.description.ifBlank { display.description },
                 onSelect = { onSelect(raw, choice.id) },
             )
@@ -193,6 +195,7 @@ internal fun projectComposerControlGroups(
         id = raw.id,
         type = raw.type,
         transition = transition,
+        unmatchedSelection = raw.selectedId != null && raw.choices.none { it.id == raw.selectedId },
     )
 }
 

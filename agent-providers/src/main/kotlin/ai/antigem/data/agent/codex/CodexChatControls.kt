@@ -6,8 +6,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
-import ai.antigem.data.agent.AgentControlPlacement
-import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.opencode.a
@@ -124,17 +122,9 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
                     val stagedPermissionId = currentConversation.value?.takeIf { it.id == target?.first }
                         ?.takeIf { mode != "inherit" && !needsReview && permissionScopeError(it, mode) == null }
                         ?.let { selectedShortcut?.id ?: activeNonShortcut?.id }
-                    val selectedPermissionId = actual?.profileId?.takeIf { reported ->
-                        optionId == "permission-profile" && displayedChoices.any { it.id == reported }
-                    }
-                    AgentControl(
-                        optionId,
-                        application.getString(R.string.composer_next_permissions),
-                        selectedPermissionId,
-                        displayedChoices,
-                        category = "permission",
-                        confirmedWrite = optionId == "permission-profile",
-                        transition = codexPreparedTransition(stagedPermissionId)
+                    projectCodexPermissionControl(
+                        optionId, application.getString(R.string.composer_next_permissions), displayedChoices,
+                        actual?.profileId, mode == "inherit", stagedPermissionId,
                     )
                 }
             })

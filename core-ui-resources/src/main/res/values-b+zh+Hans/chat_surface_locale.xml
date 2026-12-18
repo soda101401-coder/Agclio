@@ -19,7 +19,7 @@
     <string name="composer_permission_syncing">权限 · 待同步</string>
     <string name="composer_hint_custom">当前会话使用自定义规则，点击上方预设可切换</string>
     <string name="composer_hint_pending">正在同步当前会话配置，稍后将显示实际生效项</string>
-    <string name="composer_hint_unmatched">当前未匹配预设档位，可能受项目或宿主策略限制</string>
+    <string name="composer_hint_unmatched">当前生效值与可选档位不匹配</string>
     <string name="composer_applies_on_send">发送时生效</string>
     <string name="composer_confirming">正在确认设置</string>
     <string name="composer_control_next_value">下一轮：%1$s</string>

@@ -48,6 +48,7 @@ enum class AgentControlPlacement { QUICK, MORE, SETTINGS }
 data class AgentControl(
     val id: String,
     val label: String,
+    /** Known native value, even if not among the offered choices; null means unobserved. */
     val selectedId: String?,
     val choices: List<AgentControlChoice>,
     val category: String? = null,
