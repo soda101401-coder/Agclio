@@ -449,11 +449,13 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             command = prompt.ifBlank { meta?.tool_summary?.takeIf { it.isNotBlank() } ?: "generate_image" }
             val inlineBase64 = genImg?.generated_media?.inline_data?.takeIf { it.size > 0 }?.base64() ?: ""
             val imageBase64 = genImg?.generated_image?.base64_data?.takeIf { it.isNotBlank() } ?: ""
+            val mediaUri = genImg?.generated_media?.uri.orEmpty()
+            val imageUri = genImg?.generated_image?.uri.orEmpty()
             output = when {
                 inlineBase64.isNotBlank() -> "data:${genImg?.generated_media?.mime_type?.takeIf { it.isNotBlank() } ?: "image/png"};base64,$inlineBase64"
                 imageBase64.isNotBlank() -> "data:${genImg?.generated_image?.mime_type?.takeIf { it.isNotBlank() } ?: "image/png"};base64,$imageBase64"
-                genImg?.generated_media?.uri?.isNotBlank() == true -> genImg.generated_media.uri
-                genImg?.generated_image?.uri?.isNotBlank() == true -> genImg.generated_image.uri
+                mediaUri.isNotBlank() -> mediaUri
+                imageUri.isNotBlank() -> imageUri
                 else -> ""
             }
         }

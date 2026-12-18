@@ -487,11 +487,13 @@ private fun extractBrowserStepPayload(
         val target = b?.screenshot_name?.takeIf(String::isNotBlank) ?: pageTargetLabel(b?.page_metadata, b?.page_id.orEmpty())
         val mediaB64 = b?.media_screenshot?.inline_data?.takeIf { it.size > 0 }?.base64().orEmpty()
         val imgB64 = b?.screenshot?.base64_data.orEmpty()
+        val mediaUri = b?.media_screenshot?.uri.orEmpty()
+        val imgUri = b?.screenshot?.uri.orEmpty()
         val out = when {
             mediaB64.isNotBlank() -> "data:${b?.media_screenshot?.mime_type?.ifBlank { "image/png" } ?: "image/png"};base64,$mediaB64"
             imgB64.isNotBlank() -> "data:${b?.screenshot?.mime_type?.ifBlank { "image/png" } ?: "image/png"};base64,$imgB64"
-            b?.media_screenshot?.uri?.isNotBlank() == true -> b.media_screenshot.uri
-            b?.screenshot?.uri?.isNotBlank() == true -> b.screenshot.uri
+            mediaUri.isNotBlank() -> mediaUri
+            imgUri.isNotBlank() -> imgUri
             else -> b?.page_metadata?.url.orEmpty()
         }
         ExtraStepExtraction(ToolType.READ_URL, target.ifBlank { summary.ifBlank { "Capture Screenshot" } }, out, actionTitle = "Capture Screenshot")

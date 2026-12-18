@@ -309,7 +309,7 @@ private fun TrajectoryEngine.summarizeLiveSubagentActivity(): Pair<Int, String?>
     return activeEntries.size to finalText
 }
 
-private fun resolveStepPhase(stepIdx: Int, step: Step, activeSlashCommand: String?): Triple<AgentRunPhase, String, String?> = when {
+private fun TrajectoryEngine.resolveStepPhase(stepIdx: Int, step: Step, activeSlashCommand: String?): Triple<AgentRunPhase, String, String?> = when {
     step.type == CortexStepType.CORTEX_STEP_TYPE_INVOKE_SUBAGENT ||
         step.type == CortexStepType.CORTEX_STEP_TYPE_BROWSER_SUBAGENT ->
         Triple(AgentRunPhase.DELEGATING, "", extractToolCallFromStep(step, stepIdx)?.command?.takeIf { it.isNotBlank() })
