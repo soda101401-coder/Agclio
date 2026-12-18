@@ -101,7 +101,9 @@ object ChatFeedCache {
             val dividers: Boolean,
             val formatDay: (Long) -> String,
             val modelName: (String) -> String,
-        )
+        ) {
+            val feedKeys: Set<String> = feed.mapTo(HashSet()) { it.key }
+        }
         internal var prefix: Prefix? = null
         private data class DisplayPrefix(
             val raw: Prefix,
@@ -486,13 +488,15 @@ object ChatFeedCache {
                 }
         }
         if (prefix == null) parser?.prefix = null
-        if (prefix != null) {
-            result.addAll(prefix.feed)
-            prefix.feed.forEach { seenKeys.add(it.key) }
-        }
+        if (prefix != null) result.addAll(prefix.feed)
+        // A streaming update can reuse thousands of rows. Keep their deduplication
+        // keys with the immutable prefix; only insert keys for the rebuilt tail.
+        val prefixKeys = prefix?.feedKeys.orEmpty()
+
+        fun addKey(key: String) = key !in prefixKeys && seenKeys.add(key)
 
         fun addItem(item: ChatFeedItem) {
-            if (seenKeys.add(item.key)) {
+            if (addKey(item.key)) {
                 result.add(item)
             }
         }
@@ -524,7 +528,7 @@ object ChatFeedCache {
                 val previous = lastModel
                 if (previous != null && msgModelId != previous) {
                     val divider = ChatFeedItem.Divider("model_${msg.id}", "已切换到 ${modelName(msgModelId)}")
-                    if (seenKeys.add(divider.key)) result.add(if (promptStart >= 0) promptStart else result.size, divider)
+                    if (addKey(divider.key)) result.add(if (promptStart >= 0) promptStart else result.size, divider)
                 }
                 lastModel = msgModelId
             }
