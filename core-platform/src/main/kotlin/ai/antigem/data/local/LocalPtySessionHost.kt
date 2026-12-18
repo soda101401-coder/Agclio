@@ -147,17 +147,22 @@ private suspend fun LocalPtySession.drainHostActions(send: suspend (HostAction) 
         val first = pending ?: hostActions.receiveCatching().getOrNull() ?: break
         pending = null
         val action = if (first is HostAction.Input) {
-            val bytes = java.io.ByteArrayOutputStream(RuntimeHostProtocol.MAX_PTY_INPUT)
-            bytes.write(first.bytes)
-            while (bytes.size() < RuntimeHostProtocol.MAX_PTY_INPUT) {
+            var size = first.bytes.size
+            var bytes: java.io.ByteArrayOutputStream? = null
+            while (size < RuntimeHostProtocol.MAX_PTY_INPUT) {
                 val next = hostActions.tryReceive().getOrNull() ?: break
-                if (next !is HostAction.Input || bytes.size() + next.bytes.size > RuntimeHostProtocol.MAX_PTY_INPUT) {
+                if (next !is HostAction.Input || size + next.bytes.size > RuntimeHostProtocol.MAX_PTY_INPUT) {
                     pending = next
                     break
                 }
-                bytes.write(next.bytes)
+                val batch = bytes ?: java.io.ByteArrayOutputStream(RuntimeHostProtocol.MAX_PTY_INPUT).also {
+                    it.write(first.bytes)
+                    bytes = it
+                }
+                batch.write(next.bytes)
+                size += next.bytes.size
             }
-            HostAction.Input(bytes.toByteArray())
+            bytes?.let { HostAction.Input(it.toByteArray()) } ?: first
         } else first
         if (!hostAttached) {
             _hostStatus.value = "连接断开，未发送的终端输入已丢弃"
