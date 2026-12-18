@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_team_supplement_queued">已在 App 排队</string>
+    <string name="chat_team_supplement_not_sent">未发送</string>
     <string name="chat_supplement_instruction">补充指令</string>
     <string name="chat_supplement_received">已接收</string>
     <string name="chat_supplement_sending">发送中</string>

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_team_supplement_queued">Queued in app</string>
+    <string name="chat_team_supplement_not_sent">Not sent</string>
     <string name="chat_supplement_instruction">Supplemental instruction</string>
     <string name="chat_supplement_received">Received</string>
     <string name="chat_supplement_sending">Sending</string>

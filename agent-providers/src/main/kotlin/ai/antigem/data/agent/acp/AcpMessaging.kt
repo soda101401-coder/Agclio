@@ -116,10 +116,10 @@ internal fun AcpChatBackend.sendImpl(
     id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {},
     compactClient: AcpClient? = null, compactSession: String = "",
     firstPrompt: AcpFirstPrompt? = null, onDispatched: (() -> Unit)? = null,
-    showDeliveryFeedback: Boolean = false,
+    showDeliveryFeedback: Boolean = false, teamRow: ChatMessage? = null,
 ): Boolean {
     if (text.isBlank() && attachments.isEmpty()) return false
-    val optimisticUser = ChatMessage(
+    val optimisticUser = teamRow ?: ChatMessage(
         conversationId = id,
         role = MessageRole.USER,
         content = text,
@@ -160,7 +160,7 @@ internal fun AcpChatBackend.sendImpl(
             change(id, persist = false) {
                 it.copy(
                     transcript = it.transcript.copy(
-                        messages = it.transcript.messages.filterNot { msg -> msg.id in optimisticIds }
+                        messages = it.transcript.messages.filterNot { msg -> msg.id in optimisticIds && msg.id != teamRow?.id }
                     )
                 )
             }
@@ -311,34 +311,45 @@ internal fun AcpChatBackend.sendImpl(
             Unit
         }
         if (!guardedInitialSend || firstWritten) return client.prompt(current.conversation.sessionId, content, dispatched)
-        return client.guardedFirstPrompt(current.conversation.sessionId, content,
-            beforeWrite = {
-                val ownsNativeSession = executors[id] === executor && executor.client === client && client.isOpen &&
-                    stateOrNull(id)?.transcript?.conversation?.sessionId == current.conversation.sessionId
-                if (!ownsNativeSession || (firstPrompt != null && (!firstPrompt.ownsConnection() || !firstPrompt.beginWire()))) {
-                    throw CancellationException("ACP first send was cancelled before dispatch")
-                }
-                if (firstPrompt != null) {
-                    // A send waiting on the connection has no optimistic assistant yet.
-                    change(id) { state -> state.copy(transcript = state.transcript.copy(
-                        messages = state.transcript.messages + optimisticAssistant.copy(
-                            nativeTurnId = acpNextAssistantTurnId(id, state.transcript.messages)
-                        )
-                    )) }
-                }
-            },
-            onDispatched = {
-                firstWritten = true
-                retained()
-                try {
-                    if (executors[id] === executor && stateOrNull(id)?.transcript?.conversation?.sessionId ==
-                        current.conversation.sessionId) retainSubmittedUser()
-                } finally {
-                    onDispatched?.invoke()
-                }
-                dispatched()
-            },
-        )
+        return try {
+            val response = client.guardedFirstPrompt(current.conversation.sessionId, content,
+                beforeWrite = {
+                    val ownsNativeSession = executors[id] === executor && executor.client === client && client.isOpen &&
+                        stateOrNull(id)?.transcript?.conversation?.sessionId == current.conversation.sessionId
+                    if (!ownsNativeSession || (firstPrompt != null && (!firstPrompt.ownsConnection() || !firstPrompt.beginWire()))) {
+                        throw CancellationException("ACP first send was cancelled before dispatch")
+                    }
+                    if (firstPrompt != null) {
+                        // A send waiting on the connection has no optimistic assistant yet.
+                        change(id) { state -> state.copy(transcript = state.transcript.copy(
+                            messages = state.transcript.messages + optimisticAssistant.copy(
+                                nativeTurnId = acpNextAssistantTurnId(id, state.transcript.messages)
+                            )
+                        )) }
+                    }
+                },
+                onDispatched = {
+                    firstWritten = true
+                    retained()
+                    try {
+                        if (executors[id] === executor && stateOrNull(id)?.transcript?.conversation?.sessionId ==
+                            current.conversation.sessionId) retainSubmittedUser()
+                    } finally {
+                        onDispatched?.invoke()
+                    }
+                    dispatched()
+                },
+            )
+            if (teamRow != null && response.str("stopReason") == "end_turn" &&
+                (response["error"] == null || response["error"] == JsonNull)) {
+                change(id, persist = true) { it.copy(transcript = it.transcript.finishTeamRow(teamRow.id, accepted = true)) }
+            }
+            response
+        } finally {
+            if (teamRow != null) change(id, persist = true) {
+                it.copy(transcript = it.transcript.finishTeamRow(teamRow.id, accepted = false))
+            }
+        }
     }
     if (!guardedInitialSend) retainSubmittedUser()
     val promptStartedAt = android.os.SystemClock.elapsedRealtime()
@@ -707,6 +718,7 @@ internal fun AcpChatBackend.cancelImpl(id: String, stillOwned: (() -> Boolean)? 
     if (executor.cancel?.isActive == true) return
     val cancellation = scope.launch(start = CoroutineStart.LAZY) {
         if (stillOwned?.invoke() == false) return@launch
+        retireTeamDeliveries(id, executor)
         change(id, persist = true) {
             it.copy(canSteer = false, openCodeCompactionId = null, transcript = it.transcript.dropPendingSupplements())
         }

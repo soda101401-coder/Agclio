@@ -38,6 +38,33 @@ class AcpSupplementDeliveryTest {
         assertEquals(2, reloaded.restoredMessages().size)
     }
 
+    @Test fun queuedTeamResultSurvivesDisconnectAndHistoryReplayWithOriginalText() {
+        val one = user("one").copy(content = "first result", supplementDelivery = SupplementDelivery.QUEUED)
+        val two = user("two").copy(content = "second result", supplementDelivery = SupplementDelivery.QUEUED)
+        val queued = transcript.stageTeamRow(one).stageTeamRow(two)
+        val closed = queued.finishTeamRow("one", false).finishTeamRow("two", false)
+        assertEquals(SupplementDelivery.NOT_SENT, closed.messages.first().supplementDelivery)
+        val restored = closed.copy(messages = closed.retainTeamRows(listOf(assistant)))
+        assertEquals(listOf("first result", "second result", "live"), restored.messages.map { it.content })
+        assertEquals(listOf(SupplementDelivery.NOT_SENT, SupplementDelivery.NOT_SENT, null),
+            restored.restoredMessages().map { it.supplementDelivery })
+        assertEquals(restored, restored.finishTeamRow("one", true)) // Not even submitted
+        assertEquals(restored, restored.dropPendingSupplements())
+    }
+
+    @Test fun attemptedTeamResultRequiresItsOwnNativeEndTurnAndIsNeverAutomaticallyRequeued() {
+        val row = user("result")
+        val queued = transcript.stageTeamRow(row)
+        val attempted = queued.copy(pendingTeamRows = mapOf(row.id to true))
+        val closed = attempted.finishTeamRow(row.id, false)
+        assertEquals(SupplementDelivery.UNCONFIRMED, closed.restoredMessages().first().supplementDelivery)
+        assertEquals(1, closed.retainTeamRows(closed.messages).count { it.id == row.id })
+        val accepted = closed.finishTeamRow(row.id, true)
+        assertTrue(accepted.pendingTeamRows.isEmpty())
+        assertNull(accepted.messages.first().supplementDelivery)
+        assertEquals(accepted, accepted.finishTeamRow(row.id, false))
+    }
+
     @Test fun stopDropsOnlyUnconfirmedSupplementRows() {
         val pending = transcript.stageSupplement(user("a")).stageSupplement(user("b")).resolveSupplement("b", null)
         val stopped = pending.dropPendingSupplements()

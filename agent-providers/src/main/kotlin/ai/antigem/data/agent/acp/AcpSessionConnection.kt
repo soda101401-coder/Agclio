@@ -120,9 +120,7 @@ internal suspend fun AcpChatBackend.connectSession(
                 onClosed = { scope.launch {
                     if (executors[id] === executor && executor.connectionRevision == revision) {
                         ++executor.connectionRevision
-                        NativeTeamRuntime.get(app).stopRoot(id)
-                        executor.teamEnrollment = null
-                        executor.pendingTeamDeliveries.clear()
+                        retireTeamConnection(id, executor)
                         cancelApprovals(id)
                         executor.subagents = null
                         executor.childCheckpoint?.cancel()
@@ -279,10 +277,10 @@ internal suspend fun AcpChatBackend.connectSession(
             }
             it.copy(transcript = transcript.copy(
                 conversation = transcript.conversation.copy(sessionId = sessionId),
-                messages = transcript.messages.take(previousCount) + reconcileAcpHistory(
-                    removeAcpSessionPlans(transcript.messages.drop(previousCount), executor.replayedPlanRemovals),
+                messages = transcript.retainTeamRows(transcript.messages.take(previousCount) + reconcileAcpHistory(
+                    removeAcpSessionPlans(transcript.messages.drop(previousCount).filterNot { transcript.pendingTeamRows[it.id] == false }, executor.replayedPlanRemovals),
                     replay
-                ),
+                )),
                 initialization = client.initialization,
                 setup = setup,
                 selectedMode = setup.nativeMode(),
@@ -335,7 +333,7 @@ internal suspend fun AcpChatBackend.connectSession(
                             client.isOpen &&
                             stateOrNull(id)?.transcript?.conversation?.readOnly != true
                     },
-                    deliver = { msg, mode -> acpDeliverTeamMessage(id, msg, mode) },
+                    deliver = { msg, mode -> acpDeliverTeamMessage(id, msg, mode) { binding.isLive() } },
                 )
                 teamRegistered = true
             } catch (cancelled: CancellationException) {

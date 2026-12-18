@@ -251,6 +251,12 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         jobScope.launch { retireRoot(id, root, hostExited = false) }
     }
 
+    internal fun stopRoot(id: String, enrollment: Enrollment): Boolean {
+        val root = roots[id]?.takeIf { it.enrollment === enrollment } ?: return false
+        jobScope.launch { retireRoot(id, root, hostExited = false) }
+        return true
+    }
+
     internal fun retireUnavailableBindings() {
         if (roots.isEmpty()) return
         jobScope.launch {

@@ -7,7 +7,8 @@ import ai.antigem.domain.model.SupplementDelivery
 internal fun AcpChatBackend.Transcript.restoredMessages(): List<ChatMessage> =
     if (unconfirmedSupplementIds.isEmpty()) messages else messages.map {
         if (it.isSupplement && it.id in unconfirmedSupplementIds)
-            it.copy(supplementDelivery = SupplementDelivery.UNCONFIRMED) else it
+            it.copy(supplementDelivery = if (pendingTeamRows[it.id] == false) SupplementDelivery.NOT_SENT
+                else SupplementDelivery.UNCONFIRMED) else it
     }
 
 internal fun AcpChatBackend.Transcript.stageSupplement(user: ChatMessage): AcpChatBackend.Transcript {
@@ -37,7 +38,7 @@ internal fun AcpChatBackend.Transcript.resolveSupplement(
 internal fun AcpChatBackend.Transcript.dropPendingSupplements(): AcpChatBackend.Transcript {
     if (unconfirmedSupplementIds.isEmpty()) return this
     return copy(
-        messages = messages.filterNot { it.isSupplement && it.id in unconfirmedSupplementIds },
-        unconfirmedSupplementIds = emptySet(),
+        messages = messages.filterNot { it.isSupplement && it.id in unconfirmedSupplementIds && it.id !in pendingTeamRows },
+        unconfirmedSupplementIds = unconfirmedSupplementIds.intersect(pendingTeamRows.keys),
     )
 }

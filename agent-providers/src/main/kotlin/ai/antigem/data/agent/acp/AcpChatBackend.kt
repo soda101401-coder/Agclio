@@ -97,6 +97,8 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         val nativeDirectedHistory: List<AcpSessionMessage> = emptyList(),
         // ChatMessage.supplementDelivery is transient; a restart must never turn a pending send into a receipt.
         val unconfirmedSupplementIds: Set<String> = emptySet(),
+        // Local Team result rows: false before any wire attempt, true from the last pre-write check.
+        val pendingTeamRows: Map<String, Boolean> = emptyMap(),
         @kotlinx.serialization.Transient val awaitingFirstPrompt: Boolean = false,
     ) {
         val hasHistory: Boolean
@@ -341,7 +343,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         var childCheckpoint: Job? = null
         var feedbackJob: Job? = null
         var teamEnrollment: NativeTeamRuntime.Enrollment? = null
-        val pendingTeamDeliveries: ArrayDeque<String> = ArrayDeque()
+        val pendingTeamDeliveries = ArrayDeque<AcpTeamDelivery>()
     }
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -354,15 +356,6 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
 
     internal fun changeLocalTeamSessions(conversation: Conversation, provider: AcpProvider, runtimeId: String) {
         mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtimeId))
-    }
-
-    internal fun enqueueTeamDelivery(id: String, text: String): Boolean {
-        if (text.isBlank()) return false
-        val executor = executors[id] ?: return false
-        val state = stateOrNull(id) ?: return false
-        if (!state.connected && !state.connecting && !state.busy) return false
-        executor.pendingTeamDeliveries.addLast(text)
-        return true
     }
 
     // A guest can expose a private host workspace only through its launch-time
@@ -817,6 +810,10 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         }
         // Persist requests may flush earlier coalesced changes even if this transform is a no-op.
         if (persist) transcriptStore.save(next.transcript)
+        val waiting = executors[id]?.takeIf { it.pendingTeamDeliveries.isNotEmpty() }
+        if (waiting != null && next !== current && next.connected && !next.busy &&
+            (current.busy || current.runSnapshot().phase.isActive) && !next.runSnapshot().phase.isActive
+        ) drainTeamDeliveries(id, waiting)
     }
 
     internal fun permissionResult(option: String?) = buildJsonObject {

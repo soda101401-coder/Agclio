@@ -202,6 +202,7 @@ internal suspend fun AcpChatBackend.getAgyTransport(runtime: RuntimeEnvironment,
                         executor.client = null
                         executor.sharedAgy = null
                         ++executor.connectionRevision
+                        retireTeamConnection(id, executor)
                         cancelApprovals(id)
                         executor.subagents = null
                         executor.childCheckpoint?.cancel()

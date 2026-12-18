@@ -305,17 +305,11 @@ internal fun AcpChatBackend.disconnectAllImpl() {
 }
 
 internal fun AcpChatBackend.disconnect(id: String, nativeDeleted: Boolean = false, preserveDraftModel: Boolean = false) {
-    NativeTeamRuntime.get(app).stopRoot(id)
     if (!preserveDraftModel) draftModels.discard(id)
     cancelApprovals(id)
     val executor = executors.remove(id) ?: return
-    executor.teamEnrollment = null
-    executor.pendingTeamDeliveries.clear()
+    retireTeamConnection(id, executor)
     executor.feedbackJob?.cancel()
-    if (executor.teamEnrollment != null) {
-        NativeTeamRuntime.get(app).stopRoot(id)
-        executor.teamEnrollment = null
-    }
     val shared = executor.sharedAgy
     shared?.members?.remove(id)
     executor.sharedAgy = null
@@ -568,25 +562,7 @@ internal fun AcpChatBackend.finishTurn(id: String, connected: Boolean, preserveN
             }),
         )
     }
-    if (connected) {
-        val executor = executors[id]
-        val current = stateOrNull(id)
-        if (executor != null && current != null && !current.busy && executor.pendingTeamDeliveries.isNotEmpty()) {
-            val finishing = executor.turn
-            scope.launch {
-                finishing?.join()
-                val latest = stateOrNull(id)
-                if (executors[id] === executor && latest != null && latest.connected && !latest.busy &&
-                    executor.pendingTeamDeliveries.isNotEmpty()
-                ) {
-                    val next = executor.pendingTeamDeliveries.removeFirst()
-                    if (!sendImpl(id, next, emptyList())) {
-                        executor.pendingTeamDeliveries.addFirst(next)
-                    }
-                }
-            }
-        }
-    }
+    executors[id]?.let { if (connected) drainTeamDeliveries(id, it) else retireTeamDeliveries(id, it) }
 }
 
 internal fun JsonObject.nativeMode(): String? {
@@ -620,16 +596,15 @@ internal suspend fun AcpChatBackend.acpDeliverTeamMessage(
     id: String,
     message: String,
     mode: TeamDeliveryMode,
+    ownsRoot: () -> Boolean,
 ): Boolean = withContext(Dispatchers.Main.immediate) {
     val state = stateOrNull(id) ?: return@withContext false
     val executor = executors[id] ?: return@withContext false
-    if (executor.client?.isOpen != true || executionUnavailable(id) != null) return@withContext false
+    if (!ownsRoot() || executor.client?.isOpen != true || executionUnavailable(id) != null) return@withContext false
     when (mode) {
         TeamDeliveryMode.STEER -> steerImpl(id, message)
         TeamDeliveryMode.QUEUE -> {
-            if (!state.busy && !state.runSnapshot().phase.isActive) {
-                sendImpl(id, message, emptyList())
-            } else if (state.canSteer && steerImpl(id, message)) {
+            if (state.busy && state.canSteer && steerImpl(id, message)) {
                 true
             } else {
                 enqueueTeamDelivery(id, message)
