@@ -39,6 +39,7 @@ class TeamOrchestratorTest {
     )
 
     private class FakeDriver(
+        private val acceptMessage: suspend () -> Boolean = { true },
         private val acceptCancellation: suspend () -> Boolean = { true },
     ) : TeamSessionDriver {
         private var counter = 0
@@ -62,12 +63,45 @@ class TeamOrchestratorTest {
             mode: TeamDeliveryMode,
         ): Boolean {
             delivered.add(DeliveredMsg(sessionId, message, mode))
-            return true
+            return acceptMessage()
         }
 
         override suspend fun cancelSession(sessionId: String, reason: String?): Boolean {
             cancelled.add(CancelledCall(sessionId, reason))
             return acceptCancellation()
+        }
+    }
+
+    @Test fun followUpAdmissionNeitherSetsTheRunPhaseNorReopensRetiredChildren() = runBlocking {
+        val sending = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var hold = false
+        val team = TeamOrchestrator(FakeDirectory(defaultProfiles), FakeDriver(acceptMessage = {
+            if (hold) { sending.complete(Unit); release.await() }
+            true
+        }))
+        team.registerRootSession("root", AgentKind.CODEX, "root-model")
+        val created = team.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Review") })
+        val id = created.structured!!["session_id"]!!.jsonPrimitive.content
+        suspend fun send() = team.handleMcpToolCall("root", TeamOrchestrator.TOOL_SEND_TO_AGENT,
+            buildJsonObject { put("target_session_id", id); put("message", "Next"); put("mode", "queue") })
+        fun child() = team.sessions.value.single { it.sessionId == id }
+        for (phase in listOf(TeamSessionStatus.WAITING_APPROVAL, TeamSessionStatus.WAITING_INPUT, TeamSessionStatus.IDLE)) {
+            team.markChildPhase(id, phase)
+            assertEquals(phase.name, send().structured!!["status"]!!.jsonPrimitive.content)
+            team.markChildRunning(id)
+            assertEquals(TeamSessionStatus.RUNNING, child().status)
+        }
+        withTimeout(5_000) {
+            hold = true
+            val result = async { send() }
+            sending.await()
+            team.closeRoot("root")
+            val retired = child()
+            release.complete(Unit)
+            assertTrue(result.await().ok) // The original receiver already accepted the message.
+            assertEquals(retired, child())
         }
     }
 

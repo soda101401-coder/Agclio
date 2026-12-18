@@ -662,8 +662,10 @@ internal class TeamOrchestrator(
 
             val updated = registryMutex.withLock {
                 val current = nodes[targetId] ?: return@withLock null
+                if (current.status.isTerminal || current.unconfirmedReceipt != null ||
+                    current.bindingEpoch != caller.bindingEpoch) return@withLock null
+                // Delivery acknowledges the message; only native activity changes the run phase.
                 val next = current.copy(
-                    status = TeamSessionStatus.RUNNING,
                     turnCount = current.turnCount + 1,
                     updatedAtMs = clockMs(),
                     roleInstructions = roleInstructions ?: current.roleInstructions,
