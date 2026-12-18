@@ -138,7 +138,7 @@ fun DshModelsSettingsPage(
                     }
                 )
 
-                // Collect credential refs to describe in one batch.
+                // The gateway accepts up to 64 credential references per request.
                 val refsToDescribe = LinkedHashSet<String>()
                 mergedEntries.forEach { entry ->
                     val ns = nsMap[entry.settingsNs]
@@ -148,10 +148,16 @@ fun DshModelsSettingsPage(
                     else if (entry.settingsNs.isNotBlank()) refsToDescribe += deriveKeyRef(entry.provider)
                     entry.nativeAuth?.env?.forEach { if (it.isNotBlank()) refsToDescribe += it }
                 }
-                val creds = if (refsToDescribe.isNotEmpty()) {
-                    backend.describeCredentials(refsToDescribe.take(64)).getOrElse { emptyMap() }
-                } else {
-                    emptyMap()
+                val creds = buildMap {
+                    for (batch in refsToDescribe.chunked(64)) {
+                        val result = backend.describeCredentials(batch)
+                        val error = result.exceptionOrNull()
+                        if (error != null) {
+                            feedback = (error.message ?: context.getString(R.string.agclio_dsh_models_config_failed)) to false
+                            break
+                        }
+                        putAll(result.getOrThrow())
+                    }
                 }
 
                 rows = mergedEntries.map { entry ->
