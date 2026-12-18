@@ -147,6 +147,9 @@ class AgyChatBackend(
 
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
+    /** The model each chat was last given (the picker shows it when the chat is opened). */
+    internal val chatModels = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     init {
         // the usage pill under a reply names its model, as the "Switched to …" divider does
         trajectoryEngine.modelDisplayName = { id ->
@@ -602,9 +605,6 @@ class AgyChatBackend(
 
     fun markConversationViewed(id: String, viewedAtMs: Long = System.currentTimeMillis()) =
         markConversationViewedImpl(id, viewedAtMs)
-
-    /** The model each chat was last given (the picker shows it when the chat is opened). */
-    internal val chatModels = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     internal fun persistChatModel(chatId: String, modelId: String) {
         if (chatId.isBlank() || modelId.isBlank()) return
