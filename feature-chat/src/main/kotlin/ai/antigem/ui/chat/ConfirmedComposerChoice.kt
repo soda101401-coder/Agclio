@@ -18,6 +18,6 @@ internal data class ConfirmedComposerChoice(
         }
     }
 
-    fun observe(selected: String?): ConfirmedComposerChoice? =
-        takeUnless { inFlight == null && target == selected }
+    fun observe(selected: String?, stillOffered: Boolean = true): ConfirmedComposerChoice? =
+        takeUnless { inFlight == null && (target == selected || !stillOffered) }
 }

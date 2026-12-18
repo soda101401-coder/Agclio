@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class ConfirmedComposerChoiceTest {
@@ -35,6 +36,14 @@ class ConfirmedComposerChoiceTest {
         val confirmed = ConfirmedComposerChoice("safe", "safe").complete("safe", true)!!
         assertEquals(confirmed, confirmed.observe("wide"))
         assertNull(confirmed.observe("safe"))
+    }
+
+    @Test fun replacedNativeControlDropsOnlyTheSettledRequest() {
+        val pending = ConfirmedComposerChoice("safe", "safe")
+        assertNotNull(pending.observe(null, stillOffered = false))
+        val accepted = pending.complete("safe", true)!!
+        assertNull(accepted.observe(null, stillOffered = false))
+        assertEquals(accepted, accepted.observe("manual", stillOffered = true))
     }
 
     @Test fun failureRollsBackUnlessNewerIntentExists() {

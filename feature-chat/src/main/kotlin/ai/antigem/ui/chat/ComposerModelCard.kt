@@ -36,7 +36,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 
 import androidx.compose.foundation.background
@@ -423,6 +422,9 @@ private fun ControlBlock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = secondaryColor)
+            if (options.any { it.confirming }) {
+                Text(stringResource(R.string.composer_confirming), style = MaterialTheme.typography.labelSmall, color = secondaryColor)
+            }
         }
         ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
         hintText?.let { hint ->
@@ -452,22 +454,7 @@ internal fun ControlSelector(
     val optionIds = remember(options) { options.map { it.id } }
     val confirmedWrite = options.any { it.confirmedWrite }
     val confirmingLabel = stringResource(R.string.composer_confirming)
-    val requestedId = options.firstOrNull { it.requested }?.id
-    var localPendingId by remember { mutableStateOf<String?>(null) }
-    val nativeOnly = options.first().nativeSnapshotOnly
-    val pendingId = if (nativeOnly) null else if (confirmedWrite) requestedId else localPendingId
-    val visualId = pendingId ?: selectedId
-    LaunchedEffect(optionIds, selectedId, localPendingId) {
-        val local = localPendingId
-        if (local != null && (local == selectedId || local !in optionIds)) localPendingId = null
-    }
-    // Only legacy fire-and-forget actions lack a result. Confirmed writes are reconciled by the chat owner.
-    LaunchedEffect(localPendingId) {
-        if (localPendingId != null) {
-            delay(3000)
-            localPendingId = null
-        }
-    }
+    val requestedId = options.firstOrNull { it.confirming && it.requested }?.id
     val latestOptions by rememberUpdatedState(options)
     val latestSelectedId by rememberUpdatedState(selectedId)
     val latestRequestedId by rememberUpdatedState(requestedId)
@@ -476,11 +463,10 @@ internal fun ControlSelector(
         val currentId = if (latestConfirmedWrite) latestRequestedId ?: latestSelectedId else latestSelectedId
         if (id == currentId) return
         val option = latestOptions.firstOrNull { it.id == id } ?: return
-        if (!latestConfirmedWrite && !nativeOnly) localPendingId = id
         option.onSelect()
     }
     if (booleanToggle) {
-        DsSwitch(checked = visualId == "true", enabled = true,
+        DsSwitch(checked = selectedId == "true", enabled = true,
             onCheckedChange = { select(it.toString()) })
         return
     }
@@ -537,8 +523,8 @@ internal fun ControlSelector(
         val (scroll, widths, widthsById) = layoutMetrics
         val scrollState = rememberScrollState()
         val viewport = constraints.maxWidth
-        LaunchedEffect(scroll, visualId, widths, viewport) {
-            val index = options.indexOfFirst { it.id == visualId }
+        LaunchedEffect(scroll, selectedId, widths, viewport) {
+            val index = options.indexOfFirst { it.id == selectedId }
             if (scroll && index >= 0) {
                 val gap = with(density) { spacing.roundToPx() }
                 val left = with(density) { inset.roundToPx() } + widths.take(index).sum() + index * gap
@@ -553,10 +539,11 @@ internal fun ControlSelector(
         }
         DsSlidingSelector(
             options = segmentOptions,
-            selected = visualId,
+            selected = selectedId,
+            allowReselect = confirmedWrite && requestedId != null && requestedId != selectedId,
             onSelect = { id -> id?.let(::select) },
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
-                .semantics { if (options.any { it.confirming } || localPendingId != null) stateDescription = confirmingLabel },
+                .semantics { if (options.any { it.confirming }) stateDescription = confirmingLabel },
             style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = false,
             unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),

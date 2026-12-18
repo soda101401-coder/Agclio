@@ -131,7 +131,6 @@ internal data class ComposerControlOption(
     val confirmedWrite: Boolean = false,
     val confirming: Boolean = false,
     val description: String = "",
-    val nativeSnapshotOnly: Boolean = false,
     val onSelect: () -> Unit = {},
 )
 
@@ -178,7 +177,6 @@ internal fun projectComposerControlGroups(
                 selected = choice.id == raw.selectedId,
                 requested = pending?.target == choice.id,
                 confirmedWrite = raw.confirmedWrite,
-                nativeSnapshotOnly = raw.nativeSnapshotOnly || acpSessionKey != null,
                 confirming = pending?.inFlight != null,
                 description = choice.description.ifBlank { display.description },
                 onSelect = { onSelect(raw, choice.id) },

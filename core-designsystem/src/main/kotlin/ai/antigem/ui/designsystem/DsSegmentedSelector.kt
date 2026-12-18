@@ -185,6 +185,8 @@ fun <T> DsSlidingSelector(
     minTouchHeight: Dp = 0.dp,
     floatingTrack: Boolean = false,
     overflowScroll: ScrollState? = null,
+    // Re-selecting the confirmed value can replace a pending asynchronous choice.
+    allowReselect: Boolean = false,
     itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
 ) {
     // Readers filter by currentOptions/selected, so never prune bounds asynchronously in a LaunchedEffect
@@ -193,6 +195,7 @@ fun <T> DsSlidingSelector(
 
     val currentOptions by rememberUpdatedState(options)
     val currentSelected by rememberUpdatedState(selected)
+    val canReselect by rememberUpdatedState(allowReselect)
     val measuredBounds by remember { derivedStateOf { currentOptions.mapNotNull { bounds[it.value] } } }
     val currentSelect by rememberUpdatedState(onSelect)
     val currentOnSettled by rememberUpdatedState(onSelectionSettled)
@@ -426,7 +429,7 @@ fun <T> DsSlidingSelector(
                         committed = true
                         pendingSettleTarget = target
                         commitNonce++
-                        if (target != currentSelected) currentSelect(target)
+                        if (target != currentSelected || canReselect) currentSelect(target)
                     }
                     try {
                         while (true) {
@@ -684,7 +687,7 @@ fun <T> DsSlidingSelector(
                                     }
                                     pendingSettleTarget = option.value
                                     commitNonce++
-                                    if (option.value != currentSelected) {
+                                    if (option.value != currentSelected || canReselect) {
                                         currentSelect(option.value)
                                     }
                                     true

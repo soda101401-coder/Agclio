@@ -402,16 +402,15 @@ private fun nativeComposerSections(
         LaunchedEffect(binding, options, pending) {
             if (binding != null) viewModel.observeConfirmedComposerChoices(binding, options)
         }
-        // A native settings refresh can temporarily omit a confirmed control. Preserve its
-        // measured row only while the same native owner still has a pending selection.
+        // Keep a measured row during a genuinely in-flight write unless a replacement now owns it.
         val lastOptions = remember(binding) { linkedMapOf<String, AgentControl>() }
         SideEffect {
             options.forEach { lastOptions[it.id] = it }
         }
         val liveOptions = options.associateBy { it.id }
         val waiting = lastOptions.values.filter { option ->
-            option.id !in liveOptions && binding != null &&
-                pending.containsKey(ChatViewModel.NativeComposerKey(binding, option.id))
+            option.id !in liveOptions && options.none { it.semantic == option.semantic } && binding != null &&
+                pending[ChatViewModel.NativeComposerKey(binding, option.id)]?.inFlight != null
         }
         val displayOptions = if (waiting.isEmpty()) options else {
             val retained = waiting.associateBy { it.id }

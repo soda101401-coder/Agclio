@@ -342,7 +342,7 @@ internal fun ChatViewModel.selectConfirmedComposerChoiceImpl(binding: NativeComp
     if (nativeComposerBinding(binding.backend, binding.conversationId, binding.modelId) != binding) return
     val key = NativeComposerKey(binding, option.id)
     val previous = _confirmedComposerChoices.value[key]
-    if (previous?.target == choice) return
+    if (previous?.inFlight != null && previous.target == choice) return
     val securityScope = when (option.semantic) {
         ai.antigem.data.agent.AgentControlCategory.PERMISSION,
         ai.antigem.data.agent.AgentControlCategory.REVIEW -> option.scope
@@ -380,12 +380,13 @@ internal fun ChatViewModel.submitConfirmedComposerChoice(key: NativeComposerKey,
 
 
 internal fun ChatViewModel.observeConfirmedComposerChoicesImpl(binding: NativeComposerBinding, options: List<ai.antigem.data.agent.AgentControl>) {
+    val liveById = options.associateBy { it.id }
     _confirmedComposerChoices.update { all ->
         all.filterNot { (key, pending) ->
-            (key.binding.backend === binding.backend && key.binding != binding && pending.inFlight == null) ||
-                (key.binding == binding && options.any { option ->
-                    option.id == key.optionId && pending.observe(option.selectedId) == null
-                })
+            if (key.binding == binding) {
+                val live = liveById[key.optionId]
+                pending.observe(live?.selectedId, live?.choices?.any { it.id == pending.target } == true) == null
+            } else key.binding.backend === binding.backend && pending.inFlight == null
         }
     }
 }
