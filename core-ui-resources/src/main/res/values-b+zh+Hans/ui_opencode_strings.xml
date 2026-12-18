@@ -63,4 +63,17 @@
     <string name="open_code_registered_skills_empty">当前未返回已注册技能。</string>
     <string name="open_code_registered_skills_hide">收起技能（%1$d）</string>
     <string name="open_code_registered_skills_show">查看技能（%1$d）</string>
+    <string name="open_code_mcp_catalog_not_connected">OpenCode 原生服务尚未连接，暂时无法读取资源目录。</string>
+    <string name="open_code_mcp_catalog_failed">无法读取 OpenCode MCP 资源目录。</string>
+    <string name="open_code_mcp_catalog_uri_copied">资源 URI 已复制</string>
+    <string name="open_code_mcp_catalog_title">原生资源目录</string>
+    <string name="open_code_mcp_catalog_count">资源：%1$d · 资源模板：%2$d</string>
+    <string name="open_code_mcp_catalog_description">读取 OpenCode 当前工作区可见的 MCP 资源</string>
+    <string name="open_code_mcp_catalog_loading">正在读取资源目录…</string>
+    <string name="open_code_mcp_catalog_empty">当前没有可见的 MCP 资源</string>
+    <string name="open_code_mcp_catalog_copy_uri">复制 URI</string>
+    <string name="open_code_mcp_catalog_template">模板</string>
+    <string name="open_code_mcp_catalog_copy_template">复制模板</string>
+    <string name="open_code_mcp_catalog_tools_title">工具目录</string>
+    <string name="open_code_mcp_catalog_tools_description">OpenCode 当前公开 HTTP API 未提供 MCP tools/list 的独立目录接口。工具发现、参数 Schema、授权和执行由 OpenCode 原生 MCP Client 与 Code Mode 管理；Agclio 不重复连接 MCP 服务器，也不根据聊天记录猜测完整工具清单。实际执行仍由 OpenCode 负责；Agclio 展示其返回的原生工具执行记录，Code Mode 内部工具调用不保证拆成单独行。</string>
 </resources>

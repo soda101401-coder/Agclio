@@ -142,7 +142,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
             error = null
             if (current.isNative && !current.isNativeConnected) {
                 resourceCatalog = null
-                resourceError = "OpenCode 原生服务尚未连接，暂时无法读取资源目录。"
+                resourceError = context.getString(R.string.open_code_mcp_catalog_not_connected)
             } else {
                 backend.client.mcpResourceCatalog(current)
                     .onSuccess {
@@ -151,7 +151,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                     }
                     .onFailure {
                         resourceCatalog = null
-                        resourceError = it.message ?: "无法读取 OpenCode MCP 资源目录。"
+                        resourceError = it.message ?: context.getString(R.string.open_code_mcp_catalog_failed)
                     }
             }
         } catch (cancelled: CancellationException) {
@@ -347,28 +347,28 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     fun copyResourceUri(uri: String) {
         context.getSystemService(android.content.ClipboardManager::class.java)
             ?.setPrimaryClip(android.content.ClipData.newPlainText("MCP resource URI", uri))
-        AppToastHelper.showToast("资源 URI 已复制", ChatToastType.SUCCESS)
+        AppToastHelper.showToast(context.getString(R.string.open_code_mcp_catalog_uri_copied), ChatToastType.SUCCESS)
     }
 
     DsGroupedCard {
         Column(Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
-            Text("原生资源目录", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.open_code_mcp_catalog_title), style = MaterialTheme.typography.titleSmall)
             Text(
-                resourceCatalog?.let { "${it.resources.size} 个资源 · ${it.templates.size} 个资源模板" }
-                    ?: "读取 OpenCode 当前工作区可见的 MCP 资源",
+                resourceCatalog?.let { stringResource(R.string.open_code_mcp_catalog_count, it.resources.size, it.templates.size) }
+                    ?: stringResource(R.string.open_code_mcp_catalog_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         when {
-            resourceLoading -> DsLoadingRow(label = "正在读取资源目录…", modifier = Modifier.padding(SettingsDesign.PageGutter))
+            resourceLoading -> DsLoadingRow(label = stringResource(R.string.open_code_mcp_catalog_loading), modifier = Modifier.padding(SettingsDesign.PageGutter))
             resourceError != null -> DsHintBanner(
                 text = resourceError.orEmpty(),
                 tone = DsStatusTone.WARNING,
                 modifier = Modifier.padding(SettingsDesign.PageGutter)
             )
             resourceCatalog == null || (resourceCatalog!!.resources.isEmpty() && resourceCatalog!!.templates.isEmpty()) ->
-                DsEmptyState(icon = DsRoundedIcons.Mcp, title = "当前没有可见的 MCP 资源")
+                DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.open_code_mcp_catalog_empty))
             else -> Column(
                 Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())
             ) {
@@ -384,7 +384,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            DsButton(text = "复制 URI", kind = DsButtonKind.TEXT, onClick = { copyResourceUri(resource.uri) })
+                            DsButton(text = stringResource(R.string.open_code_mcp_catalog_copy_uri), kind = DsButtonKind.TEXT, onClick = { copyResourceUri(resource.uri) })
                         }
                         Text(resource.uri, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         resource.description?.takeIf { it.isNotBlank() }?.let {
@@ -399,12 +399,12 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                             Column(Modifier.weight(1f)) {
                                 Text(template.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    listOfNotNull(template.server, template.mimeType, "模板").filter { it.isNotBlank() }.joinToString(" · "),
+                                    listOfNotNull(template.server, template.mimeType, stringResource(R.string.open_code_mcp_catalog_template)).filter { it.isNotBlank() }.joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            DsButton(text = "复制模板", kind = DsButtonKind.TEXT, onClick = { copyResourceUri(template.uriTemplate) })
+                            DsButton(text = stringResource(R.string.open_code_mcp_catalog_copy_template), kind = DsButtonKind.TEXT, onClick = { copyResourceUri(template.uriTemplate) })
                         }
                         Text(template.uriTemplate, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         template.description?.takeIf { it.isNotBlank() }?.let {
@@ -416,9 +416,9 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         }
         DsHairlineDivider()
         Column(Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
-            Text("工具目录", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.open_code_mcp_catalog_tools_title), style = MaterialTheme.typography.titleSmall)
             Text(
-                "OpenCode 当前公开 HTTP API 未提供 MCP tools/list 的独立目录接口。工具发现、参数 Schema、授权和执行由 OpenCode 原生 MCP Client 与 Code Mode 管理；Agclio 不重复连接 MCP 服务器，也不根据聊天记录猜测完整工具清单。实际执行仍由 OpenCode 负责；Agclio 展示其返回的原生工具执行记录，Code Mode 内部工具调用不保证拆成单独行。",
+                stringResource(R.string.open_code_mcp_catalog_tools_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

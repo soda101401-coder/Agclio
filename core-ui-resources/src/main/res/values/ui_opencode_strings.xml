@@ -63,4 +63,17 @@
     <string name="open_code_registered_skills_empty">No registered skills returned.</string>
     <string name="open_code_registered_skills_hide">Hide skills (%1$d)</string>
     <string name="open_code_registered_skills_show">Show skills (%1$d)</string>
+    <string name="open_code_mcp_catalog_not_connected">The OpenCode native service is not connected. The resource catalog is unavailable.</string>
+    <string name="open_code_mcp_catalog_failed">Could not read the OpenCode MCP resource catalog.</string>
+    <string name="open_code_mcp_catalog_uri_copied">Resource URI copied</string>
+    <string name="open_code_mcp_catalog_title">Native resource catalog</string>
+    <string name="open_code_mcp_catalog_count">Resources: %1$d · Templates: %2$d</string>
+    <string name="open_code_mcp_catalog_description">MCP resources visible in the current OpenCode workspace</string>
+    <string name="open_code_mcp_catalog_loading">Reading the resource catalog…</string>
+    <string name="open_code_mcp_catalog_empty">No MCP resources are visible</string>
+    <string name="open_code_mcp_catalog_copy_uri">Copy URI</string>
+    <string name="open_code_mcp_catalog_template">Template</string>
+    <string name="open_code_mcp_catalog_copy_template">Copy template</string>
+    <string name="open_code_mcp_catalog_tools_title">Tool catalog</string>
+    <string name="open_code_mcp_catalog_tools_description">The public OpenCode HTTP API does not provide a separate MCP tools/list endpoint. OpenCode’s native MCP client and Code Mode handle tool discovery, parameter schemas, approval, and execution. Agclio does not connect to the MCP servers a second time or infer a complete catalog from chat history. It shows the tool execution records returned by OpenCode; calls inside Code Mode may not appear as separate rows.</string>
 </resources>
