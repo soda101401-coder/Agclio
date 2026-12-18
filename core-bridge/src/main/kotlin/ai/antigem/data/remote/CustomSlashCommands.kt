@@ -4,11 +4,12 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 /**
  * A slash command the user defines in Settings → Slash Commands. Sending `/name args` sends [expansion]
  * instead, with `$ARGUMENTS` replaced by what follows the command; the chat still shows `/name args`.
- * [pluginId]/[skill] optionally attach a custom AntiGem plugin (and one of its skills) like `/plu:` does.
+ * [pluginId]/[skill] optionally attach a custom Agclio plugin (and one of its skills) like `/plu:` does.
  */
 data class CustomSlashCommand(
     val name: String,
@@ -29,6 +30,12 @@ object CustomSlashCommands {
         "1c6c77f5a92b46be24d2098c5fa9e40040a0ed81cae271938cc65e02b9601e43",
         "9351187bcb8519837f38a0e171897d54d0a70a5ae32b44e6d01203a8a78137f1",
         "2e7b7d372414740457cb78c12ac236c5ea0a4fca542ef711d980e283e688f326",
+    )
+    // Baseline 8660d22be. Match every persisted field before removing an offered default.
+    private val retiredDefaults = mapOf(
+        "custom_plugin" to ("使用插件开发者 MCP 创建一个自定义 AntiGem 插件" to "65b566461c3f76633416b2dd7016be936ce109182bbc8d86ddf4605b3bfe9e8c"),
+        "mini_app" to ("使用小程序开发者 MCP 构建一个小程序（AntiGem 内置应用）" to "3009ce3d11239080cc7ee9e7d3ab347b7fbb5e599bf4b876349f8c738e6a3142"),
+        "browser_mcp" to ("使用浏览器自动化 MCP 在 AntiGem 内置浏览器中执行任务" to "44de41de78d21bbece952466fb77024c04def16b18d585476af802797c3d2624"),
     )
 
     /** Built-in commands, added once and then edited or deleted like the user's own. */
@@ -58,6 +65,30 @@ object CustomSlashCommands {
     val commands = mutableStateListOf<CustomSlashCommand>()
     private var appContext: Context? = null
 
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private fun isRetiredBuiltIn(command: CustomSlashCommand, seeded: Set<String>): Boolean {
+        val original = retiredDefaults[command.name] ?: return false
+        return command.name in seeded && command.pluginId.isEmpty() && command.skill.isEmpty() &&
+            command.description == original.first && sha256(command.expansion) == original.second
+    }
+
+    internal fun migrateStoredCommands(list: MutableList<CustomSlashCommand>, seeded: Set<String>): Boolean {
+        val removed = list.removeAll { isRetiredBuiltIn(it, seeded) }
+        val legacy = list.indexOfFirst { cmd ->
+            cmd.name == "automation" && cmd.pluginId.isEmpty() && cmd.skill.isEmpty() &&
+                sha256(cmd.expansion) in LEGACY_AUTOMATION_HASHES
+        }
+        if (legacy >= 0) {
+            list[legacy] = list[legacy].copy(
+                expansion = DEFAULTS.first { it.name == "automation" }.expansion
+            )
+        }
+        return removed || legacy >= 0
+    }
+
     fun init(context: Context) {
         if (appContext != null) return
         appContext = context.applicationContext
@@ -70,28 +101,20 @@ object CustomSlashCommands {
                         CustomSlashCommand(it.getString("name"), it.optString("description"), it.optString("expansion"), it.optString("pluginId"), it.optString("skill"))
                     }
                 })
-            }
+            }.onFailure { return }
         }
         val seeded = prefs.getStringSet(SEEDED, emptySet()).orEmpty()
-        val fresh = DEFAULTS.filter { it.name !in seeded }
-        // Upgrade only the unedited original. Deleted or customized commands stay untouched.
-        val legacy = commands.indexOfFirst { cmd ->
-            cmd.name == "automation" && cmd.pluginId.isEmpty() && cmd.skill.isEmpty() &&
-                java.security.MessageDigest.getInstance("SHA-256").digest(cmd.expansion.toByteArray())
-                    .joinToString("") { "%02x".format(it) } in LEGACY_AUTOMATION_HASHES
-        }
-        if (legacy >= 0) commands[legacy] = commands[legacy].copy(
-            expansion = DEFAULTS.first { it.name == "automation" }.expansion
-        )
-        if (fresh.isEmpty() && legacy < 0) return
+        val cleanedSeeded = seeded - retiredDefaults.keys
+        val fresh = DEFAULTS.filter { it.name !in cleanedSeeded }
+        val migrated = migrateStoredCommands(commands, seeded)
+        if (fresh.isEmpty() && !migrated && cleanedSeeded == seeded) return
         fresh.filter { d -> commands.none { it.name.equals(d.name, ignoreCase = true) } }.forEach { commands.add(it) }
-        prefs.edit().putStringSet(SEEDED, seeded + fresh.map { it.name }).apply()
-        persist()
+        persist(cleanedSeeded + fresh.map { it.name })
     }
 
     fun isDefault(name: String) = DEFAULTS.any { it.name.equals(name, ignoreCase = true) }
 
-    /** Brings back deleted built-in commands and resets edited ones; the user's own commands are untouched. */
+    /** Brings back deleted built-in commands, resets edited ones, from the current catalog; user commands stay untouched. */
     fun restoreDefaults() {
         for (d in DEFAULTS) {
             val index = commands.indexOfFirst { it.name.equals(d.name, ignoreCase = true) }
@@ -123,11 +146,13 @@ object CustomSlashCommands {
             argumentHint = if (it.expansion.contains("\$ARGUMENTS")) "arguments" else "")
     }
 
-    private fun persist() {
+    private fun persist(seeded: Set<String>? = null) {
         val context = appContext ?: return
         val array = JSONArray(commands.map {
             JSONObject().put("name", it.name).put("description", it.description).put("expansion", it.expansion).put("pluginId", it.pluginId).put("skill", it.skill)
         })
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
+        val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString())
+        if (seeded != null) edit.putStringSet(SEEDED, seeded)
+        edit.apply()
     }
 }
