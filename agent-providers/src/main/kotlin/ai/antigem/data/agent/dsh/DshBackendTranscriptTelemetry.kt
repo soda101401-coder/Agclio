@@ -297,9 +297,9 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
     var totalDur = 0L
     var totalReq = 0
     var costSum = 0.0
-    var hasCost = usages.isNotEmpty() && messages.none {
-        it.role == MessageRole.ASSISTANT && it.tokenUsage == null
-    }
+    var pricedCount = 0
+    var currencyConflict = false
+    var hasUnpricedAssistant = messages.any { it.role == MessageRole.ASSISTANT && it.tokenUsage == null }
     var hasEstimate = false
     var costCurrency: String? = null
     val fallbackModelId = _selectedModelId.value.trim().ifBlank { "unknown" }
@@ -315,13 +315,16 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
         totalReq += reqs
         val cost = u.costUsd
         val currency = u.costCurrency
-        val validCost = cost != null && cost.isFinite() && cost >= 0.0 && !currency.isNullOrBlank() &&
-            (costCurrency == null || currency == costCurrency)
-        if (!validCost) {
-            hasCost = false
+        var validCost = false
+        if (cost == null || !cost.isFinite() || cost < 0.0 || currency.isNullOrBlank()) {
+            hasUnpricedAssistant = true
+        } else if (costCurrency != null && currency != costCurrency) {
+            currencyConflict = true
         } else {
-            costSum += cost!!
+            validCost = true
+            costSum += cost
             costCurrency = currency
+            pricedCount++
             if (!u.costDetail.isNullOrBlank()) hasEstimate = true
         }
         val modelId = u.model?.trim()?.takeIf { it.isNotBlank() } ?: fallbackModelId
@@ -337,6 +340,8 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
             costUsd = if (validCost) (prev?.costUsd ?: 0.0) + cost!! else prev?.costUsd,
         )
     }
+    val hasCost = pricedCount > 0 && !currencyConflict
+    if (hasCost && hasUnpricedAssistant) hasEstimate = true
     if (usages.isNotEmpty()) _sessionUsage.value = SessionUsageSummary(
         conversationId = sessionId,
         totalInputTokens = totalIn,
@@ -375,23 +380,33 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
     )
 }
 
-internal fun DshBackendService.preferredPricingCurrency(): String? {
-    val state = accountManager.state.value
-    if (!state.signedIn) return null
-    val balance = state.balance ?: return null
-    return (balance.recharge + balance.bonus).map {
-        when (it.currency.trim().uppercase(java.util.Locale.US)) {
+internal fun DshBackendService.preferredPricingCurrency(): String {
+    val localeDefault = if (context.resources.configuration.locales[0].language.startsWith("zh", ignoreCase = true)) {
+        "CNY"
+    } else {
+        "USD"
+    }
+    val balance = accountManager.state.value.balance ?: return localeDefault
+    val wallets = (balance.recharge + balance.bonus).mapNotNull { w ->
+        val normalized = when (w.currency.trim().uppercase(java.util.Locale.US)) {
             "CNY", "RMB" -> "CNY"
             "USD" -> "USD"
-            else -> return null
-        }
-    }.distinct().singleOrNull()
+            else -> null
+        } ?: return@mapNotNull null
+        normalized to (w.balance.trim().toDoubleOrNull()?.takeIf(Double::isFinite) ?: 0.0)
+    }
+    if (wallets.isEmpty()) return localeDefault
+    val positive = wallets.filter { it.second > 0.0 }.map { it.first }.distinct()
+    val candidates = positive.ifEmpty { wallets.map { it.first }.distinct() }
+    return candidates.singleOrNull()
+        ?: if (localeDefault in candidates) localeDefault else candidates.first()
 }
 
 internal fun DshBackendService.enrichMessagesWithTurnCosts(messages: List<ChatMessage>): List<ChatMessage> {
     if (messages.isEmpty()) return messages
-    val currency = preferredPricingCurrency() ?: return messages
+    val currency = preferredPricingCurrency()
     val language = context.resources.configuration.locales[0].language
+    val fallbackModelId = _selectedModelId.value.takeIf { it.isNotBlank() }
     var changed = false
     val enriched = messages.map { msg ->
         if (msg.role != MessageRole.ASSISTANT) return@map msg
@@ -399,11 +414,15 @@ internal fun DshBackendService.enrichMessagesWithTurnCosts(messages: List<ChatMe
         if (baseUsage.costUsd != null || baseUsage.isEstimated) return@map msg
         val modelId = msg.modelId?.takeIf { it.isNotBlank() }
             ?: baseUsage.model?.takeIf { it.isNotBlank() }
+            ?: fallbackModelId
             ?: return@map msg
+        val timestampMs = baseUsage.updatedAtMs.takeIf { it > 0L }
+            ?: msg.createdAt.takeIf { it > 0L }
+            ?: System.currentTimeMillis()
         val estimate = DeepSeekTokenPricing.estimateCost(
             modelId = modelId,
             usage = baseUsage,
-            timestampMs = baseUsage.updatedAtMs,
+            timestampMs = timestampMs,
             currency = currency,
             language = language
         ) ?: return@map msg
@@ -426,7 +445,16 @@ internal fun DshBackendService.refreshAccountBalanceIfDue() {
     if (now - last < 30_000L) return
     if (!lastBalanceRefreshAtMs.compareAndSet(last, now)) return
     scope.launch {
-        runCatching { accountManager.refreshBalanceOnly() }
+        runCatching { accountManager.refreshBalanceOnly() }.getOrNull() ?: return@launch
+        val transcript = activeTranscript ?: return@launch
+        val sessionId = _currentConversation.value?.id?.takeIf { it.isNotBlank() } ?: return@launch
+        kotlinx.coroutines.withContext(transcriptWorker) {
+            if (activeTranscript === transcript && _currentConversation.value?.id == sessionId) {
+                val enriched = enrichMessagesWithTurnCosts(transcript.toChatMessages())
+                _messages.value = enriched
+                updateTelemetry(sessionId, enriched)
+            }
+        }
     }
 }
 

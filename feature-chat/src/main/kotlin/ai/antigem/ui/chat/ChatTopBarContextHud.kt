@@ -687,7 +687,10 @@ private fun HudUsage(usage: SessionUsageSummary) {
         else -> stringResource(R.string.agclio_capsule_hud_total_duration)
     }
     val thirdValue = when {
-        cost != null -> ai.antigem.ui.components.formatTelemetryCost(cost, usage.costCurrency)
+        cost != null -> {
+            val prefix = if (usage.source == ai.antigem.domain.model.MetricSource.ESTIMATED) "≈" else ""
+            prefix + ai.antigem.ui.components.formatTelemetryCost(cost, usage.costCurrency)
+        }
         !usage.quotaDeltaLabel.isNullOrBlank() -> usage.quotaDeltaLabel.orEmpty()
         usage.totalDurationMs > 0L -> formatHudDuration(usage.totalDurationMs)
         else -> "—"
