@@ -58,9 +58,11 @@ class TmuxControlParser(
         }
 
         val end = offset + length
+        var segmentStart = offset
         for (i in offset until end) {
-            val b = data[i]
-            if (b == 0x0A.toByte()) { // '\n'
+            if (data[i] == 0x0A.toByte()) { // '\n'
+                if (i > segmentStart) rawLineBuffer.write(data, segmentStart, i - segmentStart)
+                segmentStart = i + 1
                 var lineBytes = rawLineBuffer.toByteArray()
                 rawLineBuffer.reset()
                 // Strip trailing '\r' (0x0D) if present
@@ -68,10 +70,9 @@ class TmuxControlParser(
                     lineBytes = lineBytes.copyOf(lineBytes.size - 1)
                 }
                 processRawLine(lineBytes)
-            } else {
-                rawLineBuffer.write(b.toInt() and 0xFF)
             }
         }
+        if (segmentStart < end) rawLineBuffer.write(data, segmentStart, end - segmentStart)
     }
 
     /**
