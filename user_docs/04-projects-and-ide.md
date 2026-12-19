@@ -181,6 +181,8 @@ When troubleshooting local Rust public services or a remote service connection:
 ## 🔬 7. Unified Diff Viewer (`UnifiedDiffViewer.kt`)
 
 Tapping any changed file in Git source control opens the Unified Diff Viewer:
+
+In a read-only review, switching to a different file loads that file's diff. If the read fails, the open row shows the error instead of a blank diff.
 - **Tabs**:
   - **WORKING TREE**: Displays unstaged modifications against the Git index.
   - **STAGED**: Displays staged modifications against the HEAD commit.

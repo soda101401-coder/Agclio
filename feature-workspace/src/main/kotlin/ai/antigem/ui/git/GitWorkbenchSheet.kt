@@ -447,6 +447,7 @@ internal fun GitChangesTabContent(
     onCommitMsgChange: (String) -> Unit,
     onCommit: (push: Boolean) -> Unit,
     readOnly: Boolean = false,
+    expandedDiffError: String? = null,
 ) {
     if (snap.changes.isEmpty()) {
         DsEmptyState(
@@ -548,10 +549,12 @@ internal fun GitChangesTabContent(
                             .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (loadingDiffPath == change.path) {
-                            DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_diff))
-                        } else {
-                            DiffBlock(diffCache[change.path].orEmpty())
+                        when {
+                            loadingDiffPath == change.path ->
+                                DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_diff))
+                            expandedPath == change.path && expandedDiffError != null ->
+                                DsHintBanner(text = expandedDiffError, tone = DsStatusTone.WARNING)
+                            else -> DiffBlock(diffCache[change.path].orEmpty())
                         }
                         if (!readOnly) Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             DsButton(
