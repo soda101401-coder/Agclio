@@ -131,7 +131,7 @@ class OpenAiRealtimeClient(
             val cleanBase = baseUrl.trim().trimEnd('/')
             require(cleanBase.startsWith("wss://")) { "Enter a secure WebSocket endpoint." }
             OpenAiAudioClient.normalizeBaseUrl("https://" + cleanBase.removePrefix("wss://"))
-            val encodedModel = URLEncoder.encode(model.ifBlank { "gpt-realtime-2.1-mini" }, "UTF-8")
+            val encodedModel = URLEncoder.encode(model.ifBlank { "gpt-4o-mini-realtime-preview" }, "UTF-8")
             val separator = if (cleanBase.contains('?')) '&' else '?'
             return "$cleanBase${separator}model=$encodedModel"
         }

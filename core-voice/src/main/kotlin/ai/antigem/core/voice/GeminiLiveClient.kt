@@ -141,7 +141,7 @@ class GeminiLiveClient(
         ): String {
             val normalizedModel = model.trim().let {
                 when {
-                    it.isEmpty() -> "models/gemini-3.8-live"
+                    it.isEmpty() -> "models/gemini-2.5-flash-native-audio-preview-12-2025"
                     it.startsWith("models/") -> it
                     else -> "models/$it"
                 }

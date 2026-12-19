@@ -250,14 +250,18 @@ private fun MainSettingsMenu(
         resources.getString(R.string.token_stats_summary_empty)
     }
     val voiceSettings by ai.antigem.core.voice.VoicePreferences.settings.collectAsState()
-    val voiceSummary = stringResource(when (voiceSettings.voiceModeEngine) {
-        ai.antigem.core.voice.VoiceModeEngine.AUTO -> R.string.voice_engine_auto
-        ai.antigem.core.voice.VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
-        ai.antigem.core.voice.VoiceModeEngine.AGY_NATIVE -> R.string.voice_engine_agy_native
-        ai.antigem.core.voice.VoiceModeEngine.CODEX_NATIVE -> R.string.voice_engine_codex_native
-        ai.antigem.core.voice.VoiceModeEngine.OPENAI_REALTIME -> R.string.voice_engine_openai_realtime
-        ai.antigem.core.voice.VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
-    })
+    val voiceSummary = if (!voiceSettings.voiceEnabled) {
+        stringResource(R.string.voice_settings_status_off)
+    } else {
+        stringResource(when (voiceSettings.voiceModeEngine) {
+            ai.antigem.core.voice.VoiceModeEngine.AUTO -> R.string.voice_engine_auto
+            ai.antigem.core.voice.VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
+            ai.antigem.core.voice.VoiceModeEngine.AGY_NATIVE -> R.string.voice_engine_agy_native
+            ai.antigem.core.voice.VoiceModeEngine.CODEX_NATIVE -> R.string.voice_engine_codex_native
+            ai.antigem.core.voice.VoiceModeEngine.OPENAI_REALTIME -> R.string.voice_engine_openai_realtime
+            ai.antigem.core.voice.VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
+        })
+    }
     remember(context) { ai.antigem.data.render.RenderBundle.init(context) }
     val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
     val renderTellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()

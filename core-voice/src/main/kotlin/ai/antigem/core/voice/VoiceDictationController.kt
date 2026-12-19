@@ -190,6 +190,10 @@ class VoiceDictationController(
         cancel()
     }
 
+    fun clearNeedsModelSetup() {
+        _state.value = _state.value.copy(needsVoiceModelSetup = false)
+    }
+
     private fun destroyRecognizerOnMain(recognizer: SpeechRecognizer) {
         val action = {
             // Android destroy already cancels the service session.
@@ -222,17 +226,11 @@ class VoiceDictationController(
                 return@post
             }
             if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
-                finishSystemError(
-                    if (zh()) "此设备没有可用的系统语音识别服务，请在语音设置中启用本地 SenseVoice 或云端 STT。"
-                    else "No system speech recognition service is available. Enable local SenseVoice or cloud STT in Voice settings."
-                )
+                finishNeedsModelSetup()
                 return@post
             }
             val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrElse {
-                finishSystemError(
-                    if (zh()) "无法启动系统语音识别服务，请在语音设置中启用本地 SenseVoice 或云端 STT。"
-                    else "Unable to start system speech recognition. Enable local SenseVoice or cloud STT in Voice settings."
-                )
+                finishNeedsModelSetup()
                 return@post
             }
             speechRecognizer = recognizer
@@ -320,6 +318,10 @@ class VoiceDictationController(
                     if (error == SpeechRecognizer.ERROR_NO_MATCH && fallbackText.isNotEmpty()) {
                         _state.value = DictationState(isRecording = false, partialText = fallbackText)
                         finalCallback?.invoke(fallbackText)
+                    } else if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                        error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+                    ) {
+                        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
                     } else {
                         reportError(mapRecognizerError(error))
                     }
@@ -356,7 +358,7 @@ class VoiceDictationController(
                 if (SpeechRecognizer.isRecognitionAvailable(appContext)) {
                     startStandardSystemRecognizer(config)
                 } else {
-                    finishSystemError(message)
+                    finishNeedsModelSetup()
                 }
             }
             val recognizer = runCatching { createOfflineSpeechRecognizer(appContext) }.getOrElse {
@@ -544,10 +546,8 @@ class VoiceDictationController(
             val token = tokenResult.getOrElse { err ->
                 withContext(Dispatchers.Main.immediate) {
                     if (activeConfig === config && !tryAutoFallback(config)) {
-                        reportError(
-                            err.message?.takeIf { it.isNotBlank() }
-                                ?: if (zh()) "需要登录 Claude。" else "Claude sign-in required."
-                        )
+                        activeConfig = null
+                        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
                     }
                 }
                 return@launch
@@ -601,7 +601,7 @@ class VoiceDictationController(
                                     claudeVoiceClient.disconnect()
                                     if (!tryAutoFallback(config)) {
                                         activeConfig = null
-                                        reportError(ev.message)
+                                        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
                                     }
                                 }
                             }
@@ -805,6 +805,7 @@ class VoiceDictationController(
         transcribeJob?.cancel()
         transcribeJob = scope.launch(Dispatchers.IO) {
             val wav = WavEncoder.encodePcm16ToWav(pcmBytes, sampleRate = CAPTURE_SAMPLE_RATE, channels = 1)
+            var agyFallbackNeedsSetup = false
             val result = when (config.provider) {
                 SttProviderKind.AGY_NATIVE -> {
                     val hubTranscriber = transcribeViaAgyHub
@@ -828,8 +829,9 @@ class VoiceDictationController(
                                 wavBytes = wav,
                                 language = fallback.language,
                                 prompt = fallback.promptHint
-                            )
+                            ).also { if (it.isFailure) agyFallbackNeedsSetup = true }
                         } else {
+                            agyFallbackNeedsSetup = true
                             primary
                         }
                     } else {
@@ -861,18 +863,22 @@ class VoiceDictationController(
                         finalCallback?.invoke(cleaned)
                     }
                 }.onFailure { err ->
-                    val msg = if (config.provider == SttProviderKind.AGY_NATIVE) {
-                        AgyVoiceClient.formatFailureMessage(
-                            reason = AgyVoiceFailureReason.UNSPECIFIED,
-                            rawMessage = err.message.orEmpty(),
-                            throwable = err
-                        )
+                    if (agyFallbackNeedsSetup) {
+                        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
                     } else {
-                        err.message?.takeIf { it.isNotBlank() }
-                            ?: if (zh()) "转写请求失败，请检查网络或 STT 服务设置。" else "Transcription request failed."
+                        val msg = if (config.provider == SttProviderKind.AGY_NATIVE) {
+                            AgyVoiceClient.formatFailureMessage(
+                                reason = AgyVoiceFailureReason.UNSPECIFIED,
+                                rawMessage = err.message.orEmpty(),
+                                throwable = err
+                            )
+                        } else {
+                            err.message?.takeIf { it.isNotBlank() }
+                                ?: if (zh()) "转写请求失败，请检查网络或 STT 服务设置。" else "Transcription request failed."
+                        }
+                        _state.value = DictationState(isRecording = false, error = msg)
+                        errorCallback?.invoke(msg)
                     }
-                    _state.value = DictationState(isRecording = false, error = msg)
-                    errorCallback?.invoke(msg)
                 }
             }
         }
@@ -899,6 +905,11 @@ class VoiceDictationController(
     private fun cleanupRecognizer() {
         activeConfig = null
         releaseSystemRecognizer()
+    }
+
+    private fun finishNeedsModelSetup() {
+        cleanupRecognizer()
+        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
     }
 
     private fun finishSystemError(message: String) {

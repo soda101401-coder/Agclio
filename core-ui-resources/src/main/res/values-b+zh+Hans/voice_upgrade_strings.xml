@@ -9,4 +9,12 @@
     <string name="voice_upgrade_reconnecting">正在重连…</string>
     <string name="voice_upgrade_live_island_title">语音模式默认上灵动岛</string>
     <string name="voice_upgrade_live_island_desc">最小化或锁屏时，在灵动岛或实时通知中保留语音通话控制。</string>
+    <string name="voice_settings_master_enable">启用语音功能</string>
+    <string name="voice_settings_master_enable_desc">关闭后隐藏聊天页的语音输入、通话与朗读入口，并停止后台预热</string>
+    <string name="voice_settings_status_off">已关闭</string>
+    <string name="voice_model_guide_title">下载离线语音模型即可使用语音输入</string>
+    <string name="voice_model_guide_body">当前智能体或设备暂无可用的语音识别引擎。前往「语音设置」下载并启动内置本地 SenseVoice 模型后，所有智能体均可离线高精度语音输入。</string>
+    <string name="voice_model_guide_action">前往下载模型</string>
+    <string name="voice_model_guide_dismiss">暂不</string>
+    <string name="voice_call_model_guide_body">当前智能体的语音通话需要语音识别引擎支持。请前往「语音设置」下载内置 SenseVoice 模型，或配置云端语音引擎。</string>
 </resources>

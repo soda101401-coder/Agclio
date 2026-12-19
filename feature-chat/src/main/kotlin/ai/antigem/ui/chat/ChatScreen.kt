@@ -448,7 +448,7 @@ fun ChatScreen(
                 AppToastHelper.showToast(context.getString(R.string.agclio_gesture_quote_added), ChatToastType.SUCCESS)
             }
         },
-        onToggleSpeak = voice.toggleSpeech
+        onToggleSpeak = if (voice.voiceEnabled) voice.toggleSpeech else { _, _ -> }
     )
     val composerUiState = ChatComposerUiState(
         currentConv = currentConv,
@@ -552,8 +552,8 @@ fun ChatScreen(
         },
         onOpenTerminal = onNavigateToTerminal,
         onOpenCodexGoal = { dialogs.showCodexGoal = true },
-        onToggleDictation = voice.toggleDictation,
-        onStartVoiceMode = voice.startSession
+        onToggleDictation = if (voice.voiceEnabled) voice.toggleDictation else null,
+        onStartVoiceMode = if (voice.voiceEnabled) voice.startSession else null
     )
 
     val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
@@ -776,7 +776,23 @@ fun ChatScreen(
                 captionsVisible = voice.captionsVisible,
                 onSelectVoice = voice.selectVoice,
                 onToggleCaptions = voice.toggleCaptions,
-                onMinimize = { voice.setMinimized(true) }
+                onMinimize = { voice.setMinimized(true) },
+                onOpenVoiceSettings = {
+                    dialogs.settingsRequest = ChatSettingsRequest(
+                        section = ai.antigem.ui.settings.SettingsSection.VOICE
+                    )
+                }
+            )
+
+            VoiceModelSetupGuideDialog(
+                visible = voice.needsVoiceModelSetup,
+                onOpenVoiceSettings = {
+                    voice.dismissVoiceModelGuide()
+                    dialogs.settingsRequest = ChatSettingsRequest(
+                        section = ai.antigem.ui.settings.SettingsSection.VOICE
+                    )
+                },
+                onDismiss = voice.dismissVoiceModelGuide
             )
 
             if (voice.session.phase != VoiceSessionPhase.IDLE && voice.minimized) {

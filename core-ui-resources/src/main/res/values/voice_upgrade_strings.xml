@@ -9,4 +9,12 @@
     <string name="voice_upgrade_reconnecting">Reconnecting…</string>
     <string name="voice_upgrade_live_island_title">Show in Live Island by default</string>
     <string name="voice_upgrade_live_island_desc">Keep active voice sessions pinned to the floating island or live notification when minimized or locked.</string>
+    <string name="voice_settings_master_enable">Voice features</string>
+    <string name="voice_settings_master_enable_desc">Show dictation, voice call, and read-aloud controls in chat</string>
+    <string name="voice_settings_status_off">Off</string>
+    <string name="voice_model_guide_title">Download a voice model for dictation</string>
+    <string name="voice_model_guide_body">This agent or device doesn\'t have an active speech recognition engine yet. Download and start the built-in local SenseVoice model in Voice settings to enable fast, offline dictation across all agents.</string>
+    <string name="voice_model_guide_action">Open Voice Settings</string>
+    <string name="voice_model_guide_dismiss">Not now</string>
+    <string name="voice_call_model_guide_body">Voice call needs a speech recognition engine for this agent. Download the built-in SenseVoice model in Voice settings, or configure a cloud voice engine.</string>
 </resources>

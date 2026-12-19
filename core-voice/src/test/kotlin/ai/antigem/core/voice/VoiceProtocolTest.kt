@@ -56,11 +56,11 @@ class VoiceProtocolTest {
     fun `openai realtime client builds GA request without OpenAI-Beta header and parses events`() {
         val request = OpenAiRealtimeClient.buildWebSocketRequest(
             baseUrl = "wss://api.openai.com/v1/realtime",
-            model = "gpt-realtime-2.1-mini",
+            model = "gpt-4o-mini-realtime-preview",
             apiKey = "sk-test-123"
         )
         assertEquals(
-            "https://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
+            "https://api.openai.com/v1/realtime?model=gpt-4o-mini-realtime-preview",
             request.url.toString()
         )
         assertEquals("Bearer sk-test-123", request.header("Authorization"))
@@ -105,13 +105,13 @@ class VoiceProtocolTest {
         assertEquals("AIzaTestKey", ws.header("x-goog-api-key"))
 
         val setupJson = GeminiLiveClient.buildSetupPayload(
-            model = "models/gemini-3.8-live",
+            model = "models/gemini-2.5-flash-native-audio-preview-12-2025",
             voiceName = "Puck",
             systemPrompt = "Concise voice coding assistant.",
             bargeInEnabled = true
         )
         val setup = json.parseToJsonElement(setupJson).jsonObject["setup"]!!.jsonObject
-        assertEquals("models/gemini-3.8-live", setup["model"]?.jsonPrimitive?.content)
+        assertEquals("models/gemini-2.5-flash-native-audio-preview-12-2025", setup["model"]?.jsonPrimitive?.content)
         assertEquals(
             "START_OF_ACTIVITY_INTERRUPTS",
             setup["realtimeInputConfig"]!!.jsonObject["activityHandling"]?.jsonPrimitive?.content
@@ -319,7 +319,7 @@ class VoiceProtocolTest {
 
     @Test
     fun `live talker tool calls and cascaded spoken prompt work`() {
-        val geminiSetup = GeminiLiveClient.buildSetupPayload("gemini-3.8-live", "Puck", "Base", true, enableAgentBridge = true)
+        val geminiSetup = GeminiLiveClient.buildSetupPayload("gemini-2.5-flash-native-audio-preview-12-2025", "Puck", "Base", true, enableAgentBridge = true)
         assertTrue(geminiSetup.contains(AGENT_TASK_TOOL_NAME))
         val geminiCall = GeminiLiveClient.parseServerMessage(
             """{"toolCall":{"functionCalls":[{"id":"c1","name":"$AGENT_TASK_TOOL_NAME","args":{"instruction":"run tests"}}]}}"""

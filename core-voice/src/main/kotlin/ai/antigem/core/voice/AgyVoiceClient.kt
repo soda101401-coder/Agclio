@@ -145,8 +145,8 @@ class AgyVoiceClient(
             .getOrElse { return@withContext AgyVoiceHealth.Unreachable(it.message ?: "Invalid Hub URL") }
         val baseClient = clientForHost(request.url.host)
         val healthClient = baseClient.newBuilder()
-            .callTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
             .build()
         repeat(maxAttempts.coerceAtLeast(1)) { attempt ->
             val result = runCatching {
@@ -158,11 +158,35 @@ class AgyVoiceClient(
             when (code) {
                 200 -> return@withContext AgyVoiceHealth.Ready
                 404 -> return@withContext AgyVoiceHealth.Missing
-                503 -> if (attempt + 1 < maxAttempts) delay(retryDelayMs)
+                503 -> if (attempt + 1 < maxAttempts) {
+                    val delayMs = when (attempt) {
+                        0 -> 300L
+                        1 -> 450L
+                        2 -> 650L
+                        else -> retryDelayMs
+                    }
+                    delay(delayMs)
+                }
                 else -> return@withContext AgyVoiceHealth.Busy(code)
             }
         }
         AgyVoiceHealth.Busy(503)
+    }
+
+    /**
+     * Performs a single lightweight `GET /voice/health` check with a 4s timeout to silently
+     * warm up the AGY Hub voice proxy in the background. Returns `true` only on HTTP 200.
+     */
+    suspend fun prewarmHealth(target: AgyVoiceTarget): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = buildHealthRequest(target)
+            val baseClient = clientForHost(request.url.host)
+            val healthClient = baseClient.newBuilder()
+                .callTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .build()
+            healthClient.newCall(request).execute().use { it.code == 200 }
+        }.getOrDefault(false)
     }
 
     fun connect(

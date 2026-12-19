@@ -52,9 +52,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,7 +92,8 @@ internal fun ChatVoiceOverlayHost(
     captionsVisible: Boolean = true,
     onSelectVoice: (String) -> Unit = {},
     onToggleCaptions: () -> Unit = {},
-    onMinimize: () -> Unit = {}
+    onMinimize: () -> Unit = {},
+    onOpenVoiceSettings: () -> Unit = {}
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     var showVoicePicker by remember { mutableStateOf(false) }
@@ -134,10 +138,13 @@ internal fun ChatVoiceOverlayHost(
         val effectiveVoiceName = activeVoiceName.ifBlank { availableVoices.firstOrNull().orEmpty() }
 
         Box(
-            modifier = Modifier.fillMaxSize().background(bgColor).pointerInput(Unit) {
-                // The voice overlay must block taps on the conversation behind it.
-                awaitPointerEventScope { while (true) awaitPointerEvent() }
-            }
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgColor)
+                .pointerInput(Unit) {
+                    // The voice overlay must block taps on the conversation behind it.
+                    awaitPointerEventScope { while (true) awaitPointerEvent() }
+                }
         ) {
             Column(
                 modifier = Modifier
@@ -269,7 +276,54 @@ internal fun ChatVoiceOverlayHost(
                     verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (!state.error.isNullOrBlank()) {
+                    if (state.phase == VoiceSessionPhase.ERROR && state.needsVoiceModelSetup) {
+                        DsCard(
+                            cornerRadius = AgclioDesign.radii.lg,
+                            containerColor = cardFill,
+                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                            contentPadding = PaddingValues(0.dp),
+                            flat = true
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.voice_model_guide_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = stringResource(R.string.voice_call_model_guide_body),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(onClick = onEnd) {
+                                        Text(text = stringResource(R.string.voice_model_guide_dismiss))
+                                    }
+                                    Button(
+                                        onClick = {
+                                            onEnd()
+                                            onOpenVoiceSettings()
+                                        }
+                                    ) {
+                                        Text(text = stringResource(R.string.voice_model_guide_action))
+                                    }
+                                }
+                            }
+                        }
+                    } else if (!state.error.isNullOrBlank()) {
                         DsCard(
                             cornerRadius = AgclioDesign.radii.md,
                             containerColor = AppColors.danger.copy(alpha = 0.12f),
@@ -824,4 +878,40 @@ private fun TranscriptCard(
             )
         }
     }
+}
+
+@Composable
+internal fun VoiceModelSetupGuideDialog(
+    visible: Boolean,
+    onOpenVoiceSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.voice_model_guide_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.voice_model_guide_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(onClick = onOpenVoiceSettings) {
+                Text(text = stringResource(R.string.voice_model_guide_action))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.voice_model_guide_dismiss))
+            }
+        }
+    )
 }

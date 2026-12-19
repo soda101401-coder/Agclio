@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -310,6 +311,17 @@ class VoiceModeSessionController(
         amplitudeCollectorJob = scope.launch {
             dictationController.state.collect { dState ->
                 if (sessionActive && activeEngine == VoiceModeEngine.AGENT_CASCADED) {
+                    if (dState.needsVoiceModelSetup) {
+                        _state.value = _state.value.copy(
+                            phase = VoiceSessionPhase.ERROR,
+                            error = null,
+                            needsVoiceModelSetup = true,
+                            inputAmplitude = 0f,
+                            outputAmplitude = 0f,
+                            statusDetail = null
+                        )
+                        return@collect
+                    }
                     _state.value = _state.value.copy(inputAmplitude = dState.amplitude)
                 }
             }
@@ -348,7 +360,8 @@ class VoiceModeSessionController(
         _state.value = _state.value.copy(
             phase = VoiceSessionPhase.LISTENING,
             statusDetail = if (zh()) "正在聆听" else "Listening",
-            error = null
+            error = null,
+            needsVoiceModelSetup = false
         )
         val config = if (settings.voiceModeSttProvider == SttProviderKind.AUTO) {
             resolveAutoSttConfig?.invoke(settings.autoSendOnSilence) ?: DictationRequestConfig(
@@ -737,21 +750,48 @@ class VoiceModeSessionController(
             failSession("The original AGY voice connection is no longer active.")
             return
         }
+        val audioDeferred = scope.async(Dispatchers.IO) {
+            startDuplexAudio(
+                ticket = ticket,
+                captureRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
+                hardwareAec = settings.hardwareAecEnabled
+            ) { pcm, _ ->
+                agyVoiceClient.sendAudioPcm(pcm)
+            }
+        }
+        suspend fun abortAudioSetup() {
+            val startedEngine = if (audioDeferred.isCompleted && !audioDeferred.isCancelled) {
+                runCatching { audioDeferred.await() }.getOrNull()
+            } else {
+                audioDeferred.cancel()
+                null
+            }
+            if (startedEngine != null) {
+                synchronized(engineLock) { if (duplexEngine === startedEngine) duplexEngine = null }
+                startedEngine.stop()
+            }
+        }
         val health = agyVoiceClient.checkHealth(normalizedTarget)
-        if (!sessionActive || generation != ticket) return
+        if (!sessionActive || generation != ticket) {
+            abortAudioSetup()
+            return
+        }
         if (!normalizedTarget.isCurrent()) {
+            abortAudioSetup()
             failSession("The original AGY voice connection is no longer active.")
             return
         }
         when (health) {
             AgyVoiceHealth.Ready -> Unit
             AgyVoiceHealth.Missing -> {
+                abortAudioSetup()
                 if (!sessionActive || generation != ticket) return
                 if (fallbackToCascadedIfAllowed(settings, ticket, "AGY Hub 未开启原生语音，已自动切换为级联语音")) return
                 failSession(AgyVoiceClient.formatFailureMessage(AgyVoiceFailureReason.HUB_VOICE_UNAVAILABLE))
                 return
             }
             is AgyVoiceHealth.Unreachable -> {
+                abortAudioSetup()
                 if (!sessionActive || generation != ticket) return
                 failSession(
                     AgyVoiceClient.formatFailureMessage(
@@ -762,6 +802,7 @@ class VoiceModeSessionController(
                 return
             }
             is AgyVoiceHealth.Busy -> {
+                abortAudioSetup()
                 if (!sessionActive || generation != ticket) return
                 failSession(
                     AgyVoiceClient.formatFailureMessage(
@@ -772,18 +813,21 @@ class VoiceModeSessionController(
                 return
             }
         }
-        if (!sessionActive || generation != ticket) return
+        if (!sessionActive || generation != ticket) {
+            abortAudioSetup()
+            return
+        }
 
-        startDuplexAudio(
-            ticket = ticket,
-            captureRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
-            hardwareAec = settings.hardwareAecEnabled
-        ) { pcm, _ ->
-            agyVoiceClient.sendAudioPcm(pcm)
-        } ?: return
+        val engine = audioDeferred.await() ?: return
 
-        if (!sessionActive || generation != ticket) return
+        if (!sessionActive || generation != ticket) {
+            synchronized(engineLock) { if (duplexEngine === engine) duplexEngine = null }
+            engine.stop()
+            return
+        }
         if (!normalizedTarget.isCurrent()) {
+            synchronized(engineLock) { if (duplexEngine === engine) duplexEngine = null }
+            engine.stop()
             failSession("The original AGY voice connection is no longer active.")
             return
         }

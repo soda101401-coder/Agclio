@@ -60,7 +60,7 @@ class OpenAiAudioClient(
             val endpoint = "${normalizeBaseUrl(baseUrl)}/audio/transcriptions"
             val multipart = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
-                .addFormDataPart("model", model.ifBlank { "gpt-transcribe" })
+                .addFormDataPart("model", model.ifBlank { "gpt-4o-mini-transcribe" })
                 .addFormDataPart("response_format", "json")
                 .addFormDataPart(
                     "file",

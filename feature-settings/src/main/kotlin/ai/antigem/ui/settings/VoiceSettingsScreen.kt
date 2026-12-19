@@ -89,8 +89,23 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
     }
 
     SettingsPageBody(verticalSpacing = AgclioDesign.spacing.md) {
-        // 1. Automatic per-model voice routing & AGY voice
-        DsSectionHeader(stringResource(R.string.voice_settings_section_auto_routing))
+        // 0. Master voice features toggle
+        DsGroupedCard(containerColor = cardBg) {
+            Column(modifier = Modifier.padding(AgclioDesign.spacing.md)) {
+                VoiceSwitchRow(
+                    title = stringResource(R.string.voice_settings_master_enable),
+                    subtitle = stringResource(R.string.voice_settings_master_enable_desc),
+                    checked = settings.voiceEnabled,
+                    onCheckedChange = { enabled ->
+                        VoicePreferences.update(context) { it.copy(voiceEnabled = enabled) }
+                    }
+                )
+            }
+        }
+
+        if (settings.voiceEnabled) {
+            // 1. Automatic per-model voice routing & AGY voice
+            DsSectionHeader(stringResource(R.string.voice_settings_section_auto_routing))
         DsGroupedCard(containerColor = cardBg) {
             Column(modifier = Modifier.padding(AgclioDesign.spacing.md)) {
                 Row(
@@ -284,6 +299,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
         // 3. Offline models & local SenseVoice / Kokoro server
         VoiceLocalServerCard(settings, cardBg)
         VoiceOfflineModels(settings.dictationLanguage, cardBg)
+        }
     }
 }
 

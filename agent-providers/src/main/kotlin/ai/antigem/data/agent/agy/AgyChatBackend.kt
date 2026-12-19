@@ -617,6 +617,62 @@ class AgyChatBackend(
         return Result.success(NativeVoiceStart(cid, localBinding, hubUrl, verifyCurrent))
     }
 
+    data class AgyDictationTarget(
+        val hubUrl: String,
+        val pinned: ai.antigem.data.remote.services.AgyHubPinnedOperation,
+    )
+
+    suspend fun ensureAgyHubReadyForDictation(conversationId: String): Result<AgyDictationTarget> = runCatching {
+        val cid = conversationId.trim()
+        val conv = if (cid.isBlank()) null else {
+            (_currentConversation.value?.takeIf { it.id == cid }
+                ?: _conversations.value.firstOrNull { it.id == cid })
+                ?.takeIf { it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo }
+        }
+        val manager = LocalServerManager
+        val local = manager.ownsAgyHub()
+        val target = if (local) {
+            if (conv != null && !conv.isCloud) targetRuntime(conv)
+            else if (conv == null) ai.antigem.data.local.RuntimeEnvironments.current(application).id
+            else null
+        } else null
+        if (local && target != null && manager.currentAgyHubRpcBinding(target) == null) {
+            withTimeoutOrNull(15_000L) {
+                manager.ensureAgyHubStarted(application, target)?.join()
+                manager.agyHubStatuses.first { statuses ->
+                    statuses[target]?.phase != LocalServerManager.AgyHubPreviewPhase.STARTING
+                }
+            }
+        }
+        val pinned = ai.antigem.data.remote.services.AgyHubPinnedOperation.capture(target)
+        val localBinding = if (local) {
+            target?.let { manager.currentAgyHubRpcBinding(it) }
+                ?.takeIf { it.loggedIn != false && it.port > 0 && it.csrf.isNotBlank() }
+        } else null
+        val hubUrl = localBinding?.let { "http://127.0.0.1:${it.port}" } ?: activeHubUrl(cid)
+        AgyDictationTarget(hubUrl = hubUrl, pinned = pinned)
+    }
+
+    fun resolveReadyAgyHubForPrewarm(conversationId: String): Pair<String, LocalServerManager.AgyHubRpcBinding?>? {
+        val cid = conversationId.trim()
+        val manager = LocalServerManager
+        if (manager.ownsAgyHub()) {
+            val conv = if (cid.isBlank()) null else {
+                (_currentConversation.value?.takeIf { it.id == cid }
+                    ?: _conversations.value.firstOrNull { it.id == cid })
+                    ?.takeIf { it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo }
+            }
+            val target = if (conv != null && !conv.isCloud) targetRuntime(conv)
+                else if (conv == null) ai.antigem.data.local.RuntimeEnvironments.current(application).id
+                else null
+            val localBinding = target?.let { manager.currentAgyHubRpcBinding(it) }
+                ?.takeIf { it.loggedIn != false && it.port > 0 && it.csrf.isNotBlank() }
+                ?: return null
+            return "http://127.0.0.1:${localBinding.port}" to localBinding
+        }
+        return activeHubUrl(cid).takeIf { it.isNotBlank() }?.let { it to null }
+    }
+
     override fun deleteConversation(id: String) = deleteConversationImpl(id)
 
     /** Renames a chat: the daemon stores the title in its annotations and the summaries stream pushes it back. */

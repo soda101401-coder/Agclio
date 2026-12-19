@@ -52,7 +52,10 @@ internal class ChatVoiceBinding(
     val availableVoices: List<String>,
     val selectVoice: (String) -> Unit,
     val captionsVisible: Boolean,
-    val toggleCaptions: () -> Unit
+    val toggleCaptions: () -> Unit,
+    val voiceEnabled: Boolean = true,
+    val needsVoiceModelSetup: Boolean = false,
+    val dismissVoiceModelGuide: () -> Unit = {}
 )
 
 @Composable
@@ -73,6 +76,8 @@ internal fun rememberChatVoiceBinding(
     val agyAuthInfo by viewModel.agyAuthInfo.collectAsStateWithLifecycle()
     val agyEnabledModels by viewModel.agyBackend.enabledModels.collectAsStateWithLifecycle()
     val agyAvailableModels by viewModel.agyBackend.availableModels.collectAsStateWithLifecycle()
+    val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
+    val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val currentOnSubmitted by rememberUpdatedState(onSubmitted)
     val foreground by rememberUpdatedState(visible)
@@ -134,6 +139,8 @@ internal fun rememberChatVoiceBinding(
     val transcribeViaAgyHub: suspend (ByteArray, String) -> Result<String> = remember(viewModel) {
         { wavBytes, _ ->
             withContext(Dispatchers.IO) {
+                val target = viewModel.agyBackend.ensureAgyHubReadyForDictation(currentConversationId.orEmpty())
+                    .getOrElse { return@withContext Result.failure(it) }
                 val auth = viewModel.agyAuthInfo.value
                 val enabled = viewModel.agyBackend.enabledModels.value
                 val available = viewModel.agyBackend.availableModels.value
@@ -156,14 +163,15 @@ internal fun rememberChatVoiceBinding(
                     }
                     Result.failure(IllegalStateException(AgyVoiceClient.formatFailureMessage(reason)))
                 } else {
-                    val hubUrl = viewModel.agyBackend.activeHubUrl(currentConversationId)
-                    withAgyHubAccount(hubUrl) { client ->
-                        client.GetTranscription().execute(
-                            GetTranscriptionRequest(
-                                metadata = Metadata(),
-                                audio_data = wavBytes.toByteString()
-                            )
-                        ).transcribed_text.trim()
+                    withContext(Dispatchers.IO + target.pinned) {
+                        withAgyHubAccount(target.hubUrl) { client ->
+                            client.GetTranscription().execute(
+                                GetTranscriptionRequest(
+                                    metadata = Metadata(),
+                                    audio_data = wavBytes.toByteString()
+                                )
+                            ).transcribed_text.trim()
+                        }
                     }
                 }
             }
@@ -477,6 +485,43 @@ internal fun rememberChatVoiceBinding(
         }
     }
 
+    LaunchedEffect(settings.voiceEnabled) {
+        if (!settings.voiceEnabled) {
+            pending = null
+            grantedBeforeResume = false
+            stopAll()
+        }
+    }
+
+    LaunchedEffect(settings.voiceEnabled, currentConversationId, currentConv?.agent, newChatAgent) {
+        if (!settings.voiceEnabled) return@LaunchedEffect
+        val conv = currentConv
+        val agent = conv?.agent ?: newChatAgent
+        val isNativeAgy = agent == AgentKind.AGY &&
+            conv?.isCloud != true &&
+            conv?.acpProvider == null &&
+            conv?.paseo != true
+        if (!isNativeAgy) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cid = currentConversationId.orEmpty()
+                val (hubUrl, localBinding) = viewModel.agyBackend.resolveReadyAgyHubForPrewarm(cid)
+                    ?: return@runCatching
+                val modelId = viewModel.agyBackend.modelOfChat(cid)
+                val target = buildAgyVoiceTarget(
+                    cid = cid,
+                    modelId = modelId,
+                    hubUrl = hubUrl,
+                    localBinding = localBinding,
+                    isCurrent = {
+                        currentConversationId.orEmpty() == cid && VoicePreferences.settings.value.voiceEnabled
+                    }
+                )
+                AgyVoiceClient().prewarmHealth(target)
+            }
+        }
+    }
+
     // Bind VoiceLiveSessionBridge controls for Live Island / lock-screen actions.
     DisposableEffect(controller) {
         VoiceLiveSessionBridge.bindControls(
@@ -572,6 +617,7 @@ internal fun rememberChatVoiceBinding(
     }
 
     fun toggleDictation() {
+        if (!settings.voiceEnabled) return
         if (dictation.state.value.isRecording) {
             dictation.stop()
             return
@@ -604,11 +650,14 @@ internal fun rememberChatVoiceBinding(
                 input.setTextAndPlaceCursorAtEnd(lastDraft)
             }
             dictation.start(::applyPartial, ::applyFinal) {
-                if (atOrigin()) AppToastHelper.showToast(it, ChatToastType.ERROR)
+                if (atOrigin() && !dictation.state.value.needsVoiceModelSetup) {
+                    AppToastHelper.showToast(it, ChatToastType.ERROR)
+                }
             }
         }
     }
     fun startSession() {
+        if (!settings.voiceEnabled) return
         withMicrophone {
             if (resolveEffectiveVoiceEngine(settings.voiceModeEngine) == VoiceModeEngine.AGENT_CASCADED && !canSendVoice()) {
                 AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
@@ -675,7 +724,7 @@ internal fun rememberChatVoiceBinding(
             else -> emptyList()
         }
     }
-    val dictationSupported = settings.dictationEnabled && !readOnly &&
+    val dictationSupported = settings.voiceEnabled && settings.dictationEnabled && !readOnly &&
         (settings.dictationProvider != SttProviderKind.AGY_NATIVE || agyDictationAvailable)
     return ChatVoiceBinding(
         dictating = dictationState.isRecording,
@@ -683,6 +732,7 @@ internal fun rememberChatVoiceBinding(
         session = session,
         controller = controller,
         toggleSpeech = { msg, text ->
+            if (!settings.voiceEnabled) return@ChatVoiceBinding
             if (visible && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                 msg.conversationId == viewModel.currentConversation.value?.id) {
                 pauseChatMediaForVoice()
@@ -691,7 +741,7 @@ internal fun rememberChatVoiceBinding(
             }
         },
         toggleDictation = if (dictationSupported) ::toggleDictation else null,
-        startSession = if (!readOnly) ::startSession else null,
+        startSession = if (settings.voiceEnabled && !readOnly) ::startSession else null,
         minimized = minimized,
         setMinimized = { minimized = it },
         activeVoiceName = session.activeVoiceName,
@@ -700,7 +750,10 @@ internal fun rememberChatVoiceBinding(
         captionsVisible = settings.captionsVisible,
         toggleCaptions = {
             VoicePreferences.update(context) { it.copy(captionsVisible = !it.captionsVisible) }
-        }
+        },
+        voiceEnabled = settings.voiceEnabled,
+        needsVoiceModelSetup = settings.voiceEnabled && dictationState.needsVoiceModelSetup,
+        dismissVoiceModelGuide = { dictation.clearNeedsModelSetup() }
     )
 }
 

@@ -48,10 +48,11 @@ enum class VoiceSessionPhase {
 
 @Serializable
 data class VoiceSettings(
+    val voiceEnabled: Boolean = true,
     val dictationEnabled: Boolean = true,
     val dictationProvider: SttProviderKind = SttProviderKind.AUTO,
     val dictationBaseUrl: String = "https://api.openai.com/v1",
-    val dictationModel: String = "gpt-transcribe",
+    val dictationModel: String = "gpt-4o-mini-transcribe",
     val dictationLanguage: String = "",
     val dictationPromptHint: String = "",
     val ttsProvider: TtsProviderKind = TtsProviderKind.AUTO,
@@ -63,11 +64,11 @@ data class VoiceSettings(
     val voiceModeEngine: VoiceModeEngine = VoiceModeEngine.AUTO,
     val voiceModeSttProvider: SttProviderKind = SttProviderKind.AUTO,
     val voiceModeSttBaseUrl: String = "https://api.openai.com/v1",
-    val voiceModeSttModel: String = "gpt-transcribe",
+    val voiceModeSttModel: String = "gpt-4o-mini-transcribe",
     val realtimeBaseUrl: String = "wss://api.openai.com/v1/realtime",
-    val realtimeModel: String = "gpt-realtime-2.1-mini",
+    val realtimeModel: String = "gpt-4o-mini-realtime-preview",
     val realtimeVoice: String = "marin",
-    val geminiLiveModel: String = "models/gemini-3.8-live",
+    val geminiLiveModel: String = "models/gemini-2.5-flash-native-audio-preview-12-2025",
     val geminiLiveVoice: String = "Puck",
     val agyVoiceName: String = DEFAULT_AGY_VOICE,
     val hardwareAecEnabled: Boolean = true,
@@ -139,7 +140,8 @@ data class DictationState(
     val isRecording: Boolean = false,
     val partialText: String = "",
     val amplitude: Float = 0f,
-    val error: String? = null
+    val error: String? = null,
+    val needsVoiceModelSetup: Boolean = false
 )
 
 data class ReadAloudState(
@@ -160,5 +162,6 @@ data class VoiceSessionState(
     val statusDetail: String? = null,
     val error: String? = null,
     val isReconnecting: Boolean = false,
-    val activeVoiceName: String = ""
+    val activeVoiceName: String = "",
+    val needsVoiceModelSetup: Boolean = false
 )
