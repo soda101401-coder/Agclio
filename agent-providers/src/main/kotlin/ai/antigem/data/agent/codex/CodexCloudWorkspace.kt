@@ -306,7 +306,7 @@ object CodexCloudWorkspace {
                                 "command_execution" -> {
                                     val cmd = item.strField("command").orEmpty()
                                     val out = item.strField("aggregated_output").orEmpty()
-                                    val status = if (!done) "RUNNING" else if (item.strField("status") == "failed") "FAILED" else "SUCCESS"
+                                    val status = codexCloudCommandStatus(done, item.strField("status")).name
                                     toolCalls[itemId] = ToolCall(
                                         id = itemId,
                                         name = "bash",
