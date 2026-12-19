@@ -9,6 +9,8 @@ import ai.antigem.theme.ThemeManager
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -336,6 +338,7 @@ fun DsSectionHeader(
                 }
                 Text(
                     text = title,
+                    modifier = Modifier.semantics { heading() },
                     style = titleStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
