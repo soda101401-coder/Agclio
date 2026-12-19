@@ -74,18 +74,18 @@ private suspend fun SharedTools.componentInventory(context: Context, vararg args
     }
     components.mapValues { (_, item) ->
         val targets = item.optJSONArray("targets")
-        val releases = buildList {
-            fun read(entries: JSONArray) {
-                for (index in 0 until entries.length()) {
-                    val release = entries.getJSONObject(index)
-                    add(SharedToolRelease(release.getString("version"), release.getLong("bytes")))
-                }
+        val releaseBytes = linkedMapOf<String, Long>()
+        fun read(entries: JSONArray) {
+            for (index in 0 until entries.length()) {
+                val release = entries.getJSONObject(index)
+                val version = release.getString("version")
+                val bytes = release.getLong("bytes")
+                releaseBytes[version] = (releaseBytes[version] ?: 0L) + bytes
             }
-            if (targets == null || targets.length() == 0) read(item.getJSONArray("releases"))
-            else for (index in 0 until targets.length()) read(targets.getJSONObject(index).getJSONArray("releases"))
-        }.groupBy { it.version }.map { (version, variants) ->
-            SharedToolRelease(version, variants.sumOf { it.bytes })
         }
+        if (targets == null || targets.length() == 0) read(item.getJSONArray("releases"))
+        else for (index in 0 until targets.length()) read(targets.getJSONObject(index).getJSONArray("releases"))
+        val releases = releaseBytes.map { (version, bytes) -> SharedToolRelease(version, bytes) }
         SharedToolInventory(
             item.optString("active").takeUnless { item.isNull("active") || it.isBlank() },
             releases,
