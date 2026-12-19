@@ -541,7 +541,7 @@ internal fun ChatTimeline(
                                                         item = feedItem,
                                                         messages = messages,
                                                         onQuote = if (isReadOnlyChat) null else callbacks.onQuote,
-                                                        onForkFromHere = forkAgyReply(feedItem.messageId),
+                                                        resolveForkFromHere = forkAgyReply,
                                                         content = blockView
                                                     )
                                                 }

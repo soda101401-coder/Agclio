@@ -35,7 +35,7 @@ internal fun ChatBlockCopyActions(
     item: ChatFeedItem.AssistantBlock,
     messages: List<ChatMessage>,
     onQuote: ((String) -> Unit)?,
-    onForkFromHere: (() -> Unit)? = null,
+    resolveForkFromHere: ((String) -> (() -> Unit)?)? = null,
     content: @Composable () -> Unit
 ) {
     val parentLinks = LocalFileLinkHandler.current
@@ -84,6 +84,9 @@ internal fun ChatBlockCopyActions(
                 }
                 if (onQuote != null) {
                     BlockAction(stringResource(R.string.agclio_gesture_quote), DsRoundedIcons.Reply) { onQuote(quote) }
+                }
+                val onForkFromHere = remember(resolveForkFromHere, item.messageId) {
+                    resolveForkFromHere?.invoke(item.messageId)
                 }
                 if (onForkFromHere != null) {
                     BlockAction(stringResource(R.string.agy_reply_fork_from_here), DsRoundedIcons.Branch) {
