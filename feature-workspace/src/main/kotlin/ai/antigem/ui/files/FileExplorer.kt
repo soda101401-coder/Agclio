@@ -234,7 +234,6 @@ private fun FileExplorerBody(
     }
     val crumbs = remember(state.path, state.home) { crumbsFor(state.path, state.home) }
     val folderName = crumbs.lastOrNull()?.label ?: state.path
-    val existingNames = remember(state.entries) { state.entries.map { it.name }.toSet() }
 
     BackHandler(enabled = isVisible && (state.isProjectsPage || state.selecting || state.searching || state.history.isNotEmpty() || inDialog)) {
         when {
@@ -373,11 +372,7 @@ private fun FileExplorerBody(
         }
     }
 
-    FileExplorerOverlays(
-        state = state,
-        folderName = folderName,
-        existingNames = existingNames
-    )
+    FileExplorerOverlays(state = state, folderName = folderName)
 }
 
 /** [FileExplorer] as a full-screen dialog, for pickers opened from other screens. */

@@ -9,16 +9,21 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun FileExplorerOverlays(
     state: FileExplorerState,
-    folderName: String,
-    existingNames: Set<String>
+    folderName: String
 ) {
     val context = state.context
+    val existingNames by remember(state) {
+        derivedStateOf { state.entries.map { it.name }.toSet() }
+    }
 
     if (state.gitWorkbenchOpen) {
         ai.antigem.ui.git.GitWorkbenchSheet(
