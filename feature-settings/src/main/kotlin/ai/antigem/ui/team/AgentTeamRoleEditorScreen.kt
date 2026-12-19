@@ -305,6 +305,14 @@ internal fun AgentTeamRoleEditorScreen(
                         }
                     }
 
+                    val missingAcpId = acpProviderId
+                    if (missingAcpId != null && selectedCustomAcp == null) {
+                        DsHintBanner(
+                            text = stringResource(R.string.agent_team_editor_provider_disabled_hint, missingAcpId),
+                            tone = DsStatusTone.WARNING,
+                        )
+                    }
+
                     DsTextField(
                         value = modelId,
                         onValueChange = { modelId = it },
@@ -455,6 +463,7 @@ internal fun AgentTeamRoleEditorScreen(
                             if (acpProviderId != provider.id) {
                                 modelId = ""
                             }
+                            agentKind = AgentKind.AGY
                             acpProviderId = provider.id
                             showEngineSheet = false
                         },

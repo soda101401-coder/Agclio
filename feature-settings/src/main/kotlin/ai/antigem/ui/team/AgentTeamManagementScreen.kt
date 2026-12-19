@@ -4,7 +4,9 @@ package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpPreferences
+import android.app.Application
 import ai.antigem.data.agent.team.AgentTeamRepository
+import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamRoleRecord
 import ai.antigem.data.agent.team.TeamSettingsConfig
 import ai.antigem.domain.model.AgentKind
@@ -24,6 +26,7 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.settings.SettingsSheet
@@ -84,6 +87,10 @@ internal fun AgentTeamManagementScreen(
     val teamSettings by repository.teamSettings.collectAsState()
     val lastSyncedAtMs by repository.lastSyncedAtMs.collectAsState()
     val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsState()
+    val teamRuntime = remember(context) {
+        (context.applicationContext as? Application)?.let(NativeTeamRuntime::get)
+    }
+    val controlHealth = teamRuntime?.controlHealth?.collectAsState()?.value
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
@@ -96,6 +103,7 @@ internal fun AgentTeamManagementScreen(
     fun triggerSync() {
         if (isSyncing) return
         isSyncing = true
+        teamRuntime?.refreshControlHealth()
         scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { repository.syncFromDisk() } }
             isSyncing = false
@@ -114,6 +122,7 @@ internal fun AgentTeamManagementScreen(
     }
 
     androidx.compose.runtime.LaunchedEffect(repository) {
+        teamRuntime?.refreshControlHealth()
         runCatching { withContext(Dispatchers.IO) { repository.syncFromDisk() } }
             .onFailure { feedback = TeamFeedbackBanner(resources.getString(R.string.agent_team_feedback_error), DsStatusTone.DANGER) }
     }
@@ -232,14 +241,42 @@ internal fun AgentTeamManagementScreen(
                 subtitle = stringResource(R.string.agent_team_guardrails_section_subtitle),
             )
 
-            DsSettingsGroup(count = 1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agent_team_max_depth_title),
-                    subtitle = stringResource(R.string.agent_team_max_depth_subtitle),
-                    trailingText = depthValueLabel,
-                    showChevron = true,
-                    onClick = { showDepthSheet = true },
-                )
+            DsSettingsGroup(count = 2) { index ->
+                if (index == 0) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agent_team_max_depth_title),
+                        subtitle = stringResource(R.string.agent_team_max_depth_subtitle),
+                        trailingText = depthValueLabel,
+                        showChevron = true,
+                        onClick = { showDepthSheet = true },
+                    )
+                } else {
+                    val engineReady = controlHealth?.ready == true
+                    val engineSubtitle = if (engineReady && controlHealth != null) {
+                        stringResource(
+                            R.string.agent_team_control_plane_subtitle_ready,
+                            controlHealth.activeNodes,
+                            controlHealth.queuedMessages + controlHealth.heldMessages,
+                            controlHealth.recovery.recoveredNodes,
+                        )
+                    } else {
+                        stringResource(R.string.agent_team_control_plane_subtitle_offline)
+                    }
+                    DsSettingsRow(
+                        title = stringResource(R.string.agent_team_control_plane_title),
+                        subtitle = engineSubtitle,
+                        trailing = {
+                            DsStatusPill(
+                                label = stringResource(
+                                    if (engineReady) R.string.agent_team_control_plane_ready
+                                    else R.string.agent_team_control_plane_offline,
+                                ),
+                                tone = if (engineReady) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
+                                lifecycleDot = engineReady,
+                            )
+                        },
+                    )
+                }
             }
 
             // 3. Role list (岗位列表)

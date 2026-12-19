@@ -61,6 +61,15 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         }
         if (AcpPreferences.get(app).selection(AgentKind.DSH) == "acp") return emptyList()
 
+        val defaultProfile = listOf(
+            TeamMemberProfile(
+                id = "dsh",
+                displayName = "DeepSeek Harness",
+                agentKind = AgentKind.DSH,
+                modelId = "",
+                roleDescription = "Use the DeepSeek Harness native default.",
+            )
+        )
         val backend = DshChatBackend.activeInstance ?: return emptyList()
         val cached = backend.availableModels.value
         if (cached.isNotEmpty()) {
@@ -73,11 +82,11 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                 )
             }
         }
-        val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady() ?: return emptyList()
+        val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady() ?: return defaultProfile
         val catalog = runCatching { rpc.listModels() }
             .onFailure { if (it is CancellationException) throw it }
-            .getOrNull() ?: return emptyList()
-        return catalog.providers
+            .getOrNull() ?: return defaultProfile
+        val listed = catalog.providers
             .filter { it.available }
             .flatMap { provider ->
                 provider.models.map { model ->
@@ -89,6 +98,7 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                     )
                 }
             }
+        return listed.ifEmpty { defaultProfile }
     }
 
     override suspend fun prepare(

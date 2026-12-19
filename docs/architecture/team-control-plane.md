@@ -1,6 +1,6 @@
 # Headless Rust Team Control Plane (`team_control`)
 
-> **Status**: Welded foundation (`team-control-v1`) in `native/local-bridge/src/services/team_control/`.  
+> **Status**: Live end-to-end (`team-control-v1`) across `native/local-bridge/src/services/team_control/`, `NativeTeamRuntime`/`TeamOrchestrator` (`TeamControlBridge`), and Local Team UI.  
 > **Goal**: Provide a durable, crash-safe, headless orchestration and lifecycle management plane inside `local-bridge` so Android UI, Kotlin runtimes, and future feature contributors can build on top of a single authoritative state machine without re-implementing persistence, concurrency, or coordination invariants.
 
 ---
@@ -76,3 +76,18 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
 2. **Never hold `inner` Mutex across disk I/O or `.await`**: clone `(dirty_gen, state)` under the lock, drop the guard, run `store.save(&snapshot)` off Tokio worker threads (`spawn_blocking`), then advance `saved_gen = saved_gen.max(captured_gen)` only on `Ok(())`.
 3. **Keep Kotlin callers capability-gated**: always check `"team-control-v1" in host.capabilities` (via `RustPublicServices.teamControl*` and `localTeamControlEvents`) so older bridges degrade cleanly.
 4. **Bump `SCHEMA_VERSION` only for breaking persisted layout changes**; additive fields must carry `#[serde(default)]` so existing `state.json` files load cleanly across upgrades.
+---
+
+## 6. Kotlin Runtime & UI Integration (`TeamControlBridge`)
+
+- **`TeamControlBridge.kt`** (`agent-providers/.../team/TeamControlBridge.kt`):
+  - Provides capability-gated (`"team-control-v1"`) non-blocking FIFO write mirroring via `RustTeamControlBridge` (`Channel.UNLIMITED` single consumer) so `TeamOrchestrator` never holds `registryMutex` or `rootLifecycleMutex` across IPC/HTTP calls.
+  - Maps `TeamSessionStatus` <-> Rust `TeamNodeStatus` (`UNCONFIRMED <-> INTERRUPTED`, `REJECTED -> FAILED`) without mutating the `team-attempts.json` enum schema.
+  - Mirrors `upsertNode`, `nodePhase`, `turnFinished` (`immediate_wake = false` while Kotlin delivers parent wake-ups directly), `deliveredMessage` (`enqueue` + `ack`), and `closeRoot`.
+- **`NativeTeamRuntime.kt`**:
+  - Maintains a sibling `localTeamControlEvents(host)` collector with `{epoch, seq}` cursor replay (`eventsSince` -> fallback to `snapshot` on `resync_required` or sequence gap) and exposes `controlHealth` + read-only `recoveredNodes`.
+- **UI Surfacing**:
+  - `AgentTeamManagementScreen`: displays live `team-control-v1` engine status (`Active`/`Standby`, active/queued/recovered counts) in the Guardrails section.
+  - `ChatLocalTeamMode`: merges read-only Rust-recovered `INTERRUPTED` child sessions into the Local Team panel alongside live sessions and `TeamAttemptJournal` receipts with full deduplication.
+- **Provider & Model Extensibility**:
+  - `TeamMemberProfile` carries optional `backendId: String? = null` so future direct API or ACP drivers can register cleanly without overloading `AgentKind`.

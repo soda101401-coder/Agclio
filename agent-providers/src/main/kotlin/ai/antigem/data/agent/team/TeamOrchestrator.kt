@@ -57,6 +57,7 @@ data class TeamMemberProfile(
     val roleInstructions: String = "",
     val acpProviderId: String? = null,
     val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
+    val backendId: String? = null,
 )
 
 enum class TeamSessionStatus {
@@ -173,6 +174,7 @@ internal class TeamOrchestrator(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val journal: TeamAttemptJournal? = null,
     private val maxDepthProvider: () -> Int = { guardrails.maxDepth },
+    private val controlPlane: TeamControlBridge? = null,
 ) {
     private val registryMutex = Mutex()
     private val sessionLanes = ConcurrentHashMap<String, Mutex>()
@@ -212,9 +214,9 @@ internal class TeamOrchestrator(
         bindingEpoch: String? = null,
     ): TeamSessionNode {
         require(sessionId.isNotBlank()) { "sessionId must not be blank" }
-        return registryMutex.withLock {
+        val node = registryMutex.withLock {
             val now = clockMs()
-            val node = TeamSessionNode(
+            val created = TeamSessionNode(
                 sessionId = sessionId,
                 parentSessionId = null,
                 rootSessionId = sessionId,
@@ -233,19 +235,21 @@ internal class TeamOrchestrator(
                 receiptScope = receiptScope,
                 bindingEpoch = bindingEpoch,
             )
-            nodes[sessionId] = node
+            nodes[sessionId] = created
             publishSnapshotLocked()
-            node
+            created
         }
+        controlPlane?.mirrorUpsertNode(node)
+        return node
     }
 
     suspend fun markChildRunning(id: String, attemptId: String? = null) {
-        registryMutex.withLock {
-            val current = nodes[id] ?: return@withLock
-            if (attemptId != null && current.attempt?.attemptId != attemptId) return@withLock
-            if (current.parentSessionId == null || current.status.isTerminal) return@withLock
+        val updated = registryMutex.withLock {
+            val current = nodes[id] ?: return@withLock false
+            if (attemptId != null && current.attempt?.attemptId != attemptId) return@withLock false
+            if (current.parentSessionId == null || current.status.isTerminal) return@withLock false
             if (current.status == TeamSessionStatus.CANCEL_REQUESTED || current.status == TeamSessionStatus.RUNNING) {
-                return@withLock
+                return@withLock false
             }
             val observedAt = clockMs()
             nodes[id] = current.copy(
@@ -254,44 +258,56 @@ internal class TeamOrchestrator(
                 unconfirmedReceipt = current.unconfirmedReceipt?.let { TeamStatusReceipt(TeamSessionStatus.RUNNING, observedAt) },
             ).observeReceipt(TeamSessionStatus.RUNNING, observedAt)
             publishSnapshotLocked()
+            true
+        }
+        if (updated) {
+            controlPlane?.mirrorNodePhase(id, TeamSessionStatus.RUNNING)
         }
     }
 
     suspend fun markChildPhase(id: String, phase: TeamSessionStatus, attemptId: String? = null) {
-        registryMutex.withLock {
-            val current = nodes[id] ?: return@withLock
-            if (attemptId != null && current.attempt?.attemptId != attemptId) return@withLock
-            if (current.parentSessionId == null || current.status.isTerminal || phase.isTerminal) return@withLock
+        val phaseChanged = registryMutex.withLock {
+            val current = nodes[id] ?: return@withLock false
+            if (attemptId != null && current.attempt?.attemptId != attemptId) return@withLock false
+            if (current.parentSessionId == null || current.status.isTerminal || phase.isTerminal) return@withLock false
             val retiredReceipt = current.unconfirmedReceipt
-            val phaseChanged = current.status != TeamSessionStatus.CANCEL_REQUESTED && current.status != phase
+            val changed = current.status != TeamSessionStatus.CANCEL_REQUESTED && current.status != phase
             val receiptChanged = retiredReceipt != null && retiredReceipt.status != phase
-            if (!phaseChanged && !receiptChanged) return@withLock
+            if (!changed && !receiptChanged) return@withLock false
             val observedAt = clockMs()
             nodes[id] = current.copy(
-                status = if (phaseChanged) phase else current.status,
-                updatedAtMs = if (phaseChanged) observedAt else current.updatedAtMs,
+                status = if (changed) phase else current.status,
+                updatedAtMs = if (changed) observedAt else current.updatedAtMs,
                 // A confirmed phase from this child can refresh the last known receipt, not its retired ownership.
                 unconfirmedReceipt = retiredReceipt?.let { TeamStatusReceipt(phase, observedAt) },
             ).observeReceipt(phase, observedAt)
             publishSnapshotLocked()
+            changed
+        }
+        if (phaseChanged) {
+            controlPlane?.mirrorNodePhase(id, phase)
         }
     }
 
     suspend fun markChildNotStarted(id: String, attemptId: String?) {
-        registryMutex.withLock {
+        val updated = registryMutex.withLock {
             val current = nodes[id]?.takeIf { it.parentSessionId != null && it.attempt?.attemptId == attemptId }
-                ?: return@withLock
-            if (current.status.isTerminal && current.unconfirmedReceipt == null) return@withLock
+                ?: return@withLock false
+            if (current.status.isTerminal && current.unconfirmedReceipt == null) return@withLock false
             val time = clockMs()
             nodes[id] = current.copy(status = TeamSessionStatus.FAILED, updatedAtMs = time, unconfirmedReceipt = null)
                 .observeReceipt(TeamSessionStatus.FAILED, time)
             publishSnapshotLocked()
+            true
+        }
+        if (updated) {
+            controlPlane?.mirrorNodePhase(id, TeamSessionStatus.FAILED)
         }
     }
 
     suspend fun closeRoot(id: String, includeChildren: Boolean = true) {
-        registryMutex.withLock {
-            nodes[id]?.takeIf { it.parentSessionId == null } ?: return@withLock
+        val closed = registryMutex.withLock {
+            nodes[id]?.takeIf { it.parentSessionId == null } ?: return@withLock false
             nodes.replaceAll { _, node ->
                 when {
                     node.status.isTerminal -> node
@@ -309,6 +325,10 @@ internal class TeamOrchestrator(
             requestedChildren.keys.removeIf { nodes[it.caller]?.rootSessionId == id }
             unconfirmedDispatches.removeIf { nodes[it.caller]?.rootSessionId == id }
             publishSnapshotLocked()
+            true
+        }
+        if (closed && includeChildren) {
+            controlPlane?.mirrorCloseRoot(id)
         }
     }
 
@@ -339,6 +359,8 @@ internal class TeamOrchestrator(
         attemptId: String? = null,
     ) {
         val clipped = clipSummary(rawSummary)
+        var mirroredPhase: Pair<TeamSessionStatus, String>? = null
+        var mirroredFinished: Pair<TeamSessionStatus, String>? = null
         val wakeTarget: Pair<String, TeamSessionNode>? = laneFor(sessionId).withLock {
             registryMutex.withLock {
                 val existing = nodes[sessionId] ?: return@withLock null
@@ -353,6 +375,7 @@ internal class TeamOrchestrator(
                         nodes[sessionId] = existing.copy(endReceiptAfterClose = TeamStatusReceipt(status, now))
                             .observeReceipt(status, now)
                         publishSnapshotLocked()
+                        mirroredFinished = status to clipped
                     }
                     return@withLock null
                 }
@@ -365,6 +388,7 @@ internal class TeamOrchestrator(
                     ).observeReceipt(TeamSessionStatus.IDLE, now)
                     nodes[sessionId] = idleNode
                     publishSnapshotLocked()
+                    mirroredPhase = TeamSessionStatus.IDLE to idleNode.lastSummary
                     return@withLock null
                 }
                 val updated = existing.copy(
@@ -377,12 +401,19 @@ internal class TeamOrchestrator(
                     else updated.observeReceipt(status, updated.updatedAtMs, TeamResultDelivery.UNCONFIRMED)
                 nodes[sessionId] = recorded
                 publishSnapshotLocked()
+                mirroredFinished = status to clipped
                 // A later binding may reuse the same parent chat ID but does not own the old attempt.
                 if (existing.unconfirmedReceipt != null) return@withLock null
                 val parentId = updated.parentSessionId ?: return@withLock null
                 val parent = nodes[parentId] ?: return@withLock null
                 if (parent.status.isTerminal || parent.bindingEpoch != existing.bindingEpoch) null else (parentId to recorded)
             }
+        }
+        mirroredPhase?.let { (phase, summary) ->
+            controlPlane?.mirrorNodePhase(sessionId, phase, summary)
+        }
+        mirroredFinished?.let { (terminalStatus, summary) ->
+            controlPlane?.mirrorTurnFinished(sessionId, terminalStatus, summary)
         }
         if (wakeTarget != null) {
             val (parentId, child) = wakeTarget
@@ -624,6 +655,7 @@ internal class TeamOrchestrator(
                 publishSnapshotLocked()
                 node
             } ?: return TeamToolResult(false, "No child start was issued. Check the original attempt before retrying.")
+            controlPlane?.mirrorUpsertNode(createdNode)
             spawned.start?.invoke()
             return TeamToolResult(
                 ok = true,
@@ -756,6 +788,13 @@ internal class TeamOrchestrator(
                 publishSnapshotLocked()
                 next
             }
+            controlPlane?.mirrorDeliveredMessage(
+                recipientSessionId = targetId,
+                senderSessionId = caller.sessionId,
+                mode = effectiveMode,
+                body = outgoing,
+                sourceTurn = updated?.turnCount,
+            )
             val guidance = when {
                 downgraded -> "Provider does not support ${mode.name.lowercase()} delivery; fell back to ${effectiveMode.name.lowercase()}. $SEND_QUEUE_GUIDANCE"
                 effectiveMode == TeamDeliveryMode.QUEUE -> SEND_QUEUE_GUIDANCE
@@ -886,12 +925,12 @@ internal class TeamOrchestrator(
                     }
                 } ?: return@withLock
                 if (!driver.cancelSession(id, reason)) return@withLock
-                val committed = registryMutex.withLock commit@{
-                    val current = nodes[id] ?: return@commit false
+                val committedSummary: String? = registryMutex.withLock commit@{
+                    val current = nodes[id] ?: return@commit null
                     // Root retirement does not use the child lane and may win while native cancellation suspends.
                     if (current.status.isTerminal || current.unconfirmedReceipt != null ||
                         current.bindingEpoch != before.bindingEpoch ||
-                        current.attempt?.attemptId != before.attempt?.attemptId) return@commit false
+                        current.attempt?.attemptId != before.attempt?.attemptId) return@commit null
                     val summary = current.lastSummary.ifBlank {
                         reason?.let { clipSummary("Cancellation requested: $it") } ?: "Cancellation requested"
                     }
@@ -902,9 +941,17 @@ internal class TeamOrchestrator(
                         updatedAtMs = now,
                     ).observeReceipt(TeamSessionStatus.CANCEL_REQUESTED, now)
                     publishSnapshotLocked()
-                    true
+                    summary
                 }
-                if (committed) cancelledIds.add(id)
+                if (committedSummary != null) {
+                    controlPlane?.mirrorNodePhase(
+                        sessionId = id,
+                        status = TeamSessionStatus.CANCEL_REQUESTED,
+                        summary = committedSummary,
+                        triggeredBy = caller.sessionId,
+                    )
+                    cancelledIds.add(id)
+                }
             }
         }
 
@@ -1074,6 +1121,7 @@ internal class TeamOrchestrator(
         put("capabilities", capabilities.toJson())
         if (roleInstructions.isNotBlank()) put("has_role_instructions", true)
         if (!acpProviderId.isNullOrBlank()) put("acp_provider_id", acpProviderId)
+        if (!backendId.isNullOrBlank()) put("backend_id", backendId)
     }
 
     private fun TeamSessionNode.toJson(): JsonObject = buildJsonObject {

@@ -23,6 +23,11 @@
     <string name="agent_team_max_depth_sheet_title">Max delegation depth</string>
     <string name="agent_team_max_depth_sheet_subtitle">Higher depths allow child agents to delegate further sub-tasks.</string>
     <string name="agent_team_feedback_depth_updated">Max delegation depth set to %1$d.</string>
+    <string name="agent_team_control_plane_title">Team Control Engine</string>
+    <string name="agent_team_control_plane_ready">Active</string>
+    <string name="agent_team_control_plane_offline">Standby</string>
+    <string name="agent_team_control_plane_subtitle_ready">%1$d active · %2$d queued · %3$d recovered</string>
+    <string name="agent_team_control_plane_subtitle_offline">Local Rust team-control-v1 engine starts automatically with local team sessions.</string>
 
     <!-- Role list -->
     <string name="agent_team_roles_section_title">Team Roles</string>
@@ -47,6 +52,7 @@
     <string name="agent_team_editor_provider_sheet_title">Select Agent Provider</string>
     <string name="agent_team_editor_provider_builtin_section">Built-in Engines</string>
     <string name="agent_team_editor_provider_custom_acp_section">Custom ACP Providers</string>
+    <string name="agent_team_editor_provider_disabled_hint">Custom ACP provider "%1$s" is currently disabled or removed. Re-enable it in ACP settings or choose another provider.</string>
     <string name="agent_team_editor_model_picker_label">Choose model</string>
     <string name="agent_team_editor_model_sheet_title">Select Model</string>
     <string name="agent_team_editor_model_default_title">Provider default</string>

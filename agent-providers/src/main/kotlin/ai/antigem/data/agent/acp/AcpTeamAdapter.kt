@@ -46,8 +46,8 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
 
     override fun supports(profile: TeamMemberProfile): Boolean {
         if (profile.acpProviderId != null) return true
-        if (profile.id.startsWith("agy-acp") ||
-            profile.id.startsWith("opencode-acp") ||
+        if (profile.id.endsWith("-acp") ||
+            profile.id.contains("-acp:") ||
             profile.id.startsWith("acp:")
         ) return true
         return AcpPreferences.get(app).selection(profile.agentKind) == "acp"
@@ -120,6 +120,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
                                     agentKind = AgentKind.AGY,
                                     modelId = "",
                                     acpProviderId = provider.id,
+                                    backendId = "acp:${provider.id}",
                                 )
                             )
                         } else {
@@ -131,6 +132,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
                                         agentKind = AgentKind.AGY,
                                         modelId = model.id,
                                         acpProviderId = provider.id,
+                                        backendId = "acp:${provider.id}",
                                     )
                                 )
                             }

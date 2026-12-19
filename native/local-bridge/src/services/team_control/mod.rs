@@ -487,6 +487,8 @@ enum NodeAction {
         checkpoint_id: Option<String>,
         #[serde(default)]
         immediate_wake: bool,
+        #[serde(default)]
+        suppress_wakeup: bool,
     },
     CloseRoot {
         root_session_id: String,
@@ -618,6 +620,7 @@ async fn handle_nodes(
             summary,
             checkpoint_id,
             immediate_wake,
+            suppress_wakeup,
         } => {
             let Some(existing) = inner.state.nodes.get(&session_id).cloned() else {
                 return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
@@ -654,7 +657,7 @@ async fn handle_nodes(
             // Determine wake targets: parent (if settled/terminal) + any explicit subscribers,
             // applying Paseo-style loop suppression.
             let mut wake_targets: Vec<String> = Vec::new();
-            if effective_status.is_terminal() {
+            if effective_status.is_terminal() && !suppress_wakeup {
                 if let Some(parent_id) = updated.parent_session_id.as_ref() {
                     if !graph::should_suppress_completion_notice(&updated, parent_id) {
                         wake_targets.push(parent_id.clone());

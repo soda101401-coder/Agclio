@@ -15,4 +15,5 @@
     <string name="chat_local_team_result_unconfirmed">%1$s · Result delivery unconfirmed</string>
     <string name="chat_local_team_stop_unconfirmed">Native stop unconfirmed</string>
     <string name="chat_local_team_depth_badge">L%1$d</string>
+    <string name="chat_local_team_interrupted">Interrupted (recovered)</string>
 </resources>

@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +56,7 @@ internal fun ChatSettingsOverlay(
     onNavigateToTerminal: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val overlayContext = LocalContext.current
     val claudeSettingsDeps = remember(viewModel) {
         ai.antigem.ui.claude.ClaudeSettingsDeps(
             viewModel.claudeAccount, viewModel.claudeConfig, viewModel.claudeBackend, viewModel.claudePrefs
@@ -127,30 +130,32 @@ internal fun ChatSettingsOverlay(
             onDismiss = onDismiss,
             teamModelCatalog = { kind, acpProviderId ->
                 val acpSessions = viewModel.acpBackend.sessions.value.values
+                fun acpModelsFor(providerId: String): List<AiModel> = acpSessions
+                    .filter { it.transcript.provider.id == providerId }
+                    .flatMap { state ->
+                        viewModel.acpBackend.controls(state.transcript.conversation.id)?.models.orEmpty()
+                    }
+                    .distinctBy { it.id }
+                    .map { AiModel(id = it.id, displayName = it.displayName) }
+
                 if (!acpProviderId.isNullOrBlank()) {
-                    acpSessions
-                        .filter { it.transcript.provider.id == acpProviderId }
-                        .flatMap { state ->
-                            viewModel.acpBackend.controls(state.transcript.conversation.id)?.models.orEmpty()
-                        }
-                        .distinctBy { it.id }
-                        .map { AiModel(id = it.id, displayName = it.displayName) }
+                    acpModelsFor(acpProviderId)
                 } else {
-                    when (kind) {
-                        AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
-                        AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
-                        AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
-                        AgentKind.AGY -> viewModel.agyBackend.enabledModels.value
-                            .ifEmpty { viewModel.agyBackend.availableModels.value }
-                            .ifEmpty {
-                                acpSessions
-                                    .filter { it.transcript.provider.id == "agy" }
-                                    .flatMap { state ->
-                                        viewModel.acpBackend.controls(state.transcript.conversation.id)?.models.orEmpty()
-                                    }
-                                    .distinctBy { it.id }
-                            }
-                        AgentKind.DSH -> viewModel.dshBackend.availableModels.value
+                    val acpPreferred = if (AcpPreferences.get(overlayContext).selection(kind) == "acp") {
+                        AcpPreferences.builtIn(kind)?.id?.let(::acpModelsFor).orEmpty()
+                    } else {
+                        emptyList()
+                    }
+                    acpPreferred.ifEmpty {
+                        when (kind) {
+                            AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
+                            AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
+                            AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
+                            AgentKind.AGY -> viewModel.agyBackend.enabledModels.value
+                                .ifEmpty { viewModel.agyBackend.availableModels.value }
+                                .ifEmpty { acpModelsFor("agy") }
+                            AgentKind.DSH -> viewModel.dshBackend.availableModels.value
+                        }
                     }
                 }
             },

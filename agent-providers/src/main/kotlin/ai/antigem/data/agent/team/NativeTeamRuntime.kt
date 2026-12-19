@@ -12,6 +12,7 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustLocalBridge
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.localTeamControlEvents
 import ai.antigem.data.local.localTeamEvents
 import ai.antigem.data.local.localTeamHosts
 import ai.antigem.data.preferences.AuthPreferences
@@ -101,6 +102,29 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
     }
 
+    private val controlBridge = RustTeamControlBridge(app, jobScope)
+    private val _controlHealth = MutableStateFlow<TeamControlHealthState?>(null)
+    val controlHealth: StateFlow<TeamControlHealthState?> = _controlHealth.asStateFlow()
+
+    private val _recoveredNodes = MutableStateFlow<List<TeamControlNodeRecord>>(emptyList())
+    val recoveredNodes: StateFlow<List<TeamControlNodeRecord>> = _recoveredNodes.asStateFlow()
+
+    fun refreshControlHealth() {
+        jobScope.launch {
+            val host = RustPublicServices.localTeamHosts.value
+            if (host == null || AuthPreferences.isRemoteEndpoint() ||
+                RustTeamControlBridge.CAPABILITY_TEAM_CONTROL !in host.capabilities
+            ) {
+                _controlHealth.value = null
+                return@launch
+            }
+            val updated = controlBridge.fetchHealth(expectedHost = host, previous = _controlHealth.value)
+            if (updated != null) {
+                _controlHealth.value = updated
+            }
+        }
+    }
+
     private val attemptJournal = TeamAttemptJournal(app.noBackupFilesDir)
     val attemptReceiptChanges = attemptJournal.changes
     private val orchestrator = TeamOrchestrator(
@@ -111,6 +135,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             AgentTeamRepository.forProfile(AgentPersistentStorage.activeProfile(app), app)
                 .teamSettings.value.maxDepth
         },
+        controlPlane = controlBridge,
     )
     fun receiptScope(conversation: Conversation): String? {
         if (AuthPreferences.isRemoteEndpoint() || conversation.readOnly || conversation.isCloud || conversation.paseo) return null
@@ -171,6 +196,103 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { /* reconnect; never repeat old events */ }
                     finally { ready.compareAndSet(host, null) }
+                    delay(500)
+                }
+            }
+        }
+        jobScope.launch {
+            RustPublicServices.localTeamHosts.collectLatest { host ->
+                if (host == null || AuthPreferences.isRemoteEndpoint() ||
+                    RustTeamControlBridge.CAPABILITY_TEAM_CONTROL !in host.capabilities
+                ) {
+                    _controlHealth.value = null
+                    _recoveredNodes.value = emptyList()
+                    return@collectLatest
+                }
+                val syncMutex = Mutex()
+                var cursorEpoch: String? = null
+                var cursorSeq: Long? = null
+
+                suspend fun syncFullSnapshotLocked() {
+                    val snapshot = controlBridge.fetchSnapshot(expectedHost = host)
+                    if (snapshot != null) {
+                        cursorEpoch = snapshot.epoch.takeIf { it.isNotBlank() }
+                        cursorSeq = snapshot.seq
+                        _recoveredNodes.value = snapshot.nodes.filter { it.parentSessionId != null && it.isInterrupted }
+                    }
+                    controlBridge.fetchHealth(expectedHost = host, previous = _controlHealth.value)?.let {
+                        _controlHealth.value = it
+                    }
+                }
+
+                suspend fun syncControlPlane() = syncMutex.withLock {
+                    val epoch = cursorEpoch
+                    val seq = cursorSeq
+                    if (epoch == null || seq == null) {
+                        syncFullSnapshotLocked()
+                        return@withLock
+                    }
+                    val replay = controlBridge.fetchEventsSince(epoch = epoch, afterSeq = seq, expectedHost = host)
+                    when (replay?.optString("status")) {
+                        "current" -> {
+                            cursorEpoch = replay.optString("epoch").takeIf { it.isNotBlank() } ?: epoch
+                            cursorSeq = replay.optLong("seq", seq)
+                            controlBridge.fetchHealth(expectedHost = host, previous = _controlHealth.value)?.let {
+                                _controlHealth.value = it
+                            }
+                        }
+                        "replay" -> {
+                            cursorEpoch = replay.optString("epoch").takeIf { it.isNotBlank() } ?: epoch
+                            cursorSeq = replay.optLong("seq", seq)
+                            val events = replay.optJSONArray("events")
+                            if (events != null && events.length() > 0) {
+                                // Refresh recovered snapshot whenever lifecycle events occurred while disconnected.
+                                syncFullSnapshotLocked()
+                            } else {
+                                controlBridge.fetchHealth(expectedHost = host, previous = _controlHealth.value)?.let {
+                                    _controlHealth.value = it
+                                }
+                            }
+                        }
+                        else -> syncFullSnapshotLocked()
+                    }
+                }
+
+                while (host.isAlive && !AuthPreferences.isRemoteEndpoint()) {
+                    try {
+                        RustPublicServices.localTeamControlEvents(host).collect { event ->
+                            when (event.optString("type")) {
+                                "connected" -> launch { syncControlPlane() }
+                                "team_control_event" -> launch {
+                                    val evEpoch = event.optString("epoch").takeIf { it.isNotBlank() }
+                                    val evSeq = event.optLong("seq", -1L)
+                                    val needsResync = syncMutex.withLock {
+                                        val prevEpoch = cursorEpoch
+                                        val prevSeq = cursorSeq
+                                        val gap = prevEpoch == null || prevSeq == null ||
+                                            (evEpoch != null && evEpoch != prevEpoch) ||
+                                            (evSeq >= 0L && evSeq > prevSeq + 1L)
+                                        if (!gap) {
+                                            if (evEpoch != null) cursorEpoch = evEpoch
+                                            if (evSeq >= 0L) cursorSeq = evSeq
+                                        }
+                                        gap
+                                    }
+                                    if (needsResync) {
+                                        syncControlPlane()
+                                    } else {
+                                        controlBridge.fetchHealth(expectedHost = host, previous = _controlHealth.value)?.let {
+                                            _controlHealth.value = it
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Reconnect loop; cursor replay/snapshot will reconcile on next connect.
+                    }
                     delay(500)
                 }
             }
@@ -351,19 +473,28 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         // Only offer roles backed by the same verified session adapter. Never shadow a native profile.
         return live + managed.mapNotNull { role ->
             if (live.any { it.id == role.id }) return@mapNotNull null
-            val matching = live.filter {
-                it.available &&
-                    it.agentKind == role.agentKind &&
-                    it.acpProviderId == role.acpProviderId
-            }
-            val launch = if (role.agentKind == AgentKind.OPENCODE && role.modelId.isBlank()) matching.singleOrNull()
-                else matching.firstOrNull { role.modelId.isBlank() || it.modelId == role.modelId }
-            launch?.let {
-                if (role.agentKind == AgentKind.OPENCODE) {
-                    role.copy(modelId = it.modelId, capabilities = it.capabilities)
+            val matching = live.filter { candidate ->
+                if (!candidate.available) return@filter false
+                if (!role.acpProviderId.isNullOrBlank()) {
+                    candidate.acpProviderId == role.acpProviderId
                 } else {
-                    role.copy(capabilities = it.capabilities)
+                    candidate.agentKind == role.agentKind && candidate.acpProviderId.isNullOrBlank()
                 }
+            }
+            val launch = matching.firstOrNull { role.modelId.isBlank() || it.modelId == role.modelId }
+                ?: matching.firstOrNull { it.modelId.isBlank() }
+            launch?.let {
+                val resolvedModelId = if (role.agentKind == AgentKind.OPENCODE && role.modelId.isBlank()) {
+                    it.modelId
+                } else {
+                    role.modelId
+                }
+                role.copy(
+                    agentKind = it.agentKind,
+                    modelId = resolvedModelId,
+                    capabilities = it.capabilities,
+                    backendId = it.backendId ?: role.backendId,
+                )
             }
         }
     }

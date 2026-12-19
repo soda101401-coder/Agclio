@@ -23,6 +23,11 @@
     <string name="agent_team_max_depth_sheet_title">最大委派深度</string>
     <string name="agent_team_max_depth_sheet_subtitle">层数越高，子代理可继续向下委派的嵌套层级越深。</string>
     <string name="agent_team_feedback_depth_updated">最大委派深度已更新为 %1$d 层。</string>
+    <string name="agent_team_control_plane_title">团队控制引擎</string>
+    <string name="agent_team_control_plane_ready">运行中</string>
+    <string name="agent_team_control_plane_offline">待机</string>
+    <string name="agent_team_control_plane_subtitle_ready">%1$d 活跃 · %2$d 排队 · %3$d 已恢复</string>
+    <string name="agent_team_control_plane_subtitle_offline">本地 Rust team-control-v1 引擎会随本机团队会话自动启动。</string>
 
     <!-- Role list -->
     <string name="agent_team_roles_section_title">岗位列表</string>
@@ -47,6 +52,7 @@
     <string name="agent_team_editor_provider_sheet_title">选择执行代理</string>
     <string name="agent_team_editor_provider_builtin_section">内置引擎</string>
     <string name="agent_team_editor_provider_custom_acp_section">自定义 ACP 提供方</string>
+    <string name="agent_team_editor_provider_disabled_hint">自定义 ACP 提供方“%1$s”当前已停用或已移除，请在 ACP 设置中重新启用或切换其他执行代理。</string>
     <string name="agent_team_editor_model_picker_label">选择模型</string>
     <string name="agent_team_editor_model_sheet_title">选择模型</string>
     <string name="agent_team_editor_model_default_title">代理默认模型</string>

@@ -76,7 +76,35 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             emptyList()
         }
 
-        if (models.isNotEmpty()) return models
+        val customModels = runCatching {
+            client.providers()
+                .getOrNull()
+                ?.takeIf { it.success }
+                ?.providers.orEmpty()
+                .flatMap { provider ->
+                    val providerLabel = provider.name.ifBlank { provider.id }
+                    provider.models
+                        .filter { it.id.isNotBlank() }
+                        .map { model ->
+                            val ref = "@${provider.id}/${model.id}"
+                            val modelName = model.name?.takeIf { it.isNotBlank() } ?: model.id
+                            TeamMemberProfile(
+                                id = "claude:$ref",
+                                displayName = "$modelName · $providerLabel",
+                                agentKind = AgentKind.CLAUDE,
+                                modelId = ref,
+                                roleDescription = "Custom Anthropic-compatible provider ($providerLabel).",
+                                backendId = "claude-provider:${provider.id}",
+                            )
+                        }
+                }
+        }.getOrElse { e ->
+            if (e is CancellationException) throw e
+            emptyList()
+        }
+
+        val combined = (models + customModels).distinctBy { it.modelId }
+        if (combined.isNotEmpty()) return combined
         return if (binding.isLive() && RustClaudeRuntime.managesLocal()) {
             listOf(
                 TeamMemberProfile(
