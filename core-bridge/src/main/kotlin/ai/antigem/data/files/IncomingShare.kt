@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.regex.Pattern
 
 /** One file (or a shared piece of text) another app sent to AntiGem. */
 data class IncomingItem(
@@ -28,6 +29,11 @@ data class IncomingItem(
 
 /** Files shared to the app wait here until the user decides what to do with them (open in the IDE, save to a folder). */
 object IncomingShare {
+    // Consume a blank run once even when it is not followed by a code prefix.
+    private val textCodeBoundary = Pattern.compile(
+        """(?:^|\n)\s*+(fun |def |class |import |#include|function |const |let |package |public |<\?php|<html)?"""
+    )
+
     private val _pending = MutableStateFlow<List<IncomingItem>?>(null)
     val pending: StateFlow<List<IncomingItem>?> = _pending.asStateFlow()
 
@@ -76,8 +82,16 @@ object IncomingShare {
         return IncomingItem(uri, finalName, mime, size)
     }
 
+    private fun looksLikeCode(text: String): Boolean {
+        val matches = textCodeBoundary.matcher(text)
+        while (matches.find()) {
+            if (matches.start(1) >= 0) return true
+        }
+        return false
+    }
+
     fun textItem(text: String, subject: String?): IncomingItem {
-        val looksLikeCode = Regex("""(^|\n)\s*(fun |def |class |import |#include|function |const |let |package |public |<\?php|<html)""").containsMatchIn(text)
+        val looksLikeCode = looksLikeCode(text)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
         val base = subject?.trim()?.replace(Regex("[^A-Za-z0-9._-]+"), "-")?.trim('-')?.take(40)?.ifBlank { null } ?: "shared-$stamp"
         val name = if (base.contains('.')) base else "$base.${if (looksLikeCode) "txt" else "md"}"
