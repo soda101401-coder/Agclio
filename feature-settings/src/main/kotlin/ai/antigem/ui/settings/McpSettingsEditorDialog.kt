@@ -48,7 +48,7 @@ internal fun AddEditMcpServerDialog(
     }
     var name by remember { mutableStateOf(initialSpec?.serverName ?: "") }
     var command by remember { mutableStateOf(initialSpec?.command ?: "") }
-    var argsText by remember { mutableStateOf(initialSpec?.args?.joinToString(" ") ?: "") }
+    var argsText by remember { mutableStateOf(formatMcpCommand(initialSpec?.args.orEmpty())) }
     var cwdText by remember { mutableStateOf(initialSpec?.cwd ?: "") }
     var serverUrl by remember { mutableStateOf(initialSpec?.serverUrl ?: "") }
     var headersText by remember { mutableStateOf(initialSpec?.headers?.map { "${it.key}: ${it.value}" }?.joinToString("\n") ?: "") }
@@ -79,12 +79,7 @@ internal fun AddEditMcpServerDialog(
             }
         } else {
             obj.put("command", command.trim())
-            val argsList = mutableListOf<String>()
-            val regex = """[^\s"']+|"([^"]*)"|'([^']*)'""".toRegex()
-            regex.findAll(argsText.trim()).forEach { m ->
-                val arg = m.groups[1]?.value ?: m.groups[2]?.value ?: m.value
-                if (arg.isNotBlank()) argsList.add(arg)
-            }
+            val argsList = splitMcpCommand(argsText)
             if (argsList.isNotEmpty()) {
                 val arr = org.json.JSONArray()
                 argsList.forEach { arr.put(it) }
@@ -137,7 +132,7 @@ internal fun AddEditMcpServerDialog(
                     for (i in 0 until argsArr.length()) {
                         list.add(argsArr.optString(i))
                     }
-                    argsText = list.joinToString(" ")
+                    argsText = formatMcpCommand(list)
                 }
                 val cwd = obj.optString("cwd", "")
                 if (cwd.isNotBlank()) cwdText = cwd
@@ -246,12 +241,7 @@ internal fun AddEditMcpServerDialog(
                     validationError = context.getString(R.string.review_ui_mcp_command_required)
                     return@SettingsEditor
                 }
-                val argsList = mutableListOf<String>()
-                val regex = """[^\s"']+|"([^"]*)"|'([^']*)'""".toRegex()
-                regex.findAll(argsText.trim()).forEach { m ->
-                    val arg = m.groups[1]?.value ?: m.groups[2]?.value ?: m.value
-                    if (arg.isNotBlank()) argsList.add(arg)
-                }
+                val argsList = splitMcpCommand(argsText)
                 val envMap = mutableMapOf<String, String>()
                 envText.lines().forEach { line ->
                     val parts = line.split("=", limit = 2)

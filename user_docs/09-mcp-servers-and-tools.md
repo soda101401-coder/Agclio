@@ -78,7 +78,7 @@ To add any custom local or remote MCP server:
 ### Stdio Mode Fields
 - **Server Name \***: Unique identifier for the server (e.g. `filesystem`, `github`, or `postgres`).
 - **Command \***: Executable command (e.g. `npx`, `python3`, `node`, or `uvx`).
-- **Arguments (space separated)**: Command flags and target directory (e.g. `-y @modelcontextprotocol/server-filesystem .`).
+- **Arguments (space separated)**: Command flags and target directory (e.g. `-y @modelcontextprotocol/server-filesystem .`). Quote an argument containing spaces (`"/work/My Project"`) or use `""` for an empty argument.
 - **Working Directory (optional)**: Directory where the process will execute (e.g. `~/projects/my-app`).
 - **Environment Variables (KEY=VALUE per line)**: API keys or configuration settings needed by the process (e.g. `API_KEY=xyz` or `DEBUG=true`).
 
