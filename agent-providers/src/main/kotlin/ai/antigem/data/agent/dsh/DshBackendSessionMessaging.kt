@@ -751,8 +751,7 @@ internal fun DshBackendService.applyModelCatalog(catalog: DshModelCatalog, persi
     _availableModels.value = models
     val currentSelected = _selectedModelId.value
     if (currentSelected.isBlank()) {
-        val def = catalog.defaultSelection?.compositeId ?: models.firstOrNull()?.id.orEmpty()
-        if (def.isNotBlank()) _selectedModelId.value = def
+        catalog.defaultSelection?.let { _selectedModelId.value = it.compositeId }
     } else if (!currentSelected.contains(':')) {
         models.firstOrNull {
             it.id.substringAfter(':', it.id).equals(currentSelected, ignoreCase = true)
