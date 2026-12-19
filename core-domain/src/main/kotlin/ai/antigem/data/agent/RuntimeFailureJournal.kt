@@ -53,6 +53,12 @@ class RuntimeFailureJournal {
             before.agent != after.agent || after.updatedAtMs < before.updatedAtMs ||
             (before.startedAtMs != null && after.startedAtMs != null && before.startedAtMs != after.startedAtMs)
         ) return
+        val observedTurn = before.turnId?.takeIf(String::isNotBlank)
+        val failedTurn = after.turnId?.takeIf(String::isNotBlank)
+        // Reconnecting can describe only the transport while the latest transcript is still historical.
+        if (before.phase == AgentRunPhase.RECONNECTING && (observedTurn == null || observedTurn != failedTurn)) return
+        if (observedTurn != null && failedTurn != null && observedTurn != failedTurn) return
+
         beginTurn(session)
         report(session, RuntimeFailureStage.RUN, "runState:${before.phase}→FAILED", runtimeFailureCode(after.notice))
     }
