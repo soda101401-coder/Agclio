@@ -332,25 +332,23 @@ internal fun A2UiKeyValueView(items: List<Pair<String, String>>) {
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         items.forEachIndexed { idx, (k, v) ->
             if (idx > 0) DsHairlineDivider()
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                maxItemsInEachRow = 2,
             ) {
                 Text(
                     text = k,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.weight(0.4f)
+                    modifier = Modifier.padding(end = AgclioDesign.spacing.sm),
                 )
-                Spacer(Modifier.width(AgclioDesign.spacing.sm))
                 Text(
                     text = v,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = scheme.onSurface,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(0.6f)
                 )
             }
         }
@@ -392,10 +390,11 @@ internal fun A2UiCompareView(node: A2UiNode.Compare) {
                         }
                     }
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    maxItemsInEachRow = 2,
                 ) {
                     Text(
                         text = item.before,
@@ -405,24 +404,22 @@ internal fun A2UiCompareView(node: A2UiNode.Compare) {
                         ),
                         fontWeight = FontWeight.Medium,
                         color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "→",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = item.after,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = accent,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1.2f),
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        Text(
+                            text = "→",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                        Text(
+                            text = item.after,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                        )
+                    }
                 }
             }
         }

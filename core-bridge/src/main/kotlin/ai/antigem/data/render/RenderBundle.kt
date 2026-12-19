@@ -90,20 +90,34 @@ object RenderBundle {
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
         if (RenderComponent.A2UI in on) {
-            lines += """- Data cards & charts (```a2ui JSON): use for metrics, charts, tables, comparisons, or status. Schema: {"title?":"…","blocks":[…]} with types metrics, keyValue, status, progress, compare, timeline, steps, callout, chart(bar|line|area|pie|donut|radar), or table (in its own fence). Max 2 blocks, 6 items per card."""
+            lines += """
+                - Data cards: put one valid JSON object in an `a2ui` fence. Start with this example and replace the example data:
+                ```a2ui
+                {"title":"Build results","blocks":[{"type":"metrics","items":[{"label":"Passed","value":3}]}]}
+                ```
+                Pick a block for the data you have. These are complete block objects to put inside `blocks`:
+                - Named facts: {"type":"keyValue","items":[{"key":"Branch","value":"main"}]}
+                - Current states: {"type":"status","items":[{"title":"Build","status":"success","detail":"APK created"}]}. Status values: default, info, success, warning, error.
+                - Work in progress: {"type":"progress","items":[{"label":"Files checked","value":3,"max":5}]}
+                - Before and after: {"type":"compare","items":[{"label":"Duration","before":"8 min","after":"5 min"}]}
+                - Compare categories or show a trend: {"type":"chart","chartType":"bar","categories":["Android","Linux"],"series":[{"name":"Tasks","values":[3,5]}]}. Use `line` for time trends. Each series has one number or null per category.
+                - Lookup across rows and columns: {"type":"table","columns":["Task","State"],"rows":[["Build","Done"]]}. Give a table its own fence.
+                Keep labels brief, values compact with units where needed, and longer explanations in prose. The app controls card width, font size, and wrapping. Omit layout fields and blank filler. Aim for 1 block and up to 6 items per card.
+            """.trimIndent()
         }
         if (RenderComponent.MERMAID in on) {
-            lines += "- Flowcharts & diagrams (```mermaid ${RenderComponent.MERMAID.version}): use for flows, architectures, sequences, or state diagrams."
+            lines += "- Flows, architectures, sequences, or states: use a fence named `mermaid`. The renderer is Mermaid ${RenderComponent.MERMAID.version}."
         }
         if (RenderComponent.INTERACTIVE_UI in on) {
-            lines += "- Interactive widgets & demos (```interactive_ui): self-contained HTML/SVG/Canvas/JS with transparent background, margin/padding 0, and CSS vars --agclio-bg/--agclio-text/--agclio-surface/--agclio-accent (or ```live_preview with `file: <path>`)."
+            lines += "- Interactive demos: use an `interactive_ui` fence with self-contained HTML/SVG/Canvas/JS. Fit the available width, wrap controls on narrow screens, and use a transparent body with zero margin and padding. Theme variables: --agclio-bg, --agclio-text, --agclio-surface, --agclio-accent. To preview an existing app-readable file, use a `live_preview` fence containing `file: <absolute path>`."
         }
         if (RenderComponent.CHEM in on) {
             lines += "- Chemical equations: use `\\ce{H2O}` and `\\pu{25 kJ/mol}` inside math."
         }
         lines += "- Copyable drafts: wrap ready-to-copy text in ```copy <title>."
         return buildString {
-            append("## Chat visual formats (use fenced blocks when visuals clarify the answer; skip for plain prose)\n")
+            append("## Chat visual formats\n")
+            append("Use a visual when it helps the reader understand real data, a flow, or an interaction. Use plain text for simple replies. Put each visual in its own top-level fence beside the relevant explanation. Match the user's language and keep the explanation brief.\n")
             append(lines.joinToString("\n"))
         }
     }

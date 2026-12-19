@@ -123,6 +123,7 @@ Every message bubble in the conversation stream provides interactive tools:
 - **Copy message**: Tap the copy icon to copy the AI's reply to the clipboard (labeled `"Copied Response"`, displays toast *"Copied response"*).
 - **Select text**: Tap the select text icon to open the **Select text** sheet. This lets you highlight and copy specific sentences or paragraphs rather than the whole response.
 - **Regenerate response**: Tap the refresh icon. The dialog prompts: **Regenerate response?** (*"The conversation from this point on will be replaced with a new answer."*). Confirming discards later turns and re-runs the turn with the active model.
+- **Data cards**: With rendering guidance enabled, new chats receive examples for metrics, statuses, comparisons, charts, and tables. Long key/value pairs and before/after comparisons wrap onto separate lines when space is tight.
 - **HTML previews**: Interactive HTML is displayed directly in the conversation without an outer card. Expand tall previews or open them full-screen; the preview controls also offer source, download and other available actions.
 - **Downloads**: Use a generated file, photo, video, audio clip or HTML preview’s Download action to save it directly into your phone’s **Downloads** folder. Opening an attachment or a file link to preview it does not add a download.
 - **Show Details / Show less**: For lengthy responses, tool calls, and thinking processes:
