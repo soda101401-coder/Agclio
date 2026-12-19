@@ -157,10 +157,11 @@ internal fun UnifiedExtensionsPlaza(
     // Native results are scoped to the explicitly selected provider.
     var pluginItems by remember(skillsTarget, enabledAgents, catalogAgent) { mutableStateOf<List<UnifiedPluginItem>>(emptyList()) }
     var pluginsLoading by remember(skillsTarget, catalogAgent) { mutableStateOf(false) }
-    var npmItems by remember { mutableStateOf<List<OpenCodeNpmPluginItem>>(emptyList()) }
+    var npmItems by remember(catalogQuery) { mutableStateOf<List<OpenCodeNpmPluginItem>>(emptyList()) }
     var pendingNpm by remember { mutableStateOf<String?>(null) }
     val unavailable = remember(skillsTarget, catalogAgent) { mutableStateMapOf<AgentKind, Boolean>() }
-    var npmLoading by remember { mutableStateOf(false) }
+    var npmLoading by remember(catalogQuery) { mutableStateOf(false) }
+    var npmUnavailable by remember(catalogQuery) { mutableStateOf(false) }
 
     val availableMcpCategories = remember {
         McpPlazaCatalog.allPresets.map { it.category }.filter { it.isNotBlank() }.distinct()
@@ -276,11 +277,14 @@ internal fun UnifiedExtensionsPlaza(
         if (npmLoading) return
         npmLoading = true
         try {
-            PluginsPlazaClient.searchOpenCodeNpmPlugins(query = query.trim(), size = 20)
-                .onSuccess { npmItems = it }.onFailure {
+            PluginsPlazaClient.searchOpenCodeNpmPlugins(query = catalogQuery, size = 20)
+                .onSuccess {
+                    npmItems = it
+                    npmUnavailable = false
+                }.onFailure {
                     if (it is CancellationException) throw it
                     npmItems = emptyList()
-                    unavailable[AgentKind.OPENCODE] = true
+                    npmUnavailable = true
                 }
         } finally {
             npmLoading = false
@@ -904,7 +908,9 @@ internal fun UnifiedExtensionsPlaza(
                     showDetail = { activeDetail = it }
                 )
             } else PlazaPlugins(
-                q, pluginAgent, activePluginAgents, unavailable, pluginItems, pluginsLoading, busyKeys,
+                q, pluginAgent, activePluginAgents,
+                if (pluginAgent == AgentKind.OPENCODE && npmUnavailable) mapOf(AgentKind.OPENCODE to true) else unavailable,
+                pluginItems, pluginsLoading, busyKeys,
                 skillsTarget.remoteUrl == null, npmItems, npmLoading,
                 showDetail = { activeDetail = it },
                 addPluginSource = ::addPluginSource,
