@@ -79,6 +79,9 @@
     <string name="chat_history_drawer_tab_projects">Projects</string>
     <string name="chat_history_drawer_other_dirs">Other directories</string>
     <string name="chat_history_drawer_all_models">All models</string>
+    <string name="chat_history_drawer_history_title">History</string>
+    <string name="chat_history_drawer_subagents_count">%1$d subagents</string>
+    <string name="chat_history_drawer_subagents_count_active">%1$d subagents · Active</string>
     <string name="chat_history_drawer_switch_model">Switch model</string>
     <string name="chat_history_open_code_move_title">Move OpenCode conversation</string>
     <string name="chat_history_open_code_move_message">Conversation: %1$s\nSource folder: %2$s\nDestination folder: %3$s\nOpenCode moves the conversation in its own environment. Project files and snapshots stay in the source folder. OpenCode attempts to move linked child conversations; check each result separately.</string>

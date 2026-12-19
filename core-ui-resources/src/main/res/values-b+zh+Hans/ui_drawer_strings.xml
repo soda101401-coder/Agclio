@@ -79,6 +79,9 @@
     <string name="chat_history_drawer_tab_projects">按项目</string>
     <string name="chat_history_drawer_other_dirs">其他目录</string>
     <string name="chat_history_drawer_all_models">全部模型</string>
+    <string name="chat_history_drawer_history_title">历史对话</string>
+    <string name="chat_history_drawer_subagents_count">%1$d 个子代理</string>
+    <string name="chat_history_drawer_subagents_count_active">%1$d 个子代理 · 进行中</string>
     <string name="chat_history_drawer_switch_model">切换模型</string>
     <string name="chat_history_open_code_move_title">移动 OpenCode 会话</string>
     <string name="chat_history_open_code_move_message">会话：%1$s\n源目录：%2$s\n目标目录：%3$s\n由 OpenCode 在原生执行边界移动会话，源目录的项目文件和快照不会搬运。关联子会话由 OpenCode 尝试移动，需分别确认结果。</string>

@@ -458,14 +458,10 @@ internal fun ChatHistoryV5WorkspaceCard(
                             ) {
                                 DsInsetDivider(startIndent = 14.dp)
                                 tree.forEachIndexed { rowIdx, item ->
-                                    if (rowIdx > 0) {
-                                        DsInsetDivider(startIndent = 48.dp)
+                                    if (rowIdx > 0 && item.depth == 0) {
+                                        DsInsetDivider(startIndent = 51.dp)
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                                    ) {
+                                    Box(modifier = Modifier.fillMaxWidth()) {
                                         historyRow(item, showAgentContext)
                                     }
                                 }

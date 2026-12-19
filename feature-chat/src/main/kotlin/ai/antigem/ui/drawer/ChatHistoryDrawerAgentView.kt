@@ -139,14 +139,10 @@ internal fun LazyListScope.agentViewSectionsContent(
 
                 DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                     visibleTree.forEachIndexed { index, item ->
-                        if (index > 0) {
-                            DsInsetDivider(startIndent = 44.dp)
+                        if (index > 0 && item.depth == 0) {
+                            DsInsetDivider(startIndent = 51.dp)
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                        ) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
                             historyRow(item, showAgentLogo)
                         }
                     }
@@ -216,7 +212,7 @@ internal fun LazyListScope.projectsTabContent(
                 colors = colors,
                 onOpenWorkspace = onOpenWorkspace,
                 onShowWorkspaceDetails = onShowWorkspaceDetails,
-                mutedFolders = true,
+                mutedFolders = false,
                 sectionCollapsible = true,
                 sectionExpanded = otherDirsExpanded,
                 onToggleSectionExpanded = onToggleOtherDirsExpanded,
@@ -461,14 +457,10 @@ internal fun LazyListScope.flatChatsCardContent(
                 .padding(bottom = 16.dp),
         ) {
             visibleTree.forEachIndexed { index, item ->
-                if (index > 0) {
-                    DsInsetDivider(startIndent = 44.dp)
+                if (index > 0 && item.depth == 0) {
+                    DsInsetDivider(startIndent = 51.dp)
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     historyRow(item, showAgentLogo)
                 }
             }

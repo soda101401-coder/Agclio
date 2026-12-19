@@ -38,7 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -151,7 +150,6 @@ internal fun ChatHistoryV5BottomEnginePill(
                         },
                     )
                 }
-                .minimumInteractiveComponentSize()
                 .clip(CircleShape)
                 .background(if (glass) Color.Transparent else dsMaterialCardColor(card))
                 .clickable(
@@ -160,9 +158,10 @@ internal fun ChatHistoryV5BottomEnginePill(
                     role = Role.Button,
                     onClick = { popupExpanded = !popupExpanded },
                 ),
+            contentAlignment = Alignment.Center,
         ) {
             Row(
-                modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

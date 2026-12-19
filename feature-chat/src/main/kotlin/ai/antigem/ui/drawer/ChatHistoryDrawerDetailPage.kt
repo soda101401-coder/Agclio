@@ -130,8 +130,8 @@ internal fun ChatHistoryV5WorkspaceDetailPage(
                 item("v5-detail-chats-card") {
                     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                         detailTree.forEachIndexed { index, item ->
-                            if (index > 0) {
-                                DsInsetDivider(startIndent = 48.dp)
+                            if (index > 0 && item.depth == 0) {
+                                DsInsetDivider(startIndent = 51.dp)
                             }
                             val entry = detailRowMotion[item.conv.id] ?: Modifier
                             Box(Modifier.fillMaxWidth().then(entry)) {
@@ -190,7 +190,7 @@ internal fun ChatHistoryV5NewChatButton(
                 Icon(
                     imageVector = DsRoundedIcons.Edit,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = stringResource(R.string.chat_history_drawer_new_chat_short),
