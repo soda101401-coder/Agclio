@@ -89,6 +89,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,7 +113,9 @@ import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogo
@@ -168,16 +171,24 @@ private fun ProviderIconTile(providerId: String, providerName: String) {
 }
 
 /** Settings → OpenCode → Providers: connected accounts, quick connect list, model visibility, and signing in. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OpenCodeProvidersPage(backend: OpenCodeChatBackend, onCustomProviderSaved: () -> Unit = {}) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val remote = AuthPreferences.currentRemoteMode
+    val auth = remember(context) { AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
+    key(backend, runtime.id, remote, endpoint) { OpenCodeProvidersContent(backend, onCustomProviderSaved) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OpenCodeProvidersContent(backend: OpenCodeChatBackend, onCustomProviderSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val loginStates by backend.providerSignIns.collectAsState()
-    var providerLocation by remember(runtime.id, remote) { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
+    var providerLocation by remember { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
     val models by backend.availableModels.collectAsState()
     var integrations by remember { mutableStateOf<List<OpenCodeAuth.Integration>>(emptyList()) }
     var credentials by remember { mutableStateOf<List<OpenCodeAuth.Credential>>(emptyList()) }
@@ -191,9 +202,12 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend, onCustomProviderSaved: (
         loading = true
         try {
             val location = target ?: backend.client.providerLocation()
+            val freshIntegrations = backend.client.integrations(location).getOrThrow()
+            val freshCredentials = backend.client.credentials(location).getOrThrow()
+            currentCoroutineContext().ensureActive()
             providerLocation = location
-            integrations = backend.client.integrations(location).getOrThrow()
-            credentials = backend.client.credentials(location).getOrThrow()
+            integrations = freshIntegrations
+            credentials = freshCredentials
             error = null
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -201,12 +215,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend, onCustomProviderSaved: (
             error = failure.message
         } finally { loading = false }
     }
-    LaunchedEffect(runtime.id, remote) {
-        signingIn = null
-        integrations = emptyList()
-        credentials = emptyList()
-        reload()
-    }
+    LaunchedEffect(Unit) { reload() }
     val completed = providerLocation?.let { location ->
         integrations.mapNotNull { backend.providerSignIn(location, it.id, loginStates) }.filter { it.completed }
     }.orEmpty()
