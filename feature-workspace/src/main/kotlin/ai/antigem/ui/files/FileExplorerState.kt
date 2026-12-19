@@ -384,6 +384,14 @@ internal class FileExplorerState(
         deepLoading = false
     }
 
+    fun closeSearch() {
+        invalidateSearch()
+        searching = false
+        query = ""
+        deepResults = null
+        deep = false
+    }
+
     fun go(target: String) {
         invalidateSearch()
         if (searching) { searching = false; query = ""; deepResults = null }

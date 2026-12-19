@@ -239,7 +239,7 @@ private fun FileExplorerBody(
         when {
             state.isProjectsPage -> state.dockPage = FileDockPage.HOME
             state.selecting -> state.selected.clear()
-            state.searching -> { state.searching = false; state.query = ""; state.deepResults = null; state.deep = false }
+            state.searching -> state.closeSearch()
             state.goBack() -> Unit
             else -> onClose()
         }

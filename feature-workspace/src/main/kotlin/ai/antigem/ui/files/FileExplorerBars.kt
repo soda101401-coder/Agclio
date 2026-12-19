@@ -323,7 +323,7 @@ internal fun FileExplorerTopBar(
                         folderName = folderName,
                         deep = state.deep,
                         onQuery = { state.query = it; state.invalidateSearch(); if (state.deep) state.deepResults = null },
-                        onBack = { state.invalidateSearch(); state.searching = false; state.query = ""; state.deepResults = null; state.deep = false },
+                        onBack = state::closeSearch,
                         onDeep = { d ->
                             state.invalidateSearch()
                             state.deep = d
@@ -654,13 +654,7 @@ internal fun FileExplorerTopBar(
                                     FileExplorerTopBarCircleButton(
                                         icon = DsRoundedIcons.Back,
                                         contentDescription = stringResource(R.string.file_explorer_close_search),
-                                        onClick = {
-                                            state.invalidateSearch()
-                                            state.searching = false
-                                            state.query = ""
-                                            state.deepResults = null
-                                            state.deep = false
-                                        },
+                                        onClick = state::closeSearch,
                                     )
                                 },
                                 expandedAccessory = {
