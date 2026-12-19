@@ -437,7 +437,11 @@ internal class FileExplorerState(
                     loadError = null
                     loaded = true
                     val retained = if (keep.isEmpty()) emptySet() else {
-                        l.entries.mapNotNullTo(hashSetOf<String>()) { entry -> entry.path.takeIf { it in keep } }
+                        hashSetOf<String>().apply {
+                            for (entry in l.entries) {
+                                if (entry.path in keep && add(entry.path) && size == keep.size) break
+                            }
+                        }
                     }
                     selected.keys.retainAll(retained)
                 }.onFailure {
