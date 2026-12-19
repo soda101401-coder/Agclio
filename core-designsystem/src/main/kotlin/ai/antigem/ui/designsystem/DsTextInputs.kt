@@ -162,6 +162,7 @@ private fun DsFieldFrame(
         else -> colors.unfocusedTrailingIconColor
     }
     val isPill = shape == CircleShape
+    val hasRestingFill = colors.unfocusedContainerColor.alpha > 0.001f
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
     val floatSpec = AppMotion.standardTween<Float>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
     val animatedFillState = animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
@@ -171,12 +172,12 @@ private fun DsFieldFrame(
         MaterialTheme.colorScheme.error
     }
     val activeLineProgress by animateFloatAsState(
-        targetValue = if (enabled && (focused || isError)) 1f else 0f,
+        targetValue = if (enabled && (isError || (focused && !hasRestingFill))) 1f else 0f,
         animationSpec = floatSpec,
         label = "dsFieldUnderline"
     )
     val activeLineColor by animateColorAsState(
-        targetValue = if (isError) errorOutlineColor else MaterialTheme.colorScheme.primary,
+        targetValue = if (isError || hasRestingFill) errorOutlineColor else MaterialTheme.colorScheme.primary,
         animationSpec = colorSpec,
         label = "dsFieldUnderlineColor"
     )

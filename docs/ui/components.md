@@ -22,7 +22,7 @@
 - **按钮与胶囊预算**：一屏最多一个实色主操作；用 `DsButton`（`PRIMARY` / `SECONDARY` / `OUTLINE` / `TEXT` / `DANGER`，`STANDARD` / `COMPACT`）表达层级，默认实色。仅同级辅助操作可用 `DsJoinedActionPair` / `DsActionPair` / `DsActionGroup`，各项保留独立语义及回调；重要和危险操作独立，窄屏允许改为纵向。
 - **输入框统一标准（无框凹槽与分组表单行）**：彻底弃用四边描边方框与聚焦外发光 Halo。
   - **多字段紧凑/数值/凭据表单**（名称、URL、端口、超时、数量、API Key 等）：统一收进 `DsFormGroup`（`dsFormGroupColor()` 低饱和主题底色、`cardGroup` 圆角无描边）+ `DsFormFieldRow` / `DsPasswordFormFieldRow`（左标签 + 必填点 `required` + 右输入 + 可选 `unit` + 缩进细横线）；聚焦、报错或 `isValid` 时仅由缩进横线与柔和行底、标签色平滑反馈，压缩纵向高度避免弹键盘顶撞顶栏。
-  - **独立单行与多行文本输入**（`DsTextField` / `DsPasswordField` / `DsStateTextField`）：单行（`min = 44.dp`）与多行（`min = 48.dp`）统一采用无框圆角凹槽底色（`dsFieldContainerColor()`、`radii.md`），常态无描边与底线，聚焦或错误态在底部居中展开 `2.dp` 内缩强调线。
+  - **独立单行与多行文本输入**（`DsTextField` / `DsPasswordField` / `DsStateTextField`）：单行（`min = 44.dp`）与多行（`min = 48.dp`）统一采用无框圆角凹槽底色（`dsFieldContainerColor()`、`radii.md`），普通聚焦保留光标、不加下划线；无底槽的线式输入保留焦点强调线。错误态保留 `2.dp` 内缩语义强调线、错误底色和错误提示。
   - **统一玻璃搜索栏（`DsSearchField` / `DsCollapsibleSearchBar` / `DsJellySearchBarHost`）**：所有常规搜索共用同一套 `46.dp` 起的圆角玻璃胶囊（`DsTactilePreset.CARD` 弹性外壳与局部柔光；文本、光标、选区和按钮热区不位移，键盘焦点保留焦点环）。
     - 仅当 `floating = true` 且位于独立采样层时采样实时背景（`dsMaterialBackdrop`）；内嵌或无采样层时走 `dsMaterialCardColor` + `dsSubtleSpecularHighlight`，绝不递归采样自身。
     - 顶栏横向空间紧张时使用 `DsCollapsibleSearchBar`；JELLY 动效开启时自动切换为 `DsJellySearchBarHost` 单胶囊 Container Transform（常规动效走 `AppMotion.Transitions.searchBarSwitch`）。
