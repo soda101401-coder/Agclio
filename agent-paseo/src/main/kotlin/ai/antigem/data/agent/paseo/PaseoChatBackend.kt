@@ -111,7 +111,9 @@ class PaseoChatBackend(
         } ?: false
     }.stateIn(scope, SharingStarted.Eagerly, false)
     val runStates = combine(conversations, permissions, turnPhases, connected) { conversations, permissions, phases, connected ->
-        val awaitingPermission = permissions.values.mapTo(HashSet()) { it.agentId }
+        val firstPendingByAgent = buildMap {
+            permissions.values.forEach { permission -> putIfAbsent(permission.agentId, permission.isQuestion) }
+        }
         conversations.associate { conversation ->
             val turn = phases[conversation.id]
             val turnPhase = turn?.phase?.takeUnless { it == AgentRunPhase.IDLE } ?: when (conversation.runStatus) {
@@ -120,12 +122,7 @@ class PaseoChatBackend(
                 "closed" -> AgentRunPhase.INTERRUPTED
                 else -> if (conversation.isRunning) AgentRunPhase.GENERATING else AgentRunPhase.IDLE
             }
-            val phase = when {
-                turnPhase.isTerminal -> turnPhase
-                !connected && turnPhase.isActive -> AgentRunPhase.RECONNECTING
-                conversation.id in awaitingPermission -> AgentRunPhase.WAITING_APPROVAL
-                else -> turnPhase
-            }
+            val phase = paseoVisibleRunPhase(turnPhase, connected, firstPendingByAgent[conversation.id])
             conversation.id to AgentRunSnapshot(
                 conversationId = conversation.id,
                 agent = conversation.agent,
