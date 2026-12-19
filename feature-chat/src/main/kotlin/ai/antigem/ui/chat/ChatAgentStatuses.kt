@@ -363,7 +363,7 @@ internal fun rememberChatAgentStatuses(
             isAgyAcpChat && agyAcpSessionRuntimeId == runtimeSelection.id
         }?.workingDirectory.orEmpty()
         viewModel.acpBackend.prepareAgyConnection(selection)
-        if (isAgyAcpChat && currentConv?.sessionId?.isNotBlank() == true &&
+        if (isAgyAcpChat &&
             observedAgyAcpAccount?.state == "authenticated" &&
             observedAgyAcpAccount?.runtimeId == agyAcpSessionRuntimeId) {
             currentConv?.id?.let(viewModel.acpBackend::ensureConnected)

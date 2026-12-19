@@ -11,7 +11,8 @@ internal fun acpModelPickerAction(
     draftPhase: AcpDraftModelsPhase?,
     canLoadDraft: Boolean,
 ): AcpModelPickerAction = when {
-    connection == AgentConnection.READY || connection == AgentConnection.CONNECTING -> AcpModelPickerAction.NONE
+    connection == AgentConnection.CONNECTING -> AcpModelPickerAction.NONE
+    connection == AgentConnection.READY && nativeSessionId.isNotBlank() -> AcpModelPickerAction.NONE
     nativeSessionId.isNotBlank() -> AcpModelPickerAction.RECONNECT
     canLoadDraft && draftPhase != AcpDraftModelsPhase.UNSUPPORTED -> AcpModelPickerAction.LOAD_DRAFT
     else -> AcpModelPickerAction.NONE

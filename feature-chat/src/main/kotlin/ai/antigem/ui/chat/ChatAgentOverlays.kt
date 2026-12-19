@@ -242,7 +242,7 @@ internal fun ChatModelSheetsHost(
         val draftSignal by acpDraftModels.ui.collectAsStateWithLifecycle()
         val draft = acpDraftModels.current(id, draftSignal)
         val controls = routedControls?.takeIf { it.conversationId == id }
-        val connected = controls?.connection == AgentConnection.READY
+        val connected = controls?.connection == AgentConnection.READY && currentConv.sessionId.isNotBlank()
         val action = acpModelPickerAction(
             currentConv.sessionId, controls?.connection, draft?.phase, acpDraftModels.canLoad(id),
         )

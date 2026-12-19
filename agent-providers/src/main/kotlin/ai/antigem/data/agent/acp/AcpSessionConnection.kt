@@ -157,12 +157,6 @@ internal suspend fun AcpChatBackend.connectSession(
         }
         checkAccount(id)
         executionUnavailable(id)?.let { error(it) }
-        if (conversation.sessionId.isBlank() && !forPrompt) {
-            check(executors[id] === executor && executor.connectionRevision == revision && client.isOpen)
-            executor.client = client
-            change(id) { it.copy(transcript = it.transcript.copy(initialization = client.initialization)) }
-            return client
-        }
         val directoryIdentity = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
             hostWorkspace(selectedDirectory(conversation))?.absolutePath ?: directory else directory
         val directoryChanged = record.nativeSessionDirectory?.let { it != directoryIdentity } == true
@@ -175,8 +169,8 @@ internal suspend fun AcpChatBackend.connectSession(
             record.provider.usesManagedAgyAccount || record.provider.id == "opencode" || !client.canRestoreSession
         )
         executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
-        // A directory change can also require NEW. A reconnect may restore, never replace, a session.
-        if (!executor.restoring && !forPrompt) {
+        // A directory change can also require NEW. A reconnect may restore, never replace, an existing session.
+        if (newNativeSession && !forPrompt) {
             if (shared == null) client.close()
             return null
         }
@@ -275,7 +269,10 @@ internal suspend fun AcpChatBackend.connectSession(
                         ?.let { message.copy(content = it, isStreaming = false) }
                 } else finishAcpMessage(message, terminateUnfinishedWork = record.provider.id != "agy")
             }
-            it.copy(transcript = transcript.copy(
+            it.copy(
+                connected = true,
+                connecting = false,
+                transcript = transcript.copy(
                 conversation = transcript.conversation.copy(sessionId = sessionId),
                 messages = transcript.retainTeamRows(transcript.messages.take(previousCount) + reconcileAcpHistory(
                     removeAcpSessionPlans(transcript.messages.drop(previousCount).filterNot { transcript.pendingTeamRows[it.id] == false }, executor.replayedPlanRemovals),

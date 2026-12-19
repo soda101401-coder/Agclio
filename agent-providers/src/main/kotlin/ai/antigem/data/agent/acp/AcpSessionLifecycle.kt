@@ -188,11 +188,12 @@ internal fun AcpChatBackend.forkImpl(id: String, agyReplyId: String? = null, onC
     }
 }
 
-/** A workspace is bound by session/new (or the provider's fixed directory). */
+/** A workspace is bound by the first prompt (or the provider's fixed directory). */
 internal fun AcpChatBackend.canUpdateWorkspaceImpl(id: String): Boolean =
     stateOrNull(id)?.let {
-        !it.busy && !it.connecting && !it.connected &&
-            it.transcript.conversation.sessionId.isBlank() &&
+        val unsentDraft = it.transcript.awaitingFirstPrompt && it.transcript.messages.isEmpty()
+        !it.busy &&
+            (!it.connecting && !it.connected && it.transcript.conversation.sessionId.isBlank() || unsentDraft) &&
             it.transcript.provider.directory.isBlank() &&
             executors[id]?.turn?.isActive != true
     } == true
@@ -207,13 +208,32 @@ internal fun AcpChatBackend.updateWorkspaceImpl(id: String, workspace: String): 
     )
     if (currentPath == path) return true
     if (!canUpdateWorkspace(id)) return false
+    val reconnect = current.connected || current.connecting || current.transcript.conversation.sessionId.isNotBlank()
     draftModels.discard(id)
-    editConversation(id) { conversation ->
-        conversation.copy(
+    if (reconnect) disconnect(id)
+    change(id, persist = !current.transcript.awaitingFirstPrompt) { state ->
+        val record = state.transcript
+        val conversation = record.conversation.copy(
+            sessionId = if (reconnect) "" else record.conversation.sessionId,
             workspaceUri = path,
             workingDirectory = path.takeIf { it.isNotEmpty() },
         )
+        state.copy(
+            transcript = if (reconnect) {
+                record.copy(
+                    conversation = conversation,
+                    setup = null,
+                    selectedMode = null,
+                    nativeSessionDirectory = null,
+                    updates = emptyList(),
+                    contextUsageAtMs = 0L,
+                )
+            } else {
+                record.copy(conversation = conversation)
+            },
+        )
     }
+    if (reconnect) open(id)
     return ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(
         app,
         stateOrNull(id)?.transcript?.conversation?.workspaceUri.orEmpty(),
@@ -259,7 +279,8 @@ internal fun AcpChatBackend.resolveDirectory(selection: String, runtime: Runtime
 internal fun AcpChatBackend.changeWorkingDirectoryImpl(id: String, selection: String): String? {
     val session = stateOrNull(id) ?: return null
     val executor = executors[id]
-    val preparingDraft = session.transcript.conversation.sessionId.isBlank() && session.connecting && !session.generating
+    val unsentDraft = session.transcript.awaitingFirstPrompt && session.transcript.messages.isEmpty()
+    val preparingDraft = (session.transcript.conversation.sessionId.isBlank() || unsentDraft) && session.connecting && !session.generating
     if (!preparingDraft && (session.busy || executor?.turn?.isActive == true || executor?.steering?.isActive == true)) {
         return app.getString(R.string.agent_working_directory_busy)
     }
@@ -271,20 +292,31 @@ internal fun AcpChatBackend.changeWorkingDirectoryImpl(id: String, selection: St
         return failure.message
     }
     if (selectedDirectory(session.transcript.conversation) != selection) {
-        if (session.transcript.provider.id == "agy" && session.transcript.conversation.sessionId.isNotBlank()) {
+        if (session.transcript.provider.id == "agy" && session.transcript.conversation.sessionId.isNotBlank() && !unsentDraft) {
             return "AGY 原生会话绑定原工作目录。请使用官方 /add-dir（如当前 CLI 支持）或新建会话。"
         }
         draftModels.discard(id)
         disconnect(id)
-        change(id, persist = true) {
+        change(id, persist = !unsentDraft) {
             val record = it.transcript
-            it.copy(transcript = record.copy(
-                conversation = record.conversation.copy(workingDirectory = selection),
-                nativeSessionDirectory = record.nativeSessionDirectory ?: record.conversation
-                    .takeIf { conversation -> conversation.sessionId.isNotBlank() }?.let { conversation ->
-                        selectedDirectory(conversation).ifEmpty { runtime.homePath }
-                    },
-            ))
+            if (unsentDraft) {
+                it.copy(transcript = record.copy(
+                    conversation = record.conversation.copy(sessionId = "", workingDirectory = selection),
+                    setup = null,
+                    selectedMode = null,
+                    nativeSessionDirectory = null,
+                    updates = emptyList(),
+                    contextUsageAtMs = 0L,
+                ))
+            } else {
+                it.copy(transcript = record.copy(
+                    conversation = record.conversation.copy(workingDirectory = selection),
+                    nativeSessionDirectory = record.nativeSessionDirectory ?: record.conversation
+                        .takeIf { conversation -> conversation.sessionId.isNotBlank() }?.let { conversation ->
+                            selectedDirectory(conversation).ifEmpty { runtime.homePath }
+                        },
+                ))
+            }
         }
     }
     open(id)
@@ -471,7 +503,7 @@ internal fun AcpChatBackend.run(
                 checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
             val existing = executor.client?.takeIf { it.isOpen }
             if (requiredClient != null && existing !== requiredClient) return@launch
-            val needsNativeSession = generating && state(id).transcript.conversation.sessionId.isBlank()
+            val needsNativeSession = (connecting || generating) && state(id).transcript.conversation.sessionId.isBlank()
             val client = existing?.takeUnless { needsNativeSession }
                 ?: connect(id, executor, forPrompt = generating, requiredClient = requiredClient)
                 ?: return@launch

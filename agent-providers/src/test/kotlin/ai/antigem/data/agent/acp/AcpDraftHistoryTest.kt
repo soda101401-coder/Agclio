@@ -29,6 +29,16 @@ class AcpDraftHistoryTest {
         assertNull(prepared.historyConversation)
     }
 
+    @Test fun eagerNativeSessionOnDraftIsReadyWithoutCreatingHistory() {
+        val eager = draft.copy(conversation = newChat.copy(sessionId = "native"))
+        val connected = AcpChatBackend.SessionState(eager, connected = true)
+        val controls = connected.mapControls(connected = true).controls
+        assertEquals(AgentConnection.READY, controls.connection)
+        assertTrue(controls.canSend)
+        assertFalse(eager.hasHistory)
+        assertNull(connected.historyConversation)
+    }
+
     @Test fun nativeSetupAndOptimisticMessagesAreStillNotHistory() {
         val prepared = draft.copy(conversation = newChat.copy(sessionId = "native"), messages = listOf(user))
         val pending = AcpChatBackend.SessionState(prepared, busy = true, generating = true)

@@ -9,6 +9,7 @@ class AcpModelPickerActionTest {
     @Test
     fun eligibleDraftLoadsNativeOptionsWithoutReconnecting() {
         assertEquals(AcpModelPickerAction.LOAD_DRAFT, acpModelPickerAction("", null, null, true))
+        assertEquals(AcpModelPickerAction.LOAD_DRAFT, acpModelPickerAction("", AgentConnection.READY, null, true))
     }
 
     @Test
