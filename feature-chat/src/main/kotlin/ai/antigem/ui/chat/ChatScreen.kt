@@ -307,13 +307,16 @@ fun ChatScreen(
             restore = { mutableStateListOf<String>().apply { addAll(it) } }
         )
     ) { mutableStateListOf<String>() }
+    val canNavigateBackConversation by remember(conversations) {
+        derivedStateOf { conversationBackTargetIndex(conversationBackStack, conversations) >= 0 }
+    }
     val navigateBackConversation: () -> Unit = {
         popConversationBackStack(conversationBackStack, conversations)?.let { previousId ->
             viewModel.selectConversation(previousId)
         }
     }
     BackHandler(enabled = isVisible && dialogs.showArtifactsDrawer) { dialogs.showArtifactsDrawer = false }
-    BackHandler(enabled = isVisible && conversationBackStack.isNotEmpty() && !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open && !dialogs.showArtifactsDrawer) {
+    BackHandler(enabled = isVisible && canNavigateBackConversation && !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open && !dialogs.showArtifactsDrawer) {
         navigateBackConversation()
     }
 
@@ -693,6 +696,7 @@ fun ChatScreen(
                         else -> null
                     },
                     conversationBackStack = conversationBackStack,
+                    canNavigateBackConversation = canNavigateBackConversation,
                     navigateBackConversation = navigateBackConversation,
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
@@ -772,16 +776,24 @@ fun ChatScreen(
     }
 } // End of fun ChatScreen
 
-// Skip removed history entries while preserving the empty-history loading fallback.
+// Ignore unavailable history entries while preserving the empty-history loading fallback.
+internal fun conversationBackTargetIndex(
+    stack: List<String>,
+    conversations: List<ai.antigem.domain.model.Conversation>,
+): Int = if (conversations.isEmpty()) {
+    stack.lastIndex
+} else {
+    stack.indexOfLast { id -> conversations.any { it.id.equals(id, ignoreCase = true) } }
+}
+
 internal fun popConversationBackStack(
     stack: MutableList<String>,
     conversations: List<ai.antigem.domain.model.Conversation>,
 ): String? {
-    while (stack.isNotEmpty()) {
-        val id = stack.removeAt(stack.lastIndex)
-        if (conversations.isEmpty() || conversations.any { it.id.equals(id, ignoreCase = true) }) return id
-    }
-    return null
+    val index = conversationBackTargetIndex(stack, conversations)
+    val target = stack.getOrNull(index)
+    while (stack.size > index.coerceAtLeast(0)) stack.removeAt(stack.lastIndex)
+    return target
 }
 
 internal fun saveVisibleConversationScroll(

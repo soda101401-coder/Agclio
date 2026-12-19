@@ -10,6 +10,8 @@ class ChatConversationBackStackTest {
     fun skipsDeletedEntriesAndPreservesCaseInsensitiveHistory() {
         val stack = mutableListOf("older", "PREVIOUS", "deleted")
         val conversations = listOf(Conversation(id = "previous"), Conversation(id = "older"))
+        assertEquals(1, conversationBackTargetIndex(stack, conversations))
+        assertEquals(listOf("older", "PREVIOUS", "deleted"), stack)
         assertEquals("PREVIOUS", popConversationBackStack(stack, conversations))
         assertEquals(listOf("older"), stack)
         assertEquals("older", popConversationBackStack(stack, conversations))
@@ -19,6 +21,7 @@ class ChatConversationBackStackTest {
     @Test
     fun emptyConversationListKeepsLoadingFallback() {
         val stack = mutableListOf("older", "latest")
+        assertEquals(1, conversationBackTargetIndex(stack, emptyList()))
         assertEquals("latest", popConversationBackStack(stack, emptyList()))
         assertEquals(listOf("older"), stack)
     }
@@ -26,8 +29,12 @@ class ChatConversationBackStackTest {
     @Test
     fun exhaustsDeletedEntriesWithoutSelectingAnUnknownConversation() {
         val stack = mutableListOf("removed1", "removed2")
-        assertNull(popConversationBackStack(stack, listOf(Conversation(id = "other"))))
+        val conversations = listOf(Conversation(id = "other"))
+        assertEquals(-1, conversationBackTargetIndex(stack, conversations))
+        assertEquals(listOf("removed1", "removed2"), stack)
+        assertNull(popConversationBackStack(stack, conversations))
         assertEquals(emptyList<String>(), stack)
+        assertEquals(-1, conversationBackTargetIndex(stack, emptyList()))
         assertNull(popConversationBackStack(stack, emptyList()))
     }
 }

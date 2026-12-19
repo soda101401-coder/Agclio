@@ -94,7 +94,7 @@ internal fun ChatTopBar(
     agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     isLocalToolsInstalled: Boolean,
-    conversationBackStack: List<String>,
+    canNavigateBackConversation: Boolean,
     onClearConversationBackStack: () -> Unit,
     onNavigateBackConversation: () -> Unit,
     onOpenProjectPicker: () -> Unit,
@@ -401,14 +401,14 @@ internal fun ChatTopBar(
                         .graphicsLayer { sideChrome(-1f) },
                 ) {
                     DsCircleIconButton(
-                        icon = if (conversationBackStack.isNotEmpty()) DsRoundedIcons.Back else DsRoundedIcons.Menu,
-                        contentDescription = if (conversationBackStack.isNotEmpty()) {
+                        icon = if (canNavigateBackConversation) DsRoundedIcons.Back else DsRoundedIcons.Menu,
+                        contentDescription = if (canNavigateBackConversation) {
                             stringResource(R.string.agent_approval_panel_back)
                         } else {
                             stringResource(R.string.chat_screen_open_drawer)
                         },
                         onClick = {
-                            if (conversationBackStack.isNotEmpty()) onNavigateBackConversation()
+                            if (canNavigateBackConversation) onNavigateBackConversation()
                             else scope.launch { drawerState.open() }
                         },
                         containerColor = topControlBase,
@@ -422,7 +422,7 @@ internal fun ChatTopBar(
                         viewModel = viewModel,
                         conversations = conversations,
                         currentConversationId = currentConv?.id,
-                        conversationBackStackEmpty = conversationBackStack.isEmpty(),
+                        conversationBackStackEmpty = !canNavigateBackConversation,
                         drawerState = drawerState,
                         reducedMotion = reducedMotion,
                         modifier = Modifier
