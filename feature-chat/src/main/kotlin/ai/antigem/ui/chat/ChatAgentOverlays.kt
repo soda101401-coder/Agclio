@@ -102,6 +102,7 @@ internal fun ChatPaseoDialogsHost(
         val paseoWorkspaces by paseoBackend.workspaces.collectAsStateWithLifecycle()
         val paseoProviders by paseoBackend.providers.collectAsStateWithLifecycle()
         val paseoProfiles by paseoBackend.profiles.collectAsStateWithLifecycle()
+        val profileMissing = stringResource(R.string.paseo_delegation_profile_missing)
         PaseoChildTaskDialog(
             workspaces = paseoWorkspaces,
             providers = paseoProviders,
@@ -113,7 +114,9 @@ internal fun ChatPaseoDialogsHost(
             onCreate = { draft ->
                 val workspace = paseoWorkspaces.firstOrNull { it.id == draft.workspaceId }
                     ?: error("工作区已不可用，请重新选择。")
-                val profile = paseoProfiles.firstOrNull { it.id == draft.profileId }
+                val profile = draft.profileId?.let { selectedId ->
+                    checkNotNull(paseoBackend.profiles.value.firstOrNull { it.id == selectedId }) { profileMissing }
+                }
                 paseoBackend.createAgent(
                     title = draft.title.ifBlank { "Paseo 子任务" },
                     cwd = workspace.workspaceDirectory.ifBlank { workspace.projectRootPath },
