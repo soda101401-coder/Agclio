@@ -320,16 +320,16 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                     }
                                 )
                             }
+                            if (rows.size > 8 || query.isNotEmpty()) {
+                                DsSearchField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    placeholder = stringResource(R.string.open_code_custom_provider_search_models, rows.size),
+                                    clearDescription = stringResource(R.string.open_code_custom_provider_clear_search),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             if (rows.isNotEmpty()) {
-                                if (rows.size > 8) {
-                                    DsSearchField(
-                                        value = query,
-                                        onValueChange = { query = it },
-                                        placeholder = stringResource(R.string.open_code_custom_provider_search_models, rows.size),
-                                        clearDescription = stringResource(R.string.open_code_custom_provider_clear_search),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
                                 Row(
                                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
