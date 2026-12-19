@@ -492,6 +492,10 @@
     <string name="agclio_terminal_connection_mode">Connection mode</string>
     <string name="agclio_terminal_local">Local</string>
     <string name="agclio_terminal_remote_inherited">Uses the SSH configuration of the runtime environment.</string>
+    <string name="agclio_terminal_session_section">Sessions &amp; connection</string>
+    <string name="agclio_terminal_ssh_configuration">SSH configuration</string>
+    <string name="agclio_terminal_appearance_section">Appearance &amp; scrollback</string>
+    <string name="agclio_terminal_ssh_failure_detail">SSH connection failed: %1$s</string>
     <string name="agclio_protection_guide">"User guide"</string>
     <string name="agclio_protection_clear_summary">"Prevent accidental data removal"</string>
     <string name="agclio_protection_admin_required">"Requires device administrator permission"</string>

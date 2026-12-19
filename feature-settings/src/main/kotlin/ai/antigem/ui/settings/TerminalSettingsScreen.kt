@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -50,6 +51,7 @@ internal fun TerminalSettingsScreen(
     authPrefs: AuthPreferences,
     onOpenSshConfig: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val remoteMode = AuthPreferences.currentRemoteMode
     val coroutineScope = rememberCoroutineScope()
 
@@ -86,7 +88,7 @@ internal fun TerminalSettingsScreen(
 
     DsSettingsSubPage {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = "会话与连接")
+            DsSectionHeader(title = stringResource(R.string.agclio_terminal_session_section))
             DsSettingsGroup(1) {
                 if (remoteMode) {
                     SettingsDetailRow(
@@ -122,7 +124,7 @@ internal fun TerminalSettingsScreen(
             ) {
                 DsGroupedCard {
                     SettingsDetailRow(
-                        title = "SSH 连接配置",
+                        title = stringResource(R.string.agclio_terminal_ssh_configuration),
                         value = "$sshUser@$sshHost:$sshPort",
                         icon = DsRoundedIcons.Server,
                         onClick = onOpenSshConfig
@@ -139,7 +141,8 @@ internal fun TerminalSettingsScreen(
                     onClick = {
                         isTestingSsh = true
                         sshTestTone = DsStatusTone.NEUTRAL
-                        sshTestStatus = "正在测试到 $sshHost:$sshPort 的 SSH 连接…"
+                        val target = "${sshHost.trim()}:$sshPort"
+                        sshTestStatus = context.getString(R.string.ssh_test_connecting, target)
                         coroutineScope.launch {
                             val res = ai.antigem.data.ssh.SshSessionFactory.testConnection(
                                 host = sshHost.trim(),
@@ -149,8 +152,12 @@ internal fun TerminalSettingsScreen(
                             )
                             isTestingSsh = false
                             sshTestTone = if (res.isSuccess) DsStatusTone.SUCCESS else DsStatusTone.DANGER
-                            sshTestStatus = if (res.isSuccess) "SSH 连接成功"
-                            else "失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
+                            val detail = res.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() }
+                            sshTestStatus = when {
+                                res.isSuccess -> context.getString(R.string.ssh_test_success, target)
+                                detail != null -> context.getString(R.string.agclio_terminal_ssh_failure_detail, detail)
+                                else -> context.getString(R.string.ssh_test_failure)
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -162,7 +169,7 @@ internal fun TerminalSettingsScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = "外观与缓冲")
+            DsSectionHeader(title = stringResource(R.string.agclio_terminal_appearance_section))
             DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
                 Box(
                     modifier = Modifier
