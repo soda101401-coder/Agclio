@@ -168,4 +168,6 @@
     <string name="linux_image_source_gcr">GCR Mirror</string>
     <string name="linux_image_source_canonical">Canonical</string>
     <string name="linux_image_source_lxc">Linux Containers</string>
+    <string name="linux_import_local_archive_title">Import a local image</string>
+    <string name="linux_import_local_archive_subtitle">Choose an ARM64 Linux tar, tar.gz, tar.xz, or ZIP for the selected distribution and version. Use only images you trust.</string>
 </resources>

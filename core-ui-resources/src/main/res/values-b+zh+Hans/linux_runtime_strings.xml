@@ -168,4 +168,6 @@
     <string name="linux_image_source_gcr">GCR 镜像</string>
     <string name="linux_image_source_canonical">Canonical 官方</string>
     <string name="linux_image_source_lxc">Linux Containers 官方</string>
+    <string name="linux_import_local_archive_title">导入本地镜像包</string>
+    <string name="linux_import_local_archive_subtitle">选择与当前发行版和版本匹配的 ARM64 Linux tar、tar.gz、tar.xz 或 ZIP 文件。仅导入信任来源的镜像。</string>
 </resources>

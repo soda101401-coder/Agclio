@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.local.LinuxEnvironmentManager
@@ -292,6 +294,10 @@ fun FullScreenLocalToolsInstaller(
                             distro = targetDistro,
                             selected = imageSourcePref,
                             enabled = !checkingLinux && !linuxInstalling,
+                            onImportLocalArchive = { distro, uri ->
+                                linuxError = null
+                                LinuxEnvironmentManager.importLocalArchive(context, distro, uri)
+                            },
                             onSelect = { pref ->
                                 imageSourcePref = pref
                                 LinuxEnvironmentManager.setImageSourcePreference(context, pref)
@@ -366,7 +372,14 @@ internal fun LinuxImageSourceSelectorCard(
     enabled: Boolean,
     onSelect: (LinuxImageSourcePreference) -> Unit,
     modifier: Modifier = Modifier,
+    onImportLocalArchive: ((LinuxTerminalRuntime, android.net.Uri) -> Unit)? = null,
 ) {
+    var importDistro by rememberSaveable { mutableStateOf<LinuxTerminalRuntime?>(null) }
+    val archivePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = importDistro
+        importDistro = null
+        if (target != null && uri != null) onImportLocalArchive?.invoke(target, uri)
+    }
     val options = remember(distro) { LinuxEnvironmentManager.availableImageSources(distro) }
     val effectiveSelected = if (selected in options) selected else LinuxImageSourcePreference.AUTO
     var expanded by rememberSaveable(distro.name) { mutableStateOf(false) }
@@ -431,6 +444,19 @@ internal fun LinuxImageSourceSelectorCard(
                     Hint(stringResource(R.string.linux_image_source_verified_hint))
                 }
             }
+        }
+        if (onImportLocalArchive != null) {
+            DsHairlineDivider()
+            DsSettingsRow(
+                title = stringResource(R.string.linux_import_local_archive_title),
+                subtitle = stringResource(R.string.linux_import_local_archive_subtitle),
+                icon = DsRoundedIcons.Folder,
+                enabled = enabled,
+                onClick = {
+                    importDistro = distro
+                    archivePicker.launch(arrayOf("*/*"))
+                },
+            )
         }
     }
 }

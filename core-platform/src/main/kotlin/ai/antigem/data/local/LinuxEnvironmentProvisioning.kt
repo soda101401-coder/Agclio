@@ -243,8 +243,8 @@ private fun retainVerifiedImage(cache: File, archive: File) {
         Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
 }
 
-private suspend fun LinuxEnvironmentManager.finishProvision(context: Context, distro: LinuxTerminalRuntime, stage: Path,
-    image: String, source: String?) {
+internal suspend fun LinuxEnvironmentManager.finishProvision(context: Context, distro: LinuxTerminalRuntime, stage: Path,
+    image: String, source: String?, localArchive: Boolean = false) {
         update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
         val guest = stage.resolve("rootfs").toFile()
         LinuxSystemBindings.prepareGuestDevices(guest)
@@ -264,7 +264,7 @@ private suspend fun LinuxEnvironmentManager.finishProvision(context: Context, di
                 else -> Unit
             }
         }
-        LinuxInstalledImageReceipt.create(stage, distro, image, archiveSource = source)
+        LinuxInstalledImageReceipt.create(stage, distro, image, archiveSource = source, localArchive = localArchive)
         LinuxInstalledImageReceipt.writeMarker(stage, image)
         currentCoroutineContext().ensureActive()
 }
@@ -332,16 +332,20 @@ private suspend fun LinuxEnvironmentManager.installArchive(
     Files.createDirectory(root)
     if (source.format == LinuxImageSources.Format.OCI) extractOciArchive(archive, root)
     else extract(archive, root, allowGuestDevices = true)
-    val release = LinuxRootfsIdentity.resolve(root.toFile(), "/etc/os-release")
-    require(release != null && release.isFile && release.length() in 1..16384 &&
-        LinuxImageSources.releaseMatches(distro, release.readText())) { "Archive distribution/release mismatch" }
+    verifyArchiveRelease(root, distro)
     val problem = rootfsProblem(root.toFile(), distro)
     require(problem == null) { problem ?: "Invalid guest" }
     retainVerifiedImage(cache, archive)
     return LinuxImageSources.archiveImage(distro, candidate.digest) to source.label
 }
 
-private fun LinuxEnvironmentManager.openImageArchive(file: File): java.io.InputStream {
+internal fun verifyArchiveRelease(root: Path, distro: LinuxTerminalRuntime) {
+    val release = LinuxRootfsIdentity.resolve(root.toFile(), "/etc/os-release")
+    require(release != null && release.isFile && release.length() in 1..16384 &&
+        LinuxImageSources.releaseMatches(distro, release.readText())) { "Archive distribution/release mismatch" }
+}
+
+internal fun LinuxEnvironmentManager.openImageArchive(file: File): java.io.InputStream {
     val input = file.inputStream().buffered()
     try {
         input.mark(6)
@@ -359,12 +363,12 @@ private fun LinuxEnvironmentManager.openImageArchive(file: File): java.io.InputS
 }
 
 /** Unwrap a distribution-issued OCI layout, checking its manifest, config and layer. */
-private suspend fun LinuxEnvironmentManager.extractOciArchive(archive: File, root: Path) {
+internal suspend fun LinuxEnvironmentManager.extractOciArchive(archive: File, root: Path, localArchive: Boolean = false) {
     val layout = Files.createTempDirectory(root.parent, ".oci-")
     try {
         var total = 0L
         var count = 0
-        TarArchiveInputStream(openImageArchive(archive)).use { tar ->
+        TarArchiveInputStream(openArchivePayload(archive, localArchive)).use { tar ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -417,7 +421,7 @@ private suspend fun LinuxEnvironmentManager.extractOciArchive(archive: File, roo
         val layer = layers.getJSONObject(0)
         require(layer.getString("mediaType") in listOf("application/vnd.oci.image.layer.v1.tar+gzip",
             "application/vnd.docker.image.rootfs.diff.tar.gzip", "application/vnd.oci.image.layer.v1.tar"))
-        extract(blob(layer), root, allowGuestDevices = true)
+        extract(blob(layer), root, allowGuestDevices = true, localArchive = localArchive)
     } finally {
         deleteStage(layout)
     }
@@ -582,14 +586,19 @@ internal fun LinuxEnvironmentManager.archivePath(raw: String): String {
     return pieces.joinToString("/")
 }
 
+private suspend fun LinuxEnvironmentManager.openArchivePayload(file: File, localArchive: Boolean): java.io.InputStream =
+    openImageArchive(file).let { if (localArchive) boundedLocalArchive(it) else it }
+
 private data class Link(val path: Path, val target: String, val hard: Boolean)
-private suspend fun LinuxEnvironmentManager.extract(archive: File, root: Path, allowGuestDevices: Boolean = false) {
+internal suspend fun LinuxEnvironmentManager.extract(
+    archive: File, root: Path, allowGuestDevices: Boolean = false, localArchive: Boolean = false,
+) {
     val links = mutableListOf<Link>()
     val modes = mutableMapOf<Path, Int>()
     val occupied = mutableSetOf<Path>()
     var entries = 0
     var expanded = 0L
-    TarArchiveInputStream(openImageArchive(archive)).use { tar ->
+    TarArchiveInputStream(openArchivePayload(archive, localArchive)).use { tar ->
         val buffer = ByteArray(64 * 1024)
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -651,7 +660,16 @@ private suspend fun LinuxEnvironmentManager.extract(archive: File, root: Path, a
             val size = Files.size(target)
             require(size <= MAX_EXPANDED - expanded)
             expanded += size
-            Files.copy(target, it.path, java.nio.file.StandardCopyOption.COPY_ATTRIBUTES)
+            if (localArchive) {
+                Files.newInputStream(target, NOFOLLOW_LINKS).use { input ->
+                    Files.newOutputStream(it.path, java.nio.file.StandardOpenOption.CREATE_NEW).use { output ->
+                        require(copyLocalArchiveEntry(boundedLocalArchive(input, size), output, ByteArray(64 * 1024)) == size)
+                    }
+                }
+                Os.chmod(it.path.toString(), Os.stat(target.toString()).st_mode and 511)
+            } else {
+                Files.copy(target, it.path, java.nio.file.StandardCopyOption.COPY_ATTRIBUTES)
+            }
             pending.remove(it)
         }
     }
@@ -659,7 +677,7 @@ private suspend fun LinuxEnvironmentManager.extract(archive: File, root: Path, a
         currentCoroutineContext().ensureActive()
         Files.createSymbolicLink(it.path, java.nio.file.Paths.get(it.target))
     }
-    require(Files.isDirectory(root.resolve("root"), NOFOLLOW_LINKS)) { "Missing guest root home" }
+    if (!localArchive) require(Files.isDirectory(root.resolve("root"), NOFOLLOW_LINKS)) { "Missing guest root home" }
     modes.entries.sortedByDescending { it.key.nameCount }.forEach { (path, mode) -> Os.chmod(path.toString(), mode) }
 }
 

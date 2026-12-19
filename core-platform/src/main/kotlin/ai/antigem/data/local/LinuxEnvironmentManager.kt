@@ -175,6 +175,9 @@ object LinuxEnvironmentManager {
     fun availableImageSources(distro: LinuxTerminalRuntime): List<LinuxImageSourcePreference> =
         LinuxImageSources.availablePreferences(distro)
 
+    fun importLocalArchive(context: Context, distro: LinuxTerminalRuntime, uri: android.net.Uri) =
+        importLocalArchiveImpl(context, distro, uri)
+
     fun start(context: Context, distro: LinuxTerminalRuntime) =
         maintain(context, distro, LinuxMaintenanceOperation.INSTALL)
 

@@ -618,6 +618,9 @@ private fun IndependentLinuxDetail(
                     distro = selected,
                     selected = imageSourcePref,
                     enabled = !busy,
+                    onImportLocalArchive = { distro, uri ->
+                        LinuxEnvironmentManager.importLocalArchive(context, distro, uri)
+                    },
                     onSelect = { pref ->
                         imageSourcePref = pref
                         LinuxEnvironmentManager.setImageSourcePreference(context, pref)

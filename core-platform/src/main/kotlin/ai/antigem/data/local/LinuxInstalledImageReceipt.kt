@@ -12,6 +12,8 @@ import java.nio.file.StandardOpenOption.WRITE
  * Bind the recorded digest to the actual environment and rootfs directories.
  * This is app-owned metadata, not a proof against malicious same-UID changes. */
 internal object LinuxInstalledImageReceipt {
+    const val SOURCE_LOCAL_ARCHIVE = "local-archive-unverified"
+
     private fun identity(path: Path): String {
         require(Files.isDirectory(path, NOFOLLOW_LINKS) &&
             path.toFile().canonicalFile == path.toFile().absoluteFile)
@@ -51,10 +53,14 @@ internal object LinuxInstalledImageReceipt {
             source.none { it.isISOControl() }
 
     fun create(env: Path, distro: LinuxTerminalRuntime, image: String, fromBackup: Boolean = false,
-        archiveSource: String? = null) {
+        archiveSource: String? = null, localArchive: Boolean = false) {
         require(LinuxSystemBindings.validInstalledImage(image, distro.image))
-        require(!fromBackup || archiveSource == null)
-        val recordSource = if (fromBackup) "backup-unverified" else archiveSource?.let { "https-archive:" + it }
+        require(listOf(fromBackup, archiveSource != null, localArchive).count { it } <= 1)
+        val recordSource = when {
+            fromBackup -> "backup-unverified"
+            localArchive -> SOURCE_LOCAL_ARCHIVE
+            else -> archiveSource?.let { "https-archive:" + it }
+        }
         require(recordSource == null || validSourceMetadata(recordSource))
         val version = if (recordSource != null) "v2" else "v1"
         val source = if (recordSource != null) recordSource + "\n" else ""

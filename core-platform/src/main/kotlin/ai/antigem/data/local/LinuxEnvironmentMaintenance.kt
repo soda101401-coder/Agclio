@@ -98,6 +98,14 @@ internal fun LinuxEnvironmentManager.maintainImpl(context: Context, distro: Linu
     maintainInternal(context, distro, operation, automatic = false, expectedIdentity = expectedIdentity)
 }
 
+internal fun LinuxEnvironmentManager.importLocalArchiveImpl(
+    context: Context,
+    distro: LinuxTerminalRuntime,
+    uri: android.net.Uri,
+) {
+    maintainInternal(context, distro, LinuxMaintenanceOperation.INSTALL, automatic = false, localArchiveUri = uri)
+}
+
 /** Candidate preparation is cancellable. Publication is synchronous and
  * uses the same durable journal and exclusive gates as reset/delete. */
 internal suspend fun LinuxEnvironmentManager.restoreBackup(context: Context, distro: LinuxTerminalRuntime,
@@ -147,7 +155,7 @@ internal fun LinuxEnvironmentManager.recoverInterruptedOnStartupImpl(context: Co
 }
 
 private fun LinuxEnvironmentManager.maintainInternal(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,
-    automatic: Boolean, expectedIdentity: String? = null) {
+    automatic: Boolean, expectedIdentity: String? = null, localArchiveUri: android.net.Uri? = null) {
     val app = context.applicationContext
     synchronized(lock) {
         if (jobs.containsKey(distro)) return
@@ -156,8 +164,11 @@ private fun LinuxEnvironmentManager.maintainInternal(context: Context, distro: L
             update(distro, LinuxInstallStatus(LinuxInstallPhase.FAILED, error = "Linux ARM64 is required"))
             return
         }
-        update(distro, LinuxInstallStatus(if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET))
-            LinuxInstallPhase.DOWNLOADING else LinuxInstallPhase.MAINTAINING))
+        update(distro, LinuxInstallStatus(when {
+            localArchiveUri != null -> LinuxInstallPhase.EXTRACTING
+            operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET) -> LinuxInstallPhase.DOWNLOADING
+            else -> LinuxInstallPhase.MAINTAINING
+        }))
         var terminalStatus: LinuxInstallStatus? = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -200,7 +211,11 @@ private fun LinuxEnvironmentManager.maintainInternal(context: Context, distro: L
                             when (operation) {
                                 LinuxMaintenanceOperation.REPAIR -> repairManaged(app, distro)
                                 LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET -> {
-                                    val image = provision(app, distro, txn.stage)
+                                    val image = if (localArchiveUri != null) {
+                                        provisionLocalArchive(app, distro, txn.stage, localArchiveUri)
+                                    } else {
+                                        provision(app, distro, txn.stage)
+                                    }
                                     txn.recordProvisionedImage(image)
                                 }
                                 LinuxMaintenanceOperation.DELETE -> Unit
@@ -316,7 +331,7 @@ internal suspend fun LinuxEnvironmentManager.inspectEnvironmentImpl(context: Con
                 val dir = location(app, distro).toPath()
                 if (Files.notExists(dir.resolve("image"), NOFOLLOW_LINKS) &&
                     runCatching { LinuxInstalledImageReceipt.read(dir, distro) }.isSuccess)
-                    "Installation marker missing; verified provenance available for repair"
+                    "Installation marker missing; recorded provenance available for repair"
                 else "Installation marker or provenance invalid; image origin cannot be inferred"
             }
             else rootfsProblem(rootfs(app, distro), distro)
@@ -340,12 +355,15 @@ internal suspend fun LinuxEnvironmentManager.inspectEnvironmentImpl(context: Con
             !exists -> "NOT_INSTALLED"
             problem != null -> "DAMAGED"
             !supported(app) -> "EXECUTOR_UNAVAILABLE"
-            image != distro.image && provenance?.startsWith("https-archive:") != true -> "OLD_IMAGE"
+            image != distro.image && provenance?.startsWith("https-archive:") != true &&
+                provenance != LinuxInstalledImageReceipt.SOURCE_LOCAL_ARCHIVE -> "OLD_IMAGE"
             else -> "INSTALLED"
         }
         val sourceDetail = when {
             provenance == "backup-unverified" ->
                 "Restored backup: base image is declared by the archive, not independently verified OCI provenance"
+            provenance == LinuxInstalledImageReceipt.SOURCE_LOCAL_ARCHIVE ->
+                "Local archive: SHA-256 recorded for identification; download source was not independently verified"
             provenance?.startsWith("https-archive:") == true ->
                 "HTTPS archive SHA-256 verified against source checksum: " + provenance.substringAfter(':')
             else -> null

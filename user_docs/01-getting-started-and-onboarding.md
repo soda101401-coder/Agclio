@@ -9,6 +9,8 @@
 
 - **Root Ubuntu** opens a local terminal on already-rooted phones. Select it explicitly and authorize Agclio in your existing Root manager when asked. No extra app is needed, and the selected ordinary Linux environment does not change.
 
+- If you cannot download an image inside Agclio, choose **Import a local image** in the Linux setup screen or the selected distribution's details. Select an ARM64 archive for that distribution and release from a source you trust. Agclio checks the archive layout and runtime compatibility and records its SHA-256; it does not authenticate the file's source. Import installs into an empty slot only and does not automatically start Linux. A tar archive preserves Linux permissions and links; a ZIP can wrap one tar archive.
+
 - Automatic Linux image downloads try mirrors in China first, regardless of device region. A verified international source may be checked while slower mirrors are still responding. Only one source downloads the image at a time. Existing installations and local archive imports are unchanged.
 - No Root is required for independent Linux. Use your distribution's package manager, such as APT on Debian or Ubuntu. If installation fails, the distribution’s **Overview** keeps the error visible. Expand longer details there and use **Retry** when the environment is ready to accept a new attempt.
 - When restoring a local archive, check whether the selected action preserves or overwrites HOME. Keep a backup before replacing an environment.
