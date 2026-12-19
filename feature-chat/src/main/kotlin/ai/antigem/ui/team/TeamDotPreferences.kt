@@ -25,6 +25,7 @@ internal data class TeamDotConfig(
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.MENTION_ONLY,
     val maxRelayRounds: Int = 3,
+    val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
     val dotBuiltInEnabled: Boolean = true,
     val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
@@ -85,6 +86,10 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
 
     fun setMaxRelayRounds(rounds: Int) {
         update { prev -> prev.copy(maxRelayRounds = rounds.coerceIn(3, 5)) }
+    }
+
+    fun setDotWorkProfile(profile: DotWorkProfile) {
+        update { prev -> prev.copy(dotWorkProfile = profile) }
     }
 
     fun setDotBuiltInEnabled(enabled: Boolean) {
@@ -150,6 +155,9 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.MENTION_ONLY)
                 },
                 maxRelayRounds = obj.optInt("maxRelayRounds", 3).coerceIn(3, 5),
+                dotWorkProfile = obj.optString("dotWorkProfile", "").let { raw ->
+                    runCatching { DotWorkProfile.valueOf(raw) }.getOrDefault(DotWorkProfile.PURE_CHAT)
+                },
                 dotBuiltInEnabled = obj.optBoolean("dotBuiltInEnabled", true),
                 dotBuiltInTemplate = if (obj.has("dotBuiltInTemplate") && !obj.isNull("dotBuiltInTemplate")) {
                     obj.optString("dotBuiltInTemplate", "").take(4_000)
@@ -194,6 +202,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("voiceModelId", cfg.voiceModelId)
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
+                put("dotWorkProfile", cfg.dotWorkProfile.name)
                 put("dotBuiltInEnabled", cfg.dotBuiltInEnabled)
                 if (cfg.dotBuiltInTemplate != null) put("dotBuiltInTemplate", cfg.dotBuiltInTemplate.take(4_000))
                 put("dotChatStyle", cfg.dotChatStyle.name)

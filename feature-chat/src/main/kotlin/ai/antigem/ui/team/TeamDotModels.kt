@@ -14,6 +14,8 @@ internal enum class GroupBubbleStatus { QUEUED, STREAMING, COMPLETED, ABORTED, F
 
 internal enum class DotChatStyle { NATURAL_CHAT, CONCISE_DIRECT, PLAYFUL_BUDDY }
 
+internal enum class DotWorkProfile { PURE_CHAT, WORK }
+
 @Immutable
 internal data class GroupMemberConfig(
     val memberId: String,
@@ -104,6 +106,7 @@ internal data class TeamDotUiState(
     val modelOptions: List<TeamDotModelOption> = emptyList(),
     val reasoningOption: TeamDotReasoningOption? = null,
     val isAutoReasoning: Boolean = true,
+    val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
     val dotBuiltInEnabled: Boolean = true,
     val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,

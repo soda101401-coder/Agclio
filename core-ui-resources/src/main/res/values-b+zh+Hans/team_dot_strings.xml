@@ -117,4 +117,9 @@
     <string name="team_dot_builtin_prompt_placeholder">输入 Dot 内置系统提示词…</string>
     <string name="team_dot_builtin_prompt_reset">恢复默认</string>
     <string name="team_dot_builtin_prompt_save">保存</string>
+    <string name="team_dot_work_profile_section">会话模式</string>
+    <string name="team_dot_work_profile_pure_chat">纯聊</string>
+    <string name="team_dot_work_profile_work">干活</string>
+    <string name="team_dot_work_profile_pure_chat_hint">仅对当前 Dot 会话禁用工具与 MCP，上下文更轻、回复更自然。</string>
+    <string name="team_dot_work_profile_work_hint">保留单 CLI 完整工具与 MCP 能力，聊着就能直接读文件、跑命令干活。</string>
 </resources>

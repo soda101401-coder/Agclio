@@ -108,6 +108,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val profileId: String,
         val modelId: String,
         val effort: String? = null,
+        val dotImMode: Boolean = true,
         val mutex: Mutex = Mutex(),
         @Volatile var initialized: Boolean = false,
         @Volatile var lastActiveMs: Long = System.currentTimeMillis(),
@@ -555,6 +556,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         initialPrompt: String,
         deltaPrompt: String,
         reasoningEffort: String? = null,
+        dotImMode: Boolean = true,
         onSession: (String) -> Unit,
         onPhase: suspend (TeamSessionStatus) -> Unit = {},
         onText: suspend (String) -> Unit = {},
@@ -588,6 +590,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     candidate.profileId != profileId ||
                     candidate.modelId != modelId ||
                     (supportsEffort && candidate.effort != reasoningEffort) ||
+                    candidate.dotImMode != dotImMode ||
                     candidate.turnCount >= GROUP_SESSION_MAX_TURNS ||
                     (candidate.estimatedChars + deltaPrompt.length) > GROUP_SESSION_MAX_CHARS ||
                     (nowMs - candidate.lastActiveMs) > GROUP_SESSION_CACHE_IDLE_MS
@@ -670,6 +673,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                         profile = resolvedProfile,
                         title = displayName,
                         prompt = initialPrompt,
+                        dotImMode = dotImMode,
                         readOnly = false,
                         reasoningEffort = reasoningEffort,
                     ),
@@ -689,6 +693,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                 profileId = profileId,
                 modelId = modelId,
                 effort = reasoningEffort,
+                dotImMode = dotImMode,
             )
             groupMembers.put(key, session)?.let { previous ->
                 if (previous !== session) jobScope.launch { closeGroupSession(previous) }

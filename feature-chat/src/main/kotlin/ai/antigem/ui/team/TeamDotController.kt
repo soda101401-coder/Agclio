@@ -178,6 +178,17 @@ internal class TeamDotController(
         }
     }
 
+    fun setDotWorkProfile(profile: DotWorkProfile) {
+        if (prefs.config.value.dotWorkProfile == profile) return
+        prefs.setDotWorkProfile(profile)
+        val threadId = convStore.activeThreadId.value
+        if (activeMode() == TeamDotMode.COORDINATOR) {
+            ensureActiveBackendConversation(forceFresh = true)
+        } else if (threadId.isNotBlank()) {
+            group.onTopicReset(threadId)
+        }
+    }
+
     fun setDotBuiltInEnabled(enabled: Boolean) = prefs.setDotBuiltInEnabled(enabled)
 
     fun setDotBuiltInTemplate(template: String?) = prefs.setDotBuiltInTemplate(template)
@@ -374,11 +385,17 @@ internal class TeamDotController(
                     enabledPool = enabledPool,
                     isComplex = desiredEffort == TeamDotEffortPolicy.EFFORT_HIGH,
                 )
-                ai.antigem.data.context.DotSessionProfileRegistry.register(
-                    backendId,
-                    activeCoordinator,
-                    ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotContext),
-                )
+                val disableTools = prefs.config.value.dotWorkProfile == DotWorkProfile.PURE_CHAT
+                if (disableTools) {
+                    ai.antigem.data.context.DotSessionProfileRegistry.register(
+                        backendId,
+                        activeCoordinator,
+                        ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotContext),
+                    )
+                } else {
+                    ai.antigem.data.context.DotSessionProfileRegistry.clear(backendId)
+                    ai.antigem.data.context.DotSessionProfileRegistry.clearPending(activeCoordinator)
+                }
                 withContext(Dispatchers.Main.immediate) {
                     if (dispatchThreadId != threadId ||
                         !origin.matchesDestination(viewModel.currentSendOrigin().snapshot())
@@ -401,6 +418,7 @@ internal class TeamDotController(
                         },
                         contextMode = ChatViewModel.ChatContextMode.DOT_IM,
                         dotSystemContext = dotContext,
+                        dotDisableTools = disableTools,
                     )
                     if (result == SendMessageResult.REJECTED) {
                         dispatchThreadId = null
@@ -767,6 +785,7 @@ internal class TeamDotController(
             modelOptions = modelOptions,
             reasoningOption = extras.reasoningOption,
             isAutoReasoning = extras.config.dotReasoningChoiceId.isBlank(),
+            dotWorkProfile = extras.config.dotWorkProfile,
             dotBuiltInEnabled = extras.config.dotBuiltInEnabled,
             dotBuiltInTemplate = extras.config.dotBuiltInTemplate,
             dotChatStyle = extras.config.dotChatStyle,

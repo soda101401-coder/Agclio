@@ -564,6 +564,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         onOutcome: ((SendMessageResult) -> Unit)? = null,
         contextMode: ChatContextMode = ChatContextMode.STANDARD,
         dotSystemContext: String? = null,
+        dotDisableTools: Boolean = true,
     ): SendMessageResult = sendMessageImpl(
         content = content,
         paseoTurnBehavior = paseoTurnBehavior,
@@ -572,6 +573,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         allowAcpConnectionWait = allowAcpConnectionWait,
         contextMode = contextMode,
         dotSystemContext = dotSystemContext,
+        dotDisableTools = dotDisableTools,
     )
     fun retryMessage(target: ChatMessage) = retryMessageImpl(target)
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) = revertAndEditLastUserMessageImpl(targetMsg, onRestored)

@@ -91,6 +91,7 @@ internal fun ChatViewModel.sendMessageImpl(
     voiceTurn: PhoneCallTurn? = null,
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
+    dotDisableTools: Boolean = true,
 ): SendMessageResult {
     if (nativeTerminalOpen) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_terminal))
@@ -105,7 +106,7 @@ internal fun ChatViewModel.sendMessageImpl(
         }
         return sendNow(
             content, paseoTurnBehavior, origin, onUndelivered,
-            voiceTurn = voiceTurn, contextMode = contextMode, dotSystemContext = dotSystemContext,
+            voiceTurn = voiceTurn, contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
         )
     }
     val focus = attachmentFocus()
@@ -124,7 +125,7 @@ internal fun ChatViewModel.sendMessageImpl(
     if (pending.isEmpty() && !_isUploadingAttachment.value) {
         return submitPreparedMessage(
             content, paseoTurnBehavior, origin, onUndelivered, onOutcome,
-            allowAcpConnectionWait, opening, contextMode, dotSystemContext,
+            allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools,
         )
     }
     if (acpUploadKey != null) pendingAcpUploads.add(acpUploadKey)
@@ -147,7 +148,7 @@ internal fun ChatViewModel.sendMessageImpl(
             }
             submitPreparedMessage(
                 content, paseoTurnBehavior, origin, onUndelivered, onOutcome,
-                allowAcpConnectionWait, opening, contextMode, dotSystemContext,
+                allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools,
             )
         } finally {
             if (acpUploadKey != null) pendingAcpUploads.remove(acpUploadKey)
@@ -167,6 +168,7 @@ private fun ChatViewModel.submitPreparedMessage(
     opening: AcpOpeningSession?,
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
+    dotDisableTools: Boolean = true,
 ): SendMessageResult {
     val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
     if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
@@ -187,7 +189,7 @@ private fun ChatViewModel.submitPreparedMessage(
     }
     return sendNow(
         content, paseoTurnBehavior, origin, onUndelivered,
-        contextMode = contextMode, dotSystemContext = dotSystemContext,
+        contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
     ).also { onOutcome?.invoke(it) }
 }
 
@@ -241,17 +243,19 @@ internal fun ChatViewModel.sendNow(
     voiceTurn: PhoneCallTurn? = null,
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
+    dotDisableTools: Boolean = true,
 ): SendMessageResult {
     checkSendOrigin(origin)?.let { return it }
     val isDotMode = contextMode == ChatContextMode.DOT_IM
     origin.agent?.let { targetAgent ->
-        if (isDotMode) {
+        if (isDotMode && dotDisableTools) {
             ai.antigem.data.context.DotSessionProfileRegistry.register(
                 origin.conversationId,
                 targetAgent,
                 ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotSystemContext),
             )
         } else {
+            ai.antigem.data.context.DotSessionProfileRegistry.clear(origin.conversationId)
             ai.antigem.data.context.DotSessionProfileRegistry.clearPending(targetAgent)
         }
     }

@@ -315,6 +315,7 @@ internal fun TeamDotScreen(
             },
             onSelectReasoningTier = controller::selectReasoningTier,
             onSelectAutoReasoning = controller::selectAutoReasoningTier,
+            onSetWorkProfile = controller::setDotWorkProfile,
             onSetBuiltInEnabled = controller::setDotBuiltInEnabled,
             onOpenBuiltInPrompt = {
                 showHubSheet = false

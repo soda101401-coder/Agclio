@@ -117,4 +117,9 @@
     <string name="team_dot_builtin_prompt_placeholder">Enter Dot built-in system prompt…</string>
     <string name="team_dot_builtin_prompt_reset">Reset Default</string>
     <string name="team_dot_builtin_prompt_save">Save</string>
+    <string name="team_dot_work_profile_section">Session mode</string>
+    <string name="team_dot_work_profile_pure_chat">Pure chat</string>
+    <string name="team_dot_work_profile_work">Work</string>
+    <string name="team_dot_work_profile_pure_chat_hint">Disables coding tools and MCP for this Dot session only — lighter context and natural IM replies.</string>
+    <string name="team_dot_work_profile_work_hint">Keeps full single-CLI tools and MCP enabled so Dot can read files, run commands, and get work done.</string>
 </resources>

@@ -68,6 +68,7 @@ internal fun TeamDotHubSheet(
     onSelectModel: (TeamDotModelOption) -> Unit,
     onSelectReasoningTier: (String, String) -> Unit,
     onSelectAutoReasoning: () -> Unit,
+    onSetWorkProfile: (DotWorkProfile) -> Unit,
     onSetBuiltInEnabled: (Boolean) -> Unit,
     onOpenBuiltInPrompt: () -> Unit,
     onSelectChatStyle: (DotChatStyle) -> Unit,
@@ -189,6 +190,27 @@ internal fun TeamDotHubSheet(
                     }
                 }
             }
+            // Two-profile Dot capability switch: Pure Chat (tools off) vs Work (full single-CLI tools)
+            DsSectionHeader(
+                title = stringResource(R.string.team_dot_work_profile_section),
+                leadingIcon = DsRoundedIcons.Settings,
+            )
+            DsAdaptiveSlidingSelector(
+                selected = state.dotWorkProfile,
+                options = listOf(
+                    DsSegmentOption(DotWorkProfile.PURE_CHAT, stringResource(R.string.team_dot_work_profile_pure_chat)),
+                    DsSegmentOption(DotWorkProfile.WORK, stringResource(R.string.team_dot_work_profile_work)),
+                ),
+                onSelect = onSetWorkProfile,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DsHintBanner(
+                text = stringResource(
+                    if (state.dotWorkProfile == DotWorkProfile.PURE_CHAT) R.string.team_dot_work_profile_pure_chat_hint
+                    else R.string.team_dot_work_profile_work_hint
+                ),
+            )
+
             // Isolated Dot Memory & Context (separate from Workspace/Dev memory & instructions)
             DsSectionHeader(
                 title = stringResource(R.string.team_dot_context_memory_section),

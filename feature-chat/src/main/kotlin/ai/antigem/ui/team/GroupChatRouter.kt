@@ -494,6 +494,7 @@ internal class GroupChatRouter(
                     initialPrompt = unread.initialPrompt,
                     deltaPrompt = unread.deltaPrompt,
                     reasoningEffort = unread.reasoningEffort,
+                    dotImMode = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
                     onSession = { sessionId ->
                         store.bindMemberBackendConversation(roomId, member.memberId, sessionId)
                     },
