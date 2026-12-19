@@ -152,4 +152,8 @@
     <string name="voice_settings_section_advanced">高级选项</string>
     <string name="voice_settings_advanced_override">手动接管引擎与自定义 API</string>
     <string name="voice_settings_advanced_override_desc">仅在需要强制指定某一语音服务，或接入 OpenAI / Gemini API Key 时使用</string>
+    <string name="voice_settings_auto_routing_desc">语音会跟随当前模型的服务，无需在这里另选供应商。</string>
+    <string name="voice_settings_grant_mic">允许使用麦克风</string>
+    <string name="voice_settings_agy_voice_label">Antigravity 音色</string>
+    <string name="voice_settings_agy_voice_desc">选择 Antigravity 语音通话使用的音色。</string>
 </resources>

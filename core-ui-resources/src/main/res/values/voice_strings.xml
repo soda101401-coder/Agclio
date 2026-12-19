@@ -152,4 +152,8 @@
     <string name="voice_settings_section_advanced">Advanced</string>
     <string name="voice_settings_advanced_override">Manual engine &amp; custom API</string>
     <string name="voice_settings_advanced_override_desc">Override automatic per-model routing or configure OpenAI / Gemini API keys</string>
+    <string name="voice_settings_auto_routing_desc">Voice follows the selected model’s service. You don’t need to choose a separate provider here.</string>
+    <string name="voice_settings_grant_mic">Allow microphone access</string>
+    <string name="voice_settings_agy_voice_label">Antigravity voice</string>
+    <string name="voice_settings_agy_voice_desc">Choose the voice used for Antigravity calls.</string>
 </resources>
