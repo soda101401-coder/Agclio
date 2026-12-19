@@ -96,7 +96,6 @@ internal interface NativeTeamProvider {
     val kinds: Set<AgentKind>
     val capabilities: TeamProviderCapabilities
         get() = TeamProviderCapabilities()
-    val supportsDotPureChat: Boolean get() = false
     fun supports(profile: TeamMemberProfile): Boolean = profile.agentKind in kinds
     suspend fun profiles(binding: TeamRuntimeBinding, filter: AgentKind?): List<TeamMemberProfile>
     suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild

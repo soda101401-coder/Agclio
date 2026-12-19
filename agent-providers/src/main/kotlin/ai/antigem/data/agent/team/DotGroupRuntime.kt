@@ -51,11 +51,8 @@ class DotGroupRuntime internal constructor(
 
     private val members = ConcurrentHashMap<MemberKey, MemberSlot>()
 
-    fun supports(kind: AgentKind, pureChat: Boolean): Boolean =
-        !AuthPreferences.isRemoteEndpoint() && providers.any { provider ->
-            val requested = TeamMemberProfile(kind.name, kind.name, kind, "")
-            provider.supports(requested) && (!pureChat || provider.supportsDotPureChat)
-        }
+    fun supports(kind: AgentKind): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && providers.any { kind in it.kinds }
 
     fun closeRoom(roomId: String) {
         members.entries.filter { it.key.roomId == roomId }.forEach { (key, slot) -> retire(key, slot) }
@@ -104,14 +101,14 @@ class DotGroupRuntime internal constructor(
         modelId: String,
         displayName: String,
         initialPrompt: suspend () -> String,
-        deltaPrompt: String,
+        roomPrompt: String,
         reasoningEffort: String,
         pureChat: Boolean,
         onSession: suspend (String) -> Unit,
         onText: suspend (String) -> Unit,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
-        if (!supports(kind, pureChat)) {
-            return@withContext DotGroupTurnResult.Failed(null, "${kind.name} is unavailable in this Dot mode")
+        if (!supports(kind)) {
+            return@withContext DotGroupTurnResult.Failed(null, "${kind.name} is unavailable for Dot group chat")
         }
         val runtime = RuntimeEnvironments.current(app)
         if (!runtime.isInstalled) {
@@ -143,7 +140,7 @@ class DotGroupRuntime internal constructor(
                 val existing = cached?.takeIf {
                     it.runtimeId == runtime.id && it.profileId == profileId && it.modelId == modelId &&
                         it.effort == effort && it.pureChat == pureChat && it.turnCount < MAX_TURNS &&
-                        it.estimatedChars + deltaPrompt.length <= MAX_CONTEXT_CHARS
+                        it.estimatedChars + roomPrompt.length <= MAX_CONTEXT_CHARS
                 }
                 val session: MemberSession
                 val promptSize: Int
@@ -151,17 +148,16 @@ class DotGroupRuntime internal constructor(
                 if (existing != null) {
                     session = existing
                     sessionId = session.child.id
-                    promptSize = deltaPrompt.length
+                    promptSize = roomPrompt.length
                     onSession(session.child.id)
                     // Delivery and observation are separate provider operations. Once delivery is
                     // attempted, a missing receipt or result cannot authorize another launch.
-                    outcome = session.child.queueAndObserveTurn(deltaPrompt, stream)
+                    outcome = session.child.queueAndObserveTurn(roomPrompt, stream)
                 } else {
                     closeSession(slot)
                     val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
-                    val provider = providers.firstOrNull {
-                        it.supports(requested) && (!pureChat || it.supportsDotPureChat)
-                    } ?: return@withLock DotGroupTurnResult.Failed(null, "${kind.name} provider is unavailable")
+                    val provider = providers.firstOrNull { it.supports(requested) }
+                        ?: return@withLock DotGroupTurnResult.Failed(null, "${kind.name} provider is unavailable")
                     val available = provider.profiles(binding, kind).filter { it.available }
                     val resolved = resolveGroupProfile(available, modelId, displayName)
                         ?: return@withLock DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")

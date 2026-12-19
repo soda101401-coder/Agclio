@@ -23,11 +23,6 @@ internal data class TeamDotThreadMeta(
     val lastPreview: String = "",
     val mode: TeamDotMode = TeamDotMode.COORDINATOR,
     val boundBackendConversationIds: Set<String> = emptySet(),
-    val backendProfiles: Map<String, DotWorkProfile> = emptyMap(),
-    val memberBackendConversationIds: Map<String, String> = emptyMap(),
-    val memberReadCursors: Map<String, Long> = emptyMap(),
-    val nextSeq: Long = 1L,
-    val topicBoundarySeq: Long = 0L,
 )
 
 /**
@@ -110,37 +105,14 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
         }
     }
 
-    fun topicBoundarySeq(threadId: String): Long = synchronized(lock) {
-        _threads.value.firstOrNull { it.id == threadId }?.topicBoundarySeq ?: 0L
-    }
-
-    /**
-     * Inserts a visible "New Topic" divider without deleting chat history, advances
-     * [TeamDotThreadMeta.topicBoundarySeq] past all prior messages, and clears active
-     * per-member backend session bindings so models start fresh on the next turn.
-     */
-    fun startNewTopic(threadId: String): Long = synchronized(lock) {
-        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized 0L
-        val dividerSeq = allocateSeq(id)
+    /** Inserts a topic divider while keeping the earlier conversation visible. */
+    fun startNewTopic(threadId: String) = synchronized(lock) {
+        if (_threads.value.none { it.id == threadId }) return@synchronized
         val divider = TeamDotThreadItem.TopicDivider(
-            id = "topic-$dividerSeq-${System.currentTimeMillis()}",
+            id = "topic-${UUID.randomUUID()}",
             timestampMs = System.currentTimeMillis(),
-            seq = dividerSeq,
         )
-        _threads.update { list ->
-            list.map { meta ->
-                if (meta.id == id) {
-                    meta.copy(
-                        topicBoundarySeq = dividerSeq,
-                        memberBackendConversationIds = emptyMap(),
-                        memberReadCursors = emptyMap(),
-                        updatedAtMs = divider.timestampMs,
-                    )
-                } else meta
-            }
-        }
-        appendMessageToThreadLocked(id, divider)
-        dividerSeq
+        appendMessageToThreadLocked(threadId, divider)
     }
 
     fun clearThreadMessages(id: String) = synchronized(lock) {
@@ -152,10 +124,6 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                     it.copy(
                         lastPreview = "",
                         updatedAtMs = System.currentTimeMillis(),
-                        memberBackendConversationIds = emptyMap(),
-                        memberReadCursors = emptyMap(),
-                        nextSeq = 1L,
-                        topicBoundarySeq = 0L,
                     )
                 } else it
             }
@@ -173,37 +141,13 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
         appendMessageToThreadLocked(id, item)
     }
 
-    fun appendGroupUserMessage(threadId: String, item: TeamDotThreadItem.UserBubble) = synchronized(lock) {
-        if (_threads.value.any { it.id == threadId }) {
-            appendMessageToThreadLocked(threadId, item.copy(seq = allocateSeq(threadId)))
+    fun updateGroupReply(threadId: String, item: TeamDotThreadItem.DotBubble, persist: Boolean) = synchronized(lock) {
+        val current = messagesOfThread(threadId).firstOrNull { it.id == item.id } as? TeamDotThreadItem.DotBubble
+            ?: return@synchronized
+        val inactiveReply = current.groupStatus == GroupBubbleStatus.ABORTED && item.groupStatus == GroupBubbleStatus.ABORTED
+        if (current.groupStatus == GroupBubbleStatus.STREAMING || inactiveReply) {
+            upsertMessageInThreadLocked(threadId, item, persist)
         }
-    }
-
-    fun updateGroupReply(
-        threadId: String,
-        item: TeamDotThreadItem.DotBubble,
-        persist: Boolean,
-        readUpToSeq: Long? = null,
-    ) = synchronized(lock) {
-        val messages = messagesOfThread(threadId)
-        val position = messages.indexOfFirst { it.id == item.id }
-        val current = messages.getOrNull(position) as? TeamDotThreadItem.DotBubble ?: return@synchronized
-        val finishingInactiveReply = current.groupStatus == GroupBubbleStatus.ABORTED &&
-            item.groupStatus == GroupBubbleStatus.ABORTED
-        if (current.groupStatus != GroupBubbleStatus.STREAMING && !finishingInactiveReply) return@synchronized
-        val seq = if (item.groupStatus == GroupBubbleStatus.COMPLETED) {
-            val memberId = item.groupMemberId
-            if (memberId != null && readUpToSeq != null && position > messages.indexOfLast { it is TeamDotThreadItem.TopicDivider }) {
-                _threads.update { threads ->
-                    threads.map { meta ->
-                        if (meta.id != threadId || readUpToSeq <= (meta.memberReadCursors[memberId] ?: 0L)) meta
-                        else meta.copy(memberReadCursors = meta.memberReadCursors + (memberId to readUpToSeq))
-                    }
-                }
-            }
-            allocateSeq(threadId)
-        } else current.seq
-        upsertMessageInThreadLocked(threadId, item.copy(seq = seq), persist)
     }
 
     private fun appendMessageToThreadLocked(threadId: String, item: TeamDotThreadItem) {
@@ -288,25 +232,18 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
      * Marks a backend conversation ID as owned by Team Dot (or Team Dot Voice Call)
      * so the left-side single-agent developer history drawer hides it immediately.
      */
-    fun bindBackendConversation(threadId: String, backendConversationId: String, profile: DotWorkProfile) = synchronized(lock) {
+    fun bindBackendConversation(threadId: String, backendConversationId: String) = synchronized(lock) {
         if (backendConversationId.isBlank()) return@synchronized
         val meta = _threads.value.firstOrNull { it.id == threadId } ?: return@synchronized
-        if (meta.backendProfiles[backendConversationId] == profile) return@synchronized
+        if (backendConversationId in meta.boundBackendConversationIds) return@synchronized
         _threads.update { threads ->
             threads.map {
-                if (it.id != threadId) it else it.copy(
-                    boundBackendConversationIds = it.boundBackendConversationIds + backendConversationId,
-                    backendProfiles = it.backendProfiles + (backendConversationId to profile),
-                )
+                if (it.id != threadId) it
+                else it.copy(boundBackendConversationIds = it.boundBackendConversationIds + backendConversationId)
             }
         }
         _hiddenBackendConversationIds.update { it + backendConversationId }
         saveIndexLocked()
-    }
-
-    fun backendIdsForProfile(threadId: String, profile: DotWorkProfile): Set<String> = synchronized(lock) {
-        val meta = _threads.value.firstOrNull { it.id == threadId } ?: return@synchronized emptySet()
-        meta.boundBackendConversationIds.filterTo(linkedSetOf()) { meta.backendProfiles[it] == profile }
     }
 
     fun threadIdForBackend(id: String): String? = synchronized(lock) {
@@ -319,56 +256,6 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
 
     fun boundBackendConversationIds(threadId: String): Set<String> = synchronized(lock) {
         _threads.value.firstOrNull { it.id == threadId }?.boundBackendConversationIds.orEmpty()
-    }
-
-    fun bindMemberBackendConversation(
-        threadId: String,
-        memberId: String,
-        backendConversationId: String?,
-    ) = synchronized(lock) {
-        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
-        val cid = backendConversationId?.trim().orEmpty()
-        if (memberId.isBlank() || cid.isEmpty()) return@synchronized
-        var changed = false
-        _threads.update { list ->
-            list.map { meta ->
-                if (meta.id == id) {
-                    val prevCid = meta.memberBackendConversationIds[memberId]
-                    val nextMap = meta.memberBackendConversationIds + (memberId to cid)
-                    val nextSet = meta.boundBackendConversationIds + cid
-                    if (prevCid != cid || cid !in meta.boundBackendConversationIds) {
-                        changed = true
-                        meta.copy(
-                            boundBackendConversationIds = nextSet,
-                            memberBackendConversationIds = nextMap,
-                        )
-                    } else meta
-                } else meta
-            }
-        }
-        if (cid !in _hiddenBackendConversationIds.value) {
-            _hiddenBackendConversationIds.update { it + cid }
-            changed = true
-        }
-        if (changed) saveIndexLocked()
-    }
-
-    fun memberBackendConversationId(threadId: String, memberId: String): String? = synchronized(lock) {
-        _threads.value.firstOrNull { it.id == threadId }?.memberBackendConversationIds?.get(memberId)
-    }
-
-    fun memberReadCursor(threadId: String, memberId: String): Long = synchronized(lock) {
-        _threads.value.firstOrNull { it.id == threadId }?.memberReadCursors?.get(memberId) ?: 0L
-    }
-
-    private fun allocateSeq(threadId: String): Long = synchronized(lock) {
-        val assigned = _threads.value.first { it.id == threadId }.nextSeq
-        _threads.update { list ->
-            list.map { meta ->
-                if (meta.id == threadId) meta.copy(nextSeq = maxOf(meta.nextSeq, assigned + 1L)) else meta
-            }
-        }
-        assigned
     }
 
     private fun updateThreadSummaryLocked(threadId: String, item: TeamDotThreadItem) {
@@ -428,6 +315,11 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                             boundArr.optString(j, "").takeIf { it.isNotBlank() }?.let(bound::add)
                         }
                     }
+                    obj.optJSONObject("memberBackendConversationIds")?.let { legacyMembers ->
+                        for (memberId in legacyMembers.keys()) {
+                            legacyMembers.optString(memberId).takeIf { it.isNotBlank() }?.let(bound::add)
+                        }
+                    }
                     parsed += TeamDotThreadMeta(
                         id = id,
                         title = obj.optString("title", DEFAULT_THREAD_TITLE).ifBlank { DEFAULT_THREAD_TITLE },
@@ -437,28 +329,6 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         mode = TeamDotMode.entries.firstOrNull { it.name == obj.optString("mode") }
                             ?: TeamDotMode.COORDINATOR,
                         boundBackendConversationIds = bound,
-                        backendProfiles = buildMap {
-                            val profiles = obj.optJSONObject("backendProfiles") ?: return@buildMap
-                            for (backendId in bound) {
-                                val mode = profiles.optString(backendId)
-                                DotWorkProfile.entries.firstOrNull { it.name == mode }?.let { put(backendId, it) }
-                            }
-                        },
-                        memberBackendConversationIds = buildMap {
-                            val mapObj = obj.optJSONObject("memberBackendConversationIds") ?: return@buildMap
-                            mapObj.keys().forEach { k ->
-                                val v = mapObj.optString(k, "")
-                                if (k.isNotBlank() && v.isNotBlank()) put(k, v)
-                            }
-                        },
-                        memberReadCursors = buildMap {
-                            val mapObj = obj.optJSONObject("memberReadCursors") ?: return@buildMap
-                            mapObj.keys().forEach { k ->
-                                if (k.isNotBlank()) put(k, mapObj.optLong(k, 0L))
-                            }
-                        },
-                        nextSeq = obj.optLong("nextSeq", 1L).coerceAtLeast(1L),
-                        topicBoundarySeq = obj.optLong("topicBoundarySeq", 0L).coerceAtLeast(0L),
                     )
                 }
                 loadedThreads = parsed.sortedByDescending { it.updatedAtMs }
@@ -551,7 +421,6 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                             text = text,
                             timestampMs = ts,
                             fromVoice = obj.optBoolean("fromVoice", false),
-                            seq = obj.optLong("seq", 0L),
                             replyTo = replyRef,
                         )
                     }
@@ -579,13 +448,11 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                             groupStatus = settledStatus,
                             errorReason = obj.optString("errorReason").takeIf { it.isNotBlank() },
                             failed = failed || settledStatus == GroupBubbleStatus.FAILED,
-                            seq = obj.optLong("seq", 0L),
                         )
                     }
                     "topic_divider" -> out += TeamDotThreadItem.TopicDivider(
                         id = id,
                         timestampMs = ts,
-                        seq = obj.optLong("seq", 0L),
                     )
                 }
             }
@@ -606,7 +473,6 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         obj.put("text", item.text)
                         obj.put("ts", item.timestampMs)
                         obj.put("fromVoice", item.fromVoice)
-                        if (item.seq > 0L) obj.put("seq", item.seq)
                         item.replyTo?.let { r ->
                             obj.put("replyTo", JSONObject().apply {
                                 put("messageId", r.messageId)
@@ -631,13 +497,11 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         if (item.groupStatus != GroupBubbleStatus.COMPLETED) obj.put("groupStatus", item.groupStatus.name)
                         item.errorReason?.let { obj.put("errorReason", it) }
                         if (item.failed) obj.put("failed", true)
-                        if (item.seq > 0L) obj.put("seq", item.seq)
                     }
                                     is TeamDotThreadItem.TopicDivider -> {
                         obj.put("type", "topic_divider")
                         obj.put("id", item.id)
                         obj.put("ts", item.timestampMs)
-                        if (item.seq > 0L) obj.put("seq", item.seq)
                     }
                 }
                 arr.put(obj)
@@ -659,17 +523,6 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                     put("lastPreview", meta.lastPreview)
                     put("mode", meta.mode.name)
                     put("boundBackendConversationIds", JSONArray(meta.boundBackendConversationIds.toList()))
-                    put("backendProfiles", JSONObject().apply {
-                        meta.backendProfiles.forEach { (id, profile) -> put(id, profile.name) }
-                    })
-                    put("memberBackendConversationIds", JSONObject().apply {
-                        meta.memberBackendConversationIds.forEach { (k, v) -> put(k, v) }
-                    })
-                    put("memberReadCursors", JSONObject().apply {
-                        meta.memberReadCursors.forEach { (k, v) -> put(k, v) }
-                    })
-                    put("nextSeq", meta.nextSeq)
-                    if (meta.topicBoundarySeq > 0L) put("topicBoundarySeq", meta.topicBoundarySeq)
                 }
                 arr.put(obj)
             }

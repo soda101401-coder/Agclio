@@ -34,7 +34,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Native Claude Code team member provider backed by ClaudeBridgeClient + RustClaudeRuntime. */
 internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProvider {
-    override val supportsDotPureChat: Boolean get() = true
     override val kinds: Set<AgentKind> = setOf(AgentKind.CLAUDE)
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = true,

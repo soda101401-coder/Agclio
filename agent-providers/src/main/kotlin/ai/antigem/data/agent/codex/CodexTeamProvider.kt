@@ -33,7 +33,6 @@ import java.util.UUID
 
 /** Native Codex team member provider backed directly by CodexBridgeClient + RustCodexRuntime. */
 internal class CodexTeamProvider(private val app: Application) : NativeTeamProvider {
-    override val supportsDotPureChat: Boolean get() = true
     override val kinds: Set<AgentKind> = setOf(AgentKind.CODEX)
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = true,

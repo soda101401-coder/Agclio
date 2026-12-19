@@ -250,12 +250,6 @@ internal fun ChatViewModel.sendNow(
 ): SendMessageResult {
     checkSendOrigin(origin)?.let { return it }
     val isDotMode = contextMode == ChatContextMode.DOT_IM
-    if (isDotMode && dotDisableTools && (origin.acpProvider != null || origin.paseo || origin.cloud ||
-            !teamRuntime.dotGroup.supports(origin.agent ?: newChatAgent.value, pureChat = true))
-    ) {
-        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.team_dot_pure_chat_unavailable))
-        return SendMessageResult.REJECTED
-    }
     val memoryNamespace = if (isDotMode) {
         ai.antigem.data.memory.MemoryBridgeClient.DOT_NAMESPACE
     } else {

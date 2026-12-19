@@ -30,7 +30,6 @@ import java.net.URLEncoder
 
 /** Native OpenCode provider for spawning and driving child team sessions. */
 internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamProvider {
-    override val supportsDotPureChat: Boolean get() = true
     override val kinds: Set<AgentKind> = setOf(AgentKind.OPENCODE)
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = true,

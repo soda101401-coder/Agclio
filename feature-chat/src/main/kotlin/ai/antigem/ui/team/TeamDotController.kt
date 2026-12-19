@@ -274,7 +274,7 @@ internal class TeamDotController(
         if (activeMode() == TeamDotMode.GROUP_CHAT) {
             val config = prefs.config.value
             val members = config.groupMembers.filter {
-                it.agentKind in viewModel.enabledAgents.value && viewModel.teamRuntime.dotGroup.supports(it.agentKind, config.dotWorkProfile == DotWorkProfile.PURE_CHAT)
+                it.agentKind in viewModel.enabledAgents.value && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
             }
             if (members.size < 2) return
             val roomId = convStore.activeThreadId.value
@@ -403,7 +403,7 @@ internal class TeamDotController(
                 messages.none { it.conversationId == conversationId && it.role == MessageRole.USER &&
                     it.renderClientId == handoff.clientId }
             ) return
-            convStore.bindBackendConversation(threadId, conversationId, prefs.config.value.dotWorkProfile)
+            convStore.bindBackendConversation(threadId, conversationId)
         }
         coordinatorRunning.value = isRunning
         val latestAssistant = messages.lastOrNull {
@@ -716,7 +716,7 @@ internal class TeamDotController(
 
         val mode = conv.threads.firstOrNull { it.id == conv.activeThreadId }?.mode ?: TeamDotMode.COORDINATOR
         val groupOptions = modelOptions.filter {
-            it.modelId.isNotBlank() && viewModel.teamRuntime.dotGroup.supports(it.agentKind, extras.config.dotWorkProfile == DotWorkProfile.PURE_CHAT)
+            it.modelId.isNotBlank() && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
         }
         return TeamDotUiState(
             mode = mode,
@@ -780,7 +780,7 @@ internal class TeamDotController(
         coordinatorAgent.value = agent
         val threadId = convStore.activeThreadId.value.ifBlank { convStore.createThread().id }
         val config = prefs.config.value
-        val owns = convStore.backendIdsForProfile(threadId, config.dotWorkProfile)
+        val owns = convStore.boundBackendConversationIds(threadId)
         val current = viewModel.currentConversation.value
         val bound = owns.lastOrNull { id -> viewModel.conversationFor(id)?.let { it.agent == agent && !it.readOnly } == true }
         val reused = if (forceFresh) null else {
@@ -795,7 +795,7 @@ internal class TeamDotController(
                 (if (reused == null) it.sessionId != current?.sessionId || it.id != current?.id
                 else it.id == reused)
         } ?: return null
-        convStore.bindBackendConversation(threadId, target.id, config.dotWorkProfile)
+        convStore.bindBackendConversation(threadId, target.id)
         TeamDotModelRouter.applyDotProfile(viewModel, config, agent, target.id)
         return target.id
     }

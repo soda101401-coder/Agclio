@@ -122,5 +122,4 @@
     <string name="team_dot_work_profile_work">Work</string>
     <string name="team_dot_work_profile_pure_chat_hint">Disables coding tools and MCP for this Dot session only — lighter context and natural IM replies.</string>
     <string name="team_dot_work_profile_work_hint">Keeps full single-CLI tools and MCP enabled so Dot can read files, run commands, and get work done.</string>
-    <string name="team_dot_pure_chat_unavailable">This connection does not support Pure Chat. Switch to Work or select a supported local model.</string>
 </resources>

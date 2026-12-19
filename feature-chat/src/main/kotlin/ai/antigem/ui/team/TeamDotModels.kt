@@ -60,7 +60,6 @@ sealed interface TeamDotThreadItem {
         val text: String,
         override val timestampMs: Long,
         val fromVoice: Boolean = false,
-        val seq: Long = 0L,
     ) : TeamDotThreadItem
 
     @Immutable
@@ -77,7 +76,6 @@ sealed interface TeamDotThreadItem {
         val groupStatus: GroupBubbleStatus = GroupBubbleStatus.COMPLETED,
         val errorReason: String? = null,
         val failed: Boolean = false,
-        val seq: Long = 0L,
         val stableKey: String = id,
     ) : TeamDotThreadItem
 
@@ -85,7 +83,6 @@ sealed interface TeamDotThreadItem {
     data class TopicDivider(
         override val id: String,
         override val timestampMs: Long,
-        val seq: Long = 0L,
     ) : TeamDotThreadItem
 }
 

@@ -34,7 +34,6 @@ import kotlinx.serialization.json.contentOrNull
 
 /** Native DeepSeek Harness (DSH) provider for spawning and driving child team sessions. */
 internal class DshTeamProvider(private val app: Application) : NativeTeamProvider {
-    override val supportsDotPureChat: Boolean get() = true
     override val kinds: Set<AgentKind> = setOf(AgentKind.DSH)
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = true,

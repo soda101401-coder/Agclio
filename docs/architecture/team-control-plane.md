@@ -105,8 +105,8 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
 
 ## 7. Team Dot Group Chat
 
-The Android Dot conversation store owns the group transcript, message sequence, and per-member read cursors. The router reads recent or incremental context from that store. Completed replies receive sequence numbers when they settle, so messages posted while another model is still responding remain visible to subsequent turns. The group routing and model settings live in Dot preferences.
+The Android Dot conversation store holds one transcript. Each speaker receives a bounded excerpt of the current topic and the user message that triggered the turn. The transcript serves both the UI and the speaker context. Group routing and model settings live in Dot preferences.
 
-`GroupChatRouter` schedules mentions, round robin, and capped auto relay. `DotGroupRuntime` uses the existing native team providers and owns the live member session for each room/member pair. Changing profiles, resetting a room or topic, or cancelling an active turn retires the affected native session. The adapter starts observing before submitting a reused turn. A delivery attempt with an unknown result ends that turn without submitting it to a replacement session. The next user turn can create a fresh session from the local transcript.
+`GroupChatRouter` handles mentions, round robin, and capped auto relay. Multiple user messages are handled in submission order, and mentioned members speak sequentially. `DotGroupRuntime` reuses live native member sessions. Resetting a room or topic closes its sessions. A delivery attempt with an unknown result ends that turn without submitting it to a replacement session.
 
 The Rust control plane retains the legacy room API and persisted room fields for compatibility. Current Dot group turns use the Android transcript directly. Dot coordinator teams continue using the existing Team Control channel for native team state, approvals, mailbox operations, and wakeups.
