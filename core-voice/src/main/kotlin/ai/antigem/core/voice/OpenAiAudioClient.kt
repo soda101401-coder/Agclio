@@ -97,7 +97,8 @@ class OpenAiAudioClient(
                         val bodyString = response.body?.string().orEmpty()
                         if (!response.isSuccessful) {
                             val code = response.code
-                            val msg = "Transcription failed ($code)"
+                            val detail = bodyString.trim().replace(Regex("\\s+"), " ").take(140)
+                            val msg = if (detail.isNotEmpty()) "Transcription failed ($code): $detail" else "Transcription failed ($code)"
                             if (code == 429 || code == 502 || code == 503 || code == 504) {
                                 throw IOException(msg)
                             } else {
@@ -150,7 +151,10 @@ class OpenAiAudioClient(
 
             clientFor(endpoint).newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw IOException("Speech synthesis failed (${response.code})")
+                    val detail = runCatching { response.body?.string().orEmpty() }.getOrDefault("")
+                        .trim().replace(Regex("\\s+"), " ").take(140)
+                    val msg = if (detail.isNotEmpty()) "Speech synthesis failed (${response.code}): $detail" else "Speech synthesis failed (${response.code})"
+                    throw IOException(msg)
                 }
                 val stream = response.body?.byteStream()
                     ?: throw IOException("Empty response stream from /audio/speech")
@@ -182,6 +186,49 @@ class OpenAiAudioClient(
                     }
                 }
             }
+        }
+    }
+
+
+    /**
+     * Verifies an OpenAI-compatible /audio/transcriptions endpoint using a tiny 0.3s silent WAV probe.
+     */
+    suspend fun testTranscriptionConnection(
+        baseUrl: String,
+        apiKey: String,
+        model: String
+    ): Result<String> {
+        val silentWav = WavEncoder.encodePcm16ToWav(ByteArray(16_000 * 2 * 3 / 10), 16_000)
+        return transcribe(
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            model = model,
+            wavBytes = silentWav
+        ).map { "OK" }
+    }
+
+    /**
+     * Verifies an OpenAI-compatible /audio/speech endpoint by requesting a tiny PCM sample.
+     */
+    suspend fun testSpeechConnection(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        voice: String
+    ): Result<Int> {
+        var totalBytes = 0
+        return synthesizeToStream(
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            model = model,
+            voice = voice,
+            text = "OK",
+            speed = 1.0f
+        ) { chunk ->
+            totalBytes += chunk.size
+        }.mapCatching {
+            if (totalBytes <= 0) throw IOException("Speech endpoint returned empty audio.")
+            totalBytes
         }
     }
 

@@ -197,7 +197,27 @@ internal fun rememberChatVoiceBinding(
         )
     }
 
+    fun hasExternalSttConfigured(s: VoiceSettings): Boolean =
+        s.dictationBaseUrl.isNotBlank() &&
+            !OpenAiAudioClient.isLoopbackUrl(s.dictationBaseUrl) &&
+            VoicePreferences.hasApiKey(context, VoiceCredentialSlot.DICTATION_STT)
+
+    fun hasExternalTtsConfigured(s: VoiceSettings): Boolean =
+        s.ttsBaseUrl.isNotBlank() &&
+            !OpenAiAudioClient.isLoopbackUrl(s.ttsBaseUrl) &&
+            VoicePreferences.hasApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS)
+
     fun resolveAutoTtsConfig(s: VoiceSettings): TtsRequestConfig {
+        if (hasExternalTtsConfigured(s)) {
+            return TtsRequestConfig(
+                provider = TtsProviderKind.OPENAI_COMPATIBLE,
+                baseUrl = s.ttsBaseUrl,
+                model = s.ttsModel,
+                voice = s.ttsVoice.ifBlank { "marin" },
+                speed = s.ttsSpeed,
+                allowSystemFallback = true
+            )
+        }
         val localVoice = LocalVoiceServerManager.state.value
         if (localVoice.phase == LocalVoiceServerPhase.RUNNING && localVoice.hasTtsModel) {
             return TtsRequestConfig(
@@ -252,42 +272,18 @@ internal fun rememberChatVoiceBinding(
 
     fun resolveAutoSttConfig(autoStopOnSilence: Boolean): DictationRequestConfig {
         val s = VoicePreferences.settings.value
-        val snap = origin ?: viewModel.currentSendOrigin().snapshot()
-        val conv = viewModel.currentConversation.value
-        val agent = conv?.agent ?: viewModel.newChatAgent.value
-        val isNativeAgent = !snap.paseo && snap.acpProvider == null
-        if (isNativeAgent) {
-            when (agent) {
-                AgentKind.AGY -> {
-                    if (isAgyDictationReadyNow()) {
-                        return DictationRequestConfig(
-                            provider = SttProviderKind.AGY_NATIVE,
-                            baseUrl = s.dictationBaseUrl,
-                            model = s.dictationModel,
-                            apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
-                            language = s.dictationLanguage,
-                            promptHint = s.dictationPromptHint,
-                            hardwareAecEnabled = s.hardwareAecEnabled,
-                            autoStopOnSilence = autoStopOnSilence,
-                            allowAutoFallback = true
-                        )
-                    }
-                }
-                AgentKind.CLAUDE -> {
-                    return DictationRequestConfig(
-                        provider = SttProviderKind.CLAUDE_NATIVE,
-                        baseUrl = s.dictationBaseUrl,
-                        model = s.dictationModel,
-                        apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
-                        language = s.dictationLanguage,
-                        promptHint = s.dictationPromptHint,
-                        hardwareAecEnabled = s.hardwareAecEnabled,
-                        autoStopOnSilence = autoStopOnSilence,
-                        allowAutoFallback = true
-                    )
-                }
-                else -> Unit
-            }
+        if (hasExternalSttConfigured(s)) {
+            return DictationRequestConfig(
+                provider = SttProviderKind.OPENAI_COMPATIBLE,
+                baseUrl = s.dictationBaseUrl,
+                model = s.dictationModel,
+                apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
+                language = s.dictationLanguage,
+                promptHint = s.dictationPromptHint,
+                hardwareAecEnabled = s.hardwareAecEnabled,
+                autoStopOnSilence = autoStopOnSilence,
+                allowAutoFallback = false
+            )
         }
         return resolveFallbackSttConfig(autoStopOnSilence)
     }

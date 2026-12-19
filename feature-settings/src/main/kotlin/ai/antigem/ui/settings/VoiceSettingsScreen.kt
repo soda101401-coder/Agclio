@@ -2,6 +2,13 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.AgyVoiceClient
+import ai.antigem.core.voice.OpenAiAudioClient
+import ai.antigem.core.voice.VoiceCredentialSlot
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
 import ai.antigem.core.voice.SttProviderKind
 import ai.antigem.core.voice.TtsProviderKind
 import ai.antigem.core.voice.VoiceModeEngine
@@ -10,6 +17,7 @@ import ai.antigem.core.voice.VoiceSettings
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -104,6 +112,9 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
         }
 
         if (settings.voiceEnabled) {
+            // 0.5. External OpenAI-compatible STT & TTS API (works across all 5 agents)
+            VoiceExternalApiCard(settings = settings, cardBg = cardBg)
+
             // 1. Automatic per-model voice routing & AGY voice
             DsSectionHeader(stringResource(R.string.voice_settings_section_auto_routing))
         DsGroupedCard(containerColor = cardBg) {
@@ -311,3 +322,362 @@ private fun VoiceSwitchRow(
     }
 }
 
+
+@Composable
+private fun VoiceExternalApiCard(
+    settings: VoiceSettings,
+    cardBg: Color
+) {
+    val context = LocalContext.current
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val audioClient = remember { OpenAiAudioClient() }
+
+    var sttApiKey by remember {
+        mutableStateOf(VoicePreferences.getApiKey(context, VoiceCredentialSlot.DICTATION_STT))
+    }
+    var ttsApiKey by remember {
+        mutableStateOf(VoicePreferences.getApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS))
+    }
+    var testingStt by remember { mutableStateOf(false) }
+    var testingTts by remember { mutableStateOf(false) }
+
+    fun saveSttUrlAndKey(newUrl: String, newModel: String = settings.dictationModel, key: String = sttApiKey) {
+        VoicePreferences.update(context) {
+            it.copy(
+                dictationBaseUrl = newUrl,
+                dictationModel = newModel,
+                voiceModeSttBaseUrl = newUrl,
+                voiceModeSttModel = newModel
+            )
+        }
+        VoicePreferences.setApiKey(context, VoiceCredentialSlot.DICTATION_STT, key)
+        VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_STT, key)
+    }
+
+    fun saveTtsUrlAndKey(newUrl: String, newModel: String = settings.ttsModel, newVoice: String = settings.ttsVoice, key: String = ttsApiKey) {
+        VoicePreferences.update(context) {
+            it.copy(
+                ttsBaseUrl = newUrl,
+                ttsModel = newModel,
+                ttsVoice = newVoice
+            )
+        }
+        VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS, key)
+    }
+
+    val sttOptions = listOf(
+        DsSegmentOption(SttProviderKind.AUTO, stringResource(R.string.voice_ext_mode_auto)),
+        DsSegmentOption(SttProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_ext_mode_cloud)),
+        DsSegmentOption(SttProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_ext_mode_local))
+    )
+    val selectedSttMode = when (settings.dictationProvider) {
+        SttProviderKind.OPENAI_COMPATIBLE -> SttProviderKind.OPENAI_COMPATIBLE
+        SttProviderKind.SYSTEM_OFFLINE -> SttProviderKind.SYSTEM_OFFLINE
+        else -> SttProviderKind.AUTO
+    }
+
+    val ttsOptions = listOf(
+        DsSegmentOption(TtsProviderKind.AUTO, stringResource(R.string.voice_ext_mode_auto)),
+        DsSegmentOption(TtsProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_ext_mode_cloud)),
+        DsSegmentOption(TtsProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_ext_tts_mode_system))
+    )
+
+    val sttOkMsg = stringResource(R.string.voice_ext_test_stt_ok)
+    val ttsOkMsg = stringResource(R.string.voice_ext_test_tts_ok)
+
+    DsSectionHeader(stringResource(R.string.voice_ext_section_title))
+    DsGroupedCard(containerColor = cardBg) {
+        Column(modifier = Modifier.padding(AgclioDesign.spacing.md)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Cloud,
+                    contentDescription = null,
+                    tint = c.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.voice_ext_section_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(AgclioDesign.spacing.sm))
+            Text(
+                text = stringResource(R.string.voice_ext_stt_mode_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = c.onSurface
+            )
+            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+            DsAdaptiveSlidingSelector(
+                options = sttOptions,
+                selected = selectedSttMode,
+                onSelect = { chosen ->
+                    VoicePreferences.update(context) {
+                        it.copy(dictationProvider = chosen, voiceModeSttProvider = chosen)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (selectedSttMode != SttProviderKind.SYSTEM_OFFLINE) {
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                Text(
+                    text = stringResource(R.string.voice_ext_presets_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.onSurfaceVariant
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            VoicePreferences.update(context) {
+                                it.copy(
+                                    dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
+                                    voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE
+                                )
+                            }
+                            saveSttUrlAndKey(
+                                newUrl = "https://api.siliconflow.cn/v1",
+                                newModel = "FunAudioLLM/SenseVoiceSmall"
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.voice_ext_preset_siliconflow), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            VoicePreferences.update(context) {
+                                it.copy(
+                                    dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
+                                    voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE
+                                )
+                            }
+                            saveSttUrlAndKey(
+                                newUrl = "https://api.groq.com/openai/v1",
+                                newModel = "whisper-large-v3-turbo"
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.voice_ext_preset_groq), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            VoicePreferences.update(context) {
+                                it.copy(
+                                    dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
+                                    voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE
+                                )
+                            }
+                            saveSttUrlAndKey(
+                                newUrl = "https://api.openai.com/v1",
+                                newModel = "gpt-4o-mini-transcribe"
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.voice_ext_preset_openai), maxLines = 1)
+                    }
+                }
+
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                DsTextField(
+                    label = stringResource(R.string.voice_ext_stt_base_url),
+                    value = settings.dictationBaseUrl,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "https://api.openai.com/v1",
+                    onValueChange = { url -> saveSttUrlAndKey(newUrl = url) }
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                DsTextField(
+                    label = stringResource(R.string.voice_ext_stt_model),
+                    value = settings.dictationModel,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "gpt-4o-mini-transcribe",
+                    onValueChange = { model -> saveSttUrlAndKey(newUrl = settings.dictationBaseUrl, newModel = model) }
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                DsTextField(
+                    label = stringResource(R.string.voice_ext_stt_api_key),
+                    value = sttApiKey,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = stringResource(R.string.voice_ext_api_key_placeholder),
+                    visualTransformation = PasswordVisualTransformation(),
+                    onValueChange = { key ->
+                        sttApiKey = key
+                        VoicePreferences.setApiKey(context, VoiceCredentialSlot.DICTATION_STT, key)
+                        VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_STT, key)
+                    }
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        enabled = !testingStt && settings.dictationBaseUrl.isNotBlank(),
+                        onClick = {
+                            testingStt = true
+                            scope.launch {
+                                val res = audioClient.testTranscriptionConnection(
+                                    baseUrl = settings.dictationBaseUrl,
+                                    apiKey = sttApiKey,
+                                    model = settings.dictationModel
+                                )
+                                testingStt = false
+                                res.onSuccess {
+                                    AppToastHelper.showToast(sttOkMsg, ChatToastType.SUCCESS)
+                                }.onFailure { err ->
+                                    AppToastHelper.showToast(
+                                        err.message ?: "STT test failed",
+                                        ChatToastType.ERROR
+                                    )
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            if (testingStt) stringResource(R.string.voice_ext_testing)
+                            else stringResource(R.string.voice_ext_test_stt)
+                        )
+                    }
+                    if (sttApiKey.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                sttApiKey = ""
+                                VoicePreferences.setApiKey(context, VoiceCredentialSlot.DICTATION_STT, "")
+                                VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_STT, "")
+                            }
+                        ) {
+                            Text(stringResource(R.string.voice_ext_clear_key))
+                        }
+                    }
+                }
+            }
+
+            DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+
+            Text(
+                text = stringResource(R.string.voice_ext_tts_mode_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = c.onSurface
+            )
+            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+            DsAdaptiveSlidingSelector(
+                options = ttsOptions,
+                selected = settings.ttsProvider,
+                onSelect = { chosen ->
+                    VoicePreferences.update(context) { it.copy(ttsProvider = chosen) }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE) {
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                TextButton(
+                    onClick = {
+                        ttsApiKey = sttApiKey
+                        saveTtsUrlAndKey(
+                            newUrl = settings.dictationBaseUrl,
+                            key = sttApiKey
+                        )
+                    }
+                ) {
+                    Text(stringResource(R.string.voice_ext_tts_reuse_stt))
+                }
+                DsTextField(
+                    label = stringResource(R.string.voice_ext_tts_base_url),
+                    value = settings.ttsBaseUrl,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "https://api.openai.com/v1",
+                    onValueChange = { url -> saveTtsUrlAndKey(newUrl = url) }
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                DsTextField(
+                    label = stringResource(R.string.voice_ext_tts_model),
+                    value = settings.ttsModel,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "gpt-4o-mini-tts",
+                    onValueChange = { model -> saveTtsUrlAndKey(newUrl = settings.ttsBaseUrl, newModel = model) }
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                DsTextField(
+                    label = stringResource(R.string.voice_ext_tts_voice),
+                    value = settings.ttsVoice,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "marin",
+                    onValueChange = { voice -> saveTtsUrlAndKey(newUrl = settings.ttsBaseUrl, newVoice = voice) }
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                DsTextField(
+                    label = stringResource(R.string.voice_ext_tts_api_key),
+                    value = ttsApiKey,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = stringResource(R.string.voice_ext_api_key_placeholder),
+                    visualTransformation = PasswordVisualTransformation(),
+                    onValueChange = { key ->
+                        ttsApiKey = key
+                        VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS, key)
+                    }
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        enabled = !testingTts && settings.ttsBaseUrl.isNotBlank(),
+                        onClick = {
+                            testingTts = true
+                            scope.launch {
+                                val res = audioClient.testSpeechConnection(
+                                    baseUrl = settings.ttsBaseUrl,
+                                    apiKey = ttsApiKey,
+                                    model = settings.ttsModel,
+                                    voice = settings.ttsVoice
+                                )
+                                testingTts = false
+                                res.onSuccess {
+                                    AppToastHelper.showToast(ttsOkMsg, ChatToastType.SUCCESS)
+                                }.onFailure { err ->
+                                    AppToastHelper.showToast(
+                                        err.message ?: "TTS test failed",
+                                        ChatToastType.ERROR
+                                    )
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            if (testingTts) stringResource(R.string.voice_ext_testing)
+                            else stringResource(R.string.voice_ext_test_tts)
+                        )
+                    }
+                    if (ttsApiKey.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                ttsApiKey = ""
+                                VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS, "")
+                            }
+                        ) {
+                            Text(stringResource(R.string.voice_ext_clear_key))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
