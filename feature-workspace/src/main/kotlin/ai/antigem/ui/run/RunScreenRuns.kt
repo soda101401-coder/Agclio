@@ -273,9 +273,11 @@ private fun statusColor(status: RunStatus): Color = when (status) {
 internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
     val density = LocalDensity.current
     var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val running = runs.count { it.status == RunStatus.RUNNING }
-    val latestUnseen = runs.lastOrNull { it.status != RunStatus.RUNNING && RunPanel.key(it) !in seen }
-    val target = runs.lastOrNull { it.status == RunStatus.RUNNING } ?: latestUnseen ?: runs.lastOrNull()
+    var latestRunning: RunEntry? = null
+    val running = runs.count { run ->
+        (run.status == RunStatus.RUNNING).also { if (it) latestRunning = run }
+    }
+    val target = latestRunning ?: runs.lastOrNull { RunPanel.key(it) !in seen } ?: runs.lastOrNull()
     val failed = running == 0 && runs.any { it.status == RunStatus.FAILED && RunPanel.key(it) !in seen }
     val stopped = target?.status == RunStatus.STOPPED
     val ring = when {

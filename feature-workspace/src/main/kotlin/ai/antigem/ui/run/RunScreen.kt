@@ -81,7 +81,7 @@ fun RunBubbleHost(isRunScreen: Boolean) {
         update = { it.keepScreenOn = anyRunning },
         modifier = Modifier.size(1.dp)
     )
-    val showBubble = !isRunScreen && runs.any { it.status == RunStatus.RUNNING || RunPanel.key(it) !in seen }
+    val showBubble = !isRunScreen && (anyRunning || runs.any { RunPanel.key(it) !in seen })
     if (showBubble) RunBubble(runs, seen)
 }
 
