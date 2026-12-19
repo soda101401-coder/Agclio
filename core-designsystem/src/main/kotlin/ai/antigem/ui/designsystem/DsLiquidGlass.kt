@@ -392,17 +392,17 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     if (plusMode) {
                         vibrancy()
                         colorControls(
-                            brightness = 0.05f,
+                            brightness = 0.04f,
                             contrast = 1f,
-                            saturation = 1.5f,
+                            saturation = 1.65f,
                         )
                     } else {
                         // Single merged ColorFilter pass (vibrancy() is colorControls(saturation = 1.5f);
                         // stacking both would allocate two separate RenderEffect ColorFilter passes).
                         colorControls(
-                            brightness = 0.05f,
+                            brightness = 0.04f,
                             contrast = 1f,
-                            saturation = 1.65f,
+                            saturation = 1.80f,
                         )
                     }
                     // Standard mode keeps blur and lens geometry invariant across press animations
@@ -450,8 +450,8 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     // so glass stays rich over bright content without washing out.
                     val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
                     val veilColor = if (isDark) Color.Black else Color(0xFFF5F6F8)
-                    val effectiveMin = if (isDark || plusMode) minScrim else maxOf(minScrim, 0.34f)
-                    val effectiveMax = if (isDark || plusMode) maxScrim else maxOf(maxScrim, 0.72f)
+                    val effectiveMin = if (isDark || plusMode) minScrim else maxOf(minScrim, 0.22f)
+                    val effectiveMax = if (isDark || plusMode) maxScrim else maxOf(maxScrim, 0.56f)
                     drawRect(veilColor.copy(alpha = lerp(effectiveMin, effectiveMax, lumNorm)))
                     val press = activeInteraction?.pressProgress ?: 0f
                     if (press > 0f) {

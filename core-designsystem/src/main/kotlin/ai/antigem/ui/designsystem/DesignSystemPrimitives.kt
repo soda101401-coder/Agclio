@@ -159,15 +159,6 @@ fun dsGroupedRowShape(
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
-/** Single source of truth for static card borders across DsGroupedCard, DsCard, DsSettingsGroup, and DsGroupedListRow. */
-@Composable
-internal fun dsStaticCardBorder(isDark: Boolean = isAppInDarkTheme()): BorderStroke =
-    BorderStroke(
-        AgclioDesign.borders.hairline,
-        if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)
-    )
-
 /** Single source of truth for static card elevation across grouped cards and rows. */
 internal fun dsStaticCardShadow(
     @Suppress("UNUSED_PARAMETER") isDark: Boolean,
@@ -187,12 +178,17 @@ fun DsCard(
 ) {
     val isDark = isAppInDarkTheme()
     val cardShape = RoundedCornerShape(cornerRadius)
+    val cardModifier = if (borderColor == null && isDark) {
+        modifier.fillMaxWidth().dsSubtleSpecularHighlight(cardShape, enabled = true)
+    } else {
+        modifier.fillMaxWidth()
+    }
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = cardModifier,
         shape = cardShape,
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
-        border = borderColor?.let { BorderStroke(AgclioDesign.borders.hairline, it) } ?: dsStaticCardBorder(isDark),
+        border = borderColor?.let { BorderStroke(AgclioDesign.borders.hairline, it) },
         tonalElevation = AgclioDesign.elevation.flat,
         shadowElevation = dsStaticCardShadow(isDark, containerColor, flat)
     ) {

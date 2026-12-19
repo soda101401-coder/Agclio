@@ -164,6 +164,7 @@ private fun DsFieldFrame(
         focused -> colors.focusedTrailingIconColor
         else -> colors.unfocusedTrailingIconColor
     }
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val isPill = shape == CircleShape
     val hasRestingFill = colors.unfocusedContainerColor.alpha > 0.001f
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
@@ -210,6 +211,10 @@ private fun DsFieldFrame(
                     )
                 }
             }
+            .dsSubtleSpecularHighlight(
+                shape = shape,
+                enabled = isDark && hasRestingFill && enabled && !isError,
+            )
             .padding(
                 start = if (isPill) 14.dp else 12.dp,
                 end = when {
@@ -493,17 +498,27 @@ fun DsSearchField(
     val cursorColor = dsReadableForeground(referenceFill, dsHighContrastFill(), 3f)
     val inputStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal, color = textColor)
     val tactile = rememberDsTactileState(DsTactilePreset.CARD)
-    val pillSurfaceModifier = if (floating && dsMaterialHasBackdrop()) {
-        Modifier.dsMaterialBackdrop(
-            shape = CircleShape,
-            base = animatedFill,
-            observePress = false
-        )
+    val isFloatingGlass = floating && dsMaterialHasBackdrop()
+    val pillSurfaceModifier = if (isFloatingGlass) {
+        Modifier
+            .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
+            .dsMaterialBackdrop(
+                shape = CircleShape,
+                base = animatedFill,
+                adaptiveLuminance = true,
+                observePress = false
+            )
+    } else if (floating) {
+        Modifier
+            .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
+            .clip(CircleShape)
+            .background(referenceFill)
+            .dsSubtleSpecularHighlight(CircleShape, enabled = true)
     } else {
         Modifier
             .clip(CircleShape)
             .background(referenceFill)
-            .dsSubtleSpecularHighlight(CircleShape)
+            .dsSubtleSpecularHighlight(CircleShape, enabled = isDark)
     }
 
     BasicTextField(

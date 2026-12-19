@@ -140,25 +140,22 @@ internal fun DrawScope.drawGlassSpecularRim(
     highlightGain: Float,
     strokeWidthPx: Float,
 ) {
-    val primaryAlpha = ((if (isDark) 0.78f else 0.96f) * highlightGain * liftProgress).coerceIn(0f, 1f)
-    val secondaryAlpha = ((if (isDark) 0.48f else 0.68f) * highlightGain * liftProgress).coerceIn(0f, 1f)
-    val midAlpha = ((if (isDark) 0.08f else 0.12f) * highlightGain * liftProgress).coerceIn(0f, 1f)
-    val rimBrush = Brush.linearGradient(
-        0.00f to Color.White.copy(alpha = primaryAlpha),
-        0.22f to Color.White.copy(alpha = primaryAlpha * 0.28f),
-        0.48f to Color.White.copy(alpha = midAlpha),
-        0.54f to Color.White.copy(alpha = midAlpha),
-        0.78f to Color.White.copy(alpha = secondaryAlpha * 0.30f),
-        1.00f to Color.White.copy(alpha = secondaryAlpha),
+    val intensity = (highlightGain * liftProgress).coerceIn(0f, 1.35f)
+    if (intensity <= 0.001f) return
+    val resolvedStrokePx = minOf(strokeWidthPx, DS_SPECULAR_RIM_WIDTH.toPx() * 1.15f)
+    val rimBrush = dsSpecularRimBrush(
         start = Offset(left, top),
         end = Offset(left + width, top + height),
+        isDark = isDark,
+        intensity = intensity,
     )
     drawRoundRect(
         brush = rimBrush,
         topLeft = Offset(left, top),
         size = Size(width, height),
         cornerRadius = CornerRadius(radiusPx, radiusPx),
-        style = Stroke(width = strokeWidthPx),
+        style = Stroke(width = resolvedStrokePx),
+        blendMode = BlendMode.Screen,
     )
 }
 

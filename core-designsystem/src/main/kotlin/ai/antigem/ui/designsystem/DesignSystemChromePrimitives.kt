@@ -53,7 +53,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -87,11 +86,11 @@ fun Modifier.dsFloatingControlElevation(
     isDark: Boolean = false,
     enabled: Boolean = true,
 ): Modifier = if (!enabled) this else shadow(
-    elevation = if (isDark) 2.dp else 3.dp,
+    elevation = if (isDark) 2.dp else 6.dp,
     shape = shape,
     clip = false,
-    ambientColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.36f else 0.10f),
-    spotColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.44f else 0.14f),
+    ambientColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.34f else 0.06f),
+    spotColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.42f else 0.09f),
 )
 
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
@@ -730,7 +729,7 @@ fun DsFloatingPopover(
             alphaScale = shadowAlphaScale
         )
     } else Modifier
-    val useSpecularRim = !fixedDark && backdrop && base.alpha > 0f
+    val useSpecularRim = (isDark || fixedDark || backdrop) && base.alpha > 0f
     val surfaceModifier = if (useSpecularRim) {
         modifier.then(shadowMod).dsSubtleSpecularHighlight(shape, enabled = true)
     } else {
@@ -741,24 +740,7 @@ fun DsFloatingPopover(
         shape = shape,
         color = materialColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = if (useSpecularRim) null else BorderStroke(
-            AgclioDesign.borders.hairline,
-            Brush.linearGradient(
-                colors = if (isDark) {
-                    listOf(
-                        Color.White.copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.04f),
-                        Color.White.copy(alpha = 0.16f)
-                    )
-                } else {
-                    listOf(
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f),
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
-                    )
-                }
-            )
-        ),
+        border = null,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
