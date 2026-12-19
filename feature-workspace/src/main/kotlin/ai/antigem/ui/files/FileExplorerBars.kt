@@ -265,6 +265,37 @@ internal fun FileExplorerTopBar(
     val context = state.context
     val settings = state.settings
 
+    // A fading search bar is still composed after close; only the active search can take input.
+    fun updateSearchQuery(query: String) {
+        if (!state.searching) return
+        state.query = query
+        state.invalidateSearch()
+        if (state.deep) state.deepResults = null
+    }
+
+    fun selectSearchScope(deep: Boolean) {
+        if (!state.searching) return
+        state.invalidateSearch()
+        state.deep = deep
+        state.deepResults = null
+        if (deep && state.query.isNotBlank()) state.startDeepSearch()
+    }
+
+    fun submitSearch() {
+        if (!state.searching) return
+        focusManager.clearFocus()
+        if (state.query.isNotBlank()) {
+            state.deep = true
+            state.startDeepSearch()
+        }
+    }
+
+    fun closeSearch() {
+        if (!state.searching) return
+        focusManager.clearFocus()
+        state.closeSearch()
+    }
+
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier
@@ -322,21 +353,11 @@ internal fun FileExplorerTopBar(
                         query = state.query,
                         folderName = folderName,
                         deep = state.deep,
-                        onQuery = { state.query = it; state.invalidateSearch(); if (state.deep) state.deepResults = null },
-                        onBack = state::closeSearch,
-                        onDeep = { d ->
-                            state.invalidateSearch()
-                            state.deep = d
-                            state.deepResults = null
-                            if (d && state.query.isNotBlank()) state.startDeepSearch()
-                        },
-                        onSubmit = {
-                            focusManager.clearFocus()
-                            if (state.query.isNotBlank()) {
-                                state.deep = true
-                                state.startDeepSearch()
-                            }
-                        }
+                        active = state.searching,
+                        onQuery = ::updateSearchQuery,
+                        onBack = ::closeSearch,
+                        onDeep = ::selectSearchScope,
+                        onSubmit = ::submitSearch,
                     )
                     FileTopBarMode.NORMAL -> {
                         val normalContent: @Composable () -> Unit = {
@@ -635,16 +656,10 @@ internal fun FileExplorerTopBar(
                                     }
                                     DsSearchField(
                                         value = state.query,
-                                        onValueChange = { state.query = it; state.invalidateSearch(); if (state.deep) state.deepResults = null },
+                                        onValueChange = ::updateSearchQuery,
                                         placeholder = stringResource(R.string.file_explorer_search_in, folderName.toString()),
                                         clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                                        onSearch = {
-                                            focusManager.clearFocus()
-                                            if (state.query.isNotBlank()) {
-                                                state.deep = true
-                                                state.startDeepSearch()
-                                            }
-                                        },
+                                        onSearch = ::submitSearch,
                                         enabled = state.searching,
                                         floating = true,
                                         modifier = fieldModifier.focusRequester(searchFocus),
@@ -654,7 +669,7 @@ internal fun FileExplorerTopBar(
                                     FileExplorerTopBarCircleButton(
                                         icon = DsRoundedIcons.Back,
                                         contentDescription = stringResource(R.string.file_explorer_close_search),
-                                        onClick = state::closeSearch,
+                                        onClick = ::closeSearch,
                                     )
                                 },
                                 expandedAccessory = {
@@ -669,21 +684,12 @@ internal fun FileExplorerTopBar(
                                         DsPresetChip(
                                             label = stringResource(R.string.file_explorer_this_folder),
                                             selected = !state.deep,
-                                            onClick = {
-                                                state.invalidateSearch()
-                                                state.deep = false
-                                                state.deepResults = null
-                                            },
+                                            onClick = { selectSearchScope(false) },
                                         )
                                         DsPresetChip(
                                             label = stringResource(R.string.file_explorer_all_subfolders),
                                             selected = state.deep,
-                                            onClick = {
-                                                state.invalidateSearch()
-                                                state.deep = true
-                                                state.deepResults = null
-                                                if (state.query.isNotBlank()) state.startDeepSearch()
-                                            },
+                                            onClick = { selectSearchScope(true) },
                                         )
                                     }
                                 },

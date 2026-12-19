@@ -121,6 +121,7 @@ internal fun SearchBar(
     query: String,
     folderName: String,
     deep: Boolean,
+    active: Boolean,
     onQuery: (String) -> Unit,
     onBack: () -> Unit,
     onDeep: (Boolean) -> Unit,
@@ -129,9 +130,11 @@ internal fun SearchBar(
     val reducedMotion = AgclioDesign.reducedMotion
     val focus = remember { FocusRequester() }
     var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        entered = true
-        focus.requestFocus()
+    LaunchedEffect(active) {
+        if (active) {
+            entered = true
+            focus.requestFocus()
+        }
     }
     val backRotation by animateFloatAsState(
         targetValue = if (entered || reducedMotion) 0f else 90f,
@@ -159,6 +162,7 @@ internal fun SearchBar(
                 placeholder = stringResource(R.string.file_explorer_search_in, folderName.toString()),
                 clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                 onSearch = onSubmit,
+                enabled = active,
                 floating = true,
                 modifier = Modifier.weight(1f).focusRequester(focus)
             )
