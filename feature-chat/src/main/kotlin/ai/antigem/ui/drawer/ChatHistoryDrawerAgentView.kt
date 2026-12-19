@@ -6,7 +6,6 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsObjectItemMotion
@@ -137,14 +136,9 @@ internal fun LazyListScope.agentViewSectionsContent(
                     )
                 }
 
-                DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                    visibleTree.forEachIndexed { index, item ->
-                        if (index > 0 && item.depth == 0) {
-                            DsInsetDivider(startIndent = 51.dp)
-                        }
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            historyRow(item, showAgentLogo)
-                        }
+                visibleTree.forEach { item ->
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        historyRow(item, showAgentLogo)
                     }
                 }
             }
@@ -441,7 +435,7 @@ internal fun AgentViewInlineApprovalBar(
     }
 }
 
-/** Flat single-card thread list used for archived view and search results. */
+/** Flat thread list used for archived view and search results. */
 internal fun LazyListScope.flatChatsCardContent(
     topLevelChats: List<Conversation>,
     subagentsByParent: Map<String, List<Conversation>>,
@@ -451,15 +445,12 @@ internal fun LazyListScope.flatChatsCardContent(
 ) {
     val visibleTree = buildVisibleChatTree(topLevelChats, subagentsByParent, visibleExpandedParents)
     item("v6-recent-chats-card") {
-        DsGroupedCard(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 16.dp),
         ) {
-            visibleTree.forEachIndexed { index, item ->
-                if (index > 0 && item.depth == 0) {
-                    DsInsetDivider(startIndent = 51.dp)
-                }
+            visibleTree.forEach { item ->
                 Box(modifier = Modifier.fillMaxWidth()) {
                     historyRow(item, showAgentLogo)
                 }

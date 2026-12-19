@@ -9,7 +9,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import ai.antigem.ui.components.AcpAgentIcon
@@ -143,7 +142,8 @@ internal fun ChatHistoryItemRow(
     val neutralSelectedFill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.056f)
     val hasSubagentToggle = !isSubagent && subagents.isNotEmpty() && onToggleSubagents != null
     val hasRunningSubagents = conv.hasRunningSubagents || conv.hasActiveChildren
-    val rowShape = if (isSubagent) RoundedCornerShape(10.dp) else RectangleShape
+    val rowShape = RoundedCornerShape(if (isSubagent) 10.dp else AgclioDesign.radii.md)
+    val historyLogoSize = AgclioDesign.iconSizes.md
     val outerModifier = if (isSubagent) {
         val subStart = (42 + (guideLevels - 1) * 10).dp
         Modifier
@@ -164,7 +164,7 @@ internal fun ChatHistoryItemRow(
             }
             .padding(start = subStart, end = 10.dp, top = 1.dp, bottom = 2.dp)
     } else {
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xs)
     }
 
     Row(
@@ -186,8 +186,8 @@ internal fun ChatHistoryItemRow(
             )
             .heightIn(min = if (isSubagent) 38.dp else AgclioDesign.sizes.touchTarget)
             .padding(
-                horizontal = if (isSubagent) 9.dp else 15.dp,
-                vertical = if (isSubagent) 7.dp else 10.dp,
+                horizontal = if (isSubagent) 9.dp else 11.dp,
+                vertical = if (isSubagent) 7.dp else AgclioDesign.spacing.sm,
             ),
         verticalAlignment = if (hasSubagentToggle) Alignment.Top else Alignment.CenterVertically
     ) {
@@ -217,7 +217,7 @@ internal fun ChatHistoryItemRow(
                         DsRoundedIcons.Cloud,
                         stringResource(R.string.chat_history_drawer_cloud_chat),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(historyLogoSize),
                     )
                 } else {
                     val acpId = conv.acpProvider
@@ -231,36 +231,40 @@ internal fun ChatHistoryItemRow(
                                 registryId = brand.registryId,
                                 name = brand.name,
                                 iconUrl = brand.iconUrl,
-                                containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
-                                iconSize = 13.dp,
+                                containerSize = AgclioDesign.iconSizes.lg,
+                                iconSize = historyLogoSize,
                             )
                         }
                     } else if (conv.paseo && ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) == null) {
                         Box(Modifier.semantics { contentDescription = "Paseo" }) {
-                            BrandLogo(BrandMarks.PASEO, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                            BrandLogo(BrandMarks.PASEO, size = historyLogoSize, tone = BrandLogoTone.BrandColor)
                         }
                     } else {
                         val displayAgent = if (conv.paseo) ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) ?: conv.agent else conv.agent
                         Box(Modifier.semantics { contentDescription = displayAgent.label() }) {
-                            AgentBrandLogo(displayAgent, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                            AgentBrandLogo(displayAgent, size = historyLogoSize, tone = BrandLogoTone.BrandColor)
                         }
                     }
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(AgclioDesign.spacing.sm))
         }
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = displayName,
-                style = if (isSubagent) MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp) else MaterialTheme.typography.bodyMedium,
+                style = if (isSubagent) {
+                    MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp)
+                } else {
+                    MaterialTheme.typography.bodyLarge
+                },
                 color = when {
                     isSelected -> MaterialTheme.colorScheme.onSurface
                     isSubagent -> MaterialTheme.colorScheme.onSurfaceVariant
                     else -> MaterialTheme.colorScheme.onSurface
                 },
                 fontWeight = when {
-                    isSelected -> FontWeight.SemiBold
+                    isSelected -> if (isSubagent) FontWeight.SemiBold else FontWeight.Medium
                     conv.hasUnread || isNeedsYou -> FontWeight.Medium
                     else -> FontWeight.Normal
                 },
@@ -414,7 +418,7 @@ internal fun ChatHistoryItemRow(
             Spacer(Modifier.width(6.dp))
             Text(
                 historyDate(conv.updatedAt),
-                style = MaterialTheme.typography.labelSmall,
+                style = if (isSubagent) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )

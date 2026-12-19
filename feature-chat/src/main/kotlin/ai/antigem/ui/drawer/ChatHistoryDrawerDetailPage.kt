@@ -10,9 +10,7 @@ import ai.antigem.navigation.appPredictiveBackForeground
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.theme.isAppInDarkTheme
@@ -28,6 +26,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -128,11 +127,8 @@ internal fun ChatHistoryV5WorkspaceDetailPage(
                 }
             } else {
                 item("v5-detail-chats-card") {
-                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                        detailTree.forEachIndexed { index, item ->
-                            if (index > 0 && item.depth == 0) {
-                                DsInsetDivider(startIndent = 51.dp)
-                            }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        detailTree.forEach { item ->
                             val entry = detailRowMotion[item.conv.id] ?: Modifier
                             Box(Modifier.fillMaxWidth().then(entry)) {
                                 historyRow(item, showAgentLogo)
