@@ -757,8 +757,8 @@ fn process_line<P: ReadinessProbe>(
     probe: &P,
     tail: &Arc<Mutex<Option<VecDeque<String>>>>,
 ) {
-    let cleaned = strip_ansi(raw_line);
-    let trimmed = cleaned.trim();
+    let cleaned = raw_line.as_bytes().contains(&0x1b).then(|| strip_ansi(raw_line));
+    let trimmed = cleaned.as_deref().unwrap_or(raw_line).trim();
     if trimmed.is_empty() {
         return;
     }
