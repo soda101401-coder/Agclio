@@ -43,6 +43,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,6 +153,7 @@ private fun EmbeddedPlanChecklist(
     ) {
         block.steps.forEach { step ->
             val state = step.executionState
+            val stateLabel = executionStateLabel(state)
             val isDone = state == ExecutionState.SUCCESS
             val isRunning = state == ExecutionState.RUNNING
             val isWaiting = state == ExecutionState.WAITING_APPROVAL || state == ExecutionState.WAITING_INPUT
@@ -169,6 +173,7 @@ private fun EmbeddedPlanChecklist(
                     .fillMaxWidth()
                     .clip(rowShape)
                     .then(if (isRunning || isWaiting) Modifier.background(activeRowBg) else Modifier)
+                    .semantics(mergeDescendants = true) { stateDescription = stateLabel }
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
@@ -179,6 +184,7 @@ private fun EmbeddedPlanChecklist(
                 ) {
                     when {
                         isRunning -> DsActivityIndicator(
+                            modifier = Modifier.clearAndSetSemantics { },
                             color = contentColors.activity,
                             diameter = 13.dp,
                             delayMillis = 0
