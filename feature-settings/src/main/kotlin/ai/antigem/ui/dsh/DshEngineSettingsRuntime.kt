@@ -7,21 +7,25 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
@@ -234,16 +241,24 @@ internal fun DefaultPermissionPresetCard(
         title = stringResource(R.string.dsh_preset_title),
         footer = stringResource(R.string.dsh_preset_scope)
     ) {
-        DsSettingsGroup(options.size) { index ->
+        DsSettingsGroup(options.size, modifier = Modifier.selectableGroup()) { index ->
             val (presetId, title, description) = options[index]
             val label = stringResource(title)
-            val selected = selectedPreset.equals(presetId, ignoreCase = true)
-            DsChoiceRow(
+            val isSelected = selectedPreset.equals(presetId, ignoreCase = true)
+            DsSettingsRow(
                 title = label,
+                modifier = Modifier.semantics {
+                    role = Role.RadioButton
+                    selected = isSelected
+                },
                 subtitle = stringResource(description),
-                selected = selected,
                 enabled = !saving,
-                onClick = { if (!selected) onSelect(presetId, label) }
+                trailing = {
+                    Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                        DsAnimatedSelectionCheck(selected = isSelected, enabled = !saving)
+                    }
+                },
+                onClick = { if (!isSelected) onSelect(presetId, label) }
             )
         }
     }

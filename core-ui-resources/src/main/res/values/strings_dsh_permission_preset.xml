@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dsh_preset_title">Default permission preset</string>
-    <string name="dsh_preset_scope">Saved on this device. DeepSeek Harness must accept the preset before it takes effect in a session.</string>
+    <string name="dsh_preset_scope">Saved on this device. It takes effect in a session only if the engine accepts it.</string>
     <string name="dsh_preset_full_access">Full access</string>
-    <string name="dsh_preset_full_access_detail">Commands can run and files can change outside the workspace without asking for approval.</string>
+    <string name="dsh_preset_full_access_detail">No approval for commands or file changes, even outside the workspace.</string>
     <string name="dsh_preset_workspace">Workspace write</string>
-    <string name="dsh_preset_workspace_detail">Allow writes in the workspace. DeepSeek Harness controls approval outside it.</string>
+    <string name="dsh_preset_workspace_detail">Write in the workspace. The engine decides approval outside it.</string>
     <string name="dsh_preset_read_only">Read only</string>
-    <string name="dsh_preset_read_only_detail">Use the read-only preset. DeepSeek Harness controls which operations require approval.</string>
-    <string name="dsh_preset_follow_host">Use DeepSeek Harness default</string>
-    <string name="dsh_preset_follow_host_detail">Stop applying a local override. This does not reset the host or an open session.</string>
+    <string name="dsh_preset_read_only_detail">Use the read-only preset. The engine decides approvals.</string>
+    <string name="dsh_preset_follow_host">Follow engine default</string>
+    <string name="dsh_preset_follow_host_detail">Clear the local override without resetting the engine or open session.</string>
     <string name="dsh_preset_override_cleared">Local override cleared. The host and current session were not reset.</string>
     <string name="dsh_preset_saved">Saved on this device: %1$s</string>
     <string name="dsh_preset_sync_failed">Saved on this device, but the current session could not be updated: %1$s</string>
