@@ -149,8 +149,7 @@ internal fun AboutSubScreen(
                 if (index == values.size) CopyBuildDiagnosticsRow()
                 else DsSettingsRow(
                     values[index].first,
-                    trailingText = values[index].second,
-                    onClick = if (index == 0) onVersionTap else null
+                    trailingText = values[index].second
                 )
             }
         }

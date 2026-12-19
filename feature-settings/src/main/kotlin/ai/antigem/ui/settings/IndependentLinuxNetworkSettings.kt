@@ -140,6 +140,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                                     manualExpanded = false
                                     action = DnsAction.ANDROID
                                 }
+                                LinuxDnsMode.UNAVAILABLE -> Unit
                             }
                         },
                         style = DsSlidingSelectorStyle.HighContrast,

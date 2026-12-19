@@ -156,7 +156,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     Spacer(Modifier.height(AgclioDesign.spacing.sm))
                     DsButton(
                         text = stringResource(R.string.voice_settings_grant_mic),
-                        icon = Icons.Outlined.Mic,
+                        leadingIcon = Icons.Outlined.Mic,
                         kind = DsButtonKind.TEXT,
                         onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                     )
