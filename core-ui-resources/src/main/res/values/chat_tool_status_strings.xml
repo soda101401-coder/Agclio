@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_chat_run_phase_idle">Idle</string>
-    <string name="agclio_chat_run_phase_waiting_model">Thinking</string>
+    <string name="agclio_chat_run_phase_waiting_model">Waiting for model</string>
+    <string name="agclio_chat_run_phase_thinking">Thinking</string>
     <string name="agclio_chat_run_phase_generating">Generating</string>
     <string name="agclio_chat_run_phase_reading">Reading files</string>
     <string name="agclio_chat_run_phase_searching">Searching</string>
@@ -30,7 +31,6 @@
     <string name="agclio_chat_tool_action_code_sync">Code sync</string>
     <string name="agclio_chat_tool_action_change_commit">Change commit</string>
     <string name="agclio_chat_tool_action_code_inspect">Code review</string>
-    <string name="agclio_chat_tool_action_code_edit">Code edit</string>
     <string name="agclio_chat_tool_action_directory_view">Directory check</string>
     <string name="agclio_chat_tool_action_background_observe">Background observation</string>
     <string name="agclio_chat_tool_action_background_observing">Observing in background</string>
@@ -38,6 +38,7 @@
     <string name="agclio_chat_tool_action_background_observed">Background observation complete</string>
     <string name="agclio_chat_run_status_canceling">Canceling…</string>
     <string name="agclio_chat_run_status_hook">Running hook</string>
+    <string name="agclio_chat_run_status_hook_named">Running hook: %1$s</string>
     <string name="agclio_chat_run_status_slash_command">Running command</string>
     <string name="agclio_chat_run_status_analyzing">Analyzing results</string>
     <string name="agclio_chat_run_status_continuing">Continuing</string>
@@ -45,10 +46,6 @@
     <string name="agclio_chat_tool_action_dependency_install">Dependency install</string>
     <string name="agclio_chat_tool_action_device_debug">Device debug</string>
     <string name="agclio_chat_tool_action_network_request">Network request</string>
-    <string name="agclio_chat_tool_action_live_web_search">Web search</string>
-    <string name="agclio_chat_tool_action_live_web_read">Page read</string>
-    <string name="agclio_chat_tool_action_live_tool_call">Tool call</string>
-    <string name="agclio_chat_trace_action_in_progress">%1$s in progress</string>
     <string name="agclio_chat_tool_action_system_event">System event</string>
     <string name="agclio_chat_tool_action_system_event_in_progress">Handling system event…</string>
     <string name="agclio_chat_tool_action_system_event_completed">Received system event</string>

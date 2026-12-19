@@ -60,7 +60,8 @@ internal fun CodexTranscript.toChatMessagesImpl(conversationId: String, awaiting
         for (item in t.items.values) {
             when (item.type) {
                 "userMessage" -> {
-                    flush(false)
+                    // A hook observed before the echoed prompt still belongs to this turn.
+                    if (seenUserInTurn || group.any { it.type != HOOK_RUN_ITEM }) flush(false)
                     out.add(userMessage(conversationId, item, t).copy(isSupplement = seenUserInTurn))
                     seenUserInTurn = true
                 }

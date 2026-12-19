@@ -144,26 +144,28 @@ fun localizedWorkingStatusLabel(
     ) {
         return formatLocalizedRetryLabel(snapshot, nowMs)
     }
+    val hookName = snapshot.activeHookName
     val rawLabel = snapshot.label.trim()
-    if (rawLabel.isNotEmpty()) {
+    if (rawLabel.isNotEmpty() && rawLabel != snapshot.phase.defaultLabel() && rawLabel != snapshot.phase.compactLabel()) {
         val bgCount = BG_OBSERVING_COUNT_REGEX.matchEntire(rawLabel)?.groupValues?.get(1)?.toIntOrNull()
         return when {
             rawLabel == "后台观察中" -> stringResource(R.string.agclio_chat_tool_action_background_observing)
             bgCount != null -> stringResource(R.string.agclio_chat_tool_action_background_observing_count, bgCount)
+            rawLabel == "正在执行钩子" && !hookName.isNullOrBlank() ->
+                stringResource(R.string.agclio_chat_run_status_hook_named, hookName)
             rawLabel == "正在执行钩子" -> stringResource(R.string.agclio_chat_run_status_hook)
             rawLabel == "正在执行指令" || rawLabel.startsWith("正在执行 /") ->
                 stringResource(R.string.agclio_chat_run_status_slash_command)
             rawLabel == "分析结果中" -> stringResource(R.string.agclio_chat_run_status_analyzing)
             rawLabel == "继续执行中" -> stringResource(R.string.agclio_chat_run_status_continuing)
-            rawLabel == "思考中" -> stringResource(R.string.agclio_chat_run_phase_waiting_model)
             else -> rawLabel
         }
     }
     if (
-        !snapshot.activeHookName.isNullOrBlank() &&
+        !hookName.isNullOrBlank() &&
         (snapshot.phase == AgentRunPhase.RUNNING_COMMAND || snapshot.phase == AgentRunPhase.WAITING_MODEL)
     ) {
-        return stringResource(R.string.agclio_chat_run_status_hook)
+        return stringResource(R.string.agclio_chat_run_status_hook_named, hookName)
     }
     val phaseLabel = stringResource(snapshot.phase.compactLabelResource())
     return if (snapshot.phase == AgentRunPhase.DELEGATING && snapshot.activeSubagentCount > 1) {

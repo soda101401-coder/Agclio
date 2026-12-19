@@ -434,7 +434,6 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
         conversationId = conversationId,
         agent = AgentKind.OPENCODE,
         phase = phase,
-        label = phase.defaultLabel(),
         targetObject = targetObject,
         startedAtMs = trailingSteps.firstOrNull()?.created,
         updatedAtMs = now,

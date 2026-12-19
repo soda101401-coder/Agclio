@@ -65,7 +65,8 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
 
     var targetObject: String? = null
     var customLabel: String? = null
-    val activeHookLabel = activeHooks.values.lastOrNull()
+    val activeHookLabel = activeTurn?.items?.values?.lastOrNull { it.type == HOOK_RUN_ITEM && it.streaming }
+        ?.let { hookRunLabel(it.json) } ?: activeHooks.values.lastOrNull()
     val activeReviewNotice = activeAutoApprovalReviews.values.lastOrNull()
     val bufferingNotice = safetyBuffering?.takeIf { it.showBufferingUi }?.let { formatSafetyBufferingNotice(it) }
     val effectiveNotice = notice?.takeIf { it.isNotBlank() }
@@ -84,16 +85,16 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
         }
         !notice.isNullOrBlank() && notice.startsWith("Reconnecting", ignoreCase = true) -> AgentRunPhase.RECONNECTING
         activeHookLabel != null -> {
-            customLabel = "执行 Hook：$activeHookLabel"
+            customLabel = "正在执行钩子"
             targetObject = activeHookLabel
             AgentRunPhase.RUNNING_COMMAND
         }
         awaitingStart -> AgentRunPhase.WAITING_MODEL
         activeTurn != null -> {
-            val lastItem = activeTurn.items.values.lastOrNull { it.type != "userMessage" }
+            val lastItem = activeTurn.items.values.lastOrNull { it.type != "userMessage" && it.type != HOOK_RUN_ITEM }
             when (lastItem?.type) {
-                "reasoning" -> AgentRunPhase.THINKING
-                "agentMessage", "plan" -> AgentRunPhase.GENERATING
+                "reasoning" -> if (lastItem?.streaming == true) AgentRunPhase.THINKING else AgentRunPhase.WAITING_MODEL
+                "agentMessage", "plan" -> if (lastItem?.streaming == true) AgentRunPhase.GENERATING else AgentRunPhase.WAITING_MODEL
                 "sleep" -> {
                     if (lastItem.streaming || activeTurn.status == "inProgress") {
                         customLabel = "后台观察中"
@@ -103,7 +104,7 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
                 null -> AgentRunPhase.WAITING_MODEL
                 else -> {
                     val call = toolCall(lastItem, activeTurn, awaiting, true)
-                    if (call != null) {
+                    if (call != null && call.status == "RUNNING") {
                         targetObject = extractTargetObject(lastItem, call)
                         AgentRunPhase.fromToolCategory(call.toolType.toSemanticCategory(call.name, call.command))
                     } else {
@@ -126,7 +127,8 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
         conversationId = conversationId,
         agent = AgentKind.CODEX,
         phase = phase,
-        label = customLabel ?: phase.defaultLabel(),
+        label = customLabel.orEmpty(),
+        activeHookName = activeHookLabel,
         targetObject = targetObject,
         startedAtMs = activeTurn?.startedAt ?: targetTurn?.startedAt,
         updatedAtMs = now,
@@ -317,6 +319,7 @@ internal fun CodexTranscript.structuredBlockForTool(
             category = call.toolType.toSemanticCategory(call.name, call.command),
             argumentsSummary = call.command,
             argumentsRaw = when (item.type) {
+                HOOK_RUN_ITEM -> null
                 "mcpToolCall", "dynamicToolCall" -> item.json["arguments"]?.toString()?.take(4000)
                 else -> item.json.toString()
             },
@@ -349,6 +352,7 @@ internal fun CodexTranscript.toolCall(item: Item, t: Turn, awaiting: Set<String>
     }
     val id = safeId(item.id)
     return when (item.type) {
+        HOOK_RUN_ITEM -> item.hookToolCall(turnRunning)
         "commandExecution" -> {
             val actions = j.a("commandActions").orEmpty().mapNotNull { it.obj() }
             val single = actions.singleOrNull()

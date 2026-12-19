@@ -465,10 +465,13 @@ internal fun chatTailWorkingSnapshot(
         (!run.isActive && !isActivelyRunning && last?.isStreaming != true) ||
         !isLatestTurnInFeed(messages, feedItems, handoff)
     ) return null
+    val streamingReply = last?.takeIf { it.role == MessageRole.ASSISTANT && it.isStreaming }
     val snapshot = if (run.isActive) run else run.copy(
-        phase = if (last?.role == MessageRole.ASSISTANT && last.isStreaming &&
-            !last.thoughtText.isNullOrEmpty() && last.content.isBlank()
-        ) AgentRunPhase.THINKING else AgentRunPhase.GENERATING
+        phase = when {
+            !streamingReply?.content.isNullOrBlank() -> AgentRunPhase.GENERATING
+            !streamingReply?.thoughtText.isNullOrBlank() -> AgentRunPhase.THINKING
+            else -> AgentRunPhase.WAITING_MODEL
+        }
     )
     return applySlashCommandRunStatus(snapshot, messages)
 }

@@ -14,6 +14,46 @@ class CodexProjectionCacheTest {
         transcript.toChatMessages("chat", awaiting, null).filter { it.role == MessageRole.ASSISTANT }
 
     @Test
+    fun hookRunRetainsOneNativeRecordAcrossCompletionAndTurnRefresh() {
+        val transcript = CodexTranscript("chat")
+        val history = obj("""{"id":"live","status":"completed","items":[
+            {"id":"prompt","type":"userMessage","content":[{"type":"text","text":"Run"}]},
+            {"id":"answer","type":"agentMessage","text":"Done"}
+        ]}""")
+        fun record() = replies(transcript).flatMap { it.structuredBlocks }
+            .filterIsInstance<StructuredBlock.ToolExecution>().single()
+
+        transcript.apply("turn/started", obj("""{"turn":{"id":"live"}}"""))
+        val start = obj("""{"turnId":"live","run":{"id":"one","eventName":"preToolUse","status":"running"}}""")
+        assertTrue(transcript.apply("hook/started", start))
+        val running = record()
+        assertEquals(ExecutionState.RUNNING, running.status)
+        transcript.apply("item/completed", obj("""{"turnId":"live","item":{
+            "id":"prompt","type":"userMessage","content":[{"type":"text","text":"Run"}]
+        }}"""))
+        assertEquals(MessageRole.USER, transcript.toChatMessages("chat", emptySet(), null).first().role)
+        val completed = obj("""{"turnId":"live","run":{"id":"one","eventName":"preToolUse","status":"failed",
+            "durationMs":25,"statusMessage":"Hook failed","entries":[
+                {"kind":"error","text":"Check failed"},{"kind":"context","text":"Hook context"}
+            ]}}""")
+        assertTrue(transcript.apply("hook/completed", completed))
+        assertFalse(transcript.apply("hook/started", start))
+        assertFalse(transcript.apply("hook/completed", completed))
+        val failed = record()
+        assertEquals(running.nativeEventId, failed.nativeEventId)
+        assertEquals(ExecutionState.FAILED, failed.status)
+        assertEquals("Hook · preToolUse", failed.toolCall.actionTitle)
+        assertEquals("Hook failed\nCheck failed", failed.toolCall.output)
+        assertEquals(25L, failed.toolCall.durationMs)
+
+        transcript.apply("turn/completed", obj("""{"turn":{"id":"live","status":"completed"}}"""))
+        assertTrue(transcript.mergeCompletedTurn(history))
+        assertEquals(failed.toolCall, record().toolCall)
+        transcript.loadHistory(listOf(history), false)
+        assertEquals(failed.toolCall, record().toolCall)
+    }
+
+    @Test
     fun completedStartItemDoesNotMeanTheChildCompleted() {
         val transcript = CodexTranscript("chat")
         transcript.loadHistory(listOf(obj("""{"id":"live","status":"inProgress","items":[]}""")), true)

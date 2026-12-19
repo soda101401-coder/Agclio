@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -212,125 +211,18 @@ class ChatTailWorkingRowTest {
         assertEquals(null, activeTailTraceKey(wave2Feed, null))
     }
 
-    @Test fun liveTraceSelectsLocalizableActionsAndFallsBackWithoutMatchingTool() {
+    @Test fun pendingTurnWaitsForModelBeforeThereIsThoughtOrProse() {
+        val user = message("user")
+        val feed = listOf(ChatFeedItem.User(user))
+        fun phase(messages: List<ChatMessage>) = chatTailWorkingSnapshot(
+            messages, AgentRunSnapshot.IDLE, isActivelyRunning = true, feedItems = feed,
+            pendingNativeInteraction = false
+        )?.phase
+        val reply = message("assistant", MessageRole.ASSISTANT).copy(content = "", isStreaming = true)
 
-        // 1. Running file read with explicit path
-        val readTool = StructuredBlock.ToolExecution(
-            id = "r1",
-            toolCallId = "r1",
-            nativeEventId = "r1",
-            toolCall = ToolCall(
-                id = "r1",
-                toolType = ToolType.VIEW_FILE,
-                command = "view",
-                status = "RUNNING",
-                filePaths = listOf("feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatTimeline.kt")
-            )
-        )
-        assertEquals(
-            R.string.agclio_chat_tool_action_read,
-            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 0, readTool)))
-        )
-
-        // 2. Running shell commands share resource IDs with the tool card
-        val gitLogTool = StructuredBlock.ToolExecution(
-            id = "b1",
-            toolCallId = "b1",
-            nativeEventId = "b1",
-            toolCall = ToolCall(
-                id = "b1",
-                toolType = ToolType.BASH,
-                command = "cd /opt/agclio && git log -n 5",
-                status = "RUNNING"
-            )
-        )
-        assertEquals(
-            R.string.agclio_chat_tool_action_code_inspect,
-            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 1, gitLogTool)))
-        )
-
-        val buildTool = StructuredBlock.ToolExecution(
-            id = "b2",
-            toolCallId = "b2",
-            nativeEventId = "b2",
-            toolCall = ToolCall(
-                id = "b2",
-                toolType = ToolType.BASH,
-                command = "./gradlew :app:assembleDebug",
-                status = "RUNNING"
-            )
-        )
-        assertEquals(
-            R.string.agclio_chat_tool_action_project_build,
-            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 2, buildTool)))
-        )
-
-        val sleepTool = StructuredBlock.ToolExecution(
-            id = "b3",
-            toolCallId = "b3",
-            nativeEventId = "b3",
-            toolCall = ToolCall(
-                id = "b3",
-                toolType = ToolType.BASH,
-                command = "sleep 60",
-                status = "RUNNING"
-            )
-        )
-        assertEquals(
-            R.string.agclio_chat_tool_action_background_observe,
-            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 3, sleepTool)))
-        )
-
-        val monitorTool = StructuredBlock.ToolExecution(
-            id = "b4",
-            toolCallId = "b4",
-            nativeEventId = "b4",
-            toolCall = ToolCall(
-                id = "b4",
-                name = "Monitor",
-                toolType = ToolType.UNKNOWN,
-                command = "tail -f app.log",
-                status = "RUNNING"
-            )
-        )
-        assertEquals(
-            R.string.agclio_chat_tool_action_background_observe,
-            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 4, monitorTool)))
-        )
-
-        val envBuildTool = StructuredBlock.ToolExecution(
-            id = "b5",
-            toolCallId = "b5",
-            nativeEventId = "b5",
-            toolCall = ToolCall(
-                id = "b5",
-                toolType = ToolType.BASH,
-                command = "ORG_GRADLE_PROJECT_foo=1 ./gradlew assembleDebug",
-                status = "RUNNING"
-            )
-        )
-        assertEquals(
-            R.string.agclio_chat_tool_action_project_build,
-            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 5, envBuildTool)))
-        )
-
-        // 3. Streaming thought does not leak raw/English thinking text into the live trace headline
-        val thought = ChatFeedItem.AssistantThinking(
-            messageId = "a1",
-            thoughtText = "The pill eats horizontal drags, so we need to fix gesture handling",
-            durationMs = null,
-            isStreaming = true
-        )
-        assertEquals(
-            null,
-            liveTraceActionResource(listOf(thought))
-        )
-
-        // 4. Black-box thinking falls back cleanly without fabrication
-        assertEquals(
-            null,
-            liveTraceActionResource(emptyList())
-        )
+        assertEquals(AgentRunPhase.WAITING_MODEL, phase(listOf(user)))
+        assertEquals(AgentRunPhase.THINKING, phase(listOf(user, reply.copy(thoughtText = "Thinking"))))
+        assertEquals(AgentRunPhase.GENERATING, phase(listOf(user, reply.copy(content = "Checking files"))))
     }
 
     @Test fun traceAutoExpandsWhileLiveAndAutoFoldsOnSettle() {

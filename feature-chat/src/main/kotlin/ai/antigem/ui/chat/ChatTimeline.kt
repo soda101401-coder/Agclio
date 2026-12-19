@@ -16,7 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppIconImage
-import ai.antigem.ui.components.bashActionResource
+import ai.antigem.ui.components.localizedWorkingStatusLabel
 import ai.antigem.ui.components.ArtifactDeliveryGroupFrame
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.agents.AgentSetupPrompt
@@ -439,10 +439,9 @@ internal fun ChatTimeline(
                                             )
                                             if (isLiveTrace || feedItem.count > 0 || isExpanded) {
                                                 val liveSummary = if (isLiveTrace) {
-                                                    liveTraceHeadline(
-                                                        records = feedItem.records,
-                                                        snapshot = workingSnapshot,
-                                                        fallback = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agent_working_spinner_running)
+                                                    localizedWorkingStatusLabel(
+                                                        workingSnapshot,
+                                                        stringResource(R.string.agent_working_spinner_running)
                                                     )
                                                 } else ""
                                                 Box(
@@ -840,49 +839,6 @@ internal fun isStreamingProseAtTail(
         }
     }
     return false
-}
-
-/** Only observed running tools supply a trace label; otherwise use the normal run status. */
-@Composable
-private fun liveTraceHeadline(
-    records: List<ChatFeedItem>,
-    snapshot: ai.antigem.domain.model.AgentRunSnapshot?,
-    fallback: String,
-): String = liveTraceActionResource(records)?.let { action ->
-    when (action) {
-        R.string.agclio_chat_tool_action_background_observe ->
-            stringResource(R.string.agclio_chat_tool_action_background_observing)
-        R.string.agclio_chat_tool_action_system_event ->
-            stringResource(R.string.agclio_chat_tool_action_system_event_in_progress).removeSuffix("…")
-        else -> stringResource(R.string.agclio_chat_trace_action_in_progress, stringResource(action))
-    }
-} ?: ai.antigem.ui.components.localizedWorkingStatusLabel(snapshot, fallback)
-
-internal fun liveTraceActionResource(records: List<ChatFeedItem>): Int? {
-    val runningTool = records.asReversed().firstNotNullOfOrNull { item ->
-        val block = (item as? ChatFeedItem.Structured)?.block as? ai.antigem.domain.model.StructuredBlock.ToolExecution
-        block?.toolCall?.takeIf { it.status.equals("RUNNING", ignoreCase = true) }
-    } ?: return null
-    if (ai.antigem.ui.components.isObserveToolCall(runningTool)) {
-        return R.string.agclio_chat_tool_action_background_observe
-    }
-    if (ai.antigem.ui.components.isSubagentToolCall(runningTool)) {
-        return R.string.agclio_chat_tool_action_subagent
-    }
-    return when (runningTool.toolType) {
-        ToolType.VIEW_FILE -> R.string.agclio_chat_tool_action_read
-        ToolType.EDIT_FILE -> R.string.agclio_chat_tool_action_code_edit
-        ToolType.LIST_DIR -> R.string.agclio_chat_tool_action_directory_view
-        ToolType.GREP_SEARCH, ToolType.FIND -> R.string.agclio_chat_tool_action_code_search
-        ToolType.BASH -> bashActionResource(runningTool.command, runningTool.name)
-        ToolType.SEARCH_WEB -> R.string.agclio_chat_tool_action_live_web_search
-        ToolType.READ_URL -> R.string.agclio_chat_tool_action_live_web_read
-        ToolType.MCP -> R.string.agclio_chat_tool_action_live_tool_call
-        ToolType.GENERATE_IMAGE -> R.string.agclio_chat_tool_action_image_generation
-        ToolType.MATH -> R.string.agclio_chat_tool_action_calculation
-        ToolType.SYSTEM_NOTIFICATION -> R.string.agclio_chat_tool_action_system_event
-        else -> null
-    }
 }
 
 /**

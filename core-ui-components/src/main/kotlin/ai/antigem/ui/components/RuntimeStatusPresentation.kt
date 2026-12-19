@@ -95,7 +95,7 @@ fun AgentRunPhase.compactLabelResource(): Int = when (this) {
     AgentRunPhase.IDLE -> R.string.agclio_chat_run_phase_idle
     AgentRunPhase.QUEUED -> R.string.agclio_execution_state_queued
     AgentRunPhase.WAITING_MODEL -> R.string.agclio_chat_run_phase_waiting_model
-    AgentRunPhase.THINKING -> R.string.agclio_execution_thinking
+    AgentRunPhase.THINKING -> R.string.agclio_chat_run_phase_thinking
     AgentRunPhase.GENERATING -> R.string.agclio_chat_run_phase_generating
     AgentRunPhase.READING -> R.string.agclio_chat_run_phase_reading
     AgentRunPhase.SEARCHING -> R.string.agclio_chat_run_phase_searching

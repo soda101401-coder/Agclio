@@ -36,6 +36,7 @@ internal fun CodexTranscript.loadHistoryImpl(stored: List<JsonObject>, active: B
         val turn = turnOf(t)
         previous[turn.id]?.let { p ->
             restoreAgentMessagePhases(turn, p)
+            restoreObservedHookRuns(turn, p)
             turn.usage = p.usage
             turn.turnUsage = p.turnUsage
             turn.requestCount = p.requestCount
@@ -91,7 +92,8 @@ internal fun CodexTranscript.mergeCompletedTurnImpl(stored: JsonObject): Boolean
     if (stored.str("status") !in setOf("completed", "failed", "interrupted") ||
         previous.status == "inProgress" || stored.a("items") == null) return false
     val replacement = turnOf(stored)
-    if (!replacement.items.keys.containsAll(previous.items.keys)) return false
+    if (previous.items.values.any { it.type != HOOK_RUN_ITEM && it.id !in replacement.items }) return false
+    restoreObservedHookRuns(replacement, previous)
     restoreAgentMessagePhases(replacement, previous)
     replacement.usage = previous.usage
     replacement.turnUsage = previous.turnUsage
@@ -343,19 +345,7 @@ internal fun CodexTranscript.applyImpl(method: String, p: JsonObject): Boolean {
             val diff = p.str("diff") ?: return false
             t.unifiedDiff = diff
         }
-        "hook/started" -> {
-            val run = p.o("run") ?: return false
-            val hookId = run.str("id") ?: run.str("eventName") ?: "hook"
-            val label = run.str("statusMessage")?.takeIf { it.isNotBlank() }
-                ?: run.str("eventName")?.takeIf { it.isNotBlank() }
-                ?: "Hook"
-            activeHooks[hookId] = label
-        }
-        "hook/completed" -> {
-            val run = p.o("run")
-            val hookId = run.str("id") ?: run.str("eventName")
-            if (hookId != null) activeHooks.remove(hookId) else activeHooks.clear()
-        }
+        "hook/started", "hook/completed" -> return applyHookRun(p, started = method == "hook/started")
         "item/autoApprovalReview/started" -> {
             val reviewId = p.str("reviewId") ?: p.str("targetItemId") ?: "review"
             val action = p.o("action")
