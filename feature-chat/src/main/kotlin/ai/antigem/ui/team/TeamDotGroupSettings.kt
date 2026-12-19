@@ -1,13 +1,17 @@
 package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -62,12 +66,14 @@ internal fun TeamDotGroupSettings(
         selected = state.groupRoutingPolicy,
         onSelect = onSetRoutingPolicy,
     )
-    if (state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY) {
-        DsSectionHeader(title = stringResource(R.string.team_dot_group_max_rounds_section))
-        DsAdaptiveSlidingSelector(
-            options = (3..5).map { DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it)) },
-            selected = state.maxRelayRounds,
-            onSelect = onSetMaxRelayRounds,
-        )
+    DsExpandableContent(expanded = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+            DsSectionHeader(title = stringResource(R.string.team_dot_group_max_rounds_section))
+            DsAdaptiveSlidingSelector(
+                options = (3..5).map { DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it)) },
+                selected = state.maxRelayRounds,
+                onSelect = onSetMaxRelayRounds,
+            )
+        }
     }
 }

@@ -3,32 +3,46 @@ package ai.antigem.ui.team
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.dsAgentStatusEnter
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
+import ai.antigem.ui.designsystem.dsMessageSendEnter
+import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -39,6 +53,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -50,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +78,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+private enum class HeaderActionSlot { STOP, CALL, NONE }
+private enum class ComposerActionSlot { SEND, VOICE, NONE }
+
+private val MARKDOWN_SIGNAL_REGEX = Regex("""(?m)(^#{1,6}\s|^[-*+]\s|^\d+\.\s|```|`|(\*\*|__)[^\s])""")
+
+private fun hasMarkdownFormatting(text: String): Boolean =
+    text.length >= 4 && MARKDOWN_SIGNAL_REGEX.containsMatchIn(text)
+
+private fun isMentionedInDraft(draft: String, handle: String): Boolean {
+    if (draft.isBlank() || handle.isBlank()) return false
+    val pattern = Regex("""(?:^|\s)@${Regex.escape(handle)}(?:\s|$)""", RegexOption.IGNORE_CASE)
+    return pattern.containsMatchIn(draft)
+}
+
+private fun toggleMentionInDraft(draft: String, handle: String): String {
+    val token = "@$handle"
+    if (isMentionedInDraft(draft, handle)) {
+        val pattern = Regex("""(?:^|\s)@${Regex.escape(handle)}(?=\s|$)""", RegexOption.IGNORE_CASE)
+        return pattern.replace(draft, " ").replace(Regex("""\s{2,}"""), " ").trimStart()
+    }
+    val prefix = draft.trimEnd().let { if (it.isEmpty()) "" else "$it " }
+    return "$prefix$token "
+}
 
 /**
  * Pure Dots-style dual-sided IM screen.
@@ -85,9 +125,29 @@ internal fun TeamDotScreen(
     var showHubSheet by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
+    // Seed seen IDs per thread so history never re-animates, while newly arriving messages animate in.
+    val animatedIds = remember(state.activeThreadId) {
+        state.timeline.mapTo(hashSetOf()) { it.id }
+    }
+
     LaunchedEffect(state.activeThreadId, state.timeline.size) {
         if (state.timeline.isNotEmpty()) {
             listState.animateScrollToItem(state.timeline.lastIndex)
+        }
+    }
+
+    // Follow growing streaming replies while the user is already near the bottom.
+    val lastStreamingLength = (state.timeline.lastOrNull() as? TeamDotThreadItem.DotBubble)
+        ?.takeIf { it.groupStatus == GroupBubbleStatus.STREAMING }
+        ?.text
+        ?.length
+        ?: 0
+    LaunchedEffect(state.activeThreadId, state.timeline.size, lastStreamingLength) {
+        if (lastStreamingLength > 0 && state.timeline.isNotEmpty()) {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            if (lastVisible >= (state.timeline.lastIndex - 1).coerceAtLeast(0)) {
+                listState.scrollToItem(state.timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
+            }
         }
     }
 
@@ -97,6 +157,7 @@ internal fun TeamDotScreen(
         header = {
             TeamDotTopHeader(
                 state = state,
+                members = members,
                 onBackToChat = onBackToChat,
                 onOpenHub = { showHubSheet = true },
                 onPauseGroup = controller::pauseGroupChat,
@@ -138,6 +199,12 @@ internal fun TeamDotScreen(
                     icon = DsRoundedIcons.Chat,
                     title = stringResource(R.string.team_dot_empty_title),
                     subtitle = stringResource(if (inGroup) R.string.team_dot_group_members_hint else R.string.team_dot_empty_subtitle),
+                    actionLabel = if (inGroup && members.size < 2) {
+                        stringResource(R.string.team_dot_group_members_section)
+                    } else null,
+                    onAction = if (inGroup && members.size < 2) {
+                        { showHubSheet = true }
+                    } else null,
                 )
             }
         } else {
@@ -156,9 +223,21 @@ internal fun TeamDotScreen(
                     items = state.timeline,
                     key = { it.id },
                 ) { item ->
+                    val shouldAnimate = remember(item.id) { item.id !in animatedIds }
+                    val itemModifier = dsObjectItemMotion()
                     when (item) {
-                        is TeamDotThreadItem.UserBubble -> TeamDotUserBubble(item)
-                        is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(item)
+                        is TeamDotThreadItem.UserBubble -> TeamDotUserBubble(
+                            item = item,
+                            animateEnter = shouldAnimate,
+                            onEnterFinished = { animatedIds.add(item.id) },
+                            modifier = itemModifier,
+                        )
+                        is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(
+                            item = item,
+                            animateEnter = shouldAnimate,
+                            onEnterFinished = { animatedIds.add(item.id) },
+                            modifier = itemModifier,
+                        )
                     }
                 }
             }
@@ -193,6 +272,7 @@ internal fun TeamDotScreen(
 @Composable
 private fun TeamDotTopHeader(
     state: TeamDotUiState,
+    members: List<GroupMemberConfig>,
     onBackToChat: () -> Unit,
     onOpenHub: () -> Unit,
     onPauseGroup: () -> Unit,
@@ -204,6 +284,12 @@ private fun TeamDotTopHeader(
         AgclioDesign.borders.hairline,
         MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.055f),
     )
+    val pillInteraction = remember { MutableInteractionSource() }
+    val actionSlot = when {
+        state.mode == TeamDotMode.GROUP_CHAT && state.groupRunning -> HeaderActionSlot.STOP
+        onStartVoiceCall != null -> HeaderActionSlot.CALL
+        else -> HeaderActionSlot.NONE
+    }
 
     DsWorkspaceTopBar(
         title = {
@@ -213,28 +299,56 @@ private fun TeamDotTopHeader(
             ) {
                 Row(
                     modifier = Modifier
+                        .pressScaleFeedback(pillInteraction)
                         .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                         .background(controlBg)
                         .border(controlBorder, RoundedCornerShape(AgclioDesign.radii.pill))
-                        .clickable(onClick = onOpenHub)
+                        .clickable(
+                            interactionSource = pillInteraction,
+                            indication = null,
+                            onClick = onOpenHub,
+                        )
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (state.mode == TeamDotMode.COORDINATOR) Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AgentBrandLogo(
-                            agent = state.coordinatorAgent,
-                            size = 18.dp,
-                        )
+                    if (state.mode == TeamDotMode.COORDINATOR) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AgentBrandLogo(
+                                agent = state.coordinatorAgent,
+                                size = 18.dp,
+                            )
+                        }
+                    } else if (members.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((-6).dp),
+                        ) {
+                            members.take(3).forEach { member ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(controlBg)
+                                        .border(controlBorder, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AgentBrandLogo(
+                                        agent = member.agentKind,
+                                        size = 14.dp,
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Text(
+                    DsRollingText(
                         text = if (state.mode == TeamDotMode.GROUP_CHAT) {
-                            stringResource(R.string.team_dot_group_title_count, state.groupMembers.size)
+                            stringResource(R.string.team_dot_group_title_count, members.size)
                         } else state.coordinatorDisplayName,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -259,34 +373,46 @@ private fun TeamDotTopHeader(
         expandedHeight = 60.dp,
         containerColor = Color.Transparent, // ui-native: transparent floating IM header
         actions = {
-            if (state.mode == TeamDotMode.GROUP_CHAT && state.groupRunning) {
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Stop,
-                    contentDescription = stringResource(R.string.team_dot_group_pause_cd),
-                    onClick = onPauseGroup,
-                    containerColor = controlBg,
-                    border = controlBorder,
-                    separatedSurface = true,
-                    modifier = Modifier.padding(end = AgclioDesign.spacing.md),
-                )
-            } else if (onStartVoiceCall != null) {
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Headset,
-                    contentDescription = stringResource(R.string.team_dot_call_cd),
-                    onClick = onStartVoiceCall,
-                    containerColor = controlBg,
-                    border = controlBorder,
-                    separatedSurface = true,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(end = AgclioDesign.spacing.md),
-                )
+            DsMorphingContent(
+                targetState = actionSlot,
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(end = AgclioDesign.spacing.md),
+                label = "team_dot_header_action",
+            ) { slot ->
+                when (slot) {
+                    HeaderActionSlot.STOP -> DsCircleIconButton(
+                        icon = DsRoundedIcons.Stop,
+                        contentDescription = stringResource(R.string.team_dot_group_pause_cd),
+                        onClick = onPauseGroup,
+                        containerColor = controlBg,
+                        border = controlBorder,
+                        separatedSurface = true,
+                    )
+                    HeaderActionSlot.CALL -> if (onStartVoiceCall != null) {
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.Headset,
+                            contentDescription = stringResource(R.string.team_dot_call_cd),
+                            onClick = onStartVoiceCall,
+                            containerColor = controlBg,
+                            border = controlBorder,
+                            separatedSurface = true,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    HeaderActionSlot.NONE -> Spacer(Modifier.size(1.dp))
+                }
             }
         },
     )
 }
 
 @Composable
-private fun TeamDotUserBubble(item: TeamDotThreadItem.UserBubble) {
+private fun TeamDotUserBubble(
+    item: TeamDotThreadItem.UserBubble,
+    animateEnter: Boolean,
+    onEnterFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val isDark = isAppInDarkTheme()
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     val borderMod = if (isDark) {
@@ -295,7 +421,12 @@ private fun TeamDotUserBubble(item: TeamDotThreadItem.UserBubble) {
         Modifier
     }
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .dsMessageSendEnter(
+                animate = animateEnter,
+                onFinished = onEnterFinished,
+            ),
         horizontalAlignment = Alignment.End,
     ) {
         Box(
@@ -336,10 +467,41 @@ private fun TeamDotUserBubble(item: TeamDotThreadItem.UserBubble) {
 }
 
 @Composable
-private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
+private fun TeamDotLeftBubble(
+    item: TeamDotThreadItem.DotBubble,
+    animateEnter: Boolean,
+    onEnterFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
+    val isLiveStreaming = item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED
+    val isFailed = item.failed || item.groupStatus == GroupBubbleStatus.FAILED
+    val isPlaceholder = (isLiveStreaming || item.groupStatus == GroupBubbleStatus.ABORTED) && item.text.isBlank()
+
+    val displayText = when {
+        isLiveStreaming -> item.text.ifBlank { stringResource(R.string.team_dot_group_member_replying) }
+        isFailed -> item.errorReason?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.team_dot_group_member_unavailable)
+        item.groupStatus == GroupBubbleStatus.ABORTED ->
+            item.text.ifBlank { stringResource(R.string.team_dot_group_member_aborted) }
+        else -> item.text.ifBlank { stringResource(R.string.team_dot_call_summary_empty) }
+    }
+    val textColor = when {
+        isFailed -> MaterialTheme.colorScheme.error
+        isPlaceholder -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val renderMarkdown = !isFailed && !isPlaceholder && hasMarkdownFormatting(displayText)
+
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .dsAgentStatusEnter(
+                animate = animateEnter,
+                enterKey = item.id,
+                onFinished = onEnterFinished,
+            ),
         horizontalAlignment = Alignment.Start,
     ) {
         Box(
@@ -347,6 +509,7 @@ private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
                 .widthIn(max = 310.dp)
                 .clip(shape)
                 .background(dsGroupedCardColor())
+                .animateContentSize(animationSpec = AppMotion.Springs.gentle(reducedMotion))
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -363,6 +526,13 @@ private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (isLiveStreaming) {
+                            DsActivityIndicator(
+                                diameter = 11.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                delayMillis = 0,
+                            )
+                        }
                     }
                 }
                 if (item.isCallSummary) {
@@ -384,27 +554,27 @@ private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
                         )
                     }
                 }
-                val displayText = when {
-                    item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED ->
-                        item.text.ifBlank { stringResource(R.string.team_dot_group_member_replying) }
-                    item.failed || item.groupStatus == GroupBubbleStatus.FAILED ->
-                        item.errorReason?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.team_dot_group_member_unavailable)
-                    item.groupStatus == GroupBubbleStatus.ABORTED ->
-                        item.text.ifBlank { stringResource(R.string.team_dot_group_member_aborted) }
-                    else -> item.text.ifBlank { stringResource(R.string.team_dot_call_summary_empty) }
+                if (renderMarkdown) {
+                    MarkdownContent(content = displayText)
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isLiveStreaming && item.senderName == null) {
+                            DsActivityIndicator(
+                                diameter = 12.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                delayMillis = 0,
+                            )
+                        }
+                        Text(
+                            text = displayText,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
+                            color = textColor,
+                        )
+                    }
                 }
-                val textColor = when {
-                    item.failed || item.groupStatus == GroupBubbleStatus.FAILED -> MaterialTheme.colorScheme.error
-                    item.groupStatus == GroupBubbleStatus.STREAMING && item.text.isBlank() -> MaterialTheme.colorScheme.onSurfaceVariant
-                    item.groupStatus == GroupBubbleStatus.ABORTED && item.text.isBlank() -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                Text(
-                    text = displayText,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
-                    color = textColor,
-                )
             }
         }
     }
@@ -421,7 +591,14 @@ private fun TeamDotComposerFooter(
     onSend: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
 ) {
-    Box(
+    val canSend = draft.isNotBlank() && sendEnabled
+    val actionSlot = when {
+        canSend -> ComposerActionSlot.SEND
+        onStartVoiceCall != null -> ComposerActionSlot.VOICE
+        else -> ComposerActionSlot.NONE
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .imePadding()
@@ -430,25 +607,36 @@ private fun TeamDotComposerFooter(
                 horizontal = AgclioDesign.spacing.screenHorizontal,
                 vertical = AgclioDesign.spacing.sm,
             ),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
     ) {
+        DsExpandableContent(expanded = inGroup && members.size < 2) {
+            DsHintBanner(
+                text = stringResource(R.string.team_dot_group_members_hint),
+                icon = DsRoundedIcons.Model,
+                tone = DsStatusTone.WARNING,
+                actionLabel = stringResource(R.string.team_dot_group_members_section),
+                onAction = onOpenHub,
+            )
+        }
         DsSolidFloatingSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(AgclioDesign.radii.composer),
         ) {
             Column {
-                if (inGroup && members.isNotEmpty()) {
+                DsExpandableContent(expanded = inGroup && members.isNotEmpty()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
                         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                     ) {
                         members.forEach { member ->
                             DsPresetChip(
                                 label = "@${member.mentionHandle}",
-                                selected = false,
+                                selected = isMentionedInDraft(draft, member.mentionHandle),
                                 onClick = {
-                                    val prefix = draft.trimEnd().let { if (it.isEmpty()) "" else "$it " }
-                                    onDraftChange("$prefix@${member.mentionHandle} ")
+                                    onDraftChange(toggleMentionInDraft(draft, member.mentionHandle))
                                 },
                             )
                         }
@@ -481,27 +669,34 @@ private fun TeamDotComposerFooter(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { onSend() }),
                     )
-                    val canSend = draft.isNotBlank() && sendEnabled
-                    if (canSend) {
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.ArrowUp,
-                            contentDescription = stringResource(R.string.team_dot_send_cd),
-                            onClick = onSend,
-                            size = AgclioDesign.sizes.composerActionButton,
-                            iconSize = 18.dp,
-                            containerColor = dsHighContrastFill(),
-                            contentColor = dsOnHighContrastFill(),
-                        )
-                    } else if (onStartVoiceCall != null) {
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.Mic,
-                            contentDescription = stringResource(R.string.team_dot_call_cd),
-                            onClick = onStartVoiceCall,
-                            size = AgclioDesign.sizes.composerActionButton,
-                            iconSize = 18.dp,
-                            containerColor = Color.Transparent, // ui-native: clean inline composer icon
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    DsMorphingContent(
+                        targetState = actionSlot,
+                        contentAlignment = Alignment.Center,
+                        label = "team_dot_composer_action",
+                    ) { slot ->
+                        when (slot) {
+                            ComposerActionSlot.SEND -> DsCircleIconButton(
+                                icon = DsRoundedIcons.ArrowUp,
+                                contentDescription = stringResource(R.string.team_dot_send_cd),
+                                onClick = onSend,
+                                size = AgclioDesign.sizes.composerActionButton,
+                                iconSize = 18.dp,
+                                containerColor = dsHighContrastFill(),
+                                contentColor = dsOnHighContrastFill(),
+                            )
+                            ComposerActionSlot.VOICE -> if (onStartVoiceCall != null) {
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.Mic,
+                                    contentDescription = stringResource(R.string.team_dot_call_cd),
+                                    onClick = onStartVoiceCall,
+                                    size = AgclioDesign.sizes.composerActionButton,
+                                    iconSize = 18.dp,
+                                    containerColor = Color.Transparent, // ui-native: clean inline composer icon
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            ComposerActionSlot.NONE -> Spacer(Modifier.size(1.dp))
+                        }
                     }
                 }
             }

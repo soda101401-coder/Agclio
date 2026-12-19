@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
@@ -25,6 +26,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -90,59 +92,71 @@ internal fun TeamDotHubSheet(
             }
 
             TeamDotModeSelector(state.mode, onSetMode)
-            if (state.mode == TeamDotMode.GROUP_CHAT) {
-                TeamDotGroupSettings(state, onToggleGroupMember, onSetRoutingPolicy, onSetMaxRelayRounds)
-            } else {
-                // Section 1: Concrete model switcher (plain names only, no thinking tiers or engineering parameters)
-                DsSectionHeader(
-                    title = stringResource(R.string.team_dot_roster_coordinator_section),
-                    leadingIcon = DsRoundedIcons.Model,
-                )
-                if (state.modelOptions.isEmpty()) {
-                    DsEmptyState(
-                        icon = DsRoundedIcons.Model,
-                        title = stringResource(R.string.team_dot_roster_empty),
-                    )
-                } else {
-                    DsSettingsGroup(count = state.modelOptions.size) { idx ->
-                        val option = state.modelOptions[idx]
-                        DsChoiceRow(
-                            title = option.displayName,
-                            subtitle = if (option.modelId.isNotBlank()) agentDisplayName(option.agentKind) else null,
-                            selected = option.selected,
-                            onClick = { onSelectModel(option) },
-                            leading = {
-                                AgentBrandLogo(
-                                    agent = option.agentKind,
-                                    size = 20.dp,
+            DsSegmentedContent(
+                selected = state.mode,
+                indexOf = { it.ordinal },
+                modifier = Modifier.fillMaxWidth(),
+                label = "team_dot_hub_mode_content",
+            ) { mode ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                ) {
+                    if (mode == TeamDotMode.GROUP_CHAT) {
+                        TeamDotGroupSettings(state, onToggleGroupMember, onSetRoutingPolicy, onSetMaxRelayRounds)
+                    } else {
+                        // Section 1: Concrete model switcher (plain names only, no thinking tiers or engineering parameters)
+                        DsSectionHeader(
+                            title = stringResource(R.string.team_dot_roster_coordinator_section),
+                            leadingIcon = DsRoundedIcons.Model,
+                        )
+                        if (state.modelOptions.isEmpty()) {
+                            DsEmptyState(
+                                icon = DsRoundedIcons.Model,
+                                title = stringResource(R.string.team_dot_roster_empty),
+                            )
+                        } else {
+                            DsSettingsGroup(count = state.modelOptions.size) { idx ->
+                                val option = state.modelOptions[idx]
+                                DsChoiceRow(
+                                    title = option.displayName,
+                                    subtitle = if (option.modelId.isNotBlank()) agentDisplayName(option.agentKind) else null,
+                                    selected = option.selected,
+                                    onClick = { onSelectModel(option) },
+                                    leading = {
+                                        AgentBrandLogo(
+                                            agent = option.agentKind,
+                                            size = 20.dp,
+                                        )
+                                    },
+                                    badge = if (option.selected) {
+                                        stringResource(R.string.team_dot_roster_coordinator_badge)
+                                    } else null,
                                 )
-                            },
-                            badge = if (option.selected) {
-                                stringResource(R.string.team_dot_roster_coordinator_badge)
-                            } else null,
-                        )
-                    }
-                }
+                            }
+                        }
 
-                state.reasoningOption?.let { option ->
-                    DsSectionHeader(title = stringResource(R.string.team_dot_reasoning_section))
-                    DsSettingsGroup(count = option.choices.size) { index ->
-                        val choice = option.choices[index]
-                        DsChoiceRow(
-                            title = choice.label.ifBlank { choice.id },
-                            selected = choice.id == option.selectedChoiceId,
-                            onClick = { onSelectReasoningTier(option.optionId, choice.id) },
-                        )
-                    }
-                }
-                state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }?.let { target ->
-                    DsSectionHeader(title = stringResource(R.string.team_dot_voice_fast_section))
-                    DsSettingsGroup(count = 1) {
-                        DsSettingsRow(
-                            title = target.displayName,
-                            subtitle = stringResource(R.string.team_dot_voice_fast_subtitle),
-                            trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
-                        )
+                        state.reasoningOption?.let { option ->
+                            DsSectionHeader(title = stringResource(R.string.team_dot_reasoning_section))
+                            DsSettingsGroup(count = option.choices.size) { index ->
+                                val choice = option.choices[index]
+                                DsChoiceRow(
+                                    title = choice.label.ifBlank { choice.id },
+                                    selected = choice.id == option.selectedChoiceId,
+                                    onClick = { onSelectReasoningTier(option.optionId, choice.id) },
+                                )
+                            }
+                        }
+                        state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }?.let { target ->
+                            DsSectionHeader(title = stringResource(R.string.team_dot_voice_fast_section))
+                            DsSettingsGroup(count = 1) {
+                                DsSettingsRow(
+                                    title = target.displayName,
+                                    subtitle = stringResource(R.string.team_dot_voice_fast_subtitle),
+                                    trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
+                                )
+                            }
+                        }
                     }
                 }
             }
