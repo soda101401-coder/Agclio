@@ -113,7 +113,12 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
         if (!backend.connected.value) return
         scope.launch {
             marketLoading = true
-            val indexes = backend.listMarketIndexes().getOrDefault(emptyList())
+            val indexes = backend.listMarketIndexes().getOrElse { err ->
+                marketLoading = false
+                if (err is CancellationException) throw err
+                feedback = (err.message ?: resources.getString(R.string.agclio_dsh_plugins_market_failed)) to false
+                return@launch
+            }
             marketIndexes = indexes
             val target = indexUrl?.takeIf { u -> indexes.any { it.url == u } } ?: indexes.firstOrNull()?.url
             selectedMarketUrl = target
