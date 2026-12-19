@@ -65,12 +65,12 @@ internal fun titleMatchesAppLanguage(title: String, language: AppTitleLanguage):
 
 internal fun fallbackFirstMessageTitle(raw: String, maxChars: Int = 24): String? {
     val cleaned = ai.antigem.data.remote.PromptExpansion.cleanTitle(raw)
-        .replace(Regex("```[\s\S]*?```"), " ")
+        .replace(Regex("""```[\s\S]*?```"""), " ")
         .replace("`", "")
         .lineSequence()
         .map { it.trim() }
         .firstOrNull { it.isNotBlank() }
-        ?.replace(Regex("\s+"), " ")
+        ?.replace(Regex("""\s+"""), " ")
         ?.trim()
         ?.takeIf { it.isNotBlank() }
         ?: return null
