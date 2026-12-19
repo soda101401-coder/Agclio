@@ -88,12 +88,21 @@ internal fun ChatViewModel.sendMessageImpl(
     onUndelivered: ((String, String) -> Unit)? = null,
     onOutcome: ((SendMessageResult) -> Unit)? = null,
     allowAcpConnectionWait: Boolean = false,
+    voiceTurn: PhoneCallTurn? = null,
 ): SendMessageResult {
     if (nativeTerminalOpen) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_terminal))
         return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     }
     val origin = currentSendOrigin()
+    if (voiceTurn != null) {
+        // A phone call owns an immediate turn. Reject instead of submitting after the call ends.
+        if (_isUploadingAttachment.value || origin.attachmentIds.isNotEmpty() ||
+            pendingAcpFirstSend.value?.conversationId?.let { it == origin.conversationId } == true) {
+            return SendMessageResult.REJECTED
+        }
+        return sendNow(content, paseoTurnBehavior, origin, onUndelivered, voiceTurn = voiceTurn)
+    }
     val focus = attachmentFocus()
     val app = getApplication<Application>()
     val runtimeIdentity = origin.localRuntimeId?.let { RuntimeEnvironments.current(app).identity }
@@ -204,6 +213,8 @@ internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResul
     return null
 }
 
+internal data class PhoneCallTurn(val directive: String?)
+
 internal fun ChatViewModel.sendNow(
     content: String,
     paseoTurnBehavior: String? = null,
@@ -211,6 +222,7 @@ internal fun ChatViewModel.sendNow(
     onUndelivered: ((String, String) -> Unit)? = null,
     firstAcpPrompt: AcpFirstPrompt? = null,
     onDeferredOutcome: ((SendMessageResult) -> Unit)? = null,
+    voiceTurn: PhoneCallTurn? = null,
 ): SendMessageResult {
     checkSendOrigin(origin)?.let { return it }
     val sendBackend = nativeChatOptionsBackend(store.currentConversation.value, newChatAgent.value)
@@ -221,6 +233,13 @@ internal fun ChatViewModel.sendNow(
         .filter { it.isNotEmpty() }
         .joinToString("\n\n")
         .takeIf { it.isNotEmpty() }
+    val voiceBlock = voiceTurn?.directive?.let(PromptExpansion::hidden)
+    fun withTurnContext(prompt: String, nativeCommand: Boolean, append: Boolean = false): String {
+        if (nativeCommand) return prompt
+        val context = listOfNotNull(stagedThreadBlock, voiceBlock)
+        if (context.isEmpty()) return prompt
+        return (if (append) listOf(prompt) + context else context.asReversed() + prompt).joinToString("\n\n")
+    }
     fun consumeStagedThreadContexts() {
         if (stagedThreadContexts.isNotEmpty()) {
             val ids = stagedThreadContexts.mapTo(hashSetOf()) { it.threadId }
@@ -232,7 +251,7 @@ internal fun ChatViewModel.sendNow(
     }
     val memoryAgent = origin.agent ?: newChatAgent.value
     val memoryStartedAt = System.currentTimeMillis()
-    val memoryScope = if (!ai.antigem.data.memory.AgentMemory.enabled.value ||
+    val memoryScope = if (voiceTurn != null || !ai.antigem.data.memory.AgentMemory.enabled.value ||
         !ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent)) null
     else ai.antigem.data.memory.MemoryBridgeClient.storageScope()
     val memoryPreviousIds = if (memoryScope == null) emptySet() else messages.value
@@ -282,9 +301,7 @@ internal fun ChatViewModel.sendNow(
         // custom commands outside that namespace may be expanded.
         val basePrompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content,
             acpBackend.controls(id)?.commands.orEmpty().map { it.id })
-        val prompt = if (stagedThreadBlock != null && !basePrompt.trimStart().startsWith("/")) {
-            "$stagedThreadBlock\n\n$basePrompt"
-        } else basePrompt
+        val prompt = withTurnContext(basePrompt, nativeCommand = basePrompt.trimStart().startsWith("/"))
         if (firstAcpPrompt == null) consumeStagedThreadContexts()
         val ok = runCatching {
             acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments,
@@ -332,14 +349,12 @@ internal fun ChatViewModel.sendNow(
                 val ctxModel = selectedModelId.value.takeIf { it.isNotBlank() }
                 val ctxWorkspace = currentConversation.value?.workspaceUri
                 val paseoMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
-                val (basePrompt, fp) = gc.prepare(
+                val (basePrompt, fp) = if (voiceTurn != null) content to null else gc.prepare(
                     "paseo:$server:$id", hasEarlier, content, includeBuiltIn = false,
                     agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
                     includeMemoryWrite = paseoMemoryWrite,
                 )
-                val prompt = if (stagedThreadBlock != null && !content.trimStart().startsWith("/")) {
-                    "$stagedThreadBlock\n\n$basePrompt"
-                } else basePrompt
+                val prompt = withTurnContext(basePrompt, nativeCommand = content.trimStart().startsWith("/"))
                 consumeStagedThreadContexts()
                 prompt to { acceptedId: String ->
                     armMemory(acceptedId)
@@ -412,17 +427,14 @@ internal fun ChatViewModel.sendNow(
     val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
     val ctxWorkspace = currentConversation.value?.workspaceUri
     val allowMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
-    val (basePrompt, fp) = if (nativeSlash) expanded to null else
+    val (basePrompt, fp) = if (nativeSlash || voiceTurn != null) expanded to null else
         gc.prepare(
             chatId, messages.value.any { it.role == MessageRole.USER }, expanded,
             includeBuiltIn = localFacts, facts = facts,
             agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
             includeMemoryWrite = allowMemoryWrite,
         )
-    val prompt = if (stagedThreadBlock != null && !nativeSlash) {
-        if (origin.agent == AgentKind.DSH) "$basePrompt\n\n$stagedThreadBlock"
-        else "$stagedThreadBlock\n\n$basePrompt"
-    } else basePrompt
+    val prompt = withTurnContext(basePrompt, nativeSlash, append = origin.agent == AgentKind.DSH)
     consumeStagedThreadContexts()
     val localRecall = !nativeSlash && !AuthPreferences.isRemoteEndpoint() && !isCurrentChatActivelyRunning.value &&
         content.isNotBlank() && memoryScope != null &&
@@ -473,7 +485,7 @@ internal fun ChatViewModel.sendNow(
         }
         return SendMessageResult.SUBMITTED
     }
-    val wantsMemory = AuthPreferences.isRemoteEndpoint() && !nativeSlash && origin.agent != null &&
+    val wantsMemory = voiceTurn == null && AuthPreferences.isRemoteEndpoint() && !nativeSlash && origin.agent != null &&
         ai.antigem.data.memory.AgentMemory.wants(chatId, origin.agent)
     if (wantsMemory) {
         val agent = origin.agent!!

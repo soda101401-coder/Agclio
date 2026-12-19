@@ -10,6 +10,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.launch
 import ai.antigem.core.voice.SttProviderKind
 import ai.antigem.core.voice.TtsProviderKind
+import ai.antigem.core.voice.VoiceCallThinkingTier
 import ai.antigem.core.voice.VoiceModeEngine
 import ai.antigem.core.voice.VoicePreferences
 import ai.antigem.core.voice.VoiceSettings
@@ -290,6 +291,29 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     onCheckedChange = { checked ->
                         VoicePreferences.update(context) { it.copy(voiceConcisePromptEnabled = checked) }
                     }
+                )
+                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                Text(
+                    text = stringResource(R.string.voice_call_thinking_tier_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.onSurface,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                DsAdaptiveSlidingSelector(
+                    options = listOf(
+                        DsSegmentOption(VoiceCallThinkingTier.OFF, stringResource(R.string.voice_call_thinking_tier_off)),
+                        DsSegmentOption(VoiceCallThinkingTier.LOW, stringResource(R.string.voice_call_thinking_tier_low))
+                    ),
+                    selected = settings.voiceCallThinkingTier,
+                    onSelect = { tier -> VoicePreferences.update(context) { it.copy(voiceCallThinkingTier = tier) } },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = stringResource(R.string.voice_call_thinking_tier_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant,
+                    modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
                 )
                 DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
                 VoiceSwitchRow(

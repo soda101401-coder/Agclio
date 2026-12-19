@@ -44,7 +44,15 @@
     <string name="voice_ext_tts_api_key">TTS API Key</string>
     <string name="voice_ext_test_tts">测试语音朗读连接</string>
     <string name="voice_ext_test_tts_ok">语音朗读接口连接成功</string>
-    <string name="voice_call_discuss_only_on">仅口头讨论 · 已开</string>
-    <string name="voice_call_discuss_only_off">仅口头讨论</string>
-    <string name="voice_call_low_thinking_badge">已切低思考</string>
+    <string name="voice_call_discuss_only_on">纯聊模式 · 已开</string>
+    <string name="voice_call_discuss_only_off">纯聊模式</string>
+    <string name="voice_call_thinking_off_badge">已关思考</string>
+    <string name="voice_call_thinking_low_badge">轻思考</string>
+    <string name="voice_call_thinking_tier_title">电话模式思考档位</string>
+    <string name="voice_call_thinking_tier_off">关闭思考</string>
+    <string name="voice_call_thinking_tier_low">轻思考</string>
+    <string name="voice_call_thinking_tier_desc">智能体通话会选择支持的轻量档位，结束时恢复通话前的选择。</string>
+    <string name="voice_call_team_active_badge">团队后台 · %1$d</string>
+    <string name="voice_call_team_finished">后台成员「%1$s」已完成。</string>
+    <string name="voice_call_team_failed">后台成员「%1$s」执行出错了。</string>
 </resources>

@@ -249,34 +249,8 @@ internal fun ChatVoiceOverlayHost(
                 }
 
                 if (state.engine == VoiceModeEngine.AGENT_CASCADED && state.phase != VoiceSessionPhase.ERROR) {
-                    val c = MaterialTheme.colorScheme
                     Spacer(Modifier.height(10.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            onClick = onToggleDiscussOnly,
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (state.discussOnly) c.primaryContainer else c.surfaceContainerHigh
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (state.discussOnly) R.string.voice_call_discuss_only_on
-                                    else R.string.voice_call_discuss_only_off
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (state.discussOnly) c.onPrimaryContainer else c.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                        if (state.lowThinkingActive) {
-                            DsStatusPill(
-                                label = stringResource(R.string.voice_call_low_thinking_badge),
-                                dotColor = c.primary
-                            )
-                        }
-                    }
+                    PhoneCallBadges(state, onToggleDiscussOnly)
                 }
 
                 // Center reactive voice orb
@@ -382,9 +356,12 @@ internal fun ChatVoiceOverlayHost(
                         )
                     }
 
-                    if (!state.statusDetail.isNullOrBlank() && state.error.isNullOrBlank() && !state.isMuted) {
+                    val detail = if (state.phase == VoiceSessionPhase.LISTENING) {
+                        state.teamUpdate ?: state.statusDetail
+                    } else state.statusDetail ?: state.teamUpdate
+                    if (!detail.isNullOrBlank() && state.error.isNullOrBlank() && !state.isMuted) {
                         Text(
-                            text = state.statusDetail.orEmpty(),
+                            text = detail,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             textAlign = TextAlign.Center,

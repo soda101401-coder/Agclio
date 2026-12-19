@@ -36,6 +36,9 @@ enum class VoiceCredentialSlot {
     GEMINI_LIVE
 }
 
+@Serializable
+enum class VoiceCallThinkingTier { OFF, LOW }
+
 enum class VoiceSessionPhase {
     IDLE,
     CONNECTING,
@@ -76,11 +79,12 @@ data class VoiceSettings(
     val autoSendOnSilence: Boolean = true,
     val liveAgentBridgeEnabled: Boolean = true,
     val voiceConcisePromptEnabled: Boolean = true,
-    val voiceCallDiscussOnly: Boolean = false,
+    val voiceCallDiscussOnly: Boolean = true,
     val voiceCallAutoLowThinking: Boolean = true,
+    val voiceCallThinkingTier: VoiceCallThinkingTier = VoiceCallThinkingTier.OFF,
     val captionsVisible: Boolean = true,
     val liveIslandEnabled: Boolean = true,
-    val systemPrompt: String = "You are a concise, natural voice assistant for an AI coding workspace."
+    val systemPrompt: String = "You are a warm, attentive voice assistant on a phone call. Listen closely and respond in brief, natural spoken sentences."
 ) {
     fun endpointFor(slot: VoiceCredentialSlot): String = when (slot) {
         VoiceCredentialSlot.DICTATION_STT -> dictationBaseUrl
@@ -167,5 +171,7 @@ data class VoiceSessionState(
     val activeVoiceName: String = "",
     val needsVoiceModelSetup: Boolean = false,
     val discussOnly: Boolean = false,
-    val lowThinkingActive: Boolean = false
+    val activeThinkingTier: VoiceCallThinkingTier? = null,
+    val activeTeamTasks: Int = 0,
+    val teamUpdate: String? = null
 )

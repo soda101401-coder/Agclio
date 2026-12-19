@@ -2,9 +2,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
-import ai.antigem.data.agent.AgentChatOptionsBackend
-import ai.antigem.data.agent.AgentControl
-import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.VoiceLiveSessionBridge
 import ai.antigem.data.agent.claude.readClaudeOAuthAccessToken
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
@@ -15,6 +12,7 @@ import ai.antigem.data.local.LocalVoiceServerPhase
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
@@ -39,7 +37,6 @@ import exa.language_server_pb.GetTranscriptionRequest
 import exa.language_server_pb.Metadata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.ByteString.Companion.toByteString
@@ -323,29 +320,21 @@ internal fun rememberChatVoiceBinding(
         viewModel.attachments.value.isEmpty() && viewModel.pendingThreadContexts.value.isEmpty() &&
         !viewModel.isCurrentChatActivelyRunning.value
 
-    fun resolveEffectiveVoiceEngine(configured: VoiceModeEngine): VoiceModeEngine {
-        if (configured != VoiceModeEngine.AUTO) return configured
-        val snap = origin ?: viewModel.currentSendOrigin().snapshot()
-        if (snap.paseo || snap.acpProvider != null) return VoiceModeEngine.AGENT_CASCADED
-        val conv = viewModel.currentConversation.value
-        val agent = conv?.agent ?: viewModel.newChatAgent.value
-        return when (agent) {
-            AgentKind.AGY -> if (conv?.isCloud == true) VoiceModeEngine.AGENT_CASCADED else VoiceModeEngine.AGY_NATIVE
-            AgentKind.CODEX -> if (conv == null || conv.isCloud || AuthPreferences.isRemoteEndpoint()) {
-                VoiceModeEngine.AGENT_CASCADED
-            } else VoiceModeEngine.CODEX_NATIVE
-            else -> VoiceModeEngine.AGENT_CASCADED
-        }
-    }
+    fun resolveEffectiveVoiceEngine(configured: VoiceModeEngine): VoiceModeEngine =
+        if (configured == VoiceModeEngine.AUTO) VoiceModeEngine.AGENT_CASCADED else configured
 
+    val reasoning = remember(viewModel) { PhoneCallReasoning(viewModel) }
     val controller = remember(viewModel, lifecycle) {
         VoiceModeSessionController(
             context.applicationContext, scope,
-            onDispatchAgentPrompt = { prompt ->
+            onDispatchAgentPrompt = { prompt, directive ->
                 if (prompt.isBlank() || !canSendVoice()) false else {
                     val trimmed = prompt.trim()
                     val previous = viewModel.messages.value.mapTo(hashSetOf()) { it.id }
-                    val accepted = viewModel.sendMessage(trimmed) == SendMessageResult.SUBMITTED
+                    val accepted = viewModel.sendMessageImpl(
+                        content = trimmed,
+                        voiceTurn = PhoneCallTurn(directive)
+                    ) == SendMessageResult.SUBMITTED
                     if (accepted) {
                         beforeTurn = previous
                         dispatchedPrompt = trimmed
@@ -443,6 +432,7 @@ internal fun rememberChatVoiceBinding(
     val session by controller.state.collectAsStateWithLifecycle()
 
     fun stopAll() {
+        reasoning.restore()
         origin = null
         codexVoiceThreadId = null
         beforeTurn = null
@@ -488,7 +478,16 @@ internal fun rememberChatVoiceBinding(
     LaunchedEffect(visible, readOnly, conversationId) {
         val conversationChanged = conversationId != lastObservedConversationId
         lastObservedConversationId = conversationId
-        val promoted = conversationChanged && conversationId != null && conversationId == codexVoiceThreadId &&
+        val handoff = viewModel.currentConversation.value?.firstPromptHandoff
+        val voicePrompt = dispatchedPrompt
+        val promotedVoiceTurn = handoff != null && handoff.conversationId == conversationId &&
+            handoff.draftId == origin?.conversationId.orEmpty() && voicePrompt != null &&
+            viewModel.messages.value.any {
+                it.role == MessageRole.USER && it.renderClientId == handoff.clientId &&
+                    it.id !in beforeTurn.orEmpty() && PromptExpansion.collapse(it.content).trim() == voicePrompt
+            }
+        val promoted = conversationChanged && conversationId != null &&
+            (conversationId == codexVoiceThreadId || promotedVoiceTurn) &&
             origin?.copy(conversationId = conversationId)?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
         if (promoted) origin = origin?.copy(conversationId = conversationId)
         if (readOnly || (conversationChanged && !promoted)) {
@@ -511,8 +510,8 @@ internal fun rememberChatVoiceBinding(
         }
     }
 
-    LaunchedEffect(settings.voiceEnabled, currentConversationId, currentConv?.agent, newChatAgent) {
-        if (!settings.voiceEnabled) return@LaunchedEffect
+    LaunchedEffect(settings.voiceEnabled, settings.voiceModeEngine, currentConversationId, currentConv?.agent, newChatAgent) {
+        if (!settings.voiceEnabled || settings.voiceModeEngine != VoiceModeEngine.AGY_NATIVE) return@LaunchedEffect
         val conv = currentConv
         val agent = conv?.agent ?: newChatAgent
         val isNativeAgy = agent == AgentKind.AGY &&
@@ -703,7 +702,7 @@ internal fun rememberChatVoiceBinding(
     val reply = if (!watchingTurn || previous == null) null
     else {
         val user = messages.indexOfLast { it.role == MessageRole.USER && it.conversationId == conversationId }
-        if (user < 0 || messages[user].id in previous || messages[user].content.trim() != expectedPrompt) null
+        if (user < 0 || messages[user].id in previous || PromptExpansion.collapse(messages[user].content).trim() != expectedPrompt) null
         else messages.subList(user + 1, messages.size).lastOrNull {
             it.role == MessageRole.ASSISTANT && it.conversationId == conversationId && it.id !in previous
         }
@@ -729,40 +728,11 @@ internal fun rememberChatVoiceBinding(
         }
     }
     val localVoiceState by LocalVoiceServerManager.state.collectAsStateWithLifecycle()
-    // Auto-drop thinking/reasoning level to lowest during AGENT_CASCADED calls (Claude/OpenCode/DSH/ACP)
-    // and automatically restore the user's original choice when the call ends. Never touches AGY/Codex native calls.
-    var savedReasoningRestore by remember { mutableStateOf<(() -> Unit)?>(null) }
     val cascadedCallActive = session.engine == VoiceModeEngine.AGENT_CASCADED &&
-        session.phase != VoiceSessionPhase.IDLE &&
-        session.phase != VoiceSessionPhase.ERROR
-
-    LaunchedEffect(cascadedCallActive, settings.voiceCallAutoLowThinking) {
-        if (cascadedCallActive && settings.voiceCallAutoLowThinking) {
-            if (savedReasoningRestore == null) {
-                val snap = origin ?: viewModel.currentSendOrigin().snapshot()
-                val conv = viewModel.currentConversation.value
-                val agent = conv?.agent ?: viewModel.newChatAgent.value
-                if (agent != AgentKind.AGY && agent != AgentKind.CODEX) {
-                    val applied = applyLowestReasoningForVoiceCall(viewModel, conv?.id, agent, snap.acpProvider != null)
-                    if (applied != null) {
-                        savedReasoningRestore = applied
-                        controller.updateLowThinkingActive(true)
-                    }
-                }
-            }
-        } else {
-            savedReasoningRestore?.invoke()
-            savedReasoningRestore = null
-            controller.updateLowThinkingActive(false)
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            savedReasoningRestore?.invoke()
-            savedReasoningRestore = null
-        }
-    }
+        session.phase != VoiceSessionPhase.IDLE && session.phase != VoiceSessionPhase.ERROR &&
+        isOriginConversation()
+    PhoneCallReasoningEffect(viewModel, controller, reasoning, cascadedCallActive, settings, origin)
+    PhoneCallTeamEffect(viewModel, controller, cascadedCallActive, origin)
 
     // Surface live tool-execution status during cascaded voice calls so the user never sees a frozen screen.
     LaunchedEffect(messages, session.phase, session.engine) {
@@ -840,79 +810,4 @@ private fun isCjk(ch: Char): Boolean {
         block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION ||
         block == Character.UnicodeBlock.HIRAGANA ||
         block == Character.UnicodeBlock.KATAKANA
-}
-
-
-private suspend fun applyLowestReasoningForVoiceCall(
-    viewModel: ChatViewModel,
-    conversationId: String?,
-    agent: AgentKind,
-    isAcp: Boolean
-): (() -> Unit)? {
-    if (isAcp) {
-        val controls = viewModel.activeControls.value ?: return null
-        val surface = viewModel.routedControlSurface(controls) ?: return null
-        val option = findReasoningOption(controls.options) ?: return null
-        val lowest = pickLowestReasoningChoice(option) ?: return null
-        val original = option.selectedId ?: return null
-        if (original == lowest.id) return null
-        val binding = viewModel.captureControlBinding(surface, option) ?: return null
-        viewModel.selectComposerControl(surface, option, lowest.id, binding)
-        return {
-            val restoreBinding = viewModel.captureControlBinding(surface, option)
-            if (restoreBinding != null) {
-                viewModel.selectComposerControl(surface, option, original, restoreBinding)
-            }
-        }
-    }
-    val nativeBackend: AgentChatOptionsBackend = when (agent) {
-        AgentKind.CLAUDE -> viewModel.claudeBackend
-        AgentKind.OPENCODE -> viewModel.openCodeBackend
-        AgentKind.DSH -> viewModel.dshBackend
-        else -> return null
-    }
-    val modelId = viewModel.selectedModelId.value.takeIf { it.isNotBlank() } ?: return null
-    val options = runCatching {
-        withTimeoutOrNull(1_500L) { nativeBackend.observeChatOptions(modelId).first() }
-    }.getOrNull().orEmpty()
-    val option = findReasoningOption(options) ?: return null
-    val lowest = pickLowestReasoningChoice(option) ?: return null
-    val original = option.selectedId ?: return null
-    if (original == lowest.id) return null
-    val surface = viewModel.nativeControlSurface(nativeBackend, conversationId, modelId) ?: return null
-    val binding = viewModel.captureControlBinding(surface, option) ?: return null
-    viewModel.selectComposerControl(surface, option, lowest.id, binding)
-    return {
-        val restoreSurface = viewModel.nativeControlSurface(nativeBackend, conversationId, modelId)
-        val restoreBinding = restoreSurface?.let { viewModel.captureControlBinding(it, option) }
-        if (restoreSurface != null && restoreBinding != null) {
-            viewModel.selectComposerControl(restoreSurface, option, original, restoreBinding)
-        }
-    }
-}
-
-private fun findReasoningOption(options: List<AgentControl>): AgentControl? =
-    options.firstOrNull { opt ->
-        opt.choices.size >= 2 && (
-            AgentControlCategory.fromWire(opt.category) == AgentControlCategory.REASONING ||
-                opt.id.contains("reason", ignoreCase = true) ||
-                opt.id.contains("think", ignoreCase = true) ||
-                opt.id.contains("effort", ignoreCase = true)
-            )
-    }
-
-private fun pickLowestReasoningChoice(option: AgentControl): ai.antigem.data.agent.AgentControlChoice? {
-    val priorities = listOf(
-        setOf("off", "none", "disabled", "0", "no"),
-        setOf("minimal", "min", "lowest"),
-        setOf("low", "fast", "brief")
-    )
-    for (tier in priorities) {
-        option.choices.firstOrNull { ch ->
-            val id = ch.id.trim().lowercase()
-            val label = ch.label.trim().lowercase()
-            id in tier || label in tier
-        }?.let { return it }
-    }
-    return option.choices.firstOrNull()
 }

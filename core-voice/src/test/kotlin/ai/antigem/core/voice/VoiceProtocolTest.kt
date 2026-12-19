@@ -337,13 +337,18 @@ class VoiceProtocolTest {
         assertEquals("fix bug", oaiCall.instruction)
         assertTrue(OpenAiRealtimeClient.buildToolOutputPayload("c2", "done").contains("function_call_output"))
 
-        assertEquals("hi", formatCascadedVoicePrompt("hi", conciseEnabled = false))
-        assertTrue(formatCascadedVoicePrompt("hi", conciseEnabled = true).startsWith("[Voice mode:"))
+        assertNull(cascadedVoiceInstruction(conciseEnabled = false, discussOnly = false))
+        assertTrue(cascadedVoiceInstruction(conciseEnabled = true, discussOnly = false)
+            ?.startsWith("[Phone Call Turn —") == true)
+        assertTrue(cascadedVoiceInstruction(conciseEnabled = false, discussOnly = true)
+            ?.startsWith("[Phone Call Turn (Light Chat)") == true)
     }
 
     @Test
     fun voiceSettingsDefaultsToAutoAndAgyLoopbackDetectionWorks() {
         assertEquals(VoiceModeEngine.AUTO, VoiceSettings().voiceModeEngine)
+        assertEquals(VoiceCallThinkingTier.OFF, VoiceSettings().voiceCallThinkingTier)
+        assertTrue(VoiceSettings().voiceCallDiscussOnly)
         assertTrue(AgyVoiceClient.isLoopbackHost("127.0.0.1"))
         assertTrue(AgyVoiceClient.isLoopbackHost("localhost"))
         assertTrue(AgyVoiceClient.isLoopbackHost("::1"))

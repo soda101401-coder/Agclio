@@ -44,7 +44,15 @@
     <string name="voice_ext_tts_api_key">TTS API Key</string>
     <string name="voice_ext_test_tts">Test TTS connection</string>
     <string name="voice_ext_test_tts_ok">TTS connection succeeded</string>
-    <string name="voice_call_discuss_only_on">Discuss only: ON</string>
-    <string name="voice_call_discuss_only_off">Discuss only</string>
-    <string name="voice_call_low_thinking_badge">Fast low thinking</string>
+    <string name="voice_call_discuss_only_on">Chat only · On</string>
+    <string name="voice_call_discuss_only_off">Chat only</string>
+    <string name="voice_call_thinking_off_badge">Thinking off</string>
+    <string name="voice_call_thinking_low_badge">Low reasoning</string>
+    <string name="voice_call_thinking_tier_title">Phone call reasoning</string>
+    <string name="voice_call_thinking_tier_off">Off</string>
+    <string name="voice_call_thinking_tier_low">Low</string>
+    <string name="voice_call_thinking_tier_desc">Uses a supported reasoning tier in Agent calls and restores the saved choice when the call ends.</string>
+    <string name="voice_call_team_active_badge">Team · %1$d</string>
+    <string name="voice_call_team_finished">Background teammate %1$s finished.</string>
+    <string name="voice_call_team_failed">Background teammate %1$s hit an error.</string>
 </resources>

@@ -1,0 +1,275 @@
+package ai.antigem.core.voice
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+
+internal fun VoiceModeSessionController.startAgyNativeSession(settings: VoiceSettings) {
+    val ticket = generation
+    val preparer = prepareAgyVoiceTarget
+    if (preparer != null) {
+        agyPrepareJob = scope.launch(Dispatchers.IO) {
+            val target = preparer().getOrElse { err ->
+                if (sessionActive && generation == ticket) {
+                    val kind = AgyVoiceClient.classifyFailure(
+                        rawMessage = err.message.orEmpty(),
+                        throwable = err
+                    )
+                    if (kind == AgyVoiceFailureReason.CLOUD_CHAT_UNSUPPORTED &&
+                        fallbackToCascadedIfAllowed(settings, ticket, "云端对话已自动切换为级联语音")
+                    ) {
+                        return@launch
+                    }
+                    val msg = AgyVoiceClient.formatFailureMessage(
+                        reason = kind,
+                        rawMessage = err.message.orEmpty(),
+                        throwable = err
+                    )
+                    failSession(msg)
+                }
+                return@launch
+            }
+            if (!sessionActive || generation != ticket) return@launch
+            connectAgyVoiceTarget(target, settings, ticket)
+        }
+        return
+    }
+    val target = resolveAgyVoiceTarget()
+    if (target == null || target.hubUrl.isBlank()) {
+        failSession("AGY native voice requires an active AGY Hub chat.")
+        return
+    }
+    if (target.conversationId.isBlank()) {
+        failSession("Open or create an AGY chat before starting native voice.")
+        return
+    }
+    scope.launch(Dispatchers.IO) {
+        if (sessionActive && generation == ticket) {
+            connectAgyVoiceTarget(target, settings, ticket)
+        }
+    }
+}
+
+private suspend fun VoiceModeSessionController.connectAgyVoiceTarget(target: AgyVoiceTarget, settings: VoiceSettings, ticket: Long) {
+    if (target.hubUrl.isBlank()) {
+        failSession("AGY native voice requires an active AGY Hub chat.")
+        return
+    }
+    if (target.conversationId.isBlank()) {
+        failSession("Open or create an AGY chat before starting native voice.")
+        return
+    }
+    val normalizedTarget = target.copy(
+        voiceName = AgyVoiceClient.sanitizeVoiceName(settings.agyVoiceName.ifBlank { target.voiceName }),
+        acceptLanguage = target.acceptLanguage.ifBlank {
+            AgyVoiceClient.buildAcceptLanguage(settings.dictationLanguage)
+        }
+    )
+    _state.value = _state.value.copy(
+        phase = VoiceSessionPhase.CONNECTING,
+        statusDetail = "Checking AGY Hub voice service…"
+    )
+    if (!normalizedTarget.isCurrent()) {
+        failSession("The original AGY voice connection is no longer active.")
+        return
+    }
+    val audioDeferred = scope.async(Dispatchers.IO) {
+        startDuplexAudio(
+            ticket = ticket,
+            captureRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
+            hardwareAec = settings.hardwareAecEnabled
+        ) { pcm, _ ->
+            agyVoiceClient.sendAudioPcm(pcm)
+        }
+    }
+    suspend fun abortAudioSetup() {
+        val startedEngine = if (audioDeferred.isCompleted && !audioDeferred.isCancelled) {
+            runCatching { audioDeferred.await() }.getOrNull()
+        } else {
+            audioDeferred.cancel()
+            null
+        }
+        if (startedEngine != null) {
+            synchronized(engineLock) { if (duplexEngine === startedEngine) duplexEngine = null }
+            startedEngine.stop()
+        }
+    }
+    val health = agyVoiceClient.checkHealth(normalizedTarget)
+    if (!sessionActive || generation != ticket) {
+        abortAudioSetup()
+        return
+    }
+    if (!normalizedTarget.isCurrent()) {
+        abortAudioSetup()
+        failSession("The original AGY voice connection is no longer active.")
+        return
+    }
+    when (health) {
+        AgyVoiceHealth.Ready -> Unit
+        AgyVoiceHealth.Missing -> {
+            abortAudioSetup()
+            if (!sessionActive || generation != ticket) return
+            if (fallbackToCascadedIfAllowed(settings, ticket, "AGY Hub 未开启原生语音，已自动切换为级联语音")) return
+            failSession(AgyVoiceClient.formatFailureMessage(AgyVoiceFailureReason.HUB_VOICE_UNAVAILABLE))
+            return
+        }
+        is AgyVoiceHealth.Unreachable -> {
+            abortAudioSetup()
+            if (!sessionActive || generation != ticket) return
+            failSession(
+                AgyVoiceClient.formatFailureMessage(
+                    reason = AgyVoiceFailureReason.NETWORK_OR_PROXY,
+                    rawMessage = health.message
+                )
+            )
+            return
+        }
+        is AgyVoiceHealth.Busy -> {
+            abortAudioSetup()
+            if (!sessionActive || generation != ticket) return
+            failSession(
+                AgyVoiceClient.formatFailureMessage(
+                    reason = AgyVoiceFailureReason.SERVER_UNAVAILABLE,
+                    httpCode = health.httpCode
+                )
+            )
+            return
+        }
+    }
+    if (!sessionActive || generation != ticket) {
+        abortAudioSetup()
+        return
+    }
+
+    val engine = audioDeferred.await() ?: return
+
+    if (!sessionActive || generation != ticket) {
+        synchronized(engineLock) { if (duplexEngine === engine) duplexEngine = null }
+        engine.stop()
+        return
+    }
+    if (!normalizedTarget.isCurrent()) {
+        synchronized(engineLock) { if (duplexEngine === engine) duplexEngine = null }
+        engine.stop()
+        failSession("The original AGY voice connection is no longer active.")
+        return
+    }
+    agyVoiceClient.connect(
+        target = normalizedTarget,
+        sampleRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
+        onOpen = {
+            if (sessionActive && generation == ticket) {
+                // Stream mic frames immediately after WebSocket open (matches AntiGem AgyVoiceCall).
+                liveReady = true
+            }
+        },
+        onEvent = { event -> if (generation == ticket) handleAgyVoiceEvent(event, settings, ticket) },
+        onClosed = { reason ->
+            scope.launch {
+                if (sessionActive && generation == ticket) {
+                    val msg = reason ?: if (zh()) "AGY 语音连接已断开。" else "AGY voice connection closed."
+                    if (!scheduleReconnectIfAllowed(VoiceModeEngine.AGY_NATIVE, settings, ticket, msg)) {
+                        failSession(msg)
+                    }
+                }
+            }
+        }
+    )
+}
+
+private fun VoiceModeSessionController.handleAgyVoiceEvent(event: AgyVoiceEvent, settings: VoiceSettings, ticket: Long) {
+    if (!sessionActive) return
+    when (event) {
+        is AgyVoiceEvent.Status -> {
+            if (event.cascadeId.isNotBlank() && event.cascadeId != lastBoundAgyCascadeId) {
+                lastBoundAgyCascadeId = event.cascadeId
+                scope.launch { onAgyConversationBound(event.cascadeId) }
+            }
+            when (event.state) {
+                AgyVoiceState.STARTING -> {
+                    _state.value = _state.value.copy(
+                        phase = VoiceSessionPhase.CONNECTING,
+                        statusDetail = event.message.ifBlank { if (zh()) "正在连接…" else "Connecting..." }
+                    )
+                }
+                AgyVoiceState.RETRYING -> {
+                    if (event.failureKind.isPermanent) {
+                        failSession(event.userFacingError())
+                    } else {
+                        val retryLabel = if (event.attempt > 0 && event.maxAttempts > 0) {
+                            if (zh()) "正在重连 (${event.attempt}/${event.maxAttempts})…"
+                            else "Reconnecting (${event.attempt}/${event.maxAttempts})…"
+                        } else {
+                            if (zh()) "正在重连…" else "Reconnecting…"
+                        }
+                        _state.value = _state.value.copy(
+                            phase = VoiceSessionPhase.CONNECTING,
+                            isReconnecting = true,
+                            statusDetail = event.message.ifBlank { retryLabel }
+                        )
+                    }
+                }
+                AgyVoiceState.LISTENING -> {
+                    liveReady = true
+                    reconnectAttempts = 0
+                    _state.value = _state.value.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        outputAmplitude = 0f,
+                        isReconnecting = false,
+                        statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
+                        error = null
+                    )
+                }
+                AgyVoiceState.STOPPING -> scope.launch { stop() }
+                AgyVoiceState.FAILED -> {
+                    val msg = event.userFacingError()
+                    if (event.failureKind.isPermanent ||
+                        !scheduleReconnectIfAllowed(VoiceModeEngine.AGY_NATIVE, settings, ticket, msg)
+                    ) {
+                        failSession(msg)
+                    }
+                }
+                AgyVoiceState.UNSPECIFIED -> Unit
+            }
+        }
+
+        is AgyVoiceEvent.OutputAudioChunk -> {
+            val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
+            _state.value = _state.value.copy(
+                phase = VoiceSessionPhase.SPEAKING,
+                outputAmplitude = outRms,
+                statusDetail = if (zh()) "正在说话" else "Speaking"
+            )
+        }
+
+        AgyVoiceEvent.ClearAudio -> {
+            if (settings.bargeInEnabled) synchronized(engineLock) { duplexEngine }?.flushPlayback()
+            _state.value = _state.value.copy(
+                phase = VoiceSessionPhase.LISTENING,
+                outputAmplitude = 0f,
+                statusDetail = if (zh()) "正在聆听" else "Listening"
+            )
+        }
+
+        is AgyVoiceEvent.InputTranscript -> {
+            _state.value = _state.value.copy(
+                userTranscript = event.text,
+                assistantTranscript = if (!event.interim) "" else _state.value.assistantTranscript
+            )
+        }
+
+        is AgyVoiceEvent.OutputTranscript -> {
+            if (event.seq > 0 && event.seq == lastAgyAssistantSeq) return
+            lastAgyAssistantSeq = event.seq
+            _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.text)
+        }
+
+        is AgyVoiceEvent.Error -> {
+            if (isPermanentReconnectError(event.message) ||
+                !scheduleReconnectIfAllowed(VoiceModeEngine.AGY_NATIVE, settings, ticket, event.message)
+            ) {
+                failSession(event.message)
+            }
+        }
+    }
+}
