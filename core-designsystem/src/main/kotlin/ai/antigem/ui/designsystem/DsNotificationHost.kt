@@ -39,6 +39,8 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -291,7 +293,7 @@ private fun DsNotificationContent(
                                         },
                                         onDragCancel = { dragging = false; release++ }
                                     )
-                                }
+                                }.semantics { dismiss { frame.finish(state.currentSnackbarData) } }
                             }
                         )
                 )
