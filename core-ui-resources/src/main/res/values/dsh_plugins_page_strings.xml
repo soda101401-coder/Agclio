@@ -3,7 +3,7 @@
     <string name="agclio_dsh_plugins_list_failed">Could not read the plugin list</string>
     <string name="agclio_dsh_plugins_market_failed">Could not load the marketplace</string>
     <string name="agclio_dsh_plugins_no_index_for_update">Configure a marketplace index before checking for updates.</string>
-    <string name="agclio_dsh_plugins_all_latest">All plugins are up to date</string>
+    <string name="agclio_dsh_plugins_all_latest">No updates found in the results checked</string>
     <string name="agclio_dsh_plugins_update_check_failed">Could not check for updates</string>
     <string name="agclio_dsh_plugins_connector_auth_failed">Could not start connector authorization</string>
     <string name="agclio_dsh_plugins_connector_cancel_failed">Could not cancel the connector operation</string>

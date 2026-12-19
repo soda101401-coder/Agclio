@@ -3,7 +3,7 @@
     <string name="agclio_dsh_plugins_list_failed">读取插件列表失败</string>
     <string name="agclio_dsh_plugins_market_failed">加载插件市场失败</string>
     <string name="agclio_dsh_plugins_no_index_for_update">未配置插件市场索引源，无法检查更新</string>
-    <string name="agclio_dsh_plugins_all_latest">所有插件均为最新版本</string>
+    <string name="agclio_dsh_plugins_all_latest">在已检查的结果中未发现更新</string>
     <string name="agclio_dsh_plugins_update_check_failed">检查更新失败</string>
     <string name="agclio_dsh_plugins_connector_auth_failed">启动连接器授权失败</string>
     <string name="agclio_dsh_plugins_connector_cancel_failed">取消连接器操作失败</string>

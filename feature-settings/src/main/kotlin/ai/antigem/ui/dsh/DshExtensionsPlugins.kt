@@ -137,7 +137,11 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
         if (!backend.connected.value) return
         scope.launch {
             marketLoading = true
-            val indexes = backend.listMarketIndexes().getOrDefault(emptyList())
+            val indexes = backend.listMarketIndexes().getOrElse { err ->
+                feedback = (err.message ?: resources.getString(R.string.agclio_dsh_plugins_update_check_failed)) to false
+                marketLoading = false
+                return@launch
+            }
             marketIndexes = indexes
             val target = selectedMarketUrl?.takeIf { u -> indexes.any { it.url == u } } ?: indexes.firstOrNull()?.url
             selectedMarketUrl = target
@@ -161,7 +165,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             }
                         }
                         .onFailure { err ->
-                            if (firstError == null) firstError = err.message
+                            if (firstError == null) firstError = err.message ?: resources.getString(R.string.agclio_dsh_plugins_update_check_failed)
                         }
                 }
                 if (anySuccess) {
@@ -170,7 +174,10 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                         val latest = aggregatedVersions[bundle.name]
                         latest != null && latest != bundle.version
                     }
-                    feedback = if (available > 0) {
+                    val failure = firstError
+                    feedback = if (failure != null) {
+                        failure to false
+                    } else if (available > 0) {
                         resources.getString(R.string.agclio_dsh_plugins_updates_found, available) to true
                     } else {
                         resources.getString(R.string.agclio_dsh_plugins_all_latest) to true
