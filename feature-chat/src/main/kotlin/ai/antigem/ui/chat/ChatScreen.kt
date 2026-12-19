@@ -365,6 +365,7 @@ fun ChatScreen(
 
     val teamDotPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     var pendingCallSummaryHandler by remember { mutableStateOf<((ai.antigem.core.voice.CascadedCallSummarySnapshot) -> Unit)?>(null) }
+    var pendingVoiceUserTurnHandler by remember { mutableStateOf<((String) -> Unit)?>(null) }
     val voice = key(viewModel, currentConv?.agent ?: newChatAgent) {
         rememberChatVoiceBinding(
             viewModel, currentConv?.id, draftState,
@@ -378,17 +379,22 @@ fun ChatScreen(
                     pendingCallSummaryHandler?.invoke(snap)
                 }
             },
+            onVoiceUserTranscript = { text ->
+                if (teamDotPagerState.currentPage == 1) {
+                    pendingVoiceUserTurnHandler?.invoke(text)
+                }
+            },
         )
     }
     val teamDotController = ai.antigem.ui.team.rememberTeamDotController(
         viewModel = viewModel,
-        voiceController = voice.controller,
         conversationId = currentConv?.id,
         messages = messages,
         isRunning = isActivelyRunning,
     )
     val teamDotState by teamDotController.uiState.collectAsStateWithLifecycle()
     pendingCallSummaryHandler = teamDotController::recordCallSummary
+    pendingVoiceUserTurnHandler = teamDotController::recordVoiceUserTurn
     BackHandler(
         enabled = isVisible && teamDotPagerState.currentPage == 1 &&
             dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&

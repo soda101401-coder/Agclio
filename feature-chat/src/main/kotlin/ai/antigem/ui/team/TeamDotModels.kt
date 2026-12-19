@@ -1,11 +1,18 @@
 package ai.antigem.ui.team
 
 import ai.antigem.data.local.TeamControlNode
-import ai.antigem.data.local.TeamControlNodeStatus
 import ai.antigem.data.local.TeamControlRecoveryStats
 import ai.antigem.data.local.TeamControlTask
 import ai.antigem.domain.model.AgentKind
 import androidx.compose.runtime.Immutable
+
+@Immutable
+data class TeamDotModelOption(
+    val agentKind: AgentKind,
+    val modelId: String,
+    val displayName: String,
+    val selected: Boolean = false,
+)
 
 @Immutable
 data class TeamDotRosterMember(
@@ -15,6 +22,11 @@ data class TeamDotRosterMember(
     val isCoordinator: Boolean = false,
 )
 
+/**
+ * Pure dual-sided IM thread items (aligned with Dots consumer chat flow).
+ * Background execution nodes stay tucked inside the top-avatar sheet instead of
+ * cluttering the chat stream.
+ */
 @Immutable
 sealed interface TeamDotThreadItem {
     val id: String
@@ -29,57 +41,13 @@ sealed interface TeamDotThreadItem {
     ) : TeamDotThreadItem
 
     @Immutable
-    data class CoordinatorBubble(
+    data class DotBubble(
         override val id: String,
         val text: String,
-        val agentKind: AgentKind,
-        val modelLabel: String,
         override val timestampMs: Long,
-        val isStreaming: Boolean = false,
-    ) : TeamDotThreadItem
-
-    @Immutable
-    data class DispatchNotice(
-        override val id: String,
-        val childSessionId: String,
-        val rootSessionId: String,
-        val title: String,
-        val agentKind: AgentKind,
-        val modelId: String,
-        val status: TeamControlNodeStatus,
-        val summary: String,
-        val readOnly: Boolean,
-        override val timestampMs: Long,
-    ) : TeamDotThreadItem
-
-    @Immutable
-    data class CoalescedUpdate(
-        override val id: String,
-        val senderId: String,
-        val body: String,
-        val noticeCount: Int,
-        override val timestampMs: Long,
-    ) : TeamDotThreadItem
-
-    @Immutable
-    data class ApprovalPrompt(
-        override val id: String,
-        val sessionId: String,
-        val title: String,
-        val detail: String,
-        val agentKind: AgentKind,
-        val resolved: Boolean = false,
-        val approved: Boolean? = null,
-        override val timestampMs: Long,
-    ) : TeamDotThreadItem
-
-    @Immutable
-    data class CallSummary(
-        override val id: String,
-        val durationSec: Int,
-        val coordinatorLabel: String,
-        val summaryText: String,
-        override val timestampMs: Long,
+        val isAck: Boolean = false,
+        val isCallSummary: Boolean = false,
+        val callDurationSec: Int = 0,
     ) : TeamDotThreadItem
 }
 
@@ -87,6 +55,9 @@ sealed interface TeamDotThreadItem {
 data class TeamDotUiState(
     val rootSessionId: String = DEFAULT_TEAM_DOT_ROOT_ID,
     val coordinatorAgent: AgentKind = AgentKind.AGY,
+    val coordinatorModelId: String = "",
+    val coordinatorDisplayName: String = "Dot",
+    val modelOptions: List<TeamDotModelOption> = emptyList(),
     val roster: List<TeamDotRosterMember> = emptyList(),
     val timeline: List<TeamDotThreadItem> = emptyList(),
     val activeNodes: List<TeamControlNode> = emptyList(),
@@ -100,7 +71,6 @@ data class TeamDotUiState(
     val controlPlaneConnected: Boolean = false,
     val isSending: Boolean = false,
     val cancelingNodeIds: Set<String> = emptySet(),
-    val degradedToQueueNotice: Boolean = false,
 )
 
 const val DEFAULT_TEAM_DOT_ROOT_ID = "dot-main"

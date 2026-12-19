@@ -76,6 +76,7 @@ internal fun rememberChatVoiceBinding(
     running: Boolean,
     onSubmitted: () -> Unit,
     onCascadedCallEnded: ((ai.antigem.core.voice.CascadedCallSummarySnapshot) -> Unit)? = null,
+    onVoiceUserTranscript: ((String) -> Unit)? = null,
 ): ChatVoiceBinding {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -88,6 +89,7 @@ internal fun rememberChatVoiceBinding(
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val currentOnSubmitted by rememberUpdatedState(onSubmitted)
+    val currentOnVoiceUserTranscript by rememberUpdatedState(onVoiceUserTranscript)
     val foreground by rememberUpdatedState(visible)
     val currentConversationId by rememberUpdatedState(conversationId)
     val resolveClaudeToken: suspend () -> Result<String> = remember(context, viewModel) {
@@ -342,6 +344,7 @@ internal fun rememberChatVoiceBinding(
                     if (accepted) {
                         beforeTurn = previous
                         dispatchedPrompt = trimmed
+                        currentOnVoiceUserTranscript?.invoke(trimmed)
                         currentOnSubmitted()
                     }
                     accepted
@@ -694,6 +697,10 @@ internal fun rememberChatVoiceBinding(
     }
     fun startCascadedSession() {
         if (!settings.voiceEnabled) return
+        if (readOnly) {
+            AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
+            return
+        }
         withMicrophone {
             if (!canSendVoice()) {
                 AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
@@ -832,7 +839,7 @@ internal fun rememberChatVoiceBinding(
         },
         toggleDictation = if (dictationSupported) ::toggleDictation else null,
         startSession = if (settings.voiceEnabled && !readOnly) ::startSession else null,
-        startCascadedSession = if (settings.voiceEnabled && !readOnly) ::startCascadedSession else null,
+        startCascadedSession = if (settings.voiceEnabled) ::startCascadedSession else null,
         minimized = minimized,
         setMinimized = { minimized = it },
         activeVoiceName = session.activeVoiceName,

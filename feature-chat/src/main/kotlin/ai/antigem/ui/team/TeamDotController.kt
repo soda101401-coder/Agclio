@@ -1,9 +1,10 @@
 package ai.antigem.ui.team
 
 import ai.antigem.core.voice.CascadedCallSummarySnapshot
-import ai.antigem.core.voice.VoiceModeSessionController
 import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.local.TeamControlCapabilities
+import ai.antigem.data.local.TeamControlDeliveryMode
 import ai.antigem.data.local.TeamControlEvent
 import ai.antigem.data.local.TeamControlMailboxStatus
 import ai.antigem.data.local.TeamControlNode
@@ -13,13 +14,13 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.chat.ChatViewModel
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,32 +29,35 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 /**
- * Single-source-of-truth controller for the standalone Dots-style Team page.
- * Unifies:
- * - Headless Rust `team-control-v1` control plane (shared process-wide `TeamControlChannel`)
- * - Local `NativeTeamRuntime` active children
- * - Enabled multi-model roster & Coordinator selection
- * - Non-blocking dual-sided IM timeline + Stage 1 unified voice call summaries
+ * Pure-IM controller for the standalone Team Dot screen.
+ * - Persists chat bubbles locally (`team_dot_history.json`) across app restarts.
+ * - Emits an immediate lightweight "收到" ack bubble on send, followed by concise colleague-style replies.
+ * - Keeps background `team-control-v1` nodes/tasks accessible in the top-avatar sheet without cluttering the IM thread.
+ * - Syncs voice-call user turns live (`recordVoiceUserTurn`) and call summaries on hangup without double-announcing.
  */
 @Stable
 internal class TeamDotController(
+    private val appContext: Context,
     private val viewModel: ChatViewModel,
     private val scope: CoroutineScope,
-    private val voiceController: VoiceModeSessionController?,
 ) {
+    private val historyFile = File(appContext.filesDir, "team_dot_history.json")
     private val channel = viewModel.teamRuntime.controlChannel
     private val client = channel.client
     private val localEntries = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
     private val coordinatorAgent = MutableStateFlow(
         viewModel.enabledAgents.value.firstOrNull() ?: viewModel.newChatAgent.value
     )
+    private val selectedModelId = MutableStateFlow("")
     private val sending = MutableStateFlow(false)
     private val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
-    private val degradedQueue = MutableStateFlow(false)
-    private val resolvedApprovals = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val seenWakeupMessageIds = LinkedHashSet<String>()
     private val seenMirroredAssistantIds = LinkedHashSet<String>()
     private var lastDispatchedPrompt: String? = null
@@ -63,19 +67,33 @@ internal class TeamDotController(
     val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
 
     init {
+        loadPersistedHistory()
         scope.launch {
             channel.events.collect(::onControlEvent)
         }
         observeUnifiedState()
     }
 
-    fun selectCoordinator(agent: AgentKind) {
-        coordinatorAgent.value = agent
-        viewModel.setNewChatAgent(agent)
+    fun selectModel(option: TeamDotModelOption) {
+        coordinatorAgent.value = option.agentKind
+        selectedModelId.value = option.modelId
+        viewModel.setNewChatAgent(option.agentKind)
     }
 
-    fun dismissDegradedQueueNotice() {
-        degradedQueue.value = false
+    fun recordVoiceUserTurn(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty()) return
+        val now = System.currentTimeMillis()
+        lastDispatchedPrompt = text
+        lastMirroredConversationId = viewModel.currentConversation.value?.id
+        appendLocalItem(
+            TeamDotThreadItem.UserBubble(
+                id = "voice-user-${UUID.randomUUID()}",
+                text = text,
+                timestampMs = now,
+                fromVoice = true,
+            )
+        )
     }
 
     fun sendMessage(rawText: String, fromVoice: Boolean = false) {
@@ -97,28 +115,42 @@ internal class TeamDotController(
             )
         )
 
+        // Immediate lightweight "收到" IM bubble so the chat feels responsive like Dots.
+        val ackText = if (isChineseLocale()) "收到，先帮你看下。" else "Got it, taking a look."
+        appendLocalItem(
+            TeamDotThreadItem.DotBubble(
+                id = "ack-${UUID.randomUUID()}",
+                text = ackText,
+                timestampMs = now + 1L,
+                isAck = true,
+            )
+        )
+
         sending.value = true
         scope.launch(Dispatchers.IO) {
             try {
-                // 1. Register / update root node in team-control-v1 so background state persists across restarts.
                 client.upsertNode(
                     sessionId = rootId,
                     rootSessionId = rootId,
                     depth = 0,
                     profileId = "dot-coordinator",
                     agentKind = activeCoordinator.name,
-                    modelId = agentDisplayName(activeCoordinator),
-                    title = "Team Dot",
+                    modelId = selectedModelId.value.ifBlank { agentDisplayName(activeCoordinator) },
+                    title = "Dot",
                     status = TeamControlNodeStatus.RUNNING,
                 )
+                client.enqueueMailbox(
+                    recipientSessionId = rootId,
+                    senderSessionId = "user",
+                    bodyText = text,
+                    mode = TeamControlDeliveryMode.QUEUE,
+                )
 
-                // 2. Dispatch directly to the selected Coordinator agent with Dot concise-colleague & delegation framing.
                 val enabledPool = viewModel.enabledAgents.value
                     .ifEmpty { setOf(activeCoordinator) }
                     .joinToString(", ") { agentDisplayName(it) }
-                val wrappedPrompt = buildDotCoordinatorPrompt(
+                val wrappedPrompt = buildDotChatPrompt(
                     userMessage = text,
-                    coordinatorName = agentDisplayName(activeCoordinator),
                     enabledPool = enabledPool,
                 )
                 viewModel.setNewChatAgent(activeCoordinator)
@@ -126,11 +158,9 @@ internal class TeamDotController(
                     content = wrappedPrompt,
                     onUndelivered = { _, reason ->
                         appendLocalItem(
-                            TeamDotThreadItem.CoordinatorBubble(
+                            TeamDotThreadItem.DotBubble(
                                 id = "err-${UUID.randomUUID()}",
                                 text = reason,
-                                agentKind = activeCoordinator,
-                                modelLabel = agentDisplayName(activeCoordinator),
                                 timestampMs = System.currentTimeMillis(),
                             )
                         )
@@ -146,27 +176,29 @@ internal class TeamDotController(
         if (lastDispatchedPrompt == null) return
         if (conversationId == null) return
         if (lastMirroredConversationId != null && lastMirroredConversationId != conversationId) {
-            // Adopt newly created conversation when started from empty chat
             if (messages.none { it.role == MessageRole.USER }) return
             lastMirroredConversationId = conversationId
         }
         val latestAssistant = messages.lastOrNull {
             it.role == MessageRole.ASSISTANT && it.content.isNotBlank()
         } ?: return
-        val itemId = "coord-${latestAssistant.id}"
-        val coord = coordinatorAgent.value
+        // Wait for clean text chunks or completion; keep IM bubble concise & readable.
+        val cleaned = cleanDotReplyText(latestAssistant.content)
+        if (cleaned.isEmpty()) return
+        val itemId = "dot-${latestAssistant.id}"
         val existingIdx = localEntries.value.indexOfFirst { it.id == itemId }
-        val bubble = TeamDotThreadItem.CoordinatorBubble(
+        val bubble = TeamDotThreadItem.DotBubble(
             id = itemId,
-            text = latestAssistant.content.trim(),
-            agentKind = coord,
-            modelLabel = agentDisplayName(coord),
+            text = cleaned,
             timestampMs = latestAssistant.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
-            isStreaming = latestAssistant.isStreaming || isRunning,
+            isAck = false,
         )
         if (existingIdx >= 0) {
             localEntries.update { list ->
                 list.toMutableList().also { it[existingIdx] = bubble }
+            }
+            if (!latestAssistant.isStreaming && !isRunning) {
+                persistHistoryAsync()
             }
         } else if (seenMirroredAssistantIds.add(latestAssistant.id)) {
             appendLocalItem(bubble)
@@ -199,7 +231,6 @@ internal class TeamDotController(
     }
 
     fun resolveApproval(sessionId: String, approved: Boolean) {
-        resolvedApprovals.update { it + (sessionId to approved) }
         scope.launch(Dispatchers.IO) {
             val nextStatus = if (approved) TeamControlNodeStatus.RUNNING else TeamControlNodeStatus.CANCEL_REQUESTED
             client.updateNodePhase(
@@ -238,15 +269,16 @@ internal class TeamDotController(
             val flushed = client.flushWakeups(forceAll = true)
             flushed.forEach { msg ->
                 if (seenWakeupMessageIds.add(msg.messageId)) {
-                    appendLocalItem(
-                        TeamDotThreadItem.CoalescedUpdate(
-                            id = "wake-${msg.messageId}",
-                            senderId = msg.senderSessionId,
-                            body = msg.body,
-                            noticeCount = countNoticesInBody(msg.body),
-                            timestampMs = msg.createdAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    val human = formatCoalescedForChat(msg.body)
+                    if (human.isNotBlank()) {
+                        appendLocalItem(
+                            TeamDotThreadItem.DotBubble(
+                                id = "wake-${msg.messageId}",
+                                text = human,
+                                timestampMs = msg.createdAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                            )
                         )
-                    )
+                    }
                 }
             }
             channel.refreshNow()
@@ -264,21 +296,21 @@ internal class TeamDotController(
     fun recordCallSummary(snapshot: CascadedCallSummarySnapshot) {
         val durationSec = ((snapshot.durationMs + 500L) / 1_000L).toInt().coerceAtLeast(1)
         val summary = buildString {
+            val assistantPart = cleanDotReplyText(snapshot.lastAssistantTranscript)
             val userPart = snapshot.lastUserTranscript.trim()
-            val assistantPart = snapshot.lastAssistantTranscript.trim()
-            if (userPart.isNotEmpty()) append(userPart)
             if (assistantPart.isNotEmpty()) {
-                if (isNotEmpty()) append("\n")
                 append(assistantPart)
+            } else if (userPart.isNotEmpty()) {
+                append(userPart)
             }
         }
         appendLocalItem(
-            TeamDotThreadItem.CallSummary(
+            TeamDotThreadItem.DotBubble(
                 id = "call-${UUID.randomUUID()}",
-                durationSec = durationSec,
-                coordinatorLabel = agentDisplayName(coordinatorAgent.value),
-                summaryText = summary,
+                text = summary,
                 timestampMs = System.currentTimeMillis(),
+                isCallSummary = true,
+                callDurationSec = durationSec,
             )
         )
     }
@@ -288,19 +320,16 @@ internal class TeamDotController(
             val body = event.payload.optString("body")
             val messageId = event.payload.optString("message_id").ifBlank { "${event.epoch}-${event.seq}" }
             if (body.isNotBlank() && seenWakeupMessageIds.add(messageId)) {
-                appendLocalItem(
-                    TeamDotThreadItem.CoalescedUpdate(
-                        id = "wake-$messageId",
-                        senderId = event.payload.optString("sender_session_id", "team-control-batch"),
-                        body = body,
-                        noticeCount = countNoticesInBody(body),
-                        timestampMs = event.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                val human = formatCoalescedForChat(body)
+                if (human.isNotBlank()) {
+                    appendLocalItem(
+                        TeamDotThreadItem.DotBubble(
+                            id = "wake-$messageId",
+                            text = human,
+                            timestampMs = event.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                        )
                     )
-                )
-                voiceController?.updatePhoneCallTeam(
-                    count = _uiState.value.activeNodes.size,
-                    announcement = summarizeForVoice(body),
-                )
+                }
             }
         }
     }
@@ -318,12 +347,11 @@ internal class TeamDotController(
             }
             val uiExtrasFlow = combine(
                 localEntries,
+                selectedModelId,
                 sending,
                 cancelingIds,
-                degradedQueue,
-                resolvedApprovals,
-            ) { local, isSending, canceling, degraded, approvals ->
-                UiExtrasSlice(local, isSending, canceling, degraded, approvals)
+            ) { local, modelId, isSending, canceling ->
+                UiExtrasSlice(local, modelId, isSending, canceling)
             }
             combine(controlFlow, uiExtrasFlow) { ctrl, extras ->
                 projectUiState(ctrl, extras)
@@ -338,9 +366,7 @@ internal class TeamDotController(
         val runtimeAsNodes = ctrl.runtimeSessions.map { it.toControlNode() }
         val mergedNodesById = LinkedHashMap<String, TeamControlNode>()
         snap.nodes.forEach { mergedNodesById[it.sessionId] = it }
-        runtimeAsNodes.forEach { rt ->
-            mergedNodesById.putIfAbsent(rt.sessionId, rt)
-        }
+        runtimeAsNodes.forEach { rt -> mergedNodesById.putIfAbsent(rt.sessionId, rt) }
         val allNodes = mergedNodesById.values.toList()
         val childNodes = allNodes.filter { it.depth > 0 || it.parentSessionId != null }
 
@@ -363,6 +389,11 @@ internal class TeamDotController(
 
         val enabledSet = ctrl.enabledAgents.ifEmpty { setOf(ctrl.coordinator) }
         val activeCoord = if (ctrl.coordinator in enabledSet) ctrl.coordinator else enabledSet.first()
+        val modelOptions = collectModelOptions(enabledSet, activeCoord, extras.selectedModelId)
+        val activeModelOption = modelOptions.firstOrNull { it.selected }
+            ?: modelOptions.firstOrNull { it.agentKind == activeCoord }
+        val coordDisplay = activeModelOption?.displayName ?: agentDisplayName(activeCoord)
+
         val roster = enabledSet.map { kind ->
             val busyCount = activeNodes.count { parseAgentKindOrDefault(it.agentKind, kind) == kind }
             TeamDotRosterMember(
@@ -373,58 +404,8 @@ internal class TeamDotController(
             )
         }
 
-        // Merge local IM messages + live dispatch notices + approval prompts + mailbox coalesced updates
-        val timeline = buildList {
-            addAll(extras.localEntries)
-            childNodes.forEach { node ->
-                add(
-                    TeamDotThreadItem.DispatchNotice(
-                        id = "node-${node.sessionId}",
-                        childSessionId = node.sessionId,
-                        rootSessionId = node.rootSessionId,
-                        title = node.title.ifBlank { node.modelId.ifBlank { node.agentKind } },
-                        agentKind = parseAgentKindOrDefault(node.agentKind, activeCoord),
-                        modelId = node.modelId,
-                        status = node.status,
-                        summary = node.lastSummary.ifBlank { node.error.orEmpty() },
-                        readOnly = node.readOnly,
-                        timestampMs = node.updatedAtMs.takeIf { it > 0L } ?: node.createdAtMs,
-                    )
-                )
-            }
-            waitingApproval.forEach { node ->
-                val resolvedChoice = extras.resolvedApprovals[node.sessionId]
-                add(
-                    TeamDotThreadItem.ApprovalPrompt(
-                        id = "approval-${node.sessionId}",
-                        sessionId = node.sessionId,
-                        title = node.title.ifBlank { node.agentKind },
-                        detail = node.lastSummary,
-                        agentKind = parseAgentKindOrDefault(node.agentKind, activeCoord),
-                        resolved = resolvedChoice != null,
-                        approved = resolvedChoice,
-                        timestampMs = node.updatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                    )
-                )
-            }
-            snap.mailbox
-                .filter { it.fromSubscription && it.body.isNotBlank() }
-                .forEach { msg ->
-                    val wakeId = "wake-${msg.messageId}"
-                    if (extras.localEntries.none { it.id == wakeId }) {
-                        add(
-                            TeamDotThreadItem.CoalescedUpdate(
-                                id = wakeId,
-                                senderId = msg.senderSessionId,
-                                body = msg.body,
-                                noticeCount = countNoticesInBody(msg.body),
-                                timestampMs = msg.createdAtMs,
-                            )
-                        )
-                    }
-                }
-        }.sortedBy { it.timestampMs }
-
+        // Pure IM timeline: only user bubbles and clean Dot bubbles (no dispatch cards or engineering chrome).
+        val timeline = extras.localEntries.sortedBy { it.timestampMs }
         val heldCount = snap.mailbox.count { it.status == TeamControlMailboxStatus.HELD }
         val activeRootId = viewModel.currentConversation.value?.id?.takeIf { it.isNotBlank() }
             ?: allNodes.firstOrNull { it.depth == 0 }?.rootSessionId
@@ -433,6 +414,9 @@ internal class TeamDotController(
         return TeamDotUiState(
             rootSessionId = activeRootId,
             coordinatorAgent = activeCoord,
+            coordinatorModelId = activeModelOption?.modelId.orEmpty(),
+            coordinatorDisplayName = coordDisplay,
+            modelOptions = modelOptions,
             roster = roster,
             timeline = timeline,
             activeNodes = activeNodes,
@@ -446,12 +430,126 @@ internal class TeamDotController(
             controlPlaneConnected = ctrl.connected,
             isSending = extras.isSending,
             cancelingNodeIds = extras.cancelingIds,
-            degradedToQueueNotice = extras.degradedQueue,
         )
     }
 
+    private fun collectModelOptions(
+        enabledSet: Set<AgentKind>,
+        activeCoord: AgentKind,
+        selectedId: String,
+    ): List<TeamDotModelOption> {
+        val raw = buildList {
+            enabledSet.forEach { kind ->
+                val models = when (kind) {
+                    AgentKind.AGY -> viewModel.agyBackend.availableModels.value
+                    AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
+                    AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
+                    AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
+                    AgentKind.DSH -> viewModel.dshBackend.availableModels.value
+                }
+                if (models.isEmpty()) {
+                    add(
+                        TeamDotModelOption(
+                            agentKind = kind,
+                            modelId = "",
+                            displayName = agentDisplayName(kind),
+                            selected = kind == activeCoord && selectedId.isBlank(),
+                        )
+                    )
+                } else {
+                    models.distinctBy { it.id }.take(8).forEach { model ->
+                        val label = model.displayName.ifBlank { model.id }
+                        add(
+                            TeamDotModelOption(
+                                agentKind = kind,
+                                modelId = model.id,
+                                displayName = label,
+                                selected = kind == activeCoord && (selectedId == model.id || (selectedId.isBlank() && model == models.first())),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return if (raw.any { it.selected } || raw.isEmpty()) raw
+        else raw.mapIndexed { idx, opt -> if (idx == 0) opt.copy(selected = true) else opt }
+    }
+
     private fun appendLocalItem(item: TeamDotThreadItem) {
-        localEntries.update { list -> list + item }
+        localEntries.update { list -> (list + item).takeLast(MAX_PERSISTED_BUBBLES) }
+        persistHistoryAsync()
+    }
+
+    private fun loadPersistedHistory() {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                if (!historyFile.exists()) return@runCatching
+                val arr = JSONArray(historyFile.readText(Charsets.UTF_8))
+                val restored = buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").ifBlank { continue }
+                        val text = obj.optString("text")
+                        val ts = obj.optLong("ts", 0L)
+                        when (obj.optString("kind")) {
+                            "user" -> add(
+                                TeamDotThreadItem.UserBubble(
+                                    id = id,
+                                    text = text,
+                                    timestampMs = ts,
+                                    fromVoice = obj.optBoolean("fromVoice", false),
+                                )
+                            )
+                            "dot" -> add(
+                                TeamDotThreadItem.DotBubble(
+                                    id = id,
+                                    text = text,
+                                    timestampMs = ts,
+                                    isAck = obj.optBoolean("isAck", false),
+                                    isCallSummary = obj.optBoolean("isCallSummary", false),
+                                    callDurationSec = obj.optInt("callDurationSec", 0),
+                                )
+                            )
+                        }
+                    }
+                }
+                if (restored.isNotEmpty() && localEntries.value.isEmpty()) {
+                    localEntries.value = restored.takeLast(MAX_PERSISTED_BUBBLES)
+                }
+            }
+        }
+    }
+
+    private fun persistHistoryAsync() {
+        val snapshot = localEntries.value.takeLast(MAX_PERSISTED_BUBBLES)
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val arr = JSONArray()
+                snapshot.forEach { item ->
+                    val obj = JSONObject()
+                        .put("id", item.id)
+                        .put("ts", item.timestampMs)
+                    when (item) {
+                        is TeamDotThreadItem.UserBubble -> {
+                            obj.put("kind", "user")
+                                .put("text", item.text)
+                                .put("fromVoice", item.fromVoice)
+                        }
+                        is TeamDotThreadItem.DotBubble -> {
+                            obj.put("kind", "dot")
+                                .put("text", item.text)
+                                .put("isAck", item.isAck)
+                                .put("isCallSummary", item.isCallSummary)
+                                .put("callDurationSec", item.callDurationSec)
+                        }
+                    }
+                    arr.put(obj)
+                }
+                val tmp = File(historyFile.parentFile, "${historyFile.name}.tmp")
+                tmp.writeText(arr.toString(), Charsets.UTF_8)
+                tmp.renameTo(historyFile)
+            }
+        }
     }
 
     private data class ControlSlice(
@@ -464,27 +562,30 @@ internal class TeamDotController(
 
     private data class UiExtrasSlice(
         val localEntries: List<TeamDotThreadItem>,
+        val selectedModelId: String,
         val isSending: Boolean,
         val cancelingIds: Set<String>,
-        val degradedQueue: Boolean,
-        val resolvedApprovals: Map<String, Boolean>,
     )
+
+    companion object {
+        private const val MAX_PERSISTED_BUBBLES = 200
+    }
 }
 
 @Composable
 internal fun rememberTeamDotController(
     viewModel: ChatViewModel,
-    voiceController: VoiceModeSessionController?,
     conversationId: String?,
     messages: List<ChatMessage>,
     isRunning: Boolean,
 ): TeamDotController {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val controller = remember(viewModel, voiceController) {
+    val controller = remember(viewModel) {
         TeamDotController(
+            appContext = context.applicationContext,
             viewModel = viewModel,
             scope = scope,
-            voiceController = voiceController,
         )
     }
     LaunchedEffect(conversationId, messages, isRunning) {
@@ -493,27 +594,33 @@ internal fun rememberTeamDotController(
     return controller
 }
 
-private fun buildDotCoordinatorPrompt(
+private fun isChineseLocale(): Boolean =
+    Locale.getDefault().language.startsWith("zh", ignoreCase = true)
+
+private fun buildDotChatPrompt(
     userMessage: String,
-    coordinatorName: String,
     enabledPool: String,
 ): String = buildString {
-    append("[Team Dot Coordinator: ")
-    append(coordinatorName)
-    append(" | Available Models: ")
+    append("[Dot Chat Mode | Available Team: ")
     append(enabledPool)
-    append(" — Reply concisely like a colleague in an IM thread. Delegate heavy or parallel subtasks via team tools when helpful.]\n")
+    append(" — Reply like a real colleague texting in a chat app: 1 to 3 short, natural sentences, plain conversational tone, no long reports or markdown walls. If work runs in the background, just give a crisp conclusion once done.]\n")
     append(userMessage)
 }
 
-private fun countNoticesInBody(body: String): Int {
-    val count = Regex("\\[Team Child Update\\]").findAll(body).count()
-    return count.coerceAtLeast(1)
+private fun cleanDotReplyText(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    return trimmed
+        .replace(Regex("^```[a-zA-Z0-9_-]*\\n?"), "")
+        .replace(Regex("\\n?```$"), "")
+        .trim()
 }
 
-private fun summarizeForVoice(body: String): String {
-    val cleaned = body.replace(Regex("\\[Team Child Update\\]\\s*"), "").trim()
-    return if (cleaned.length <= 140) cleaned else cleaned.take(137) + "..."
+private fun formatCoalescedForChat(raw: String): String {
+    val lines = raw.lines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("[Team Child Update]") }
+    return lines.joinToString("\n").trim()
 }
 
 private fun TeamSessionNode.toControlNode(): TeamControlNode = TeamControlNode(
@@ -543,7 +650,7 @@ private fun TeamSessionNode.toControlNode(): TeamControlNode = TeamControlNode(
     worktreePath = worktreePath,
     bindingEpoch = "",
     lastSummary = this.lastSummary,
-    capabilities = ai.antigem.data.local.TeamControlCapabilities(),
+    capabilities = TeamControlCapabilities(),
     checkpoints = emptyList(),
     lastTriggeredBy = null,
     lastHeartbeatMs = updatedAtMs,
