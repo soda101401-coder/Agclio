@@ -676,7 +676,7 @@ object ThemeManager {
 }
 
 /** The resolved colors of one theme, ready to use. */
-class ThemeColors(scheme: ColorScheme, map: Map<String, Long>) {
+class ThemeColors(internal val scheme: ColorScheme, map: Map<String, Long>) {
     private fun c(map: Map<String, Long>, k: String, d: Color) = map[k]?.let { Color(it.toInt()) } ?: d
 
     val primary = scheme.primary

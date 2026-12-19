@@ -46,8 +46,8 @@ val LocalSettingsGlyphPalette = staticCompositionLocalOf<SettingsGlyphPalette> {
 @Composable
 fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
     val darkAppTheme = ThemeManager.themeFor(true)
-    val scheme = ThemeManager.schemeOf(darkAppTheme)
     val darkColors = ThemeManager.colorsOf(darkAppTheme)
+    val scheme = darkColors.scheme
     val glyphPalette = remember(scheme, ThemeManager.colorStyle) {
         deriveSettingsGlyphPalette(scheme, isDark = true, style = ThemeManager.colorStyle)
     }
@@ -138,8 +138,8 @@ fun GeminiTheme(
     content: @Composable () -> Unit
 ) {
     val activeTheme = ThemeManager.themeFor(darkTheme)
-    val colorScheme = ThemeManager.schemeOf(activeTheme)
     val themeColors = ThemeManager.colorsOf(activeTheme)
+    val colorScheme = themeColors.scheme
     val glyphPalette = remember(colorScheme, darkTheme, ThemeManager.colorStyle) {
         deriveSettingsGlyphPalette(colorScheme, isDark = darkTheme, style = ThemeManager.colorStyle)
     }
