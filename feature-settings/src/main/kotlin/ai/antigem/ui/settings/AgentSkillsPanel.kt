@@ -55,6 +55,7 @@ import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.data.skills.RepoSkillsInspectResponse
 import ai.antigem.domain.model.AgentKind
@@ -141,7 +142,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
 
     var source by remember { mutableStateOf("") }
     var inspecting by remember { mutableStateOf(false) }
-    var found by remember { mutableStateOf<RepoSkillsInspectResponse?>(null) }
+    var found by remember { mutableStateOf<Pair<String, RepoSkillsInspectResponse>?>(null) }
     var findError by remember { mutableStateOf<String?>(null) }
     // a repository AntiGem can't add by itself: (source, why) for the "Set up with AI" dialog
     var aiSetup by remember { mutableStateOf<Pair<String, String?>?>(null) }
@@ -159,26 +160,30 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
 
     fun find() {
         val text = source.trim()
-        if (text.isBlank() || inspecting) return
+        if (text.isBlank() || inspecting || installing) return
         inspecting = true
         found = null
         findError = null
         scope.launch {
-            AgentSkillsClient.inspect(agent, text, skillsTarget)
+            val result = AgentSkillsClient.inspect(agent, text, skillsTarget)
+            ensureActive()
+            inspecting = false
+            if (source.trim() != text) return@launch
+            result
                 .onSuccess { res ->
-                    found = res
+                    found = text to res
                     picked.clear()
                     res.skills.forEach { picked[it.path] = true }
                     // no skills, and no plugin this agent's Plugins page can take: an AI agent can set it up
                     if (res.skills.isEmpty() && pluginHint(agent, res.pluginKinds) == null) aiSetup = text to "它没有技能（没有 SKILL.md 所在文件夹）"
                 }
                 .onFailure {
+                    if (it is CancellationException) throw it
                     val why = it.message ?: "无法读取仓库"
                     findError = why
                     // a typo in the link is fixed by hand; anything else (private repository, GitHub limits…) an agent may manage
                     if (!why.startsWith("Use owner/repo") && !why.startsWith("Invalid")) aiSetup = text to why
                 }
-            inspecting = false
         }
     }
 
@@ -195,7 +200,14 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(
                 value = source,
-                onValueChange = { source = it; findError = null },
+                onValueChange = {
+                    if (source.trim() != it.trim()) {
+                        found = null
+                        picked.clear()
+                    }
+                    source = it
+                    findError = null
+                },
                 singleLine = true,
                 placeholder = "owner/repo 或 GitHub URL",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search),
@@ -218,13 +230,13 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             if (agent != null) SetupWithAiLink(accent) { aiSetup = source.trim() to it }
         }
 
-        found?.let { res ->
+        found?.let { (inspectedSource, res) ->
             Spacer(Modifier.height(AgclioDesign.spacing.md))
             if (res.skills.isEmpty()) {
                 Text("在 ${res.repo}" + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "") + " 中未找到技能（没有包含 SKILL.md 的文件夹）。",
                     style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface)
                 pluginHint(agent, res.pluginKinds)?.let { PanelHint(it, Modifier.padding(top = AgclioDesign.spacing.xs)) }
-                if (agent != null) SetupWithAiLink(accent) { aiSetup = source.trim() to "它没有技能（没有 SKILL.md 所在文件夹）" }
+                if (agent != null) SetupWithAiLink(accent) { aiSetup = inspectedSource to "它没有技能（没有 SKILL.md 所在文件夹）" }
             } else {
                 val count = picked.values.count { it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -269,11 +281,12 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                         primaryLabel = if (installing) stringResource(R.string.agent_skills_panel_adding)
                             else if (count == 1) stringResource(R.string.agent_skills_panel_add_1_skill)
                             else stringResource(R.string.agent_skills_panel_add_skills, count.toString()),
-                        onPrimary = {
+                        onPrimary = submit@{
                             val paths = res.skills.filter { picked[it.path] == true }.map { it.path }
+                            if (installing || source.trim() != inspectedSource || paths.isEmpty()) return@submit
                             installing = true
                             scope.launch {
-                                AgentSkillsClient.install(agent, source.trim(), paths, replace = true, target = skillsTarget)
+                                AgentSkillsClient.install(agent, inspectedSource, paths, replace = true, target = skillsTarget)
                                     .onSuccess { r ->
                                         val updated = r.replaced.size
                                         toast(buildString {
@@ -288,7 +301,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                     }
                                     .onFailure { e ->
                                     toast(e.message ?: "无法添加技能", ok = false)
-                                    aiSetup = source.trim() to (e.message ?: "添加技能失败")
+                                    aiSetup = inspectedSource to (e.message ?: "添加技能失败")
                                 }
                                 installing = false
                             }
