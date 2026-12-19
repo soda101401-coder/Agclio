@@ -4,6 +4,11 @@ import android.content.Context
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.ChatAttachment
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.DigestOutputStream
+import java.security.MessageDigest
+import java.util.Base64
 
 /**
  * Files attached to a chat message by path, the same way for every agent. The agent never receives the file itself: the
@@ -208,8 +213,17 @@ object AttachedFiles {
     }
 
     private fun digest(value: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).digestHex()
+
+    // Persist the digest of the same padded, unwrapped Base64 used for native echo matching.
+    private fun digestBase64Payload(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        Base64.getEncoder().wrap(DigestOutputStream(OutputStream.nullOutputStream(), digest)).use { input.copyTo(it) }
+        return digest.digest().digestHex()
+    }
+
+    private fun ByteArray.digestHex(): String =
+        joinToString("") { "%02x".format(it.toInt() and 255) }
 
     private fun messageHash(agent: String, messageId: String): String = digest("$agent:$messageId")
     private fun messageFile(context: Context, hash: String) = File(context.filesDir, "$LOCAL_ROOT/$MESSAGES_SUBDIR/$hash.json")
@@ -231,7 +245,7 @@ object AttachedFiles {
                     ?: localFile(context, att)?.takeIf { it.isFile && it.canRead() && it.length() <= 32L * 1024 * 1024 }
                         ?.let { file ->
                             runCatching {
-                                digest(android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP))
+                                file.inputStream().use(::digestBase64Payload)
                             }.getOrNull()
                         }
                 MessageCopy(att.copy(base64 = null), hash)
