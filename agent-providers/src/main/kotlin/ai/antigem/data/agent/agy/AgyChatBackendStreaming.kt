@@ -592,6 +592,11 @@ internal suspend fun AgyChatBackend.executeStream(
                 }
             }
 
+            if (compactScope == null && !conv.isCloud) {
+                val teamConv = _currentConversation.value?.takeIf { it.id == conv.id } ?: conv
+                localTeam.ensureRoot(teamConv, pinned, hubUrl)
+            }
+
             deliveryAttempted = true
             var sendRes = agyHubClient.sendUserPrompt(
                 cascadeId = conv.id,

@@ -61,6 +61,9 @@ fn read_mcp_config(state: &SharedStoreState) -> io::Result<(PathBuf, Value)> {
             Ok(meta) if !meta.is_file() => return Err(io::Error::other("MCP configuration is not a regular file")),
             Ok(_) => {
                 let content = fs::read_to_string(path)?;
+                if content.trim().is_empty() {
+                    return Ok((path.clone(), json!({"mcpServers": {}})));
+                }
                 let value: Value = serde_json::from_str(&content).map_err(io::Error::other)?;
                 if !valid_mcp_config(&value) {
                     return Err(io::Error::other("Invalid MCP configuration"));
@@ -179,6 +182,16 @@ mod mcp_config_tests {
         assert!(read_mcp_config(&state).is_err());
         assert_eq!(fs::read_to_string(&primary).unwrap(), "{corrupt");
         assert_eq!(serde_json::from_str::<Value>(&fs::read_to_string(legacy).unwrap()).unwrap(), config);
+    }
+
+    #[test]
+    fn empty_primary_mcp_config_treated_as_empty_servers() {
+        let home = tempfile::tempdir().unwrap();
+        let state = SharedStoreState { home_dir: home.path().to_path_buf() };
+        let [primary, _legacy] = state.mcp_config_paths();
+        fs::create_dir_all(primary.parent().unwrap()).unwrap();
+        fs::write(&primary, "").unwrap();
+        assert_eq!(read_mcp_config(&state).unwrap(), (primary, json!({"mcpServers": {}})));
     }
 }
 

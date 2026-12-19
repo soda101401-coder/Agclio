@@ -112,6 +112,8 @@ class AgyChatBackend(
 
     val securityManager = AgySecuritySettingsManager(application, backendScope, agyHubClient, store)
 
+    val localTeam = AgyLocalTeam(this)
+
     val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine(application)
 
     internal val _hasReceivedInitialSync = MutableStateFlow(false)
@@ -755,7 +757,10 @@ class AgyChatBackend(
 
     internal var lastStreamUpdateTime = 0L
 
-    override fun stopStreaming() = stopStreamingImpl()
+    override fun stopStreaming() {
+        localTeam.cancel(currentConversation.value?.id)
+        stopStreamingImpl()
+    }
 
     fun applyQuotaSummary(summary: ai.antigem.domain.model.QuotaSummaryResponse) = applyQuotaSummaryImpl(summary)
 
@@ -797,6 +802,9 @@ class AgyChatBackend(
     /** Stops streaming the current AGY chat because another agent's chat is being opened. */
     override fun detach() = detachImpl()
 
-    fun dispose() = disposeImpl()
+    fun dispose() {
+        localTeam.onStop()
+        disposeImpl()
+    }
 
 }

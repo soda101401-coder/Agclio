@@ -404,6 +404,7 @@ internal fun AgyChatBackend.deleteConversationImpl(id: String) {
         _conversations.value = _conversations.value.filter { it.id != id }
         knownDaemonCascadeIds.remove(id)
         unstartedCascadeIds.remove(id)
+        localTeam.onSessionDeleted(id)
         removePersistedChatModel(id)
         ai.antigem.data.files.AttachedFiles.deleteChatCopies(application, id, connection)
         if (_currentConversation.value?.id == id) {
