@@ -382,8 +382,7 @@ internal fun UnifiedHistoryBrowserDialog(
     var loading by remember { mutableStateOf(false) }
     var threads by remember { mutableStateOf<List<UnifiedConversationStore.UnifiedThreadSummary>>(emptyList()) }
     var selectedSummary by remember { mutableStateOf<UnifiedConversationStore.UnifiedThreadSummary?>(null) }
-    var selectedDetail by remember { mutableStateOf<UnifiedConversationStore.UnifiedThread?>(null) }
-    var loadingDetail by remember { mutableStateOf(false) }
+    var resolvedDetail by remember { mutableStateOf<Pair<String, UnifiedConversationStore.UnifiedThread?>?>(null) }
 
     LaunchedEffect(query) {
         if (query.isNotEmpty()) delay(200)
@@ -393,13 +392,9 @@ internal fun UnifiedHistoryBrowserDialog(
     }
 
     LaunchedEffect(selectedSummary?.id) {
-        val id = selectedSummary?.id ?: run {
-            selectedDetail = null
-            return@LaunchedEffect
-        }
-        loadingDetail = true
-        selectedDetail = UnifiedConversationStore.get(id).getOrNull()
-        loadingDetail = false
+        val id = selectedSummary?.id ?: return@LaunchedEffect
+        val detail = UnifiedConversationStore.get(id).getOrNull()?.takeIf { it.id == id }
+        if (selectedSummary?.id == id) resolvedDetail = id to detail
     }
 
     ThreadContentDialog(
@@ -445,10 +440,12 @@ internal fun UnifiedHistoryBrowserDialog(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (loadingDetail) {
+                    // The outgoing panel can still be visible while a different thread loads.
+                    val detail = resolvedDetail?.takeIf { it.first == activeSummary.id }
+                    if (detail == null) {
                         Text(stringResource(R.string.thread_history_loading_detail), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        val msgs = selectedDetail?.messages.orEmpty()
+                        val msgs = detail.second?.messages.orEmpty()
                         if (msgs.isEmpty()) {
                             Text(stringResource(R.string.thread_history_empty_detail), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
@@ -513,7 +510,12 @@ internal fun UnifiedHistoryBrowserDialog(
                             DsChoiceSurface(
                                 selected = false,
                                 kind = DsChoiceSurfaceKind.PICKER,
-                                onClick = { selectedSummary = thread },
+                                onClick = {
+                                    if (selectedSummary?.id != thread.id && resolvedDetail?.first == thread.id) {
+                                        resolvedDetail = null
+                                    }
+                                    selectedSummary = thread
+                                },
                                 modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
                             ) {
                                 Column(
