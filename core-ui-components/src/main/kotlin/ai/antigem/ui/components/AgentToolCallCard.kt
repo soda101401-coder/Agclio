@@ -131,9 +131,8 @@ fun AgentToolCallCard(
     val runPhase = AgentRunPhase.fromToolCategory(
         toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
     )
-    val actionLabel = if (isBash) {
-        bashActionNoun(toolCall.command)
-    } else stringResource(when {
+    val actionLabel = stringResource(when {
+        isBash -> bashActionResource(toolCall.command)
         isMcp -> R.string.agclio_chat_tool_action_mcp
         isEditFile -> R.string.agclio_chat_tool_action_edit
         isViewFile || isListDir -> R.string.agclio_chat_tool_action_read
@@ -771,27 +770,27 @@ internal fun toolCommandLanguage(command: String, shell: Boolean): String = when
     else -> "bash"
 }
 
-/** Maps common shell commands to uniform, concise Chinese action phrases for clean single-line status rows. */
-fun bashActionNoun(command: String): String {
+/** Maps common shell commands to the shared, localized action description. */
+fun bashActionResource(command: String): Int {
     val firstLine = command.lineSequence()
         .map { it.trim() }
         .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
         .orEmpty()
-    if (firstLine.isBlank()) return "执行命令"
+    if (firstLine.isBlank()) return R.string.agclio_chat_tool_action_command
     val core = firstLine
         .replace(Regex("""^(?:cd\s+\S+\s*&&\s*|set\s+-[a-zA-Z]+\s*&&\s*)+"""), "")
         .trim()
         .lowercase()
     return when {
         Regex("""(^|\s)(\.?/?gradlew?|mvn|cargo\s+build|npm\s+run\s+build|yarn\s+build|pnpm\s+build|cmake|make|xcodebuild)\b""").containsMatchIn(core) &&
-            !Regex("""\b(test|check|lint)\b""").containsMatchIn(core) -> "构建项目"
+            !Regex("""\b(test|check|lint)\b""").containsMatchIn(core) -> R.string.agclio_chat_tool_action_project_build
         Regex("""\b(pytest|jest|vitest|cargo\s+test|go\s+test|npm\s+test|connectedandroidtest|testdebugunittest)\b""").containsMatchIn(core) ||
-            (core.contains("gradle") && Regex("""\b(test|check)\b""").containsMatchIn(core)) -> "运行测试"
-        Regex("""^git\s+push\b""").containsMatchIn(core) -> "推送代码"
-        Regex("""^git\s+(pull|fetch|clone)\b""").containsMatchIn(core) -> "同步代码"
-        Regex("""^git\s+(commit|merge|rebase|cherry-pick|apply|format-patch)\b""").containsMatchIn(core) -> "提交变更"
-        Regex("""^git\s+(status|diff|log|show|branch)\b""").containsMatchIn(core) -> "检查代码"
-        Regex("""^(rg|grep|ag|ack|find|fd)\b""").containsMatchIn(core) -> "搜索代码"
-        else -> "执行命令"
+            (core.contains("gradle") && Regex("""\b(test|check)\b""").containsMatchIn(core)) -> R.string.agclio_chat_tool_action_test_run
+        Regex("""^git\s+push\b""").containsMatchIn(core) -> R.string.agclio_chat_tool_action_code_push
+        Regex("""^git\s+(pull|fetch|clone)\b""").containsMatchIn(core) -> R.string.agclio_chat_tool_action_code_sync
+        Regex("""^git\s+(commit|merge|rebase|cherry-pick|apply|format-patch)\b""").containsMatchIn(core) -> R.string.agclio_chat_tool_action_change_commit
+        Regex("""^git\s+(status|diff|log|show|branch)\b""").containsMatchIn(core) -> R.string.agclio_chat_tool_action_code_inspect
+        Regex("""^(rg|grep|ag|ack|find|fd)\b""").containsMatchIn(core) -> R.string.agclio_chat_tool_action_code_search
+        else -> R.string.agclio_chat_tool_action_command
     }
 }

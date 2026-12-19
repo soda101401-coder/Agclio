@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppIconImage
+import ai.antigem.ui.components.bashActionResource
 import ai.antigem.ui.components.ArtifactDeliveryGroupFrame
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.agents.AgentSetupPrompt
@@ -860,36 +861,33 @@ internal fun isStreamingProseAtTail(
     return false
 }
 
-/**
- * Builds a precise, truthful live headline for an active Trace header directly from the
- * currently running ToolCall or streaming AssistantThinking record, falling back to the
- * run snapshot label when the model does not expose step details.
- */
-internal fun liveTraceHeadline(
+/** Only observed running tools supply a trace label; otherwise use the normal run status. */
+@Composable
+private fun liveTraceHeadline(
     records: List<ChatFeedItem>,
     snapshot: ai.antigem.domain.model.AgentRunSnapshot?,
-    fallback: String
-): String {
+    fallback: String,
+): String = liveTraceActionResource(records)?.let { action ->
+    stringResource(R.string.agclio_chat_trace_action_in_progress, stringResource(action))
+} ?: ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
+
+internal fun liveTraceActionResource(records: List<ChatFeedItem>): Int? {
     val runningTool = records.asReversed().firstNotNullOfOrNull { item ->
         val block = (item as? ChatFeedItem.Structured)?.block as? ai.antigem.domain.model.StructuredBlock.ToolExecution
         block?.toolCall?.takeIf { it.status.equals("RUNNING", ignoreCase = true) }
+    } ?: return null
+    return when (runningTool.toolType) {
+        ToolType.VIEW_FILE -> R.string.agclio_chat_tool_action_read
+        ToolType.EDIT_FILE -> R.string.agclio_chat_tool_action_code_edit
+        ToolType.LIST_DIR -> R.string.agclio_chat_tool_action_directory_view
+        ToolType.GREP_SEARCH, ToolType.FIND -> R.string.agclio_chat_tool_action_code_search
+        ToolType.BASH -> bashActionResource(runningTool.command)
+        ToolType.SEARCH_WEB -> R.string.agclio_chat_tool_action_live_web_search
+        ToolType.READ_URL -> R.string.agclio_chat_tool_action_live_web_read
+        ToolType.MCP -> R.string.agclio_chat_tool_action_live_tool_call
+        ToolType.GENERATE_IMAGE -> R.string.agclio_chat_tool_action_image_generation
+        else -> null
     }
-    if (runningTool != null) {
-        return when (runningTool.toolType) {
-            ToolType.VIEW_FILE -> "正在读取文件"
-            ToolType.EDIT_FILE -> "正在修改代码"
-            ToolType.LIST_DIR -> "正在查看目录"
-            ToolType.GREP_SEARCH, ToolType.FIND -> "正在搜索代码"
-            ToolType.BASH -> "正在${ai.antigem.ui.components.bashActionNoun(runningTool.command)}"
-            ToolType.SEARCH_WEB -> "正在联网搜索"
-            ToolType.READ_URL -> "正在读取网页"
-            ToolType.MCP -> "正在调用工具"
-            ToolType.GENERATE_IMAGE -> "正在生成图片"
-            else -> ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
-        }
-    }
-
-    return ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
 }
 
 /**

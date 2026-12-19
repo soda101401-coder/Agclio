@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -211,8 +212,7 @@ class ChatTailWorkingRowTest {
         assertEquals(null, activeTailTraceKey(wave2Feed, null))
     }
 
-    @Test fun liveTraceHeadlineExtractsExactToolTargetOrThoughtAndFallsBackCleanly() {
-        val thinkingSnap = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.THINKING)
+    @Test fun liveTraceSelectsLocalizableActionsAndFallsBackWithoutMatchingTool() {
 
         // 1. Running file read with explicit path
         val readTool = StructuredBlock.ToolExecution(
@@ -228,11 +228,11 @@ class ChatTailWorkingRowTest {
             )
         )
         assertEquals(
-            "正在读取文件",
-            liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 0, readTool)), thinkingSnap, "运行中")
+            R.string.agclio_chat_tool_action_read,
+            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 0, readTool)))
         )
 
-        // 2. Running shell commands map to uniform concise Chinese action phrases
+        // 2. Running shell commands share resource IDs with the tool card
         val gitLogTool = StructuredBlock.ToolExecution(
             id = "b1",
             toolCallId = "b1",
@@ -245,8 +245,8 @@ class ChatTailWorkingRowTest {
             )
         )
         assertEquals(
-            "正在检查代码",
-            liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 1, gitLogTool)), thinkingSnap, "运行中")
+            R.string.agclio_chat_tool_action_code_inspect,
+            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 1, gitLogTool)))
         )
 
         val buildTool = StructuredBlock.ToolExecution(
@@ -261,8 +261,8 @@ class ChatTailWorkingRowTest {
             )
         )
         assertEquals(
-            "正在构建项目",
-            liveTraceHeadline(listOf(ChatFeedItem.Structured("a1", 2, buildTool)), thinkingSnap, "运行中")
+            R.string.agclio_chat_tool_action_project_build,
+            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 2, buildTool)))
         )
 
         // 3. Streaming thought does not leak raw/English thinking text into the live trace headline
@@ -273,14 +273,14 @@ class ChatTailWorkingRowTest {
             isStreaming = true
         )
         assertEquals(
-            "思考中",
-            liveTraceHeadline(listOf(thought), thinkingSnap, "运行中")
+            null,
+            liveTraceActionResource(listOf(thought))
         )
 
         // 4. Black-box thinking falls back cleanly without fabrication
         assertEquals(
-            "思考中",
-            liveTraceHeadline(emptyList(), thinkingSnap, "运行中")
+            null,
+            liveTraceActionResource(emptyList())
         )
     }
 
