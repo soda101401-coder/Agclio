@@ -78,4 +78,4 @@ cargo xtask apk --mode release-fast \
 
 ### 私测 Dev APK
 
-`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建和现有证书 (`ai.antigcn`)，从 `version-dev.json` 读取私测版本，并使用 `Agclio Dev` 显示名。它不更新公开的 `version.json`，不能启用 `publish`。运行时只传由持有者控制的 age **公钥**；工作流只上传已验签 APK 的 age 密文，成功或失败都不上传明文 APK。私钥保存在接收端，不进入仓库、工作流或日志；下载密文后在接收端解密并复核签名及应用信息。
+`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建和现有证书 (`ai.antigcn`)，从 `version-dev.json` 读取私测版本，并使用 `Agclio Dev` 显示名。它不更新公开的 `version.json`，不能启用 `publish`。运行时只传接收端一次性的 X.509 **公有证书**；工作流用系统 OpenSSL 生成标准 CMS 密文，只上传 `.apk.cms`，成功或失败都不上传明文 APK。私钥保存在接收端，不进入仓库、工作流或日志；解密后复核签名及应用信息。已有授权但无法手动 dispatch 时，可通过 `main` 的 `.github/private-dev-apk/request.json` 显式触发一次，文件只含公开证书与一次性请求编号。

@@ -13,8 +13,8 @@ on:
           - debug
           - isolated-preview
           - private-dev
-      private_apk_recipient:
-        description: age public recipient (age1...) required for private-dev only; never supply a private key
+      private_apk_certificate:
+        description: Base64 DER public recipient certificate, for private-dev only; never supply a private key
         type: string
         required: false
       source_sha:
@@ -24,6 +24,27 @@ on:
         description: Publish verified signed-release APK as a public GitHub Release
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      build_type:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
+      private_apk_certificate:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        required: true
+    secrets:
+      RELEASE_KEYSTORE_BASE64:
+        required: true
+      RELEASE_KEYSTORE_PASSWORD:
+        required: true
+      RELEASE_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: write
@@ -56,19 +77,19 @@ jobs:
           BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
           SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
           PUBLISH: ${{ inputs.publish }}
-          PRIVATE_APK_RECIPIENT: ${{ inputs.private_apk_recipient }}
+          PRIVATE_APK_CERTIFICATE: ${{ inputs.private_apk_certificate }}
         run: |
           set -euo pipefail
           if [[ "$BUILD_TYPE" == private-dev ]]; then
-            if [[ "$PUBLISH" == true || ! "$PRIVATE_APK_RECIPIENT" =~ ^age1[0-9a-z]{58}$ ]]; then
-              echo "::error::private-dev requires an age public recipient and publish=false"
+            if [[ "$PUBLISH" == true || ! "$PRIVATE_APK_CERTIFICATE" =~ ^[A-Za-z0-9+/=]{1000,2500}$ ]]; then
+              echo "::error::private-dev requires a public CMS recipient certificate and publish=false"
               exit 1
             fi
             [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
             [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
             git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
-          elif [[ -n "$PRIVATE_APK_RECIPIENT" ]]; then
-            echo "::error::An age recipient is only supported for private-dev"
+          elif [[ -n "$PRIVATE_APK_CERTIFICATE" ]]; then
+            echo "::error::A public recipient certificate is only supported for private-dev"
             exit 1
           fi
           if [[ "$PUBLISH" == true && "$BUILD_TYPE" != signed-release ]]; then
@@ -149,17 +170,19 @@ jobs:
             --proot-parent "$RUNNER_TEMP" \
             --github-env
 
-      - name: Validate private APK recipient
+      - name: Validate private APK certificate
         if: ${{ inputs.build_type == 'private-dev' }}
         env:
-          PRIVATE_APK_RECIPIENT: ${{ inputs.private_apk_recipient }}
+          PRIVATE_APK_CERTIFICATE: ${{ inputs.private_apk_certificate }}
         run: |
           set -euo pipefail
-          command -v age >/dev/null || {
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends age >/dev/null
-          }
-          age --recipient "$PRIVATE_APK_RECIPIENT" </dev/null >/dev/null
+          umask 077
+          printf '%s' "$PRIVATE_APK_CERTIFICATE" | base64 --decode | \
+            openssl x509 -inform DER -out "$RUNNER_TEMP/agclio-private-recipient.pem"
+          openssl x509 -in "$RUNNER_TEMP/agclio-private-recipient.pem" -checkend 0 -noout
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER \
+            -recip "$RUNNER_TEMP/agclio-private-recipient.pem" \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 </dev/null >/dev/null
 
       - name: Build and verify ARM64 APK
         env:
@@ -218,22 +241,23 @@ jobs:
 
       - name: Encrypt verified private APK
         if: ${{ inputs.build_type == 'private-dev' }}
-        env:
-          PRIVATE_APK_RECIPIENT: ${{ inputs.private_apk_recipient }}
         run: |
           set -euo pipefail
           apk=output/Agclio-arm64-signed-fast.apk
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
           grep -Fxq "application-label:'Agclio Dev'" <<< "$badging"
           umask 077
-          age --recipient "$PRIVATE_APK_RECIPIENT" --output "$RUNNER_TEMP/agclio-private.apk.age" "$apk"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER \
+            -recip "$RUNNER_TEMP/agclio-private-recipient.pem" \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 \
+            -in "$apk" -out "$RUNNER_TEMP/agclio-private.apk.cms"
 
       - name: Upload encrypted private APK
         if: ${{ inputs.build_type == 'private-dev' }}
         uses: actions/upload-artifact@v4
         with:
           name: agclio-private-dev-encrypted
-          path: ${{ runner.temp }}/agclio-private.apk.age
+          path: ${{ runner.temp }}/agclio-private.apk.cms
           retention-days: 1
           if-no-files-found: error
 

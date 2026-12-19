@@ -1,0 +1,43 @@
+name: Private Dev APK request
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/private-dev-apk/request.json]
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    outputs:
+      certificate: ${{ steps.request.outputs.certificate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: request
+        run: |
+          set -euo pipefail
+          certificate=$(jq --exit-status --raw-output '
+            select(keys == ["certificate", "request_id"])
+            | select(.request_id | type == "string" and test("^[a-f0-9]{32}$"))
+            | .certificate | select(type == "string" and test("^[A-Za-z0-9+/=]{1000,2500}$"))
+          ' .github/private-dev-apk/request.json)
+          printf 'certificate=%s\n' "$certificate" >> "$GITHUB_OUTPUT"
+
+  apk:
+    needs: request
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android-apk.yml
+    with:
+      build_type: private-dev
+      source_sha: ${{ github.sha }}
+      private_apk_certificate: ${{ needs.request.outputs.certificate }}
+      publish: false
+    secrets:
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
