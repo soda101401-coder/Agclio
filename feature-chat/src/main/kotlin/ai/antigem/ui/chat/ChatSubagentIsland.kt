@@ -280,11 +280,7 @@ private fun InlineStatusTabPill(
         selected -> scheme.onSurface
         else -> scheme.onSurfaceVariant
     }
-    val countColor = when {
-        warning -> AppColors.warning
-        selected -> scheme.onSurfaceVariant
-        else -> scheme.onSurfaceVariant.copy(alpha = 0.72f)
-    }
+    val countColor = if (warning) labelColor else scheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .clip(pillShape)
@@ -347,14 +343,14 @@ private fun CompactSubagentStatusList(
                 isWaiting -> AppColors.warning
                 isFailed -> AppColors.danger
                 isRunning -> scheme.onSurface
-                else -> scheme.onSurfaceVariant.copy(alpha = 0.72f)
+                else -> scheme.onSurfaceVariant
             }
             val trailingTag = when {
                 isWaiting -> waitingLabel
                 roleText != actionText -> roleText
                 else -> ""
             }
-            val trailingColor = if (isWaiting) AppColors.warning else scheme.onSurfaceVariant.copy(alpha = 0.72f)
+            val trailingColor = if (isWaiting) primaryColor else scheme.onSurfaceVariant
             val childId = block.childConversationId?.takeIf { it.isNotBlank() }
             val highlightModifier = if (isRunning || isWaiting) {
                 Modifier.background(activeRowBg)
