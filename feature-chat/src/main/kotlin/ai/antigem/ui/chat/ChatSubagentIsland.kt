@@ -15,6 +15,7 @@ import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.dsCollapseRebound
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.PlanProgressCard
+import ai.antigem.ui.components.executionStateLabel
 import ai.antigem.ui.components.agentLabelShimmer
 import ai.antigem.ui.components.displayExecutionPlanTitle
 import ai.antigem.ui.designsystem.DsActivityIndicator
@@ -78,6 +79,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -320,6 +325,7 @@ private fun CompactSubagentStatusList(
             val isFailed = block.isFailed()
             val roleText = block.displayRole(fallbackRole)
             val actionText = block.displayAction(fallbackRole)
+            val stateLabel = executionStateLabel(block.status)
             val primaryColor = when {
                 isWaiting -> AppColors.warning
                 isFailed -> AppColors.danger
@@ -344,6 +350,7 @@ private fun CompactSubagentStatusList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(clickableModifier)
+                    .semantics(mergeDescendants = true) { stateDescription = stateLabel }
                     .padding(horizontal = 2.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -360,6 +367,7 @@ private fun CompactSubagentStatusList(
                             modifier = Modifier.size(13.dp)
                         )
                         isRunning -> DsActivityIndicator(
+                            modifier = Modifier.clearAndSetSemantics { },
                             color = contentColors.collaboration,
                             diameter = 13.dp,
                             delayMillis = 0
@@ -393,6 +401,7 @@ private fun CompactSubagentStatusList(
                 if (trailingTag.isNotBlank()) {
                     Text(
                         text = trailingTag,
+                        modifier = if (isWaiting) Modifier.semantics { hideFromAccessibility() } else Modifier,
                         fontSize = 11.5.sp,
                         fontWeight = if (isWaiting) FontWeight.Medium else FontWeight.Normal,
                         color = trailingColor,

@@ -63,8 +63,9 @@ internal fun ChatContentColors.executionActionColor(state: ExecutionState, behav
 internal fun ChatContentColors.executionResultColor(state: ExecutionState, behavior: Color, neutral: Color): Color =
     if (state == ExecutionState.SUCCESS) success else executionActionColor(state, behavior, neutral)
 
+/** Shared localized wording for execution status, whether shown or announced. */
 @Composable
-internal fun executionStateLabel(state: ExecutionState): String = stringResource(executionStateLabelRes(state))
+fun executionStateLabel(state: ExecutionState): String = stringResource(executionStateLabelRes(state))
 
 @StringRes
 internal fun executionStateLabelRes(state: ExecutionState): Int = when (state) {
