@@ -70,8 +70,8 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
         }
         item("providers") {
             ModelChoiceAction(
-                title = "配置服务商",
-                subtitle = "连接服务商或添加 OpenAI 兼容 API",
+                title = stringResource(R.string.open_code_model_sheet_configure_providers),
+                subtitle = stringResource(R.string.open_code_model_sheet_connect_providers_or_add_an_openai_compatible),
             ) {
                 onDismiss()
                 onOpenSettings()

@@ -2,6 +2,8 @@
 <resources>
     <string name="open_code_mcp_page_it_runs_on_the_server_in_opencode">"它在 OpenCode 环境中的服务器上运行。"</string>
     <string name="open_code_model_sheet_search_models_or_providers">"搜索模型或提供商"</string>
+    <string name="open_code_model_sheet_configure_providers">配置服务商</string>
+    <string name="open_code_model_sheet_connect_providers_or_add_an_openai_compatible">连接服务商或添加 OpenAI 兼容 API</string>
     <string name="open_code_providers_page_your_providers">"你的提供商"</string>
     <string name="open_code_providers_page_nothing_connected_yet_opencode_s_free_models">"尚未连接：OpenCode 的免费模型无需帐户即可使用。"</string>
     <string name="open_code_providers_page_add_account">"添加账号"</string>
