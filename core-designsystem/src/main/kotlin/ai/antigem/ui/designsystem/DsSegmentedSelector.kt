@@ -347,6 +347,9 @@ fun <T> DsSlidingSelector(
     val slidingGlassRefraction = ThemeManager.slidingGlassRefraction / 100f
     val slidingGlassDispersion = ThemeManager.slidingGlassDispersion / 100f
     val slidingGlassJelly = ThemeManager.slidingGlassJelly / 100f
+    val glassIsDroplet = useGlassLift && slidingGlassStyle == SlidingGlassStyle.DROPLET
+    val currentGlassIsDroplet by rememberUpdatedState(glassIsDroplet)
+    val currentSlidingGlassJelly by rememberUpdatedState(slidingGlassJelly)
     val slidingGlassHighlight = ThemeManager.slidingGlassHighlight / 100f
     val pillGeometry = remember { SlidingPillGeometry() }
     val isGlassLifted by remember(useGlassLift) {
@@ -409,9 +412,10 @@ fun <T> DsSlidingSelector(
                     isPressed = true
                     pendingSettleTarget = null
                     if (!reducedMotion) {
-                        val isDroplet = useGlassLift && slidingGlassStyle == SlidingGlassStyle.DROPLET
-                        val targetPressX = if (isDroplet) 1.05f + 0.06f * slidingGlassJelly else 1.04f + 0.05f * slidingGlassJelly
-                        val targetPressY = if (isDroplet) 1.14f + 0.12f * slidingGlassJelly else 1.12f + 0.08f * slidingGlassJelly
+                        val isDroplet = currentGlassIsDroplet
+                        val pressJelly = currentSlidingGlassJelly
+                        val targetPressX = if (isDroplet) 1.05f + 0.06f * pressJelly else 1.04f + 0.05f * pressJelly
+                        val targetPressY = if (isDroplet) 1.14f + 0.12f * pressJelly else 1.12f + 0.08f * pressJelly
                         jellyScope.launch {
                             launch { pillScaleX.animateTo(targetPressX, scaleXSpring) }
                             launch { pillScaleY.animateTo(targetPressY, scaleYSpring) }
@@ -597,7 +601,7 @@ fun <T> DsSlidingSelector(
                     1.dp.toPx() * morphProgress + jellyCompressPx
                 )
                 if (rect != null) {
-                    val isDroplet = useGlassLift && slidingGlassStyle == SlidingGlassStyle.DROPLET
+                    val isDroplet = glassIsDroplet
                     val jellyGain = if (isDroplet) (0.55f + 0.95f * slidingGlassJelly) else (0.45f + 0.75f * slidingGlassJelly)
                     val velFactor = if (reducedMotion) 0f else (dragVelocityAnim.value / 10f)
                     val velStretchX = (abs(velFactor) * (if (isDroplet) 0.95f else 0.70f) * jellyGain)
