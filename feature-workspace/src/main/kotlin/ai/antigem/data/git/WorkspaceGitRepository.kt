@@ -100,12 +100,12 @@ object WorkspaceGitRepository {
         read(listOf("diff", "--cached", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
             .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
 
-        val lines = statusRes.output.lines().filter { it.isNotBlank() }
         var branch = "HEAD"
         var ahead = 0
         var behind = 0
         val changes = mutableListOf<GitFileChange>()
-        for (line in lines) {
+        for (line in statusRes.output.lineSequence()) {
+            if (line.isBlank()) continue
             if (line.startsWith("## ")) {
                 val header = line.removePrefix("## ").trim()
                 branch = header.substringBefore("...").substringBefore(" [").removePrefix("No commits yet on ").trim().ifBlank { "HEAD" }
@@ -157,8 +157,15 @@ object WorkspaceGitRepository {
     ): Result<String> = runCatching {
         if (change.untracked) {
             val res = runtime.executeArgv(listOf("head", "-c", "32768", "--", change.path), timeoutSeconds = 10, workingDir = repoRoot)
-            val body = res.output.lines().joinToString("\n") { "+$it" }
-            "@@ -0,0 +1,${res.output.lines().size} @@ (${context.getString(R.string.agclio_git_workbench_untracked_file)})\n$body"
+            var lineCount = 0
+            val body = buildString {
+                for (line in res.output.lineSequence()) {
+                    if (lineCount > 0) append('\n')
+                    append('+').append(line)
+                    lineCount++
+                }
+            }
+            "@@ -0,0 +1,$lineCount @@ (${context.getString(R.string.agclio_git_workbench_untracked_file)})\n$body"
         } else {
             val headDiff = runtime.executeArgv(listOf("git", "diff", "HEAD", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
             val text = if (headDiff.exitCode == 0 && headDiff.output.isNotBlank()) headDiff.output
