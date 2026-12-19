@@ -18,6 +18,7 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsSheetHeightCap
@@ -138,134 +139,139 @@ internal fun WebSearchSettingsSheet(
 
             DsSheetScrollColumn(
                 modifier = Modifier.weight(1f, fill = false),
-                contentPadding = PaddingValues(vertical = AgclioDesign.spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                contentPadding = PaddingValues(vertical = AgclioDesign.spacing.xs)
             ) {
-                if (!available) {
-                    Text(
-                        stringResource(R.string.agclio_dsh_engine_web_unavailable),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    // Search provider
-                    Text(stringResource(R.string.agclio_dsh_engine_search_provider), style = MaterialTheme.typography.labelLarge)
-                    val automatic = stringResource(R.string.agclio_dsh_engine_automatic)
-                    val searchOptions = remember(searchProvider, automatic) {
-                        buildList {
-                            add(DsSegmentOption("", automatic))
-                            add(DsSegmentOption(PROVIDER_API_SEARCH, "Search API"))
-                            if (searchProvider.isNotEmpty() && searchProvider != PROVIDER_API_SEARCH) {
-                                add(DsSegmentOption(searchProvider, searchProvider))
-                            }
-                        }
-                    }
-                    DsAdaptiveSlidingSelector(
-                        options = searchOptions,
-                        selected = searchProvider,
-                        onSelect = { if (!disabled) searchProvider = it },
-                        style = DsSlidingSelectorStyle.HighContrast
-                    )
-                    DsMorphingContent(
-                        targetState = searchProvider,
-                        modifier = Modifier.fillMaxWidth(),
-                        direction = { from, to ->
-                            searchOptions.indexOfFirst { it.value == to }
-                                .compareTo(searchOptions.indexOfFirst { it.value == from })
-                        },
-                        label = "dsh_web_search_provider_desc"
-                    ) { currentProvider ->
+                // Keep section spacing in the same layout as the expanding API form.
+                DsSpacedColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalSpacing = AgclioDesign.spacing.md
+                ) {
+                    if (!available) {
                         Text(
-                            text = when (currentProvider) {
-                                "" -> stringResource(R.string.agclio_dsh_engine_search_auto_help)
-                                PROVIDER_API_SEARCH -> stringResource(R.string.agclio_dsh_engine_search_api_help)
-                                else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
-                            },
+                            stringResource(R.string.agclio_dsh_engine_web_unavailable),
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-
-                    // DeepSeek Search API sub-panel
-                    DsExpandableContent(expanded = searchProvider == PROVIDER_API_SEARCH && apiNs != null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                            DsFormGroup {
-                                DsFormFieldRow(
-                                    label = stringResource(R.string.agclio_dsh_engine_search_count),
-                                    value = countText,
-                                    onValueChange = { countText = it },
-                                    placeholder = stringResource(R.string.agclio_dsh_engine_search_default),
-                                    supportingText = if (countInvalid) stringResource(R.string.agclio_dsh_engine_search_invalid) else stringResource(R.string.agclio_dsh_engine_search_count_help),
-                                    isError = countInvalid,
-                                    enabled = !disabled,
-                                    showDivider = false,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                                )
+                    } else {
+                        // Search provider
+                        Text(stringResource(R.string.agclio_dsh_engine_search_provider), style = MaterialTheme.typography.labelLarge)
+                        val automatic = stringResource(R.string.agclio_dsh_engine_automatic)
+                        val searchOptions = remember(searchProvider, automatic) {
+                            buildList {
+                                add(DsSegmentOption("", automatic))
+                                add(DsSegmentOption(PROVIDER_API_SEARCH, "Search API"))
+                                if (searchProvider.isNotEmpty() && searchProvider != PROVIDER_API_SEARCH) {
+                                    add(DsSegmentOption(searchProvider, searchProvider))
+                                }
                             }
-
-                            BillingSelector(
-                                label = stringResource(R.string.agclio_dsh_engine_search_billing),
-                                selected = searchBilling,
-                                advancedOverrides = searchAdvancedOverrides,
-                                enabled = !disabled && searchAdvancedOverrides.isEmpty(),
-                                onSelect = { searchBilling = it }
+                        }
+                        DsAdaptiveSlidingSelector(
+                            options = searchOptions,
+                            selected = searchProvider,
+                            onSelect = { if (!disabled) searchProvider = it },
+                            style = DsSlidingSelectorStyle.HighContrast
+                        )
+                        DsMorphingContent(
+                            targetState = searchProvider,
+                            modifier = Modifier.fillMaxWidth(),
+                            direction = { from, to ->
+                                searchOptions.indexOfFirst { it.value == to }
+                                    .compareTo(searchOptions.indexOfFirst { it.value == from })
+                            },
+                            label = "dsh_web_search_provider_desc"
+                        ) { currentProvider ->
+                            Text(
+                                text = when (currentProvider) {
+                                    "" -> stringResource(R.string.agclio_dsh_engine_search_auto_help)
+                                    PROVIDER_API_SEARCH -> stringResource(R.string.agclio_dsh_engine_search_api_help)
+                                    else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
+                                },
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
 
-                    DsHairlineDivider()
+                        // DeepSeek Search API sub-panel
+                        DsExpandableContent(expanded = searchProvider == PROVIDER_API_SEARCH && apiNs != null) {
+                            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                                DsFormGroup {
+                                    DsFormFieldRow(
+                                        label = stringResource(R.string.agclio_dsh_engine_search_count),
+                                        value = countText,
+                                        onValueChange = { countText = it },
+                                        placeholder = stringResource(R.string.agclio_dsh_engine_search_default),
+                                        supportingText = if (countInvalid) stringResource(R.string.agclio_dsh_engine_search_invalid) else stringResource(R.string.agclio_dsh_engine_search_count_help),
+                                        isError = countInvalid,
+                                        enabled = !disabled,
+                                        showDivider = false,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                    )
+                                }
 
-                    // Fetch provider
-                    Text(stringResource(R.string.agclio_dsh_engine_fetch_provider), style = MaterialTheme.typography.labelLarge)
-                    val localFetch = stringResource(R.string.agclio_dsh_engine_local_fetch)
-                    val fetchOptions = remember(fetchProvider, automatic, localFetch) {
-                        buildList {
-                            add(DsSegmentOption("", automatic))
-                            add(DsSegmentOption(PROVIDER_LOCAL_FETCH, localFetch))
-                            add(DsSegmentOption(PROVIDER_API_FETCH, "Fetch API"))
-                            if (fetchProvider.isNotEmpty() &&
-                                fetchProvider != PROVIDER_LOCAL_FETCH &&
-                                fetchProvider != PROVIDER_API_FETCH
-                            ) {
-                                add(DsSegmentOption(fetchProvider, fetchProvider))
+                                BillingSelector(
+                                    label = stringResource(R.string.agclio_dsh_engine_search_billing),
+                                    selected = searchBilling,
+                                    advancedOverrides = searchAdvancedOverrides,
+                                    enabled = !disabled && searchAdvancedOverrides.isEmpty(),
+                                    onSelect = { searchBilling = it }
+                                )
                             }
                         }
-                    }
-                    DsAdaptiveSlidingSelector(
-                        options = fetchOptions,
-                        selected = fetchProvider,
-                        onSelect = { if (!disabled) fetchProvider = it },
-                        style = DsSlidingSelectorStyle.HighContrast
-                    )
-                    DsMorphingContent(
-                        targetState = fetchProvider,
-                        modifier = Modifier.fillMaxWidth(),
-                        direction = { from, to ->
-                            fetchOptions.indexOfFirst { it.value == to }
-                                .compareTo(fetchOptions.indexOfFirst { it.value == from })
-                        },
-                        label = "dsh_web_fetch_provider_desc"
-                    ) { currentProvider ->
-                        Text(
-                            text = when (currentProvider) {
-                                "" -> stringResource(R.string.agclio_dsh_engine_fetch_auto_help)
-                                PROVIDER_LOCAL_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_local_help)
-                                PROVIDER_API_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_api_help)
-                                else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
-                            },
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
 
-                    DsExpandableContent(expanded = fetchProvider == PROVIDER_API_FETCH && apiNs != null) {
-                        BillingSelector(
-                            label = stringResource(R.string.agclio_dsh_engine_fetch_billing),
-                            selected = fetchBilling,
-                            advancedOverrides = fetchAdvancedOverrides,
-                            enabled = !disabled && fetchAdvancedOverrides.isEmpty(),
-                            onSelect = { fetchBilling = it }
+                        DsHairlineDivider()
+
+                        // Fetch provider
+                        Text(stringResource(R.string.agclio_dsh_engine_fetch_provider), style = MaterialTheme.typography.labelLarge)
+                        val localFetch = stringResource(R.string.agclio_dsh_engine_local_fetch)
+                        val fetchOptions = remember(fetchProvider, automatic, localFetch) {
+                            buildList {
+                                add(DsSegmentOption("", automatic))
+                                add(DsSegmentOption(PROVIDER_LOCAL_FETCH, localFetch))
+                                add(DsSegmentOption(PROVIDER_API_FETCH, "Fetch API"))
+                                if (fetchProvider.isNotEmpty() &&
+                                    fetchProvider != PROVIDER_LOCAL_FETCH &&
+                                    fetchProvider != PROVIDER_API_FETCH
+                                ) {
+                                    add(DsSegmentOption(fetchProvider, fetchProvider))
+                                }
+                            }
+                        }
+                        DsAdaptiveSlidingSelector(
+                            options = fetchOptions,
+                            selected = fetchProvider,
+                            onSelect = { if (!disabled) fetchProvider = it },
+                            style = DsSlidingSelectorStyle.HighContrast
                         )
+                        DsMorphingContent(
+                            targetState = fetchProvider,
+                            modifier = Modifier.fillMaxWidth(),
+                            direction = { from, to ->
+                                fetchOptions.indexOfFirst { it.value == to }
+                                    .compareTo(fetchOptions.indexOfFirst { it.value == from })
+                            },
+                            label = "dsh_web_fetch_provider_desc"
+                        ) { currentProvider ->
+                            Text(
+                                text = when (currentProvider) {
+                                    "" -> stringResource(R.string.agclio_dsh_engine_fetch_auto_help)
+                                    PROVIDER_LOCAL_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_local_help)
+                                    PROVIDER_API_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_api_help)
+                                    else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
+                                },
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        DsExpandableContent(expanded = fetchProvider == PROVIDER_API_FETCH && apiNs != null) {
+                            BillingSelector(
+                                label = stringResource(R.string.agclio_dsh_engine_fetch_billing),
+                                selected = fetchBilling,
+                                advancedOverrides = fetchAdvancedOverrides,
+                                enabled = !disabled && fetchAdvancedOverrides.isEmpty(),
+                                onSelect = { fetchBilling = it }
+                            )
+                        }
                     }
                 }
             }
