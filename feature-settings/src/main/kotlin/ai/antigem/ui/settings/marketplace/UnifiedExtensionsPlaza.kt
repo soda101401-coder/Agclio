@@ -134,24 +134,25 @@ internal fun UnifiedExtensionsPlaza(
     var openKeyCardId by remember { mutableStateOf<String?>(null) }
     val busyKeys = remember { mutableStateMapOf<String, Boolean>() }
 
+    val catalogQuery = query.trim()
     // Online MCP Registry
-    var registryEntries by remember { mutableStateOf<List<McpRegistryEntry>>(emptyList()) }
-    var registryNextCursor by remember { mutableStateOf<String?>(null) }
-    var registryLoading by remember { mutableStateOf(false) }
-    var registryError by remember { mutableStateOf<String?>(null) }
-    var registryLoadedOnce by remember { mutableStateOf(false) }
+    var registryEntries by remember(catalogQuery) { mutableStateOf<List<McpRegistryEntry>>(emptyList()) }
+    var registryNextCursor by remember(catalogQuery) { mutableStateOf<String?>(null) }
+    var registryLoading by remember(catalogQuery) { mutableStateOf(false) }
+    var registryError by remember(catalogQuery) { mutableStateOf<String?>(null) }
+    var registryLoadedOnce by remember(catalogQuery) { mutableStateOf(false) }
 
     // Online ModelScope
-    var modelScopeEntries by remember { mutableStateOf<List<McpRegistryEntry>>(emptyList()) }
-    var modelScopeLoading by remember { mutableStateOf(false) }
-    var modelScopeError by remember { mutableStateOf<String?>(null) }
-    var modelScopeLoadedOnce by remember { mutableStateOf(false) }
+    var modelScopeEntries by remember(catalogQuery) { mutableStateOf<List<McpRegistryEntry>>(emptyList()) }
+    var modelScopeLoading by remember(catalogQuery) { mutableStateOf(false) }
+    var modelScopeError by remember(catalogQuery) { mutableStateOf<String?>(null) }
+    var modelScopeLoadedOnce by remember(catalogQuery) { mutableStateOf(false) }
 
     // Online skills.sh
-    var trendingSkills by remember { mutableStateOf<List<SkillsDirectoryItem>>(emptyList()) }
-    var trendingLoading by remember { mutableStateOf(false) }
-    var trendingError by remember { mutableStateOf<String?>(null) }
-    var trendingLoadedOnce by remember { mutableStateOf(false) }
+    var trendingSkills by remember(catalogQuery) { mutableStateOf<List<SkillsDirectoryItem>>(emptyList()) }
+    var trendingLoading by remember(catalogQuery) { mutableStateOf(false) }
+    var trendingError by remember(catalogQuery) { mutableStateOf<String?>(null) }
+    var trendingLoadedOnce by remember(catalogQuery) { mutableStateOf(false) }
 
     // Native results are scoped to the explicitly selected provider.
     var pluginItems by remember(skillsTarget, enabledAgents, catalogAgent) { mutableStateOf<List<UnifiedPluginItem>>(emptyList()) }

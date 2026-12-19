@@ -150,7 +150,14 @@ class AcpDraftModels internal constructor(private val backend: AcpChatBackend) {
                             return@launch
                         }
                         preview = Preview(original, directory, account, optionId, models.map { it.id }.toSet())
-                        mutableUi.value = AcpDraftModelsUi(id, AcpDraftModelsPhase.READY, models, mapped.controls.modelId)
+                        val selected = selections.value[id]?.takeIf { selection ->
+                            val requested = selection.request
+                            requested.matches(original, account) && selection.guestDirectory == directory &&
+                                requested.configuration.configId == optionId &&
+                                models.any { it.id == requested.configuration.value.content }
+                        }
+                        mutableUi.value = AcpDraftModelsUi(id, AcpDraftModelsPhase.READY, models,
+                            selected?.request?.configuration?.value?.content ?: mapped.controls.modelId, pending = selected != null)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
