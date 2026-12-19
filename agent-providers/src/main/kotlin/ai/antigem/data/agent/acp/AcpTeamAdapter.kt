@@ -8,6 +8,7 @@ import ai.antigem.data.agent.team.TeamChildSpawnRequest
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamDispatchRefused
 import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamProviderCapabilities
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.RuntimeEnvironment
@@ -32,6 +33,14 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
         AgentKind.CLAUDE,
         AgentKind.CODEX,
         AgentKind.DSH,
+    )
+    override val capabilities = TeamProviderCapabilities(
+        supportsReadOnly = false,
+        supportsWorktree = false,
+        supportsSteer = true,
+        supportsQueue = true,
+        supportsInterrupt = false,
+        supportsMultiHop = true,
     )
     private val backend get() = AcpChatBackend.get(app)
 

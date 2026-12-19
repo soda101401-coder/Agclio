@@ -10,6 +10,7 @@ import ai.antigem.data.agent.team.TeamChildSpawnRequest
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamDispatchRefused
 import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamProviderCapabilities
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.LocalServerManager
@@ -38,6 +39,14 @@ import java.util.UUID
 /** Native AGY Hub (`agy --hub`) team child provider using dedicated cascade streams. */
 internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProvider {
     override val kinds: Set<AgentKind> = setOf(AgentKind.AGY)
+    override val capabilities = TeamProviderCapabilities(
+        supportsReadOnly = false,
+        supportsWorktree = false,
+        supportsSteer = true,
+        supportsQueue = true,
+        supportsInterrupt = false,
+        supportsMultiHop = true,
+    )
 
     override fun supports(profile: TeamMemberProfile): Boolean =
         profile.agentKind == AgentKind.AGY &&

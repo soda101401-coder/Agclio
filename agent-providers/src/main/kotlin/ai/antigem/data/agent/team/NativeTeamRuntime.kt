@@ -66,6 +66,8 @@ internal data class NativeTeamOutcome(val status: TeamSessionStatus, val summary
 
 internal interface NativeTeamProvider {
     val kinds: Set<AgentKind>
+    val capabilities: TeamProviderCapabilities
+        get() = TeamProviderCapabilities()
     fun supports(profile: TeamMemberProfile): Boolean = profile.agentKind in kinds
     suspend fun profiles(binding: TeamRuntimeBinding, filter: AgentKind?): List<TeamMemberProfile>
     suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild
@@ -330,7 +332,13 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     override suspend fun listProfiles(providerFilter: AgentKind?): List<TeamMemberProfile> = emptyList()
     override suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> {
         val binding = rootFor(sessionId)?.binding?.takeIf { it.live() } ?: return emptyList()
-        val live = providers.filter { provider == null || provider in it.kinds }.flatMap { it.profiles(binding, provider) }
+        val live = providers
+            .filter { provider == null || provider in it.kinds }
+            .flatMap { nativeProvider ->
+                nativeProvider.profiles(binding, provider).map { profile ->
+                    profile.copy(capabilities = nativeProvider.capabilities)
+                }
+            }
         if (live.isEmpty() || !binding.live()) return emptyList()
         val managed = try {
             AgentTeamRepository.forProfile(binding.profile, app).listProfiles(provider)
@@ -351,7 +359,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             val launch = if (role.agentKind == AgentKind.OPENCODE && role.modelId.isBlank()) matching.singleOrNull()
                 else matching.firstOrNull { role.modelId.isBlank() || it.modelId == role.modelId }
             launch?.let {
-                if (role.agentKind == AgentKind.OPENCODE) role.copy(modelId = it.modelId) else role
+                if (role.agentKind == AgentKind.OPENCODE) {
+                    role.copy(modelId = it.modelId, capabilities = it.capabilities)
+                } else {
+                    role.copy(capabilities = it.capabilities)
+                }
             }
         }
     }

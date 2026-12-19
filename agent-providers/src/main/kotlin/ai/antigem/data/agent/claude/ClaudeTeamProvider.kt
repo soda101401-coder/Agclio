@@ -8,6 +8,7 @@ import ai.antigem.data.agent.team.NativeTeamProvider
 import ai.antigem.data.agent.team.TeamChildSpawnRequest
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamProviderCapabilities
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
@@ -34,6 +35,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Native Claude Code team member provider backed by ClaudeBridgeClient + RustClaudeRuntime. */
 internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProvider {
     override val kinds: Set<AgentKind> = setOf(AgentKind.CLAUDE)
+    override val capabilities = TeamProviderCapabilities(
+        supportsReadOnly = true,
+        supportsWorktree = true,
+        supportsSteer = true,
+        supportsQueue = true,
+        supportsInterrupt = true,
+        supportsMultiHop = true,
+    )
     private val client by lazy { ClaudeBridgeClient(context = app) }
 
     override fun supports(profile: TeamMemberProfile): Boolean =

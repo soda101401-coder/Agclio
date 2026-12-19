@@ -6,6 +6,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -841,4 +843,305 @@ class TeamOrchestratorTest {
         assertEquals("/", normalizeUnixPath("/../../../"))
     }
 
+
+    @Test
+    fun listProfilesExposesProviderCapabilitiesInJsonAndText() = runBlocking {
+        val profiles = listOf(
+            TeamMemberProfile(
+                id = "codex-cap",
+                displayName = "Codex Worker",
+                agentKind = AgentKind.CODEX,
+                modelId = "gpt-5.3-codex",
+                capabilities = TeamProviderCapabilities(
+                    supportsReadOnly = true,
+                    supportsWorktree = true,
+                    supportsSteer = false,
+                    supportsQueue = true,
+                    supportsInterrupt = true,
+                    supportsMultiHop = true,
+                ),
+            ),
+            TeamMemberProfile(
+                id = "agy-cap",
+                displayName = "AGY Worker",
+                agentKind = AgentKind.AGY,
+                modelId = "gemini-3-pro",
+                capabilities = TeamProviderCapabilities(
+                    supportsReadOnly = false,
+                    supportsWorktree = false,
+                    supportsSteer = true,
+                    supportsQueue = true,
+                    supportsInterrupt = false,
+                    supportsMultiHop = true,
+                ),
+            ),
+        )
+        val orchestrator = TeamOrchestrator(FakeDirectory(profiles), FakeDriver())
+        orchestrator.registerRootSession("root", AgentKind.CLAUDE, "claude-opus-4-6")
+
+        val listed = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_LIST_PROFILES,
+            arguments = buildJsonObject {},
+        )
+        assertTrue(listed.ok)
+        val arr = listed.structured!!["profiles"]!!.jsonArray
+        assertEquals(2, arr.size)
+        val codexCaps = arr[0].jsonObject["capabilities"]!!.jsonObject
+        assertEquals("true", codexCaps["read_only"]!!.jsonPrimitive.content)
+        assertEquals("false", codexCaps["steer"]!!.jsonPrimitive.content)
+        assertEquals("true", codexCaps["interrupt"]!!.jsonPrimitive.content)
+
+        val agyCaps = arr[1].jsonObject["capabilities"]!!.jsonObject
+        assertEquals("false", agyCaps["read_only"]!!.jsonPrimitive.content)
+        assertEquals("false", agyCaps["worktree"]!!.jsonPrimitive.content)
+        assertEquals("true", agyCaps["steer"]!!.jsonPrimitive.content)
+        assertEquals("false", agyCaps["interrupt"]!!.jsonPrimitive.content)
+
+        assertTrue(listed.text.contains("capabilities:"))
+        assertTrue(listed.text.contains("read_only"))
+    }
+
+    @Test
+    fun createChildRejectsReadOnlyWhenProfileDoesNotSupportIt() = runBlocking {
+        val driver = FakeDriver()
+        val profiles = listOf(
+            TeamMemberProfile(
+                id = "agy-worker",
+                displayName = "AGY Worker",
+                agentKind = AgentKind.AGY,
+                modelId = "gemini-3-pro",
+                capabilities = TeamProviderCapabilities(
+                    supportsReadOnly = false,
+                    supportsWorktree = false,
+                    supportsSteer = true,
+                    supportsQueue = true,
+                    supportsInterrupt = false,
+                    supportsMultiHop = true,
+                ),
+            ),
+        )
+        val orchestrator = TeamOrchestrator(FakeDirectory(profiles), driver)
+        orchestrator.registerRootSession("root", AgentKind.CODEX, "gpt-5.3-codex")
+
+        val rejected = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            arguments = buildJsonObject {
+                put("profile_id", "agy-worker")
+                put("task", "Audit files")
+                put("read_only", true)
+            },
+        )
+        assertFalse(rejected.ok)
+        assertTrue(rejected.text.contains("does not support read_only"))
+        assertTrue(driver.spawnRequests.isEmpty())
+    }
+
+    @Test
+    fun createChildFormatsStructuredHandoffContextAndSeparatesDelegationKey() = runBlocking {
+        val driver = FakeDriver()
+        val orchestrator = TeamOrchestrator(FakeDirectory(defaultProfiles), driver)
+        orchestrator.registerRootSession("root", AgentKind.CLAUDE, "claude-opus-4-6")
+
+        val first = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            arguments = buildJsonObject {
+                put("profile_id", "codex-worker")
+                put("task", "Implement capability matrix")
+                put("role_instructions", "Stay within team package")
+                put("handoff_context", buildJsonObject {
+                    put("summary", "Phase 1 pushed cleanly")
+                    put("decisions", buildJsonArray { add("Default capabilities to true in data class") })
+                    put("files", buildJsonArray { add("TeamOrchestrator.kt"); add("NativeTeamRuntime.kt") })
+                    put("constraints", buildJsonArray { add("Do not break existing unit tests") })
+                    put("open_questions", buildJsonArray { add("Should ACP advertise worktree?") })
+                })
+            },
+        )
+        assertTrue(first.ok)
+        val prompt = driver.spawnRequests.single().prompt
+        assertTrue(prompt.contains("[Role Instructions (Codex Worker / codex-worker)]"))
+        assertTrue(prompt.contains("[Handoff Context]"))
+        assertTrue(prompt.contains("Summary: Phase 1 pushed cleanly"))
+        assertTrue(prompt.contains("Decisions:"))
+        assertTrue(prompt.contains("Relevant Files:"))
+        assertTrue(prompt.contains("TeamOrchestrator.kt"))
+        assertTrue(prompt.contains("Constraints:"))
+        assertTrue(prompt.contains("Open Questions:"))
+        assertTrue(prompt.contains("[Delegated Task]"))
+        assertTrue(prompt.indexOf("[Role Instructions (Codex Worker / codex-worker)]") < prompt.indexOf("[Handoff Context]"))
+        assertTrue(prompt.indexOf("[Handoff Context]") < prompt.indexOf("[Delegated Task]"))
+
+        // Same task with different handoff_context is treated as a distinct implicit delegation.
+        val second = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            arguments = buildJsonObject {
+                put("profile_id", "codex-worker")
+                put("task", "Implement capability matrix")
+                put("role_instructions", "Stay within team package")
+                put("handoff_context", "Plain string handoff for second pass")
+            },
+        )
+        assertTrue(second.ok)
+        assertEquals(2, driver.spawnRequests.size)
+        assertTrue(driver.spawnRequests[1].prompt.contains("Plain string handoff for second pass"))
+    }
+
+    @Test
+    fun sendToAgentGracefullyFallsBackToQueueWhenDeliveryModeUnsupported() = runBlocking {
+        val driver = FakeDriver()
+        val profiles = listOf(
+            TeamMemberProfile(
+                id = "codex-no-steer",
+                displayName = "Codex Worker",
+                agentKind = AgentKind.CODEX,
+                modelId = "gpt-5.3-codex",
+                capabilities = TeamProviderCapabilities(
+                    supportsReadOnly = true,
+                    supportsWorktree = true,
+                    supportsSteer = false,
+                    supportsQueue = true,
+                    supportsInterrupt = true,
+                    supportsMultiHop = true,
+                ),
+            ),
+            TeamMemberProfile(
+                id = "opencode-no-interrupt",
+                displayName = "OpenCode Worker",
+                agentKind = AgentKind.OPENCODE,
+                modelId = "gpt-5.3",
+                capabilities = TeamProviderCapabilities(
+                    supportsReadOnly = true,
+                    supportsWorktree = true,
+                    supportsSteer = true,
+                    supportsQueue = true,
+                    supportsInterrupt = false,
+                    supportsMultiHop = true,
+                ),
+            ),
+        )
+        val orchestrator = TeamOrchestrator(FakeDirectory(profiles), driver)
+        orchestrator.registerRootSession("root", AgentKind.CLAUDE, "claude-opus-4-6")
+
+        val codexChild = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            arguments = buildJsonObject {
+                put("profile_id", "codex-no-steer")
+                put("task", "Build module")
+            },
+        ).structured!!["session_id"]!!.jsonPrimitive.content
+
+        val steerResp = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_SEND_TO_AGENT,
+            arguments = buildJsonObject {
+                put("agent_id", codexChild)
+                put("message", "Focus on parser")
+                put("mode", "steer")
+            },
+        )
+        assertTrue(steerResp.ok)
+        assertEquals(TeamDeliveryMode.QUEUE, driver.delivered.last().mode)
+        assertEquals("STEER", steerResp.structured!!["requested_mode"]!!.jsonPrimitive.content)
+        assertEquals("QUEUE", steerResp.structured!!["effective_mode"]!!.jsonPrimitive.content)
+        assertTrue(steerResp.structured!!["guidance"]!!.jsonPrimitive.content.contains("fell back to queue"))
+
+        val ocChild = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            arguments = buildJsonObject {
+                put("profile_id", "opencode-no-interrupt")
+                put("task", "Run analysis")
+            },
+        ).structured!!["session_id"]!!.jsonPrimitive.content
+
+        val interruptResp = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_SEND_TO_AGENT,
+            arguments = buildJsonObject {
+                put("agent_id", ocChild)
+                put("message", "Stop and switch")
+                put("mode", "interrupt")
+            },
+        )
+        assertTrue(interruptResp.ok)
+        assertEquals(TeamDeliveryMode.QUEUE, driver.delivered.last().mode)
+        assertEquals("INTERRUPT", interruptResp.structured!!["requested_mode"]!!.jsonPrimitive.content)
+        assertEquals("QUEUE", interruptResp.structured!!["effective_mode"]!!.jsonPrimitive.content)
+        assertTrue(interruptResp.structured!!["guidance"]!!.jsonPrimitive.content.contains("does not support interrupt"))
+    }
+
+    @Test
+    fun childCompletionWakeMessageAndTreeStatusExposeObservabilityMetadata() = runBlocking {
+        val driver = FakeDriver()
+        val orchestrator = TeamOrchestrator(FakeDirectory(defaultProfiles), driver)
+        orchestrator.registerRootSession("root", AgentKind.CLAUDE, "claude-opus-4-6")
+
+        val c1 = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            arguments = buildJsonObject {
+                put("profile_id", "claude-reviewer")
+                put("name", "Security Auditor")
+                put("task", "Audit auth flow")
+                put("read_only", true)
+                put("workspace", "/repo/wt-auth")
+            },
+        ).structured!!["session_id"]!!.jsonPrimitive.content
+
+        val c2 = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            arguments = buildJsonObject {
+                put("profile_id", "codex-worker")
+                put("name", "Test Writer")
+                put("task", "Add unit tests")
+            },
+        ).structured!!["session_id"]!!.jsonPrimitive.content
+
+        val activeTree = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_GET_AGENT_STATUS,
+            arguments = buildJsonObject {},
+        )
+        assertTrue(activeTree.ok)
+        assertEquals(2, activeTree.structured!!["active_children"]!!.jsonPrimitive.content.toInt())
+        assertEquals(0, activeTree.structured!!["terminal_children"]!!.jsonPrimitive.content.toInt())
+        assertEquals(
+            TeamOrchestrator.STATUS_ACTIVE_GUIDANCE,
+            activeTree.structured!!["guidance"]!!.jsonPrimitive.content,
+        )
+
+        orchestrator.onChildTurnFinished(c1, TeamSessionStatus.COMPLETED, "No vulnerabilities found")
+        val wakeMsg = driver.delivered.single().message
+        assertTrue(wakeMsg.contains("[Team Child Update]"))
+        assertTrue(wakeMsg.contains("title=Security Auditor"))
+        assertTrue(wakeMsg.contains("agent=CLAUDE/claude-sonnet-4-6"))
+        assertTrue(wakeMsg.contains("turns=1"))
+        assertTrue(wakeMsg.contains("read_only=true"))
+        assertTrue(wakeMsg.contains("worktree=/repo/wt-auth"))
+        assertTrue(wakeMsg.contains("No vulnerabilities found"))
+
+        val partialTree = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_GET_AGENT_STATUS,
+            arguments = buildJsonObject {},
+        )
+        assertEquals(1, partialTree.structured!!["active_children"]!!.jsonPrimitive.content.toInt())
+        assertEquals(1, partialTree.structured!!["terminal_children"]!!.jsonPrimitive.content.toInt())
+
+        orchestrator.onChildTurnFinished(c2, TeamSessionStatus.COMPLETED, "All tests pass")
+        val doneTree = orchestrator.handleMcpToolCall(
+            callerSessionId = "root",
+            toolName = TeamOrchestrator.TOOL_GET_AGENT_STATUS,
+            arguments = buildJsonObject {},
+        )
+        assertEquals(0, doneTree.structured!!["active_children"]!!.jsonPrimitive.content.toInt())
+        assertEquals(2, doneTree.structured!!["terminal_children"]!!.jsonPrimitive.content.toInt())
+        assertTrue(doneTree.structured!!["guidance"] == null)
+    }
 }

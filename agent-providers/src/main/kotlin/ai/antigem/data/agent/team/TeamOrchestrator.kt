@@ -19,6 +19,34 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * Native runtime capabilities advertised per provider/profile so caller models can select
+ * compatible specialists and TeamOrchestrator can preflight or degrade delivery cleanly.
+ */
+data class TeamProviderCapabilities(
+    val supportsReadOnly: Boolean = true,
+    val supportsWorktree: Boolean = true,
+    val supportsSteer: Boolean = true,
+    val supportsQueue: Boolean = true,
+    val supportsInterrupt: Boolean = true,
+    val supportsMultiHop: Boolean = true,
+) {
+    fun supportsDelivery(mode: TeamDeliveryMode): Boolean = when (mode) {
+        TeamDeliveryMode.STEER -> supportsSteer
+        TeamDeliveryMode.QUEUE -> supportsQueue
+        TeamDeliveryMode.INTERRUPT -> supportsInterrupt
+    }
+
+    fun summaryTags(): List<String> = buildList {
+        if (supportsReadOnly) add("read_only")
+        if (supportsWorktree) add("worktree")
+        if (supportsSteer) add("steer")
+        if (supportsQueue) add("queue")
+        if (supportsInterrupt) add("interrupt")
+        if (supportsMultiHop) add("multi_hop")
+    }
+}
+
 data class TeamMemberProfile(
     val id: String,
     val displayName: String,
@@ -28,6 +56,7 @@ data class TeamMemberProfile(
     val available: Boolean = true,
     val roleInstructions: String = "",
     val acpProviderId: String? = null,
+    val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
 )
 
 enum class TeamSessionStatus {
@@ -78,6 +107,7 @@ data class TeamSessionNode(
     internal val receiptScope: String? = null,
     internal val bindingEpoch: String? = null,
     val roleInstructions: String = "",
+    val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
 )
 
 data class TeamGuardrails(
@@ -161,6 +191,7 @@ internal class TeamOrchestrator(
         val readOnly: Boolean,
         val idempotencyKey: String?,
         val roleInstructions: String?,
+        val handoffContext: String? = null,
     )
     private val _sessions = MutableStateFlow<List<TeamSessionNode>>(emptyList())
     val sessions: StateFlow<List<TeamSessionNode>> = _sessions.asStateFlow()
@@ -366,8 +397,15 @@ internal class TeamOrchestrator(
                         child.attempt?.let { append(" attempt=").append(it.attemptId) }
                         append(" title=")
                         append(child.title)
+                        append(" agent=")
+                        append(child.agentKind.name)
+                        if (child.modelId.isNotBlank()) append("/").append(child.modelId)
                         append(" status=")
                         append(child.status.name)
+                        append(" turns=")
+                        append(child.turnCount)
+                        if (child.readOnly) append(" read_only=true")
+                        child.worktreePath?.takeIf { it.isNotBlank() }?.let { append(" worktree=").append(it) }
                         if (child.lastSummary.isNotBlank()) {
                             append("\n")
                             append(child.lastSummary)
@@ -411,7 +449,9 @@ internal class TeamOrchestrator(
             "No matching team member profiles found."
         } else {
             profiles.joinToString("\n") { p ->
-                "- ${p.id} (${p.displayName}, ${p.agentKind.name}/${p.modelId})${if (p.roleDescription.isNotBlank()) ": ${p.roleDescription}" else ""}"
+                val caps = p.capabilities.summaryTags().joinToString(", ")
+                val capSuffix = if (caps.isNotBlank()) " [capabilities: $caps]" else ""
+                "- ${p.id} (${p.displayName}, ${p.agentKind.name}/${p.modelId})$capSuffix${if (p.roleDescription.isNotBlank()) ": ${p.roleDescription}" else ""}"
             }
         }
         return TeamToolResult(ok = true, text = text, structured = structured)
@@ -442,19 +482,48 @@ internal class TeamOrchestrator(
             return TeamToolResult(false, "Durable keyed dispatch requires a registered team scope.")
         }
         val requestedRole = arguments.stringArg("role_instructions")?.trim()
-        val key = DelegationKey(callerSnapshot.sessionId, profileId, rawPrompt, worktreePath, readOnly, requestKey, requestedRole)
+        val handoffSection = formatHandoffContext(arguments["handoff_context"])
+        val key = DelegationKey(
+            callerSnapshot.sessionId,
+            profileId,
+            rawPrompt,
+            worktreePath,
+            readOnly,
+            requestKey,
+            requestedRole,
+            handoffSection,
+        )
 
         // A replay remains inspectable even if a provider is now offline.
         registryMutex.withLock { priorDispatchLocked(callerSnapshot, key, requestKey) }?.let { return it }
         val profile = directory.forSession(callerSnapshot.sessionId, null).firstOrNull { it.id == profileId }
             ?: return TeamToolResult(false, "Profile not found: $profileId")
         if (!profile.available) return TeamToolResult(false, "Profile is unavailable: $profileId")
+        if (readOnly && !profile.capabilities.supportsReadOnly) {
+            return TeamToolResult(
+                ok = false,
+                text = "Profile $profileId (${profile.agentKind.name}) does not support read_only mode. Inspect list_profiles capabilities to pick a read_only-capable profile.",
+            )
+        }
         val title = requestedTitle.ifBlank { profile.displayName }
         val roleInstructions = requestedRole ?: profile.roleInstructions.trim()
-        val rolePrefix = roleInstructions.takeIf { it.isNotEmpty() }?.let { instructions ->
-            "[Role Instructions (${profile.displayName} / ${profile.id})]\n$instructions\n\n[Delegated Task]\n"
-        }.orEmpty()
-        val prompt = rolePrefix + rawPrompt + if (readOnly) READ_ONLY_PROMPT_SUFFIX else ""
+        val prompt = buildString {
+            if (roleInstructions.isNotEmpty()) {
+                append("[Role Instructions (${profile.displayName} / ${profile.id})]\n")
+                append(roleInstructions)
+                append("\n\n")
+            }
+            if (!handoffSection.isNullOrBlank()) {
+                append("[Handoff Context]\n")
+                append(handoffSection)
+                append("\n\n")
+            }
+            if (roleInstructions.isNotEmpty() || !handoffSection.isNullOrBlank()) {
+                append("[Delegated Task]\n")
+            }
+            append(rawPrompt)
+            if (readOnly) append(READ_ONLY_PROMPT_SUFFIX)
+        }
         val intent = TeamAttemptReceipt.begin(profile.agentKind, clockMs())
 
         registryMutex.withLock {
@@ -547,6 +616,7 @@ internal class TeamOrchestrator(
                     receiptScope = scope,
                     bindingEpoch = current.bindingEpoch,
                     roleInstructions = roleInstructions,
+                    capabilities = profile.capabilities,
                 ).observeReceipt(spawned.initialStatus, now)
                 nodes[node.sessionId] = node
                 requestedChildren[key] = node.sessionId
@@ -627,6 +697,7 @@ internal class TeamOrchestrator(
             ?: return TeamToolResult(ok = false, text = "Invalid delivery mode: ${arguments.stringArg("mode")}")
 
         return laneFor(targetId).withLock {
+            var targetCapabilities = TeamProviderCapabilities()
             val checkError = registryMutex.withLock {
                 val target = nodes[targetId]
                     ?: return@withLock "Target session not found: $targetId"
@@ -641,11 +712,22 @@ internal class TeamOrchestrator(
                 if (target.turnCount >= guardrails.maxTurnsPerChild) {
                     return@withLock "Target session $targetId reached max turns (${guardrails.maxTurnsPerChild})"
                 }
+                targetCapabilities = target.capabilities
                 null
             }
             if (checkError != null) {
                 return@withLock TeamToolResult(ok = false, text = checkError)
             }
+
+            val effectiveMode = when {
+                targetCapabilities.supportsDelivery(mode) -> mode
+                targetCapabilities.supportsQueue -> TeamDeliveryMode.QUEUE
+                else -> return@withLock TeamToolResult(
+                    ok = false,
+                    text = "Target session $targetId does not support ${mode.name.lowercase()} delivery.",
+                )
+            }
+            val downgraded = effectiveMode != mode
 
             val outgoing = if (roleInstructions == null) message else buildString {
                 append("[Updated Role Instructions]\n")
@@ -655,7 +737,7 @@ internal class TeamOrchestrator(
                     append(message)
                 }
             }
-            val delivered = driver.deliverMessage(targetId, outgoing, mode)
+            val delivered = driver.deliverMessage(targetId, outgoing, effectiveMode)
             if (!delivered) {
                 return@withLock TeamToolResult(ok = false, text = "Failed to deliver message to $targetId")
             }
@@ -674,11 +756,29 @@ internal class TeamOrchestrator(
                 publishSnapshotLocked()
                 next
             }
-            val guidance = if (mode == TeamDeliveryMode.QUEUE) SEND_QUEUE_GUIDANCE else SEND_ACTIVE_GUIDANCE
+            val guidance = when {
+                downgraded -> "Provider does not support ${mode.name.lowercase()} delivery; fell back to ${effectiveMode.name.lowercase()}. $SEND_QUEUE_GUIDANCE"
+                effectiveMode == TeamDeliveryMode.QUEUE -> SEND_QUEUE_GUIDANCE
+                else -> SEND_ACTIVE_GUIDANCE
+            }
+            val structured = updated?.toJson()?.let { base ->
+                JsonObject(
+                    base + mapOf(
+                        "requested_mode" to JsonPrimitive(mode.name),
+                        "effective_mode" to JsonPrimitive(effectiveMode.name),
+                        "guidance" to JsonPrimitive(guidance),
+                    )
+                )
+            }
+            val modeSummary = if (downgraded) {
+                "${effectiveMode.name} (fallback from ${mode.name})"
+            } else {
+                effectiveMode.name
+            }
             TeamToolResult(
                 ok = true,
-                text = "Delivered message to $targetId via ${mode.name}. $guidance",
-                structured = updated?.toJson()?.let { JsonObject(it + ("guidance" to JsonPrimitive(guidance))) },
+                text = "Delivered message to $targetId via $modeSummary. $guidance",
+                structured = structured,
             )
         }
     }
@@ -698,24 +798,55 @@ internal class TeamOrchestrator(
                         text = "Access denied: session $targetId is outside caller's team tree",
                     )
                 }
+                val hasActiveWork = if (target.parentSessionId != null) {
+                    !target.status.isTerminal
+                } else {
+                    nodes.values.any {
+                        it.rootSessionId == target.rootSessionId &&
+                            it.bindingEpoch == target.bindingEpoch &&
+                            it.parentSessionId != null &&
+                            !it.status.isTerminal
+                    }
+                }
+                val activeGuidance = if (hasActiveWork) STATUS_ACTIVE_GUIDANCE else null
                 val text = buildString {
                     append("${target.sessionId} (${target.title}): ${target.status.name}, turns=${target.turnCount}")
                     if (target.lastSummary.isNotBlank()) {
                         append("\n")
                         append(target.lastSummary)
                     }
+                    if (activeGuidance != null) {
+                        append("\n")
+                        append(activeGuidance)
+                    }
                 }
-                TeamToolResult(ok = true, text = text, structured = target.toJson())
+                val structured = if (activeGuidance != null) {
+                    JsonObject(target.toJson() + ("guidance" to JsonPrimitive(activeGuidance)))
+                } else {
+                    target.toJson()
+                }
+                TeamToolResult(ok = true, text = text, structured = structured)
             } else {
                 val tree = nodes.values
                     .filter { it.rootSessionId == caller.rootSessionId && it.bindingEpoch == caller.bindingEpoch }
                     .sortedBy { it.createdAtMs }
+                val activeCount = tree.count { it.parentSessionId != null && !it.status.isTerminal }
+                val terminalCount = tree.count { it.parentSessionId != null && it.status.isTerminal }
                 val structured = buildJsonObject {
                     put("root_session_id", caller.rootSessionId)
+                    put("active_children", activeCount)
+                    put("terminal_children", terminalCount)
+                    if (activeCount > 0) put("guidance", STATUS_ACTIVE_GUIDANCE)
                     put("sessions", JsonArray(tree.map { it.toJson() }))
                 }
-                val text = tree.joinToString("\n") { n ->
-                    "- ${n.sessionId} (depth=${n.depth}, ${n.title}): ${n.status.name}, turns=${n.turnCount}"
+                val text = buildString {
+                    append(tree.joinToString("\n") { n ->
+                        "- ${n.sessionId} (depth=${n.depth}, ${n.title}): ${n.status.name}, turns=${n.turnCount}"
+                    })
+                    if (activeCount > 0) {
+                        append("\n")
+                        append(STATUS_ACTIVE_GUIDANCE)
+                    }
                 }
                 TeamToolResult(ok = true, text = text, structured = structured)
             }
@@ -866,6 +997,73 @@ internal class TeamOrchestrator(
     private fun JsonObject.targetSessionId(): String? =
         (stringArg("target_session_id") ?: stringArg("agent_id") ?: stringArg("session_id"))?.trim()?.takeIf { it.isNotBlank() }
 
+    private fun TeamProviderCapabilities.toJson(): JsonObject = buildJsonObject {
+        put("read_only", supportsReadOnly)
+        put("worktree", supportsWorktree)
+        put("steer", supportsSteer)
+        put("queue", supportsQueue)
+        put("interrupt", supportsInterrupt)
+        put("multi_hop", supportsMultiHop)
+    }
+
+    private fun clipHandoffContext(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.length <= MAX_HANDOFF_CONTEXT_CHARS) return trimmed
+        return trimmed.take(MAX_HANDOFF_CONTEXT_CHARS - 14).trimEnd() + " … [truncated]"
+    }
+
+    private fun formatHandoffContext(element: kotlinx.serialization.json.JsonElement?): String? {
+        if (element == null) return null
+        val formatted = when (element) {
+            is JsonPrimitive -> element.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+            is JsonObject -> buildString {
+                fun appendField(label: String, key: String) {
+                    val value = element[key] ?: return
+                    when (value) {
+                        is JsonPrimitive -> value.contentOrNull?.trim()?.takeIf { it.isNotBlank() }?.let {
+                            if (isNotEmpty()) append("\n")
+                            append("$label: $it")
+                        }
+                        is JsonArray -> {
+                            val items = value.mapNotNull { item ->
+                                (item as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+                                    ?: item.toString().trim().takeIf { it.isNotBlank() && it != "null" }
+                            }
+                            if (items.isNotEmpty()) {
+                                if (isNotEmpty()) append("\n")
+                                append("$label:\n")
+                                items.forEach { append("- $it\n") }
+                                setLength(length - 1)
+                            }
+                        }
+                        else -> value.toString().trim().takeIf { it.isNotBlank() && it != "null" }?.let {
+                            if (isNotEmpty()) append("\n")
+                            append("$label: $it")
+                        }
+                    }
+                }
+                appendField("Summary", "summary")
+                appendField("Decisions", "decisions")
+                appendField("Relevant Files", "files")
+                appendField("Constraints", "constraints")
+                appendField("Open Questions", "open_questions")
+                val knownKeys = setOf("summary", "decisions", "files", "constraints", "open_questions")
+                for ((k, v) in element) {
+                    if (k !in knownKeys) {
+                        val rendered = (v as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+                            ?: v.toString().trim().takeIf { it.isNotBlank() && it != "null" }
+                        if (rendered != null) {
+                            if (isNotEmpty()) append("\n")
+                            append("$k: $rendered")
+                        }
+                    }
+                }
+            }.trim().takeIf { it.isNotBlank() }
+            else -> null
+        }
+        return formatted?.let(::clipHandoffContext)
+    }
+
     private fun TeamMemberProfile.toJson(): JsonObject = buildJsonObject {
         put("id", id)
         put("display_name", displayName)
@@ -873,6 +1071,7 @@ internal class TeamOrchestrator(
         put("model_id", modelId)
         put("role_description", roleDescription)
         put("available", available)
+        put("capabilities", capabilities.toJson())
         if (roleInstructions.isNotBlank()) put("has_role_instructions", true)
         if (!acpProviderId.isNullOrBlank()) put("acp_provider_id", acpProviderId)
     }
@@ -891,7 +1090,10 @@ internal class TeamOrchestrator(
         put("agent_kind", agentKind.name)
         put("model_id", modelId)
         put("title", title)
-        if (parentSessionId != null) put("role_instructions", roleInstructions)
+        if (parentSessionId != null) {
+            put("role_instructions", roleInstructions)
+            put("capabilities", capabilities.toJson())
+        }
         if (worktreePath != null) put("worktree_path", worktreePath)
         put("read_only", readOnly)
         put("status", status.name)
@@ -921,5 +1123,10 @@ internal class TeamOrchestrator(
 
         internal const val SEND_ACTIVE_GUIDANCE =
             "The follow-up was delivered to the child agent. Its updated result will be delivered automatically when the turn finishes; do not poll get_agent_status in a tight loop."
+
+        internal const val MAX_HANDOFF_CONTEXT_CHARS = 8_000
+
+        internal const val STATUS_ACTIVE_GUIDANCE =
+            "Active child agents are still running and will report back automatically when finished. Avoid tight status-polling loops."
     }
 }

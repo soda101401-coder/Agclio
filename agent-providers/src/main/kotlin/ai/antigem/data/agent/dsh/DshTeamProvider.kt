@@ -8,6 +8,7 @@ import ai.antigem.data.agent.team.NativeTeamProvider
 import ai.antigem.data.agent.team.TeamChildSpawnRequest
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamProviderCapabilities
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
@@ -34,6 +35,14 @@ import kotlinx.serialization.json.contentOrNull
 /** Native DeepSeek Harness (DSH) provider for spawning and driving child team sessions. */
 internal class DshTeamProvider(private val app: Application) : NativeTeamProvider {
     override val kinds: Set<AgentKind> = setOf(AgentKind.DSH)
+    override val capabilities = TeamProviderCapabilities(
+        supportsReadOnly = true,
+        supportsWorktree = true,
+        supportsSteer = true,
+        supportsQueue = true,
+        supportsInterrupt = false,
+        supportsMultiHop = true,
+    )
 
     override fun supports(profile: TeamMemberProfile): Boolean =
         profile.agentKind == AgentKind.DSH &&

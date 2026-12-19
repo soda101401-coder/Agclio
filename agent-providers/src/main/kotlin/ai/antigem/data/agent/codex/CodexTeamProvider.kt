@@ -13,6 +13,7 @@ import ai.antigem.data.agent.team.NativeTeamProvider
 import ai.antigem.data.agent.team.TeamChildSpawnRequest
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamMemberProfile
+import ai.antigem.data.agent.team.TeamProviderCapabilities
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
@@ -33,6 +34,14 @@ import java.util.UUID
 /** Native Codex team member provider backed directly by CodexBridgeClient + RustCodexRuntime. */
 internal class CodexTeamProvider(private val app: Application) : NativeTeamProvider {
     override val kinds: Set<AgentKind> = setOf(AgentKind.CODEX)
+    override val capabilities = TeamProviderCapabilities(
+        supportsReadOnly = true,
+        supportsWorktree = true,
+        supportsSteer = false,
+        supportsQueue = true,
+        supportsInterrupt = true,
+        supportsMultiHop = true,
+    )
     private val client by lazy { CodexBridgeClient(context = app) }
 
     override fun supports(profile: TeamMemberProfile): Boolean =

@@ -185,13 +185,18 @@ fn mcp_team_instructions(allow_spawn: bool) -> &'static str {
     if allow_spawn {
         concat!(
             "agclio-team: coordinate specialist agents with list_profiles, create_child_agent, ",
-            "send_to_agent, get_agent_status, and cancel_agent. For each new child, set a unique idempotency_key; ",
-            "reuse it after an uncertain response to recover the original receipt without starting another child."
+            "send_to_agent, get_agent_status, and cancel_agent. Check profile capabilities in list_profiles ",
+            "before setting read_only or choosing steer/interrupt delivery. Pass handoff_context for structured ",
+            "cross-model handoffs, set a unique idempotency_key for each new child (reuse it after an uncertain ",
+            "response to recover the original receipt without starting another child), and wait for automatic ",
+            "[Team Child Update] delivery instead of polling get_agent_status in a loop."
         )
     } else {
         concat!(
             "agclio-team: inspect profiles and coordinate existing agents with list_profiles, ",
-            "send_to_agent, get_agent_status, and cancel_agent. Spawning child agents is disabled for this session."
+            "send_to_agent, get_agent_status, and cancel_agent. Check profile capabilities in list_profiles ",
+            "before choosing steer or interrupt delivery, and rely on automatic [Team Child Update] delivery ",
+            "instead of polling get_agent_status in a loop. Spawning child agents is disabled for this session."
         )
     }
 }
@@ -250,9 +255,17 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
                         "type": "string",
                         "description": "Optional responsibilities for this child. Overrides the profile instructions for this session only."
                     },
+                    "handoff_context": {
+                        "type": ["string", "object"],
+                        "description": "Optional structured handoff context for cross-model delegation (plain string or JSON object with summary, decisions, files, constraints, open_questions)"
+                    },
                     "workspace": {
                         "type": "string",
                         "description": "Optional working directory or worktree path"
+                    },
+                    "worktree_path": {
+                        "type": "string",
+                        "description": "Alias for workspace: optional working directory or git worktree path"
                     },
                     "idempotency_key": {
                         "type": "string",
@@ -261,7 +274,7 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
                     },
                     "read_only": {
                         "type": "boolean",
-                        "description": "When true, restricts the child agent to read-only inspection"
+                        "description": "When true, restricts the child agent to read-only inspection (requires capabilities.read_only = true)"
                     }
                 },
                 "required": ["profile_id", "task"]
@@ -296,7 +309,7 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
                 "mode": {
                     "type": "string",
                     "enum": ["steer", "queue", "interrupt"],
-                    "description": "Delivery mode (default queue, or steer for a role update)"
+                    "description": "Delivery mode (default queue, or steer for a role update). Unsupported steer/interrupt automatically falls back to queue when supported."
                 }
             },
             "required": ["agent_id"],
