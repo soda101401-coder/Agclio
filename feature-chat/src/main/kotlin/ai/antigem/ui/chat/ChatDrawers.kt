@@ -9,6 +9,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.AppToastHelper
 import androidx.compose.animation.*
@@ -63,6 +64,7 @@ internal fun ChatHistoryDrawerHost(
     val groupChatsByWorkspace by viewModel.groupChatsByWorkspace.collectAsStateWithLifecycle()
     val showArchivedChats by viewModel.showArchivedChats.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val historyContext = LocalContext.current
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
@@ -72,10 +74,15 @@ internal fun ChatHistoryDrawerHost(
     var nativeMoveBusy by remember(openCodeBackend) { mutableStateOf(false) }
     nativeMoveReview?.let { review ->
         ai.antigem.ui.designsystem.DsConfirmDialog(
-            title = "移动 OpenCode 会话",
-            message = "会话：${review.title.ifBlank { review.id }}\n源目录：${review.source}\n目标目录：${review.destination}" +
-                "\n由 OpenCode 在原生执行边界移动会话，源目录的项目文件和快照不会搬运。关联子会话由 OpenCode 尝试移动，需分别确认结果。",
-            confirmLabel = "移动", dismissLabel = "取消",
+            title = stringResource(R.string.chat_history_open_code_move_title),
+            message = stringResource(
+                R.string.chat_history_open_code_move_message,
+                review.title.ifBlank { review.id },
+                review.source,
+                review.destination
+            ),
+            confirmLabel = stringResource(R.string.chat_history_open_code_move_action),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = !nativeMoveBusy,
             onDismiss = { nativeMoveReview = null },
             onConfirm = {
@@ -86,12 +93,18 @@ internal fun ChatHistoryDrawerHost(
                         try {
                             val confirmed = openCodeBackend.confirmNativeMove(review).getOrThrow()
                             AppToastHelper.showToast(
-                                if (confirmed) "根会话已移动，请检查关联子会话。" else "移动已接收，请检查历史和原生待处理任务。",
+                                historyContext.getString(
+                                    if (confirmed) R.string.chat_history_open_code_move_confirmed
+                                    else R.string.chat_history_open_code_move_accepted
+                                ),
                                 ChatToastType.INFO
                             )
                         } catch (failure: Exception) {
                             if (failure is kotlinx.coroutines.CancellationException) throw failure
-                            AppToastHelper.showToast("移动未确认：${failure.message}。请刷新历史，不会自动重试。", ChatToastType.ERROR)
+                            AppToastHelper.showToast(
+                                historyContext.getString(R.string.chat_history_open_code_move_unconfirmed, failure.message),
+                                ChatToastType.ERROR
+                            )
                         } finally { nativeMoveBusy = false }
                     }
                 }
@@ -136,7 +149,6 @@ internal fun ChatHistoryDrawerHost(
     var handoffTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var handoffBusy by remember { mutableStateOf(false) }
     var showUnifiedHistory by remember { mutableStateOf(false) }
-    val historyContext = LocalContext.current
     handoffTarget?.let { (sourceId, sourceTitle, sourceAgentKey) ->
         CrossEngineHandoffDialog(
             sourceTitle = sourceTitle,
@@ -373,7 +385,10 @@ internal fun ChatHistoryDrawerHost(
                                         nativeMoveReview = openCodeBackend.prepareNativeMove(id).getOrThrow()
                                     } catch (failure: Exception) {
                                         if (failure is kotlinx.coroutines.CancellationException) throw failure
-                                        AppToastHelper.showToast(failure.message ?: "无法审阅会话移动。", ChatToastType.ERROR)
+                                        AppToastHelper.showToast(
+                                            failure.message ?: historyContext.getString(R.string.chat_history_open_code_move_review_failed),
+                                            ChatToastType.ERROR
+                                        )
                                     } finally { nativeMoveBusy = false }
                                 }
                             }

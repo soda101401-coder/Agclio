@@ -80,4 +80,11 @@
     <string name="chat_history_drawer_other_dirs">Other directories</string>
     <string name="chat_history_drawer_all_models">All models</string>
     <string name="chat_history_drawer_switch_model">Switch model</string>
+    <string name="chat_history_open_code_move_title">Move OpenCode conversation</string>
+    <string name="chat_history_open_code_move_message">Conversation: %1$s\nSource folder: %2$s\nDestination folder: %3$s\nOpenCode moves the conversation in its own environment. Project files and snapshots stay in the source folder. OpenCode attempts to move linked child conversations; check each result separately.</string>
+    <string name="chat_history_open_code_move_action">Move</string>
+    <string name="chat_history_open_code_move_confirmed">Root conversation moved. Check the linked child conversations.</string>
+    <string name="chat_history_open_code_move_accepted">Move request accepted. Check the conversation history and any pending OpenCode tasks.</string>
+    <string name="chat_history_open_code_move_unconfirmed">Move not confirmed: %1$s. Refresh the conversation history; the move will not retry automatically.</string>
+    <string name="chat_history_open_code_move_review_failed">Could not review the conversation move.</string>
 </resources>
