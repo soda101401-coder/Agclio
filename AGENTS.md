@@ -24,4 +24,3 @@
 | 开发与提交 | [CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | 编译、构建与发布（专责人员） | [build-zh-cn.md](docs/build-zh-cn.md) |
 | 应用签名 | [SIGNING.md](docs/SIGNING.md) |
-| 用户可见功能 | [用户文档](user_docs/README.md) |

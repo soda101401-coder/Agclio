@@ -48,5 +48,4 @@ cd Agclio
 ## 5. 文档约定
 
 - 结构、模块或链路变化时同步更新 [ARCHITECTURE.md](ARCHITECTURE.md)。
-- 用户可见行为变化时同步更新 `user_docs/` 对应章节。
 - UI 迁移遵循 [ui-design-system-v1.md](ui-design-system-v1.md)。

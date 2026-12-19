@@ -22,8 +22,6 @@ Open **Settings → Where agents run → SSH tunnel**. Enter the SSH host, port,
 
 The app provisions the private Bridge token over SSH when needed. Stop if the token conflicts with an existing deployment; do not overwrite it blindly or pass it in command arguments. Store SSH credentials only in the intended profile. If SSH reports a changed host key, verify it independently before accepting the new key.
 
-For phone navigation and port forwards, see [Remote access](../user_docs/12-server-mode-and-remote-access.md).
-
 ## Update or troubleshoot
 
 - **SSH fails:** verify the server address, SSH port and host key first.
