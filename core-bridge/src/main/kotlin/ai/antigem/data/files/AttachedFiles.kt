@@ -306,6 +306,7 @@ object AttachedFiles {
                 )
             }
             val remaining = native.toMutableList()
+        val payloadHashes = if (copies.size > 1) java.util.IdentityHashMap<String, String>() else null
             var display = text
             fun normalizedName(name: String): String = name.trim().substringAfterLast('/').lowercase()
             fun isGenericName(name: String): Boolean {
@@ -317,7 +318,9 @@ object AttachedFiles {
                 val original = localFile(context, attachment)
                 val byHash = if (record.payloadHash == null) -1 else remaining.indexOfFirst {
                     it.isImage == attachment.isImage && it.isAudio == attachment.isAudio &&
-                        it.base64?.let(::digest) == record.payloadHash
+                        it.base64?.let { payload ->
+                            payloadHashes?.getOrPut(payload) { digest(payload) } ?: digest(payload)
+                        } == record.payloadHash
                 }
                 val match = when {
                     byHash >= 0 -> byHash
