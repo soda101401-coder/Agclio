@@ -176,7 +176,7 @@ fun isSystemInDarkThemeRobust(): Boolean {
 @Composable
 fun GeminiTheme(
     darkTheme: Boolean = isSystemInDarkThemeRobust(),
-    terminalSystemBars: Boolean = false,
+    workspaceSurface: Color? = null,
     groupedSystemBars: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -201,11 +201,8 @@ fun GeminiTheme(
     if (!view.isInEditMode) {
         val activity = view.context as? Activity
         if (activity != null) {
-            val barSurface = when {
-                terminalSystemBars -> themeColors.terminalBg
-                groupedSystemBars -> colorScheme.surfaceContainerLow
-                else -> colorScheme.background
-            }
+            val barSurface = workspaceSurface
+                ?: if (groupedSystemBars) colorScheme.surfaceContainerLow else colorScheme.background
             val navigationBarSurface = navigationBarSurfaces.current ?: barSurface
             val barSurfaceArgb = barSurface.toArgb()
             val lastWindowBgArgb = remember(activity) { mutableIntStateOf(0) }

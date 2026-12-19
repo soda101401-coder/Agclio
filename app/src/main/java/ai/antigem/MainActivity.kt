@@ -376,17 +376,23 @@ class MainActivity : ComponentActivity() {
                 !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
             val installRuntime = if (!isInstalledState && canSetUpLocalRuntime) appNavigator::openRuntimeSetup else null
 
+            // The route fade reveals this canvas. Use the destination's existing palette, not the app background.
+            val workspaceSurface = if (showPermissionsDialog) null else when (currentViewMode) {
+                AppViewMode.IDE -> ThemeManager.colorsOf(ThemeManager.themeFor(true)).editorBg
+                AppViewMode.TERMINAL -> ThemeManager.colorsOf(ThemeManager.themeFor(displayedDarkTheme)).terminalBg
+                else -> null
+            }
             Box(modifier = Modifier.fillMaxSize()) {
                 GeminiTheme(
                     darkTheme = displayedDarkTheme,
-                    terminalSystemBars = currentViewMode == AppViewMode.TERMINAL,
+                    workspaceSurface = workspaceSurface,
                     groupedSystemBars = currentViewMode == AppViewMode.RUN
                 ) {
                     ai.antigem.ui.components.AppNotificationHost {
                     CompositionLocalProvider(ai.antigem.navigation.LocalAppNavigator provides appNavigator) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.background
+                        color = workspaceSurface ?: MaterialTheme.colorScheme.background
                     ) {
                         if (showPermissionsDialog) {
                             ai.antigem.ui.components.AppPermissionsDialog(
