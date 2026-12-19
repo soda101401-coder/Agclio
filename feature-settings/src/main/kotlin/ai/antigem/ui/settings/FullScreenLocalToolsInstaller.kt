@@ -411,14 +411,6 @@ internal fun LinuxImageSourceSelectorCard(
             icon = DsRoundedIcons.Download,
             enabled = enabled,
             expanded = expanded && enabled,
-            trailing = {
-                Icon(
-                    imageVector = if (expanded && enabled) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
             onClick = { if (enabled) expanded = !expanded },
         )
         DsExpandableContent(expanded = expanded && enabled) {

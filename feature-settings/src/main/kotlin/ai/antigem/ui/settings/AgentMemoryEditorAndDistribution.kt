@@ -352,7 +352,7 @@ internal fun ProjectMemoryIndexPanel(
                 title = targetItem.label,
                 subtitle = subtitle,
                 trailing = if (targets.size > 1) {
-                    { ai.antigem.ui.designsystem.DsRadioButton(selected = destination == targetItem, onClick = null) }
+                    { ai.antigem.ui.designsystem.DsAnimatedSelectionCheck(selected = destination == targetItem) }
                 } else null,
                 showChevron = false,
                 enabled = !busy,

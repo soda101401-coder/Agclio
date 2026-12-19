@@ -30,6 +30,15 @@
 - **≥5 个选项或动态长列表 → 锚点弹出选择行**：统一使用 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`；超长且需搜索时改用 `DsBottomSheet` + `DsSearchField`。
 - **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏单选、禁止整页手写 `DsRadioButton` / `DsSelectionCheck` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 替代常规单选、禁止把多选项拆成两排堆叠滑块。
 
+## 折叠（Accordion）vs 二级子页 vs 底部抽屉信息层级规则
+
+折叠（`DsExpandableContent` / `DsExpandableSettingsRow`）是**微展开工具**，不是「二级页面的廉价替代品」：
+
+- **允许保留原位折叠（Inline Conditional）**：状态/告警/加载态条件揭示、单字段条件输入（如开启 SSH / 手动端点 / 手动 DNS 后的 1–3 个关联字段）、有界且 ≤5 行的只读诊断信息或预览。
+- **必须直接拍平（Flatten）**：折叠后仅有 1 行操作或 1 段短说明的伪折叠（如单行「服务器日志」折叠壳），直接展示该行并用 `DsHairlineDivider` 分隔。
+- **必须升格为二级子页（`SettingsSubPage`）或底部抽屉（`DsBottomSheet`）**：包含多字段表单、代码/JSON 原始文本编辑器、实时 PTY 终端、无界列表（如完整记忆文件/多账户 CRUD/大文件 Diff）或**嵌套折叠（折叠套折叠）**的复杂模块；主列表中同类能力的开关（如所有内置 Agent 与 Paseo）必须在同一层级提供直接 `DsSwitch`，禁止部分直开、部分必须点进二级页才能启用。
+- **指示器一致性**：原位展开行统一传入 `expanded = isExpanded`（复用 `AppMotion.disclosureRotation` 旋转箭头），严禁在原位展开行使用静态 `showChevron = true`（仅表示跳页）或额外叠放第二枚 `Up/Down` 图标。
+
 ## 分组说明与提示文案下沉规则（Telegram 式卡片外 Footer）
 
 参考 Telegram 分组设置页的视觉层级，将卡片内空间留给操作与状态，说明性文案统一放在卡片外下方：

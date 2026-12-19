@@ -59,13 +59,13 @@ import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
-import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
 
 /**
  * Settings → Agents → Global context: the app's editable built-in context and the user's own
@@ -547,7 +547,7 @@ private fun NativeGlobalContextRuntimePage(
                         title = destination.label,
                         subtitle = label,
                         enabled = !busy,
-                        trailing = { DsRadioButton(selected = destination == target, onClick = null) },
+                        trailing = { DsAnimatedSelectionCheck(selected = destination == target) },
                         onClick = { if (!busy) target = destination }
                     )
                     observation?.let { item ->

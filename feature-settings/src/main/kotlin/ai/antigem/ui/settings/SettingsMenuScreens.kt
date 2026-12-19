@@ -52,6 +52,7 @@ internal fun MainSettingsMenuScreen(
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
+    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val useSshTerminal by authPrefs.useSshTerminal.collectAsState(initial = false)
@@ -63,6 +64,7 @@ internal fun MainSettingsMenuScreen(
         cardBg = cardBg,
         scrollState = scrollState,
         enabledAgents = enabledAgents,
+        paseo = paseo,
         onNavigate = onNavigate
     )
 }
@@ -208,6 +210,7 @@ private fun MainSettingsMenu(
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
+    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val c = ai.antigem.theme.AppColors
@@ -285,7 +288,8 @@ private fun MainSettingsMenu(
     }
 
     val acpProviders by remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context).providers }.collectAsState()
-    val paseoEnabled = remember(context) {
+    val paseoConfigState = paseo?.connectionConfig?.collectAsState()
+    val paseoEnabled = paseoConfigState?.value?.enabled ?: remember(context) {
         ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled
     }
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsState()
@@ -400,7 +404,6 @@ private fun MainSettingsMenu(
             activeAgentRows,
             // 3. Shared capabilities (strictly cross-agent public capabilities)
             listOf(
-                row(SettingsSection.APP_RUNTIME_STRATEGY, DsIconKind.Runtime.vector, c.accentAlt, SettingsGlyphTone.SYSTEM),
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt, SettingsGlyphTone.SETTINGS),
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt, SettingsGlyphTone.SETTINGS),
                 row(
@@ -410,9 +413,10 @@ private fun MainSettingsMenu(
                 ),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt, SettingsGlyphTone.SETTINGS)
             ),
-            // 4. Runtime & Linux: Runtime/Executor/Distro download, Terminal, Dev Toolchains, GitHub
+            // 4. Runtime & Linux: Runtime/Executor/Distro download, Background Strategy, Terminal, Dev Toolchains, GitHub
             listOfNotNull(
                 row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, SettingsGlyphTone.CONNECTION, value = runtimeLabel),
+                row(SettingsSection.APP_RUNTIME_STRATEGY, DsIconKind.Runtime.vector, c.accentAlt, SettingsGlyphTone.SYSTEM),
                 row(
                     SettingsSection.TERMINAL,
                     DsIconKind.Terminal.vector,

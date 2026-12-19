@@ -257,19 +257,11 @@ internal fun AcpInstalledProvidersSection(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        if (hasUpdate && catalogEntry != null && !busy) {
-                            DsButton(
-                                text = stringResource(R.string.agclio_acp_providers_update),
-                                kind = DsButtonKind.PRIMARY,
-                                minHeight = 32.dp,
-                                onClick = { AcpAgentInstaller.install(context, catalogEntry) },
-                            )
-                        } else {
-                            DsSwitch(
-                                checked = provider.enabled,
-                                onCheckedChange = { preferences.save(provider.copy(enabled = it)) }
-                            )
-                        }
+                        DsSwitch(
+                            checked = provider.enabled,
+                            onCheckedChange = { preferences.save(provider.copy(enabled = it)) },
+                            enabled = !busy
+                        )
                         Box {
                             DsIconButton(
                                 icon = DsRoundedIcons.More,

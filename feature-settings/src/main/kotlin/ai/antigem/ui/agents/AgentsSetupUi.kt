@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
 
 private data class AgentOption(val agent: AgentKind, val title: String, @androidx.annotation.StringRes val description: Int)
 
@@ -230,6 +231,7 @@ fun AgentsSettingsPage(
     isApplying: Boolean,
     onApply: (Set<AgentKind>) -> Unit,
     onNavigate: (SettingsSection) -> Unit = {},
+    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -238,9 +240,11 @@ fun AgentsSettingsPage(
     val canTurnOff = enabled.size > 1
     val requiresRestart = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var pendingTarget by remember(enabled) { mutableStateOf<Set<AgentKind>?>(null) }
-    val paseoEnabled = remember(context) {
-        ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled
+    val paseoConfigState = paseo?.connectionConfig?.collectAsState()
+    var fallbackPaseoEnabled by remember(context) {
+        mutableStateOf(ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled)
     }
+    val paseoEnabled = paseoConfigState?.value?.enabled ?: fallbackPaseoEnabled
     val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
 
     val builtInRows = listOf(
@@ -290,10 +294,21 @@ fun AgentsSettingsPage(
                     leading = {
                         ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
                     },
-                    trailingText = stringResource(
-                        if (paseoEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled
-                    ),
-                    showChevron = true,
+                    trailing = {
+                        DsSwitch(
+                            checked = paseoEnabled,
+                            onCheckedChange = { next ->
+                                if (paseo != null) {
+                                    paseo.setEnabled(next)
+                                } else {
+                                    val prefs = ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context)
+                                    prefs.save(prefs.load().copy(enabled = next))
+                                    fallbackPaseoEnabled = next
+                                }
+                            },
+                            enabled = !isApplying
+                        )
+                    },
                     onClick = { onNavigate(SettingsSection.PASEO) }
                 )
             }

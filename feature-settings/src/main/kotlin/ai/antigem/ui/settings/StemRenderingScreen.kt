@@ -57,13 +57,14 @@ fun StemRenderingScreen() {
             if (index == 0) {
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_chat_render_prompt),
-                    trailing = { DsSwitch(tellAgents, { RenderBundle.setTellAgents(it) }) }
+                    trailing = { DsSwitch(tellAgents, { RenderBundle.setTellAgents(it) }) },
+                    onClick = { RenderBundle.setTellAgents(!tellAgents) }
                 )
             } else {
                 Column {
                     DsSettingsRow(
                         title = stringResource(R.string.agclio_chat_view_prompt),
-                        showChevron = true,
+                        expanded = showPrompt,
                         onClick = { showPrompt = !showPrompt }
                     )
                     DsExpandableContent(expanded = showPrompt) {

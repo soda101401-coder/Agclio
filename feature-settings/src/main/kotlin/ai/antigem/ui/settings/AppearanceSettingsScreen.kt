@@ -573,15 +573,20 @@ private fun AppearanceSubScreen(
                     equalWidth = true,
                     size = DsSlidingSelectorSize.Standard
                 )
-                Text(
-                    text = if (manager.capsuleSelectorStyle == CapsuleSelectorStyle.MONOCHROME) {
-                        stringResource(R.string.agclio_capsule_style_monochrome_detail)
-                    } else {
-                        stringResource(R.string.agclio_capsule_style_soft_mist_detail)
-                    },
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                DsMorphingContent(
+                    targetState = manager.capsuleSelectorStyle,
+                    label = "capsule_style_detail"
+                ) { style ->
+                    Text(
+                        text = if (style == CapsuleSelectorStyle.MONOCHROME) {
+                            stringResource(R.string.agclio_capsule_style_monochrome_detail)
+                        } else {
+                            stringResource(R.string.agclio_capsule_style_soft_mist_detail)
+                        },
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -740,7 +745,7 @@ private fun AppearanceSubScreen(
                 }
                 1 -> {
                     var draftFontScale by remember(chatFontScale) { mutableStateOf(chatFontScale.coerceIn(0.75f, 1.60f)) }
-                    AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(draftFontScale * 100).toInt()}%") {
+                    AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${kotlin.math.round(draftFontScale * 100f).toInt()}%") {
                         DsSlider(
                             value = draftFontScale,
                             onValueChange = { value ->
@@ -864,10 +869,10 @@ internal fun ChatMessageDisplaySettings(cardBg: Color) {
                 )
                 SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ChatDisplayPrefs.setMode(mode) })
             }
-            1 -> DsSettingsRow(stringResource(R.string.agclio_display_thinking), trailing = { DsSwitch(displayPolicy.showThinking, ChatDisplayPrefs::setShowThinking) })
-            2 -> DsSettingsRow(stringResource(R.string.agclio_display_tool_calls), trailing = { DsSwitch(displayPolicy.showToolCalls, ChatDisplayPrefs::setShowToolCalls) })
-            3 -> DsSettingsRow(stringResource(R.string.agclio_display_tool_results), trailing = { DsSwitch(displayPolicy.showToolResults, ChatDisplayPrefs::setShowToolResults) })
-            else -> DsSettingsRow(stringResource(R.string.agclio_display_intermediate), trailing = { DsSwitch(displayPolicy.showIntermediateText, ChatDisplayPrefs::setShowIntermediateText) })
+            1 -> DsSettingsRow(stringResource(R.string.agclio_display_thinking), trailing = { DsSwitch(displayPolicy.showThinking, ChatDisplayPrefs::setShowThinking) }, onClick = { ChatDisplayPrefs.setShowThinking(!displayPolicy.showThinking) })
+            2 -> DsSettingsRow(stringResource(R.string.agclio_display_tool_calls), trailing = { DsSwitch(displayPolicy.showToolCalls, ChatDisplayPrefs::setShowToolCalls) }, onClick = { ChatDisplayPrefs.setShowToolCalls(!displayPolicy.showToolCalls) })
+            3 -> DsSettingsRow(stringResource(R.string.agclio_display_tool_results), trailing = { DsSwitch(displayPolicy.showToolResults, ChatDisplayPrefs::setShowToolResults) }, onClick = { ChatDisplayPrefs.setShowToolResults(!displayPolicy.showToolResults) })
+            else -> DsSettingsRow(stringResource(R.string.agclio_display_intermediate), trailing = { DsSwitch(displayPolicy.showIntermediateText, ChatDisplayPrefs::setShowIntermediateText) }, onClick = { ChatDisplayPrefs.setShowIntermediateText(!displayPolicy.showIntermediateText) })
         }
     }
 }

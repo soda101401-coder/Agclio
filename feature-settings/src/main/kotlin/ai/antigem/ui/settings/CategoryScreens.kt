@@ -480,10 +480,10 @@ internal fun ExtensionsMenuScreen(
                             onNavigateToInstalled = { selectedTab = 1 }
                         )
                     } else {
-                        SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
                         SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh, mcpRevision)
                         SettingsSection(
-                            title = stringResource(R.string.settings_shared_skills_title)
+                            title = stringResource(R.string.settings_shared_skills_title),
+                            footer = stringResource(R.string.agclio_extensions_scope)
                         ) {
                             AgentSkillsContent(null, c.primary, showAdd = false, showInstalled = true, inventoryRevision = skillsRevision)
                         }

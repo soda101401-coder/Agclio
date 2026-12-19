@@ -367,6 +367,7 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             scrollState = mainMenuScrollState,
                             enabledAgents = enabledAgents,
+                            paseo = paseo,
                             onNavigate = { currentSection = it }
                         )
 
@@ -525,7 +526,8 @@ fun SettingsDialog(
                             onSelectionChange = { selectedAgents = it },
                             isApplying = isApplyingAgents,
                             onApply = onApplyAgents,
-                            onNavigate = { openShortcut(section, it) }
+                            onNavigate = { openShortcut(section, it) },
+                            paseo = paseo
                         )
 
                         SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen(

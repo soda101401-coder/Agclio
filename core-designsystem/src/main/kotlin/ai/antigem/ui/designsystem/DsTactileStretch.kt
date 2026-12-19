@@ -271,11 +271,7 @@ class DsTactileState internal constructor(
     private val animationScope: CoroutineScope,
 ) {
     private val pressInSpec = AppMotion.Springs.tactilePressIn()
-    private val dragTrackSpec = androidx.compose.animation.core.spring<Float>(
-        dampingRatio = 0.88f,
-        stiffness = 780f,
-        visibilityThreshold = 0.05f,
-    )
+    private val dragTrackSpec = AppMotion.Springs.tactileDragTrack()
     private val releaseSpec = AppMotion.Springs.tactileRelease()
     private val releaseXSpec = if (preset == DsTactilePreset.JELLY_CARD) AppMotion.Springs.jellyCardReleaseX() else releaseSpec
     private val releaseYSpec = if (preset == DsTactilePreset.JELLY_CARD) AppMotion.Springs.jellyCardReleaseY() else releaseSpec

@@ -187,7 +187,8 @@ internal fun ControlSelector(
         val (scroll, widths, widthsById) = layoutMetrics
         val scrollState = rememberScrollState()
         val viewport = constraints.maxWidth
-        LaunchedEffect(scroll, sliderSelectionId, widths, viewport) {
+        val reducedMotion = AgclioDesign.reducedMotion
+        LaunchedEffect(scroll, sliderSelectionId, widths, viewport, reducedMotion) {
             val index = options.indexOfFirst { it.id == sliderSelectionId }
             if (scroll && index >= 0) {
                 val gap = with(density) { spacing.roundToPx() }
@@ -198,7 +199,8 @@ internal fun ControlSelector(
                     right > scrollState.value + viewport -> right - viewport
                     else -> scrollState.value
                 }
-                scrollState.animateScrollTo(target.coerceIn(0, scrollState.maxValue))
+                val clamped = target.coerceIn(0, scrollState.maxValue)
+                if (reducedMotion) scrollState.scrollTo(clamped) else scrollState.animateScrollTo(clamped)
             }
         }
         DsSlidingSelector(

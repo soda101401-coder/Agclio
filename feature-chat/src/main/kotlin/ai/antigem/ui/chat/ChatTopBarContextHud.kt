@@ -43,7 +43,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.ui.designsystem.DsHairlineDivider
 
 internal class TopBarContextHudState {
     val pull = HudPull()
@@ -201,8 +201,7 @@ internal fun TopBarMorphingContextHudOverlay(
                     border = BorderStroke(0.5.dp, borderColor),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = spacing.lg)) {
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
+                        DsHairlineDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
                         )
                         Column(
@@ -213,14 +212,12 @@ internal fun TopBarMorphingContextHudOverlay(
                         ) {
                             HudContext(state, dismiss)
                             if (state.onOpenMcp != null || state.conversation.hasCodexMcpSessionSummary()) {
-                                HorizontalDivider(
-                                    thickness = 0.5.dp,
+                                DsHairlineDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
                                 )
                                 HudMcpSection(state, dismiss)
                             }
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
+                            DsHairlineDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
                             )
                             HudActions(state, dismiss)
@@ -543,8 +540,7 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
             if (hasLiveCodex) {
                 DsExpandableContent(expanded) {
                     Column(Modifier.fillMaxWidth()) {
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
+                        DsHairlineDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                         )
                         val snap = snapshot
@@ -605,8 +601,7 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
                                 snap.servers.forEachIndexed { idx, server ->
                                     HudMcpServerRow(server, AppColors.success)
                                     if (idx < snap.servers.lastIndex) {
-                                        HorizontalDivider(
-                                            thickness = 0.5.dp,
+                                        DsHairlineDivider(
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f),
                                             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
                                         )
@@ -751,23 +746,16 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
         }
         DsActionGroup(actions, size = DsButtonSize.COMPACT, inputEnabled = inputEnabled)
     }
-    var diagnostics by remember { mutableStateOf(false) }
     Column {
-        DsDisclosureHeader(
-            title = stringResource(R.string.agclio_capsule_hud_diagnostics),
-            expanded = diagnostics,
-            compact = true,
-            minHeight = AgclioDesign.sizes.composerActionButton,
-            onToggle = { if (inputEnabled) diagnostics = !diagnostics }
+        DsHairlineDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
         )
-        DsExpandableContent(diagnostics) {
-            DsCompactRow(
-                title = stringResource(R.string.agent_status_ui_server_logs),
-                leading = { Icon(DsRoundedIcons.Server, null) },
-                inputEnabled = inputEnabled,
-                onClick = { dismiss(); state.onOpenLocalServerOutput() }
-            )
-        }
+        DsCompactRow(
+            title = stringResource(R.string.agent_status_ui_server_logs),
+            leading = { Icon(DsRoundedIcons.Server, null) },
+            inputEnabled = inputEnabled,
+            onClick = { dismiss(); state.onOpenLocalServerOutput() }
+        )
     }
 }
 

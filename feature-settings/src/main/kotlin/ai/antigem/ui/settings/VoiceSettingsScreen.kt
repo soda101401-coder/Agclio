@@ -64,6 +64,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import androidx.compose.foundation.clickable
 
 @Composable
 internal fun VoiceSettingsScreen(cardBg: Color) {
@@ -147,13 +150,12 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
 
                 if (!micGranted) {
                     Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                    TextButton(
+                    DsButton(
+                        text = stringResource(R.string.voice_settings_grant_mic),
+                        icon = Icons.Outlined.Mic,
+                        kind = DsButtonKind.TEXT,
                         onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-                    ) {
-                        Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(stringResource(R.string.voice_settings_grant_mic))
-                    }
+                    )
                 }
 
                 DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
@@ -219,15 +221,20 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         )
                     }
                 }
+                var draftSpeed by remember(settings.ttsSpeed) { mutableStateOf(settings.ttsSpeed) }
                 val speedValueLabel = stringResource(
                     R.string.voice_settings_tts_speed,
-                    (settings.ttsSpeed * 100f).roundToInt() / 100f
+                    (draftSpeed * 100f).roundToInt() / 100f
                 )
                 DsSlider(
-                    value = settings.ttsSpeed,
+                    value = draftSpeed,
                     onValueChange = { speed ->
-                        val snapped = (speed * 20f).roundToInt() / 20f
-                        VoicePreferences.update(context) { it.copy(ttsSpeed = snapped.coerceIn(0.6f, 2.0f)) }
+                        draftSpeed = ((speed * 20f).roundToInt() / 20f).coerceIn(0.6f, 2.0f)
+                    },
+                    onValueChangeFinished = {
+                        if (draftSpeed != settings.ttsSpeed) {
+                            VoicePreferences.update(context) { it.copy(ttsSpeed = draftSpeed) }
+                        }
                     },
                     valueRange = 0.6f..2.0f,
                     modifier = Modifier.semantics {
@@ -309,7 +316,9 @@ private fun VoiceSwitchRow(
 ) {
     val c = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {

@@ -84,9 +84,9 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                                 label = stringResource(R.string.agy_native_terminal_close), detail = stringResource(R.string.choice_questionnaire_card_request_title),
                                 enabled = !busy && validIdentity, onClick = { selected = terminal }
                             )
-                        }
-                        DsExpandableContent(expanded = expanded && !validIdentity) {
-                            DsSectionFooter(text = stringResource(R.string.agy_native_terminal_cannot_close))
+                            if (!validIdentity) {
+                                DsSectionFooter(text = stringResource(R.string.agy_native_terminal_cannot_close))
+                            }
                         }
                     }
                 }

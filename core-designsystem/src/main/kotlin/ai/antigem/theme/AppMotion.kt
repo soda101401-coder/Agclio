@@ -287,6 +287,10 @@ object AppMotion {
         fun tactilePressIn(): SpringSpec<Float> =
             spring(dampingRatio = 0.78f, stiffness = 620f, visibilityThreshold = 0.001f)
 
+        /** Responsive drag-tracking spring for tactile rubber-band displacement. */
+        fun tactileDragTrack(): SpringSpec<Float> =
+            spring(dampingRatio = 0.88f, stiffness = 780f, visibilityThreshold = 0.05f)
+
         /** Resilient velocity-inheriting release snap-back (single restrained overshoot). */
         fun tactileRelease(): SpringSpec<Float> =
             spring(dampingRatio = 0.70f, stiffness = 420f, visibilityThreshold = 0.001f)

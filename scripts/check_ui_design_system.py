@@ -432,6 +432,8 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
                 for match in pattern.finditer(code):
                     if re.search(r"\bfun\s*$", code[:match.start()]):
                         continue
+                    if match.group(1) == "Surface" and re.search(r"android\.view\.$", code[:match.start()]):
+                        continue
                     result.append(("component:" + match.group(1), stripped, number))
             if not path.startswith("core-navigation/"):
                 for match in COMPOSITE_REVIEW_PATTERN.finditer(code):

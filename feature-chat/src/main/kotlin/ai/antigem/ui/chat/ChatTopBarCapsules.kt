@@ -246,6 +246,11 @@ internal fun ChatTopBarGestureSwipeCapsule(
                         }
                 ) {}
             }
+            val dragScale by animateFloatAsState(
+                targetValue = if (isDragging && !reducedMotion) 1.035f else 1f,
+                animationSpec = AppMotion.Springs.snappy(reducedMotion),
+                label = "capsule_drag_scale"
+            )
             DsTopBarCapsuleSurface(
                 color = topControlFill,
                 border = if (isDragging) BorderStroke(AgclioDesign.borders.thin, capsuleSpecularBrush) else topControlBorder,
@@ -256,9 +261,8 @@ internal fun ChatTopBarGestureSwipeCapsule(
                     .dsCollapseRebound(expanded = showAgentDropdown)
                     .graphicsLayer {
                         translationX = displayOffsetPx * 0.42f + nudgeOffsetPx.value
-                        val s = if (isDragging) 1.035f else 1f
-                        scaleX = s
-                        scaleY = s
+                        scaleX = dragScale
+                        scaleY = dragScale
                     }
                     .then(
                         if (canSwipe) {

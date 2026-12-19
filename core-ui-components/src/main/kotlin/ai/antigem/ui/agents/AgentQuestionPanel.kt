@@ -83,6 +83,7 @@ import kotlinx.coroutines.delay
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import ai.antigem.ui.designsystem.dsOnHighContrastFill
 
 /** A question an agent is waiting on (Claude's AskUserQuestion, Antigravity's ask-choice step). */
 class PendingQuestion(val agent: AgentKind, val toolCall: ToolCall, val messageId: String)
@@ -527,9 +528,10 @@ fun QuestionOptionCard(
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
         label = "question_chip_fill"
     )
+    val highContrastContent = dsOnHighContrastFill()
     val titleColor by animateColorAsState(
         targetValue = if (selected) {
-            colors.onPrimary.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
+            highContrastContent.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
         } else {
             colors.onSurface.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
         },
@@ -538,7 +540,7 @@ fun QuestionOptionCard(
     )
     val subtitleColor by animateColorAsState(
         targetValue = if (selected) {
-            colors.onPrimary.copy(alpha = AgclioDesign.alpha.secondaryText)
+            highContrastContent.copy(alpha = AgclioDesign.alpha.secondaryText)
         } else {
             colors.onSurfaceVariant
         },
