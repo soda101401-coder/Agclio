@@ -789,7 +789,11 @@ internal class RustManagedDaemon(
             file.readFully(bytes)
             String(bytes, Charsets.UTF_8)
         }
-        text.lineSequence().map { redactSensitive(it).trim() }.filter { it.isNotEmpty() }.toList().takeLast(maxLines)
+        text.lines().asReversed().asSequence()
+            .map { redactSensitive(it).trim() }
+            .filter { it.isNotEmpty() }
+            .take(maxLines)
+            .toList().asReversed()
     }.getOrDefault(emptyList())
 
     private suspend fun enrichStartupFailure(failure: Throwable, log: File): Throwable {
