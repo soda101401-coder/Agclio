@@ -586,10 +586,8 @@ private fun NeedsYouDrawerBadge(
 
     AnimatedVisibility(
         visible = showNeedsYouBadge,
-        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-            scaleIn(initialScale = 0.72f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
-        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
-            scaleOut(targetScale = 0.72f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
+        enter = AppMotion.Transitions.badgePopEnter(reducedMotion),
+        exit = AppMotion.Transitions.badgePopExit(reducedMotion),
         modifier = modifier,
     ) {
         val badgeColor = AppColors.warning

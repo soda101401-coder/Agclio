@@ -358,6 +358,33 @@ object AppMotion {
         fun <T> topBarExpandCardExit(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
             else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+
+        /** 滚动折叠浮层 / 输入栏收起与恢复弹簧（轻微阻尼无明显回弹）。 */
+        fun <T> scrollCollapse(reduced: Boolean = false): FiniteAnimationSpec<T> =
+            if (reduced) snap() else spring(dampingRatio = 0.88f, stiffness = 420f)
+
+        /** 液态玻璃开关/滑块抬升归位弹簧。 */
+        fun switchThumb(reduced: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reduced) snap() else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
+
+        /** 液态玻璃开关拨动回弹弹簧。 */
+        fun switchLift(reduced: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reduced) snap() else spring(dampingRatio = 0.68f, stiffness = 420f)
+
+        /** 顶栏下拉上下文 HUD 松手归位弹簧（关闭时无回弹，打开时随弹窗动效档位切换阻尼）。 */
+        fun topBarHudSettle(
+            style: PopupMotionStyle,
+            reduced: Boolean = false,
+            open: Boolean = true
+        ): FiniteAnimationSpec<Float> = when {
+            reduced -> snap()
+            open && style == PopupMotionStyle.JELLY ->
+                spring(dampingRatio = 0.72f, stiffness = 310f, visibilityThreshold = 0.001f)
+            open ->
+                spring(dampingRatio = 0.88f, stiffness = 390f, visibilityThreshold = 0.001f)
+            else ->
+                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 430f, visibilityThreshold = 0.001f)
+        }
     }
 
     fun glassLuminanceTween(): TweenSpec<Float> = tween(durationMillis = 500)
@@ -484,6 +511,17 @@ object AppMotion {
             ) +
                 slideOutVertically(standardTween(Durations.FAST)) { -it / 2 } +
                 fadeOut(standardTween(Durations.MICRO))
+
+        /** 小型角标 / 状态圆点统一弹入与退出（缩放 0.72f + 淡入淡出）。 */
+        fun badgePopEnter(reduced: Boolean = false): EnterTransition =
+            if (reduced) EnterTransition.None
+            else fadeIn(standardTween(Durations.MICRO, reduced)) +
+                scaleIn(initialScale = 0.72f, animationSpec = Springs.snappy(reduced))
+
+        fun badgePopExit(reduced: Boolean = false): ExitTransition =
+            if (reduced) ExitTransition.None
+            else fadeOut(standardTween(Durations.MICRO, reduced)) +
+                scaleOut(targetScale = 0.72f, animationSpec = Springs.snappy(reduced))
 
         fun capsuleContent(reducedMotion: Boolean): ContentTransform =
             if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None

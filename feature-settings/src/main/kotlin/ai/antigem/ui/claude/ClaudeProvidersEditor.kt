@@ -10,15 +10,17 @@ import ai.antigem.data.agent.claude.ClaudeProviderTestResult
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPasswordField
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -31,7 +33,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -254,11 +255,16 @@ internal fun ProviderEditor(
                 modifier = Modifier.fillMaxWidth()
             )
             Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), style = AgclioDesign.typography.rowSubtitle, color = muted)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("bearer" to stringResource(R.string.agclio_claude_provider_bearer), "x-api-key" to stringResource(R.string.agclio_claude_provider_x_api_key)).forEach { (mode, label) ->
-                    DsPresetChip(selected = authMode == mode, onClick = { authMode = mode }, label = label)
-                }
-            }
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption("bearer", stringResource(R.string.agclio_claude_provider_bearer)),
+                    DsSegmentOption("x-api-key", stringResource(R.string.agclio_claude_provider_x_api_key))
+                ),
+                selected = authMode,
+                onSelect = { authMode = it },
+                style = DsSlidingSelectorStyle.HighContrast,
+                modifier = Modifier.fillMaxWidth()
+            )
             Text(
                 if (authMode == "bearer") stringResource(R.string.claude_providers_page_authorization_bearer_key_anthropic_auth_token_used)
                 else stringResource(R.string.claude_providers_page_x_api_key_key_anthropic_api_key),

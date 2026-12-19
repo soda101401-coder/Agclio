@@ -28,10 +28,6 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -505,10 +501,8 @@ internal fun ChatTopBarWorkspaceButton(
         )
         AnimatedVisibility(
             visible = showLocalRuntime,
-            enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                scaleIn(initialScale = 0.6f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
-            exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
-                scaleOut(targetScale = 0.6f, animationSpec = AppMotion.Springs.snappy(reducedMotion)),
+            enter = AppMotion.Transitions.badgePopEnter(reducedMotion),
+            exit = AppMotion.Transitions.badgePopExit(reducedMotion),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 6.dp, end = 6.dp)

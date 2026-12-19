@@ -11,16 +11,24 @@ import ai.antigem.data.agent.canRenderSwitch
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentControlText
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsSelectionCheck
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.settings.SettingsSubPage
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,8 +36,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Only synthetic booleans and fully localized, collision-free option sets use application labels.
@@ -211,20 +217,55 @@ private fun AcpSessionSettingsGroup(group: ComposerOptionGroup, enabled: Boolean
                     }
                 )
             }
-        } else {
+        } else if (group.type == AgentControlType.READ_ONLY) {
             DsSectionHeader(title = group.title)
             DsSettingsGroup(count = group.options.size) { index ->
                 val option = group.options[index]
                 DsSettingsRow(
                     title = option.label,
-                    modifier = Modifier.semantics { selected = option.selected },
-                    trailing = if (option.selected) { { DsSelectionCheck() } } else null,
                     enabled = enabled,
-                    onClick = option.onSelect.takeUnless {
-                        group.type == AgentControlType.READ_ONLY || option.selected &&
-                            group.options.none { it.id != option.id && it.requested && (it.confirming || it.prepared) }
-                    },
+                    onClick = null,
                 )
+            }
+        } else {
+            val selectOption: (String) -> Unit = { value ->
+                group.options.firstOrNull { it.id == value }?.let { option ->
+                    val blocked = option.selected &&
+                        group.options.none { it.id != option.id && it.requested && (it.confirming || it.prepared) }
+                    if (!blocked) option.onSelect()
+                }
+            }
+            DsGroupedCard {
+                if (group.options.size in 2..4) {
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = AgclioDesign.spacing.lg,
+                            vertical = AgclioDesign.spacing.md
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    ) {
+                        Text(
+                            text = group.title,
+                            style = AgclioDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        DsAdaptiveSlidingSelector(
+                            options = group.options.map { DsSegmentOption(value = it.id, label = it.label, enabled = enabled) },
+                            selected = current?.id ?: group.options.first().id,
+                            onSelect = selectOption,
+                            enabled = enabled,
+                            style = DsSlidingSelectorStyle.HighContrast,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    DsAnchoredChoiceRow(
+                        title = group.title,
+                        options = group.options.map { DsSegmentOption<String?>(value = it.id, label = it.label, enabled = enabled) },
+                        selected = current?.id,
+                        onSelect = { value -> if (value != null && enabled) selectOption(value) }
+                    )
+                }
             }
         }
         val status = composerControlStatus(group.transition, group.options)

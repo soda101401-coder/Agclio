@@ -1,10 +1,8 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
-import androidx.compose.animation.core.Spring
+import ai.antigem.theme.AppMotion
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -99,10 +97,7 @@ fun DsScrollDockCollapseState.animatedProgress(
     val target = if (!lockedExpanded && collapsed) 1f else 0f
     return animateFloatAsState(
         targetValue = target,
-        animationSpec = if (reducedMotion) snap() else spring(
-            dampingRatio = 0.88f,
-            stiffness = 420f
-        ),
+        animationSpec = AppMotion.Springs.scrollCollapse(reducedMotion),
         label = "ds_scroll_dock_collapse_progress"
     )
 }

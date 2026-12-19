@@ -115,37 +115,111 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                 { backend.setPermissionMode(it, expectedConversationId = active.id) }
             )
         } else if (allowedProfiles.isNotEmpty()) {
-            DsSettingsGroup(allowedProfiles.size + 1) { index ->
-                if (index == 0) {
-                    val isInherit = mode == "inherit"
-                    DsSettingsRow(
-                        title = res.getString(R.string.codex_preset_follow),
-                        subtitle = res.getString(R.string.codex_preset_follow_hint),
-                        showChevron = false,
+            val inheritKey = "__inherit__"
+            val options = buildList {
+                add(DsSegmentOption(inheritKey, res.getString(R.string.codex_preset_follow), enabled = !busy))
+                allowedProfiles.forEach { profile ->
+                    add(
+                        DsSegmentOption(
+                            value = profile.id,
+                            label = res.codexNativeProfileLabel(profile.id),
+                            enabled = !busy && profile.allowed
+                        )
+                    )
+                }
+            }
+            val selectedKey = when {
+                mode == "inherit" -> inheritKey
+                selected != null && allowedProfiles.any { it.id == selected } -> selected
+                actual?.profileId != null && allowedProfiles.any { it.id == actual.profileId } -> actual.profileId!!
+                else -> inheritKey
+            }
+            val handleSelect: (String) -> Unit = { key ->
+                if (!busy) {
+                    if (key == inheritKey) {
+                        if (mode != "inherit") {
+                            backend.setPermissionMode("inherit", expectedConversationId = active.id)
+                        }
+                    } else {
+                        val profile = allowedProfiles.firstOrNull { it.id == key }
+                        if (profile != null && profile.allowed && (key != selectedKey || (selected == profile.id && needsReview))) {
+                            pending = profile
+                        }
+                    }
+                }
+            }
+            val activeProfile = allowedProfiles.firstOrNull { it.id == selectedKey }
+            val activeDesc = if (activeProfile == null) {
+                res.getString(R.string.codex_preset_follow_hint)
+            } else {
+                res.codexNativeProfileDescription(activeProfile.id, activeProfile.description)
+            }
+            val statusBadge: Pair<String, DsStatusTone>? = activeProfile?.let { profile ->
+                val isActual = actual?.profileId == profile.id
+                when {
+                    selected == profile.id && needsReview -> res.getString(R.string.codex_preset_pending) to DsStatusTone.WARNING
+                    selected == profile.id && !needsReview && !isActual -> res.getString(R.string.composer_applies_on_send) to DsStatusTone.NEUTRAL
+                    else -> null
+                }
+            }
+            val descContent: @Composable (Modifier) -> Unit = { descModifier ->
+                DsMorphingContent(
+                    targetState = Triple(selectedKey, activeDesc, statusBadge),
+                    modifier = descModifier,
+                    direction = { from, to ->
+                        options.indexOfFirst { it.value == to.first }
+                            .compareTo(options.indexOfFirst { it.value == from.first })
+                    },
+                    contentKey = { it.first to it.third?.first },
+                    label = "codex_native_profile_desc"
+                ) { (_, desc, badge) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    ) {
+                        Text(
+                            text = desc,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        badge?.let { (label, tone) ->
+                            DsStatusPill(label = label, tone = tone)
+                        }
+                    }
+                }
+            }
+
+            if (options.size <= 4) {
+                ai.antigem.ui.settings.SettingsContentCard {
+                    DsAdaptiveSlidingSelector(
+                        options = options,
+                        selected = selectedKey,
                         enabled = !busy,
-                        trailing = { if (isInherit) DsSelectionCheck() },
-                        onClick = if (!isInherit) {
-                            { backend.setPermissionMode("inherit", expectedConversationId = active.id) }
-                        } else null
+                        onSelect = handleSelect
                     )
-                } else {
-                    val profile = allowedProfiles[index - 1]
-                    val isSelected = actual?.profileId == profile.id
-                    val isPendingConfirm = selected == profile.id && needsReview
-                    val isStaged = selected == profile.id && !needsReview && !isSelected
-                    DsSettingsRow(
-                        title = res.codexNativeProfileLabel(profile.id),
-                        subtitle = res.codexNativeProfileDescription(profile.id, profile.description),
-                        showChevron = false,
-                        enabled = !busy && profile.allowed,
-                        trailingText = when {
-                            isPendingConfirm -> res.getString(R.string.codex_preset_pending)
-                            isStaged -> res.getString(R.string.composer_applies_on_send)
-                            else -> null
-                        },
-                        trailing = if (isSelected) { { DsSelectionCheck() } } else null,
-                        onClick = { pending = profile }
-                    )
+                    descContent(Modifier.fillMaxWidth())
+                }
+            } else {
+                DsGroupedCard {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        DsAnchoredChoiceRow(
+                            title = res.getString(R.string.codex_preset_title),
+                            options = options,
+                            selected = selectedKey,
+                            onSelect = handleSelect
+                        )
+                        descContent(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = AgclioDesign.spacing.lg,
+                                    end = AgclioDesign.spacing.lg,
+                                    bottom = AgclioDesign.spacing.md
+                                )
+                        )
+                    }
                 }
             }
         } else if (!busy && profiles?.isEmpty() == true) {

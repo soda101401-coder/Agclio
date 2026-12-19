@@ -1,18 +1,10 @@
 package ai.antigem.ui.settings
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsStatusTone
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Icon
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 
 import ai.antigem.ui.designsystem.DsHintBanner
 
@@ -320,9 +312,7 @@ internal fun LinuxExecutorQuickSection(
             }
         }
     } else {
-        DsSettingsGroup(LinuxExecutorPreference.entries.size, modifier = Modifier.selectableGroup(), containerColor = cardBg) { index ->
-            val choice = LinuxExecutorPreference.entries[index]
-            val resolvedAutoPolicy = openPolicy
+        val choiceOptions = LinuxExecutorPreference.entries.map { choice ->
             val packaged = LinuxEnvironmentManager.canExecute(context, choice)
             val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
             val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
@@ -333,41 +323,53 @@ internal fun LinuxExecutorQuickSection(
                 LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
                 LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_title)
             }
-            DsSettingsRow(
-                title = title,
-                modifier = Modifier.semantics {
-                    role = Role.RadioButton
-                    this.selected = preference == choice
-                },
-                subtitle = when {
-                    !packaged -> stringResource(R.string.linux_executor_not_available)
-                    requiresMigration -> stringResource(R.string.linux_executor_migration_hint)
-                    !available -> stringResource(R.string.linux_executor_format_incompatible)
-                    choice == LinuxExecutorPreference.AUTO -> if (preference == choice && resolvedAutoPolicy != null)
-                        stringResource(
-                            R.string.linux_executor_auto_resolved,
-                            when (resolvedAutoPolicy) {
-                                LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
-                                LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
-                                LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
-                                LinuxExecPolicy.DEFAULT -> "Crest"
-                            }
-                        )
-                    else stringResource(R.string.linux_executor_auto_description)
-                    choice == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
-                    choice == LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_description)
-                    else -> stringResource(R.string.linux_executor_explicit_description)
-                },
-                trailing = {
-                    if (preference == choice) {
-                        Icon(DsRoundedIcons.Check, contentDescription = null, modifier = Modifier.size(24.dp))
-                    } else {
-                        Spacer(Modifier.size(24.dp))
-                    }
-                },
-                enabled = (available || requiresMigration) && !busy && !savingExecutor,
-                onClick = { requestSwitch(choice) }
+            DsSegmentOption(
+                value = choice,
+                label = title,
+                enabled = (available || requiresMigration) && !busy && !savingExecutor
             )
+        }
+        val selectedPackaged = LinuxEnvironmentManager.canExecute(context, preference)
+        val selectedAvailable = LinuxEnvironmentManager.canSelectExecutor(context, selected, preference)
+        val selectedRequiresMigration = !selectedAvailable && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, preference)
+        val selectedSubtitle = when {
+            !selectedPackaged -> stringResource(R.string.linux_executor_not_available)
+            selectedRequiresMigration -> stringResource(R.string.linux_executor_migration_hint)
+            !selectedAvailable -> stringResource(R.string.linux_executor_format_incompatible)
+            preference == LinuxExecutorPreference.AUTO -> if (openPolicy != null)
+                stringResource(
+                    R.string.linux_executor_auto_resolved,
+                    when (openPolicy) {
+                        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                        LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                        LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
+                        else -> "Crest"
+                    }
+                )
+            else stringResource(R.string.linux_executor_auto_description)
+            preference == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
+            preference == LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_description)
+            else -> stringResource(R.string.linux_executor_explicit_description)
+        }
+        DsGroupedCard(containerColor = cardBg) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                DsAnchoredChoiceRow(
+                    title = stringResource(R.string.linux_executor_title),
+                    options = choiceOptions,
+                    selected = preference,
+                    onSelect = { requestSwitch(it) }
+                )
+                Text(
+                    text = selectedSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        start = AgclioDesign.spacing.lg,
+                        end = AgclioDesign.spacing.lg,
+                        bottom = AgclioDesign.spacing.md
+                    )
+                )
+            }
         }
     }
     }

@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -17,6 +18,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -131,15 +133,17 @@ internal fun AgentMemoryAdvancedSection(
                     Column(Modifier.padding(top = 10.dp)) {
                         Text(stringResource(R.string.agclio_memory_advanced_opencode_no_key), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(8.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            AgentMemory.OPENCODE_FREE_MODELS.forEach { (id, label) ->
-                                ai.antigem.ui.designsystem.DsPresetChip(
-                                    label = label,
-                                    selected = opencodeModel == id,
-                                    onClick = { AgentMemory.setOpencodeModel(id); testExtractResult = null }
-                                )
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.memory_manage_extract_opencode),
+                            options = AgentMemory.OPENCODE_FREE_MODELS.map { (id, label) ->
+                                DsSegmentOption(id, label)
+                            },
+                            selected = opencodeModel,
+                            onSelect = { id ->
+                                AgentMemory.setOpencodeModel(id)
+                                testExtractResult = null
                             }
-                        }
+                        )
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { AgentMemory.setOpencodeFallback(!opencodeFallback) },
@@ -155,15 +159,17 @@ internal fun AgentMemoryAdvancedSection(
                         Spacer(Modifier.height(10.dp))
                         Text(stringResource(R.string.agclio_memory_advanced_extract_interval), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(1 to stringResource(R.string.agclio_memory_advanced_every_turn), 3 to stringResource(R.string.agclio_memory_advanced_three_turns), 5 to stringResource(R.string.agclio_memory_advanced_five_turns)).forEach { (n, label) ->
-                                ai.antigem.ui.designsystem.DsPresetChip(
-                                    label = label,
-                                    selected = extractInterval == n,
-                                    onClick = { AgentMemory.setExtractIntervalTurns(n) }
-                                )
-                            }
-                        }
+                        DsAdaptiveSlidingSelector(
+                            options = listOf(
+                                DsSegmentOption(1, stringResource(R.string.agclio_memory_advanced_every_turn)),
+                                DsSegmentOption(3, stringResource(R.string.agclio_memory_advanced_three_turns)),
+                                DsSegmentOption(5, stringResource(R.string.agclio_memory_advanced_five_turns))
+                            ),
+                            selected = extractInterval,
+                            onSelect = { AgentMemory.setExtractIntervalTurns(it) },
+                            style = DsSlidingSelectorStyle.HighContrast,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Spacer(Modifier.height(10.dp))
                         DsButton(
                             text = if (testingExtract) stringResource(R.string.agclio_memory_advanced_testing) else stringResource(R.string.agclio_memory_advanced_opencode_test),
@@ -210,29 +216,32 @@ internal fun AgentMemoryAdvancedSection(
 
                 DsExpandableContent(expanded = extractMode == "cloud") {
                     Column(Modifier.padding(top = 10.dp)) {
-                        Text(stringResource(R.string.agclio_memory_advanced_presets), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                        Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(
-                                Triple("Gemini 4 Hydrogen", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen"),
-                                Triple("Gemini 3.5 Flash-Lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"),
-                                Triple("智谱 GLM-4.7-Flash", "https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash"),
-                                Triple("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
-                                Triple(stringResource(R.string.agclio_memory_advanced_groq_free), "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
-                                Triple(stringResource(R.string.agclio_memory_advanced_openrouter_free), "https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free")
-                            ).forEach { (title, url, model) ->
-                                ai.antigem.ui.designsystem.DsPresetChip(
-                                    label = title,
-                                    selected = extractBaseUrl.trimEnd('/') == url && extractModel == model,
-                                    onClick = {
-                                        AgentMemory.setExtractFormat("openai")
-                                        AgentMemory.setExtractBaseUrl(url)
-                                        AgentMemory.setExtractModel(model)
-                                        testExtractResult = null
-                                    }
-                                )
-                            }
+                        val cloudPresets = listOf(
+                            Triple("Gemini 4 Hydrogen", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen"),
+                            Triple("Gemini 3.5 Flash-Lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"),
+                            Triple("智谱 GLM-4.7-Flash", "https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash"),
+                            Triple("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+                            Triple(stringResource(R.string.agclio_memory_advanced_groq_free), "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
+                            Triple(stringResource(R.string.agclio_memory_advanced_openrouter_free), "https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free")
+                        )
+                        val matchedPreset = cloudPresets.firstOrNull { (_, url, model) ->
+                            extractBaseUrl.trimEnd('/') == url && extractModel == model
                         }
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.agclio_memory_advanced_presets),
+                            options = cloudPresets.map { (title, url, model) ->
+                                DsSegmentOption(url to model, title)
+                            },
+                            selected = matchedPreset?.let { it.second to it.third },
+                            onSelect = { pair ->
+                                if (pair != null) {
+                                    AgentMemory.setExtractFormat("openai")
+                                    AgentMemory.setExtractBaseUrl(pair.first)
+                                    AgentMemory.setExtractModel(pair.second)
+                                    testExtractResult = null
+                                }
+                            }
+                        )
                         Spacer(Modifier.height(10.dp))
                         DsPasswordField(
                             value = extractApiKey,
@@ -246,15 +255,17 @@ internal fun AgentMemoryAdvancedSection(
                         Spacer(Modifier.height(10.dp))
                         Text(stringResource(R.string.agclio_memory_advanced_extract_interval), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(1 to stringResource(R.string.agclio_memory_advanced_every_turn), 3 to stringResource(R.string.agclio_memory_advanced_three_turns), 5 to stringResource(R.string.agclio_memory_advanced_five_turns)).forEach { (n, label) ->
-                                ai.antigem.ui.designsystem.DsPresetChip(
-                                    label = label,
-                                    selected = extractInterval == n,
-                                    onClick = { AgentMemory.setExtractIntervalTurns(n) }
-                                )
-                            }
-                        }
+                        DsAdaptiveSlidingSelector(
+                            options = listOf(
+                                DsSegmentOption(1, stringResource(R.string.agclio_memory_advanced_every_turn)),
+                                DsSegmentOption(3, stringResource(R.string.agclio_memory_advanced_three_turns)),
+                                DsSegmentOption(5, stringResource(R.string.agclio_memory_advanced_five_turns))
+                            ),
+                            selected = extractInterval,
+                            onSelect = { AgentMemory.setExtractIntervalTurns(it) },
+                            style = DsSlidingSelectorStyle.HighContrast,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Spacer(Modifier.height(8.dp))
                         DsDisclosureHeader(
                             title = stringResource(R.string.agclio_memory_advanced_custom_endpoint),
@@ -265,18 +276,16 @@ internal fun AgentMemoryAdvancedSection(
                         )
                         DsExpandableContent(expanded = showCustomCloudEndpoint) {
                             Column(Modifier.padding(top = 6.dp)) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    ai.antigem.ui.designsystem.DsPresetChip(
-                                        label = stringResource(R.string.agclio_memory_advanced_openai_compatible),
-                                        selected = extractFormat == "openai",
-                                        onClick = { AgentMemory.setExtractFormat("openai") }
-                                    )
-                                    ai.antigem.ui.designsystem.DsPresetChip(
-                                        label = stringResource(R.string.agclio_memory_advanced_anthropic_compatible),
-                                        selected = extractFormat == "anthropic",
-                                        onClick = { AgentMemory.setExtractFormat("anthropic") }
-                                    )
-                                }
+                                DsAdaptiveSlidingSelector(
+                                    options = listOf(
+                                        DsSegmentOption("openai", stringResource(R.string.agclio_memory_advanced_openai_compatible)),
+                                        DsSegmentOption("anthropic", stringResource(R.string.agclio_memory_advanced_anthropic_compatible))
+                                    ),
+                                    selected = extractFormat,
+                                    onSelect = { AgentMemory.setExtractFormat(it) },
+                                    style = DsSlidingSelectorStyle.HighContrast,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 Spacer(Modifier.height(8.dp))
                                 DsTextField(
                                     value = extractBaseUrl,

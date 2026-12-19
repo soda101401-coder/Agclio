@@ -4,19 +4,23 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsSelectionCheck
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -93,105 +97,125 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
         s.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
         DsSectionHeader(stringResource(R.string.linux_guide_dns_modes))
-        DsSettingsGroup(6, containerColor = cardBg) { index ->
-            val target = selected
-            val title = when (index) {
-                0 -> stringResource(R.string.linux_dns_auto)
-                1 -> stringResource(R.string.linux_dns_manual)
-                2 -> stringResource(R.string.linux_dns_guest)
-                3 -> stringResource(R.string.linux_dns_android_https)
-                4 -> stringResource(R.string.linux_dns_takeover)
-                else -> stringResource(R.string.linux_dns_restore)
-            }
-            val selectedMode = when (index) {
-                0 -> s.mode == LinuxDnsMode.AUTO
-                1 -> s.mode == LinuxDnsMode.MANUAL
-                2 -> s.mode == LinuxDnsMode.GUEST
-                3 -> s.mode == LinuxDnsMode.ANDROID
-                else -> false
-            }
-            if (index == 1) {
-                val requiresTakeover = s.mode in setOf(LinuxDnsMode.GUEST, LinuxDnsMode.ANDROID)
-                val activeManualSummary = s.requestedServers.joinToString(", ")
-                    .ifBlank { s.servers.joinToString(", ").takeIf { s.mode == LinuxDnsMode.MANUAL }.orEmpty() }
-                    .ifBlank { null }
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    DsSettingsRow(
-                        title = title,
-                        subtitle = activeManualSummary,
-                        icon = DsRoundedIcons.Ethernet,
-                        enabled = !busy,
-                        expanded = manualExpanded,
-                        trailing = if (selectedMode) ({ DsSelectionCheck(enabled = !busy) }) else null,
-                        onClick = {
-                            if (!manualExpanded) {
-                                manual = s.requestedServers.joinToString(", ")
-                            }
-                            manualExpanded = !manualExpanded
-                        }
-                    )
-                    DsExpandableContent(expanded = manualExpanded) {
-                        DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
-                        DsSpacedColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = AgclioDesign.spacing.lg,
-                                    end = AgclioDesign.spacing.lg,
-                                    top = AgclioDesign.spacing.md,
-                                    bottom = AgclioDesign.spacing.lg
-                                ),
-                            verticalSpacing = AgclioDesign.spacing.md
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (requiresTakeover) R.string.linux_dns_takeover_hint
-                                    else R.string.linux_dns_change_hint
-                                ),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            DsTextField(
-                                value = manual,
-                                onValueChange = { manual = it },
-                                label = stringResource(R.string.linux_dns_manual_input),
-                                placeholder = "1.1.1.1, 8.8.8.8",
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            DsActionPair(
-                                secondaryLabel = stringResource(R.string.linux_dns_cancel),
-                                primaryLabel = stringResource(R.string.linux_dns_confirm),
-                                onSecondary = { manualExpanded = false },
-                                onPrimary = {
-                                    val servers = manual.split(Regex("[,\\s]+")).filter(String::isNotBlank)
+        val target = selected
+        val requiresTakeover = s.mode in setOf(LinuxDnsMode.GUEST, LinuxDnsMode.ANDROID)
+        val activeManualSummary = s.requestedServers.joinToString(", ")
+            .ifBlank { s.servers.joinToString(", ").takeIf { s.mode == LinuxDnsMode.MANUAL }.orEmpty() }
+            .ifBlank { null }
+        val dnsOptions = listOf(
+            DsSegmentOption(LinuxDnsMode.AUTO, stringResource(R.string.linux_dns_auto), enabled = !busy),
+            DsSegmentOption(LinuxDnsMode.MANUAL, stringResource(R.string.linux_dns_manual), enabled = !busy),
+            DsSegmentOption(LinuxDnsMode.GUEST, stringResource(R.string.linux_dns_guest), enabled = !busy),
+            DsSegmentOption(LinuxDnsMode.ANDROID, stringResource(R.string.linux_dns_android_https), enabled = !busy)
+        )
+        val displayedMode = if (manualExpanded) LinuxDnsMode.MANUAL else s.mode
+        DsGroupedCard(containerColor = cardBg) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(AgclioDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    DsAdaptiveSlidingSelector(
+                        options = dnsOptions,
+                        selected = displayedMode,
+                        onSelect = { mode ->
+                            when (mode) {
+                                LinuxDnsMode.AUTO -> {
                                     manualExpanded = false
-                                    apply {
-                                        withContext(Dispatchers.IO) {
-                                            if (requiresTakeover) LinuxEnvironmentManager.takeOverDns(context, target, servers)
-                                            else LinuxEnvironmentManager.setDnsServers(context, target, servers)
-                                        }
+                                    action = DnsAction.AUTO
+                                }
+                                LinuxDnsMode.MANUAL -> {
+                                    if (!manualExpanded) {
+                                        manual = s.requestedServers.joinToString(", ")
                                     }
-                                },
-                                primaryEnabled = !busy && manual.isNotBlank(),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                                    manualExpanded = true
+                                }
+                                LinuxDnsMode.GUEST -> {
+                                    manualExpanded = false
+                                    apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.useGuestDns(context, target) } }
+                                }
+                                LinuxDnsMode.ANDROID -> {
+                                    manualExpanded = false
+                                    action = DnsAction.ANDROID
+                                }
+                            }
+                        },
+                        style = DsSlidingSelectorStyle.HighContrast,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!manualExpanded && activeManualSummary != null) {
+                        Text(
+                            text = activeManualSummary,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-            } else {
-                DsSettingsRow(title = title, icon = DsRoundedIcons.Ethernet,
-                    enabled = !busy && (index != 5 || s.originalSaved), showChevron = false,
-                    trailing = if (selectedMode) ({ DsSelectionCheck(enabled = !busy) }) else null, onClick = {
-                        when (index) {
-                            0 -> action = DnsAction.AUTO
-                            2 -> apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.useGuestDns(context, target) } }
-                            3 -> action = DnsAction.ANDROID
-                            4 -> action = DnsAction.TAKEOVER
-                            5 -> action = DnsAction.RESTORE
-                        }
-                    })
+                DsExpandableContent(expanded = manualExpanded) {
+                    DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                    DsSpacedColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = AgclioDesign.spacing.lg,
+                                end = AgclioDesign.spacing.lg,
+                                top = AgclioDesign.spacing.md,
+                                bottom = AgclioDesign.spacing.lg
+                            ),
+                        verticalSpacing = AgclioDesign.spacing.md
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (requiresTakeover) R.string.linux_dns_takeover_hint
+                                else R.string.linux_dns_change_hint
+                            ),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        DsTextField(
+                            value = manual,
+                            onValueChange = { manual = it },
+                            label = stringResource(R.string.linux_dns_manual_input),
+                            placeholder = "1.1.1.1, 8.8.8.8",
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsActionPair(
+                            secondaryLabel = stringResource(R.string.linux_dns_cancel),
+                            primaryLabel = stringResource(R.string.linux_dns_confirm),
+                            onSecondary = { manualExpanded = false },
+                            onPrimary = {
+                                val servers = manual.split(Regex("[,\\s]+")).filter(String::isNotBlank)
+                                manualExpanded = false
+                                apply {
+                                    withContext(Dispatchers.IO) {
+                                        if (requiresTakeover) LinuxEnvironmentManager.takeOverDns(context, target, servers)
+                                        else LinuxEnvironmentManager.setDnsServers(context, target, servers)
+                                    }
+                                }
+                            },
+                            primaryEnabled = !busy && manual.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
+        }
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            val title = if (index == 0) stringResource(R.string.linux_dns_takeover)
+            else stringResource(R.string.linux_dns_restore)
+            DsSettingsRow(
+                title = title,
+                icon = DsRoundedIcons.Ethernet,
+                enabled = !busy && (index != 1 || s.originalSaved),
+                showChevron = false,
+                onClick = {
+                    action = if (index == 0) DnsAction.TAKEOVER else DnsAction.RESTORE
+                }
+            )
         }
         if (policies.isNotEmpty()) {
             DsSectionHeader(stringResource(R.string.linux_dns_inspect))

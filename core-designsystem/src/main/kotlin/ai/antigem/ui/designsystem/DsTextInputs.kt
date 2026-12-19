@@ -717,9 +717,10 @@ fun DsJellySearchBarHost(
     expandedAction: @Composable () -> Unit,
     expandedAccessory: (@Composable () -> Unit)? = null,
 ) {
+    val reducedMotion = AgclioDesign.reducedMotion
     val progress by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
-        animationSpec = AppMotion.Springs.jellySearchMorph(),
+        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Springs.jellySearchMorph(),
         label = "ds_jelly_search_morph",
     )
     val clamped = progress.coerceIn(0f, 1f)
@@ -803,8 +804,8 @@ fun DsJellySearchBarHost(
         if (expandedAccessory != null) {
             AnimatedVisibility(
                 visible = expanded,
-                enter = AppMotion.Transitions.selectionEnter(false),
-                exit = AppMotion.Transitions.selectionExit(false),
+                enter = AppMotion.Transitions.selectionEnter(reducedMotion),
+                exit = AppMotion.Transitions.selectionExit(reducedMotion),
             ) {
                 expandedAccessory()
             }

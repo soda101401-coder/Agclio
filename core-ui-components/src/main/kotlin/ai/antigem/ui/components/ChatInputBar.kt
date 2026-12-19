@@ -221,8 +221,7 @@ fun ChatInputBar(
                 isAuth
             val composerCollapseProgress by animateFloatAsState(
                 targetValue = if (composerCollapsed) 1f else 0f,
-                animationSpec = if (AgclioDesign.reducedMotion) androidx.compose.animation.core.snap()
-                else androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f),
+                animationSpec = AppMotion.Springs.scrollCollapse(AgclioDesign.reducedMotion),
                 label = "chat_composer_scroll_collapse"
             )
 
@@ -686,11 +685,7 @@ fun ChatInputBar(
                     val actionBtnSize = AgclioDesign.sizes.composerActionButton
                     val highContrastBg = dsHighContrastFill()
                     val highContrastFg = dsOnHighContrastFill()
-                    val plusRotation = animateFloatAsState(
-                        targetValue = if (isAttachmentMenuOpen) 45f else 0f,
-                        animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion),
-                        label = "composer_plus_rotation"
-                    )
+                    val plusRotation = AppMotion.topBarExpandRotation(expanded = isAttachmentMenuOpen)
                     val attachBtnFill by animateColorAsState(
                         targetValue = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),

@@ -17,8 +17,6 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
 import ai.antigem.core.resources.R
@@ -110,11 +108,6 @@ internal fun ChatSettingsScreen(
     val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsStateWithLifecycle(initialValue = 0)
     val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsStateWithLifecycle(initialValue = false)
 
-    var expandedSelector by rememberSaveable { mutableStateOf<String?>(null) }
-    fun toggleSelector(id: String) {
-        expandedSelector = if (expandedSelector == id) null else id
-    }
-
     val quotaWindowOptions = listOf(
         DsSegmentOption(QuotaPillWindow.FIVE_HOUR, stringResource(R.string.agclio_chat_quota_5h)),
         DsSegmentOption(QuotaPillWindow.WEEKLY, stringResource(R.string.agclio_chat_quota_7d))
@@ -151,12 +144,10 @@ internal fun ChatSettingsScreen(
                                 })
                             }
                         )
-                        1 -> ChatExpandableSelectorRow(
+                        1 -> ChatInlineSelectorRow(
                             title = stringResource(R.string.agclio_chat_quota_window),
                             options = quotaWindowOptions,
                             selected = pillWindow,
-                            expanded = expandedSelector == "quotaWindow",
-                            onToggle = { toggleSelector("quotaWindow") },
                             onSelect = { win ->
                                 ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, win)
                                 ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, win)
@@ -187,34 +178,28 @@ internal fun ChatSettingsScreen(
 
                 DsSettingsGroup(3, containerColor = cardBg) { index ->
                     when (index) {
-                        0 -> ChatExpandableSelectorRow(
+                        0 -> ChatInlineSelectorRow(
                             title = stringResource(R.string.agclio_context_position),
                             options = contextPositionOptions,
                             selected = contextPosition,
-                            expanded = expandedSelector == "contextPosition",
-                            onToggle = { toggleSelector("contextPosition") },
                             onSelect = { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(context, it) }
                         )
                         1 -> {
                             val showDoubleTapHint =
                                 capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL &&
                                     contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE
-                            ChatExpandableSelectorRow(
+                            ChatInlineSelectorRow(
                                 title = stringResource(R.string.agclio_capsule_long_press),
                                 subtitle = if (showDoubleTapHint) stringResource(R.string.agclio_capsule_double_tap_hint) else null,
                                 options = capsuleLongPressOptions,
                                 selected = capsuleLongPress,
-                                expanded = expandedSelector == "capsuleLongPress",
-                                onToggle = { toggleSelector("capsuleLongPress") },
                                 onSelect = { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(context, it) }
                             )
                         }
-                        else -> ChatExpandableSelectorRow(
+                        else -> ChatInlineSelectorRow(
                             title = stringResource(R.string.agclio_workspace_layout_mode),
                             options = workspaceLayoutOptions,
                             selected = workspaceLayoutMode,
-                            expanded = expandedSelector == "workspaceLayoutMode",
-                            onToggle = { toggleSelector("workspaceLayoutMode") },
                             onSelect = { ai.antigem.data.preferences.ChatNavStylePrefs.setWorkspaceLayoutMode(context, it) }
                         )
                     }
@@ -242,45 +227,40 @@ internal fun ChatSettingsScreen(
 }
 
 @Composable
-private fun <T> ChatExpandableSelectorRow(
+private fun <T> ChatInlineSelectorRow(
     title: String,
     options: List<DsSegmentOption<T>>,
     selected: T,
-    expanded: Boolean,
-    onToggle: () -> Unit,
     onSelect: (T) -> Unit,
     subtitle: String? = null
 ) {
-    val selectedLabel = options.firstOrNull { it.value == selected }?.label.orEmpty()
-    Column(modifier = Modifier.fillMaxWidth()) {
-        DsSettingsRow(
-            title = title,
-            subtitle = subtitle,
-            trailingText = selectedLabel,
-            expanded = expanded,
-            onClick = onToggle
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = AgclioDesign.spacing.lg,
+                vertical = AgclioDesign.spacing.md
+            ),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
         )
-        DsExpandableContent(expanded = expanded) {
-            DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = AgclioDesign.spacing.lg,
-                        end = AgclioDesign.spacing.lg,
-                        top = AgclioDesign.spacing.md,
-                        bottom = AgclioDesign.spacing.lg
-                    ),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                DsAdaptiveSlidingSelector(
-                    options = options,
-                    selected = selected,
-                    onSelect = onSelect,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = DsSlidingSelectorStyle.HighContrast
-                )
-            }
+        DsAdaptiveSlidingSelector(
+            options = options,
+            selected = selected,
+            onSelect = onSelect,
+            modifier = Modifier.fillMaxWidth(),
+            style = DsSlidingSelectorStyle.HighContrast
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

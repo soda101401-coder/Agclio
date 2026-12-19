@@ -12,7 +12,9 @@ import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
@@ -23,9 +25,10 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsInsetBlock
@@ -35,7 +38,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -117,11 +119,17 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
             )
             Text(stringResource(R.string.claude_chat_controls_thinking), style = AgclioDesign.typography.rowTitle)
             if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), style = AgclioDesign.typography.rowSubtitle, color = muted)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to stringResource(R.string.agclio_claude_provider_inherit), "off" to stringResource(R.string.agclio_claude_provider_never_send), "budget" to stringResource(R.string.agclio_claude_provider_custom_budget)).forEach { (mode, label) ->
-                    DsPresetChip(selected = thinkMode == mode, onClick = { thinkMode = mode }, label = label)
-                }
-            }
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption("", stringResource(R.string.agclio_claude_provider_inherit)),
+                    DsSegmentOption("off", stringResource(R.string.agclio_claude_provider_never_send)),
+                    DsSegmentOption("budget", stringResource(R.string.agclio_claude_provider_custom_budget))
+                ),
+                selected = thinkMode,
+                onSelect = { thinkMode = it },
+                style = DsSlidingSelectorStyle.HighContrast,
+                modifier = Modifier.fillMaxWidth()
+            )
             val thinkOrder = listOf("", "off", "budget")
             DsMorphingContent(
                 targetState = thinkMode,
@@ -391,12 +399,18 @@ internal fun ModelsMappingDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text(stringResource(R.string.claude_providers_page_pagination), style = AgclioDesign.typography.rowTitle)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to stringResource(R.string.agclio_claude_provider_auto_detect), "none" to stringResource(R.string.agclio_claude_provider_no_pagination), "cursor" to stringResource(R.string.agclio_claude_provider_cursor), "token" to stringResource(R.string.agclio_claude_provider_page_token), "next_url" to stringResource(R.string.agclio_claude_provider_next_url)).forEach { (mode, label) ->
-                    DsPresetChip(selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = label)
-                }
-            }
+            DsAnchoredChoiceRow(
+                title = stringResource(R.string.claude_providers_page_pagination),
+                options = listOf(
+                    DsSegmentOption("", stringResource(R.string.agclio_claude_provider_auto_detect)),
+                    DsSegmentOption("none", stringResource(R.string.agclio_claude_provider_no_pagination)),
+                    DsSegmentOption("cursor", stringResource(R.string.agclio_claude_provider_cursor)),
+                    DsSegmentOption("token", stringResource(R.string.agclio_claude_provider_page_token)),
+                    DsSegmentOption("next_url", stringResource(R.string.agclio_claude_provider_next_url))
+                ),
+                selected = m.pagination,
+                onSelect = { m = m.copy(pagination = it) }
+            )
             val paginationOrder = listOf("", "none", "cursor", "token", "next_url")
             DsMorphingContent(
                 targetState = m.pagination,

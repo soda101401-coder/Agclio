@@ -3,9 +3,8 @@ package ai.antigem.ui.ide
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.GitStatusResponse
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.components.AppToastHelper
@@ -19,15 +18,13 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,7 +35,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -70,7 +66,6 @@ internal fun GitConfigDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var pullRebaseMenuOpen by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     DsConfirmDialog(
@@ -126,70 +121,21 @@ internal fun GitConfigDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(3.dp))
-                Box {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                            .background(dsGroupedCardColor())
-                            .border(
-                                AgclioDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                RoundedCornerShape(AgclioDesign.radii.md)
-                            )
-                            .clickable { pullRebaseMenuOpen = true }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val label = when (configPullRebase) {
-                                "true" -> stringResource(R.string.git_source_control_view_rebase_true)
-                                "merges" -> stringResource(R.string.git_source_control_view_preserve_merges_merges)
-                                else -> if (configPullRebase == "false" || configPullRebase.isBlank()) {
-                                    stringResource(R.string.git_source_control_view_merge_default_false)
-                                } else {
-                                    configPullRebase
-                                }
-                            }
-                            Text(label, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                            Icon(DsRoundedIcons.Down, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    }
-
-                    DsAnchoredPopup(
-                        expanded = pullRebaseMenuOpen,
-                        onDismissRequest = { pullRebaseMenuOpen = false }
-                    ) {
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.git_source_control_view_merge_default_false)) },
-                            selected = configPullRebase == "false" || configPullRebase.isBlank(),
-                            onClick = {
-                                onConfigPullRebaseChange("false")
-                                pullRebaseMenuOpen = false
-                            }
-                        )
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.git_source_control_view_rebase_true)) },
-                            selected = configPullRebase == "true",
-                            onClick = {
-                                onConfigPullRebaseChange("true")
-                                pullRebaseMenuOpen = false
-                            }
-                        )
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.git_source_control_view_preserve_merges_merges)) },
-                            selected = configPullRebase == "merges",
-                            onClick = {
-                                onConfigPullRebaseChange("merges")
-                                pullRebaseMenuOpen = false
-                            }
-                        )
-                    }
-                }
+                DsAdaptiveSlidingSelector(
+                    options = listOf(
+                        DsSegmentOption("false", stringResource(R.string.git_source_control_view_merge_default_false)),
+                        DsSegmentOption("true", stringResource(R.string.git_source_control_view_rebase_true)),
+                        DsSegmentOption("merges", stringResource(R.string.git_source_control_view_preserve_merges_merges))
+                    ),
+                    selected = when (configPullRebase) {
+                        "true" -> "true"
+                        "merges" -> "merges"
+                        else -> "false"
+                    },
+                    onSelect = onConfigPullRebaseChange,
+                    style = DsSlidingSelectorStyle.HighContrast,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // Remote Origin URL

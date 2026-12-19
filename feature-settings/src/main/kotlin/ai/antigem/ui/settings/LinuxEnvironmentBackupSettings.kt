@@ -24,13 +24,15 @@ import ai.antigem.data.local.LinuxEnvironmentBackups
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsProgressRing
-import ai.antigem.ui.designsystem.DsSelectionCheck
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -114,14 +116,19 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     DsHintBanner(text = stringResource(R.string.linux_backup_warning), tone = DsStatusTone.WARNING)
 
     if (visible.isEmpty()) Text(stringResource(R.string.linux_backup_empty), style = AgclioDesign.typography.rowSubtitle)
-    else DsSettingsGroup(visible.size, containerColor = cardBg) { index ->
-        val item = visible[index]
-        DsSettingsRow(
-            title = DateFormat.getDateTimeInstance().format(Date(item.createdAt)),
-            subtitle = Formatter.formatFileSize(context, item.archiveBytes),
-            icon = DsRoundedIcons.Archive, enabled = !busy, showChevron = false,
-            trailing = { if (selected?.id == item.id) DsSelectionCheck(enabled = !busy) },
-            onClick = { selectedId = item.id })
+    else DsGroupedCard(containerColor = cardBg) {
+        DsAnchoredChoiceRow(
+            title = stringResource(R.string.linux_backup_restore),
+            options = visible.map { item ->
+                DsSegmentOption(
+                    value = item.id,
+                    label = "${DateFormat.getDateTimeInstance().format(Date(item.createdAt))} · ${Formatter.formatFileSize(context, item.archiveBytes)}",
+                    enabled = !busy
+                )
+            },
+            selected = selected?.id,
+            onSelect = { id -> if (id != null) selectedId = id }
+        )
     }
     selected?.let { item ->
         var detailsExpanded by rememberSaveable(item.id) { mutableStateOf(false) }

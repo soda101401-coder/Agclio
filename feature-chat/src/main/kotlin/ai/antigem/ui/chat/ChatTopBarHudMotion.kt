@@ -6,10 +6,7 @@ import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.ThemeManager
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -170,24 +167,11 @@ internal class HudPull {
         val target = if (open) 1f else 0f
         settleJob = scope.launch {
             if (start != target) {
-                val spec = when {
-                    reduced -> tween<Float>(durationMillis = 150)
-                    open && motionStyle == PopupMotionStyle.JELLY -> spring(
-                        dampingRatio = 0.72f,
-                        stiffness = 310f,
-                        visibilityThreshold = 0.001f,
-                    )
-                    open -> spring(
-                        dampingRatio = 0.88f,
-                        stiffness = 390f,
-                        visibilityThreshold = 0.001f,
-                    )
-                    else -> spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = 430f,
-                        visibilityThreshold = 0.001f,
-                    )
-                }
+                val spec = AppMotion.Springs.topBarHudSettle(
+                    style = motionStyle,
+                    reduced = reduced,
+                    open = open,
+                )
                 animate(
                     initialValue = start,
                     targetValue = target,

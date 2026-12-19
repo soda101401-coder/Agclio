@@ -14,7 +14,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -168,30 +168,16 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
 
                 DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
 
-                Text(
-                    text = stringResource(R.string.voice_settings_agy_voice_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = c.onSurface
+                DsAnchoredChoiceRow(
+                    title = stringResource(R.string.voice_settings_agy_voice_label),
+                    options = agyVoiceOptions,
+                    selected = agyVoiceSelected,
+                    onSelect = { chosen -> VoicePreferences.update(context) { it.copy(agyVoiceName = chosen) } }
                 )
-                Spacer(Modifier.height(2.dp))
                 Text(
                     text = stringResource(R.string.voice_settings_agy_voice_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.onSurfaceVariant
-                )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                DsAdaptiveSlidingSelector(
-                    options = agyVoiceOptions.take(5),
-                    selected = agyVoiceSelected,
-                    onSelect = { chosen -> VoicePreferences.update(context) { it.copy(agyVoiceName = chosen) } },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                DsAdaptiveSlidingSelector(
-                    options = agyVoiceOptions.drop(5),
-                    selected = agyVoiceSelected,
-                    onSelect = { chosen -> VoicePreferences.update(context) { it.copy(agyVoiceName = chosen) } },
-                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

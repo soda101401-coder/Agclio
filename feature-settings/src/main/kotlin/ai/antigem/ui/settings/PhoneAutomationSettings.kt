@@ -6,7 +6,6 @@ import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.automation.AutomationControl.Mode
 import ai.antigem.data.automation.AutomationControl.State
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -29,13 +28,14 @@ internal fun PhoneAutomationSettings(
     var prompt by remember { mutableStateOf<Int?>(null) }
 
     DsSectionHeader(stringResource(R.string.phone_policy))
-    DsSettingsGroup(2) { i ->
-        val mode = if (i == 0) Mode.CONFIRM_RISK else Mode.AUTO
-        DsSettingsRow(
-            stringResource(if (i == 0) R.string.phone_safe else R.string.phone_auto),
-            icon = if (i == 0) DsRoundedIcons.Security else DsRoundedIcons.Play,
-            trailing = { DsRadioButton(selected = status.mode == mode, onClick = null) },
-            onClick = {
+    SettingsContentCard {
+        SettingsSegments(
+            options = listOf(
+                Mode.CONFIRM_RISK to stringResource(R.string.phone_safe),
+                Mode.AUTO to stringResource(R.string.phone_auto)
+            ),
+            selected = status.mode,
+            onSelect = { mode ->
                 if (mode != status.mode) {
                     if (mode == Mode.AUTO) prompt = R.string.phone_auto_title
                     else controller.configure(context, mode = mode)

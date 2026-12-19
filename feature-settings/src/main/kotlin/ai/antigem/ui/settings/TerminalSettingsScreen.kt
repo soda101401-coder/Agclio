@@ -3,6 +3,7 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -11,6 +12,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsSubPage
@@ -190,10 +192,8 @@ internal fun TerminalSettingsScreen(
                 "UNDERLINE" to stringResource(R.string.settings_terminal_cursor_underline),
                 "BAR" to stringResource(R.string.settings_terminal_cursor_bar)
             )
-            val cursorLabel = cursorOptions.firstOrNull { it.first == cursorStyleState }?.second ?: cursorOptions.last().second
             val bufferOptions = listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "100k")
             val clampedBuffer = bufferSizeState.coerceAtMost(100000)
-            val bufferLabel = bufferOptions.firstOrNull { it.first == clampedBuffer }?.second ?: "$clampedBuffer"
 
             DsSettingsGroup(3) { index ->
                 when (index) {
@@ -238,56 +238,26 @@ internal fun TerminalSettingsScreen(
                         }
                     }
                     1 -> {
-                        val expanded = expandedAppearanceRow == "cursorStyle"
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            DsSettingsRow(
-                                title = stringResource(R.string.settings_dialog_cursor_style),
-                                trailingText = cursorLabel,
-                                expanded = expanded,
-                                onClick = { toggleAppearanceRow("cursorStyle") }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(AgclioDesign.spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_dialog_cursor_style),
+                                style = AgclioDesign.typography.rowTitle
                             )
-                            DsExpandableContent(expanded = expanded) {
-                                DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = AgclioDesign.spacing.lg,
-                                            end = AgclioDesign.spacing.lg,
-                                            top = AgclioDesign.spacing.md,
-                                            bottom = AgclioDesign.spacing.lg
-                                        )
-                                ) {
-                                    SettingsSegments(cursorOptions, cursorStyleState, terminalDisplay::setCursorStyle)
-                                }
-                            }
+                            SettingsSegments(cursorOptions, cursorStyleState, terminalDisplay::setCursorStyle)
                         }
                     }
                     else -> {
-                        val expanded = expandedAppearanceRow == "bufferSize"
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            DsSettingsRow(
-                                title = stringResource(R.string.settings_dialog_scrollback_buffer),
-                                trailingText = bufferLabel,
-                                expanded = expanded,
-                                onClick = { toggleAppearanceRow("bufferSize") }
-                            )
-                            DsExpandableContent(expanded = expanded) {
-                                DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = AgclioDesign.spacing.lg,
-                                            end = AgclioDesign.spacing.lg,
-                                            top = AgclioDesign.spacing.md,
-                                            bottom = AgclioDesign.spacing.lg
-                                        )
-                                ) {
-                                    SettingsSegments(bufferOptions, clampedBuffer, terminalDisplay::setBufferSize)
-                                }
-                            }
-                        }
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.settings_dialog_scrollback_buffer),
+                            options = bufferOptions.map { (value, label) -> DsSegmentOption(value, label) },
+                            selected = clampedBuffer,
+                            onSelect = terminalDisplay::setBufferSize
+                        )
                     }
                 }
             }

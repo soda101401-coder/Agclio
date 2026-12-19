@@ -684,22 +684,28 @@ internal fun ViewOptionsContent(
         Text(stringResource(R.string.explorer_dialogs_sort_by),
             style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md))
-        SortBy.entries.forEach { sort ->
-            DsActionItem(
-                text = { Text(stringResource(when (sort) {
-                    SortBy.NAME -> R.string.browser_screen_name
-                    SortBy.DATE -> R.string.workspace_file_sort_date
-                    SortBy.SIZE -> R.string.agclio_explorer_size_count
-                    SortBy.TYPE -> R.string.file_details_dialog_type
-                })) },
-                leadingIcon = { Icon(when (sort) {
-                    SortBy.NAME -> DsRoundedIcons.Sort
-                    SortBy.DATE -> DsRoundedIcons.Clock
-                    SortBy.SIZE -> DsRoundedIcons.Sort
-                    SortBy.TYPE -> DsRoundedIcons.File
-                }, contentDescription = null) },
-                selected = settings.sortBy == sort,
-                onClick = { onChange { it.copy(sortBy = sort) } }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
+            DsAdaptiveSlidingSelector(
+                options = SortBy.entries.map { sort ->
+                    DsSegmentOption(
+                        sort,
+                        stringResource(when (sort) {
+                            SortBy.NAME -> R.string.browser_screen_name
+                            SortBy.DATE -> R.string.workspace_file_sort_date
+                            SortBy.SIZE -> R.string.agclio_explorer_size_count
+                            SortBy.TYPE -> R.string.file_details_dialog_type
+                        })
+                    )
+                },
+                selected = settings.sortBy,
+                onSelect = { sort -> onChange { it.copy(sortBy = sort) } },
+                modifier = Modifier.fillMaxWidth(),
+                style = DsSlidingSelectorStyle.HighContrast
             )
         }
         DsHairlineDivider()

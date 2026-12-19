@@ -30,10 +30,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsAnimatedSelectionFill
 import ai.antigem.ui.designsystem.dsHighContrastFill
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -326,10 +323,7 @@ internal fun QuestionnaireRequestPanel(
                 questions.forEachIndexed { i, q ->
                     val dotWidth by animateDpAsState(
                         targetValue = if (i == page) 22.dp else 7.dp,
-                        animationSpec = if (reducedMotion) snap() else spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = 500f
-                        ),
+                        animationSpec = AppMotion.Springs.snappy(reducedMotion),
                         label = "question_page_dot_width"
                     )
                     Box(
