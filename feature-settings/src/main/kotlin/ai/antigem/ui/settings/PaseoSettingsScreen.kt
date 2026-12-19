@@ -102,6 +102,7 @@ private enum class PaseoSettingsPage(val labelRes: Int) {
 private fun PaseoVersionMenu(
     expanded: Boolean,
     current: String?,
+    runtimeId: String?,
     compatible: String,
     installReady: Boolean,
     backend: PaseoChatBackend,
@@ -112,8 +113,14 @@ private fun PaseoVersionMenu(
         value = null
         value = runCatching { backend.localServiceVersions() }
     }
-    val installed by produceState(emptyList<String>(), backend, attempts) {
-        value = runCatching { backend.installedLocalServiceVersions() }.getOrDefault(emptyList())
+    var installed by remember(backend, runtimeId) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(backend, runtimeId, expanded, attempts) {
+        if (expanded) {
+            installed = runCatching { backend.installedLocalServiceVersions() }.getOrElse { failure ->
+                if (failure is CancellationException) throw failure
+                emptyList()
+            }
+        }
     }
     val result = choices
     val releases = remember(result, installed, compatible) {
@@ -276,6 +283,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         PaseoVersionMenu(
                             expanded = showVersions,
                             current = localService.version,
+                            runtimeId = localService.runtimeId,
                             compatible = localService.compatibleVersion,
                             installReady = localService.prerequisitesReady && !localService.installing,
                             backend = backend,
