@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -649,6 +651,7 @@ private fun DshAddProviderExpandCard(
                                     },
                                     label = stringResource(R.string.agclio_dsh_models_optional_url),
                                     placeholder = selectedCatalog.entry.defaultBaseURL ?: stringResource(R.string.agclio_dsh_models_default_url),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                     singleLine = true,
                                     enabled = !busy,
                                     modifier = Modifier.fillMaxWidth()
@@ -734,6 +737,7 @@ private fun DshAddProviderExpandCard(
                                         else -> "https://api.example.com/v1"
                                     },
                                     supportingText = if (protocol == PROTOCOL_ANTHROPIC) stringResource(R.string.agclio_dsh_models_anthropic_path) else null,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                     singleLine = true,
                                     enabled = !busy,
                                     modifier = Modifier.fillMaxWidth()

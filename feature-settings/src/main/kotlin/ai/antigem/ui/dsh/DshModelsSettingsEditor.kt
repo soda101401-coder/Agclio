@@ -278,6 +278,7 @@ internal fun EditProviderSubPage(
                         onValueChange = { baseUrlDraft = it },
                         label = "Base URL",
                         placeholder = row.entry.defaultBaseURL ?: stringResource(R.string.agclio_dsh_models_default_url),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         singleLine = true,
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
