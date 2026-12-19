@@ -610,6 +610,20 @@ private fun IndependentLinuxDetail(
                 val action = actions[index]
                 DsSettingsRow(title = action.first, icon = action.second, onClick = action.third)
             }
+            if (canRequestInstall) {
+                var imageSourcePref by remember(context, selected) {
+                    mutableStateOf(LinuxEnvironmentManager.imageSourcePreference(context))
+                }
+                LinuxImageSourceSelectorCard(
+                    distro = selected,
+                    selected = imageSourcePref,
+                    enabled = !busy,
+                    onSelect = { pref ->
+                        imageSourcePref = pref
+                        LinuxEnvironmentManager.setImageSourcePreference(context, pref)
+                    },
+                )
+            }
             LinuxExecutorQuickSection(
                 selected = selected,
                 cardBg = cardBg,

@@ -59,16 +59,19 @@ private suspend fun <T> LinuxEnvironmentManager.withRegistryResponse(request: Re
     }
 }
 
-private data class RegistrySource(val label: String, val registryBase: String, val tokenUrl: String?)
+private data class RegistrySource(
+    val label: String,
+    val registryBase: String,
+    val tokenUrl: String?,
+    val preference: LinuxImageSourcePreference,
+)
 
 private fun LinuxEnvironmentManager.registrySources(repo: String): List<RegistrySource> = listOf(
-    RegistrySource("DaoCloud Mirror", "https://docker.m.daocloud.io",
-        "https://m.daocloud.io/auth/token?service=docker.m.daocloud.io&scope=repository:$repo:pull"),
     RegistrySource("Docker Hub", "https://registry-1.docker.io",
-        "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull"),
-    RegistrySource("GCR Mirror", "https://mirror.gcr.io", null),
-    RegistrySource("1ms Mirror", "https://docker.1ms.run",
-        "https://docker.1ms.run/openapi/v1/auth/token?service=docker.1ms.run&scope=repository:$repo:pull"),
+        "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull",
+        LinuxImageSourcePreference.DOCKER_HUB),
+    RegistrySource("GCR Mirror", "https://mirror.gcr.io", null,
+        LinuxImageSourcePreference.GCR),
 )
 
 private suspend fun LinuxEnvironmentManager.fetchToken(source: RegistrySource): String? {
@@ -81,8 +84,11 @@ private suspend fun LinuxEnvironmentManager.fetchToken(source: RegistrySource): 
 internal suspend fun LinuxEnvironmentManager.provision(context: Context, distro: LinuxTerminalRuntime, stage: Path): String {
     require(Files.isDirectory(stage, NOFOLLOW_LINKS))
     val repo = "library/" + distro.image.substringBefore(':')
-    val (local, global) = registrySources(repo).partition { it.label in setOf("DaoCloud Mirror", "1ms Mirror") }
-    val (major, other) = LinuxImageSources.domestic(distro).partition { it.label in setOf("Aliyun", "Huawei Cloud") }
+    val allRegistries = registrySources(repo)
+    val domesticOfficial = LinuxImageSources.domestic(distro)
+    val domesticLxc = LinuxImageSources.domesticLxcFallback(distro)
+    val internationalArchives = LinuxImageSources.international(distro)
+    val selectedPref = imageSourcePreference(context)
 
     // Stagger probe starts in priority order, without shutting down a slow but viable source.
     // Probes do not touch disk. Only the single consumer may append/extract.
@@ -96,14 +102,36 @@ internal suspend fun LinuxEnvironmentManager.provision(context: Context, distro:
             suspend { installRegistry(context, distro, stage, image) to null }
         }
     }
-    update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "Testing image sources"))
-    val internationalArchives = LinuxImageSources.international(distro)
+
+    val explicitRoutes: List<LinuxImageRoute<suspend () -> Pair<String, String?>>> =
+        if (selectedPref == LinuxImageSourcePreference.AUTO) emptyList()
+        else {
+            val matchedArchives = (domesticOfficial + domesticLxc + internationalArchives)
+                .filter { it.preference == selectedPref }
+                .map(::archive)
+            val matchedRegistries = registries(allRegistries.filter { it.preference == selectedPref })
+            matchedArchives + matchedRegistries
+        }
+
+    val (routes, fallback) = if (explicitRoutes.isNotEmpty()) {
+        explicitRoutes to null
+    } else if (LinuxImageSources.isChinaTimeZone()) {
+        (domesticOfficial.map(::archive) + domesticLxc.map(::archive) +
+            registries(allRegistries) + internationalArchives.drop(1).map(::archive)) to
+            archive(internationalArchives.first())
+    } else {
+        (internationalArchives.dropLast(1).map(::archive) + registries(allRegistries) +
+            listOf(archive(internationalArchives.last())) + domesticOfficial.map(::archive)) to
+            domesticLxc.firstOrNull()?.let(::archive)
+    }
+
+    val testingDetail = if (explicitRoutes.size == 1) "${explicitRoutes.first().label} · connecting"
+        else "Testing image sources"
+    update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = testingDetail))
     val (image, source) = raceLinuxImageRoutes(
-        routes = major.map(::archive) + registries(local) + other.map(::archive) +
-            LinuxImageSources.domesticLxcFallback(distro).map(::archive) + registries(global) +
-            internationalArchives.drop(1).map(::archive),
+        routes = routes,
         cancelCalls = { job -> synchronized(lock) { activeCalls[job]?.cancel() } },
-        fallback = archive(internationalArchives.first()),
+        fallback = fallback,
     ) { install ->
         try {
             install()

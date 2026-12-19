@@ -154,6 +154,27 @@ object LinuxEnvironmentManager {
     fun installed(context: Context, distro: LinuxTerminalRuntime): Boolean =
         !LinuxMaintenanceTransaction.pending(context, distro) && installedImage(context, distro) != null
 
+    private const val IMAGE_SOURCE_PREFS = "linux_image_source_prefs"
+    private const val KEY_IMAGE_SOURCE = "preferred_source"
+
+    fun imageSourcePreference(context: Context): LinuxImageSourcePreference {
+        val id = context.applicationContext
+            .getSharedPreferences(IMAGE_SOURCE_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_IMAGE_SOURCE, null)
+        return LinuxImageSourcePreference.fromId(id)
+    }
+
+    fun setImageSourcePreference(context: Context, preference: LinuxImageSourcePreference) {
+        context.applicationContext
+            .getSharedPreferences(IMAGE_SOURCE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_IMAGE_SOURCE, preference.id)
+            .apply()
+    }
+
+    fun availableImageSources(distro: LinuxTerminalRuntime): List<LinuxImageSourcePreference> =
+        LinuxImageSources.availablePreferences(distro)
+
     fun start(context: Context, distro: LinuxTerminalRuntime) =
         maintain(context, distro, LinuxMaintenanceOperation.INSTALL)
 

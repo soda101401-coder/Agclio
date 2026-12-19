@@ -156,4 +156,16 @@
     <string name="linux_executor_waiting">正在等待进程退出并释放环境…</string>
     <string name="linux_executor_converting">正在转换模拟硬链接，请勿关闭应用…</string>
     <string name="linux_executor_checking">正在检查执行器是否可用…</string>
+    <string name="linux_image_source_title">下载来源</string>
+    <string name="linux_image_source_auto">自动优选（推荐）</string>
+    <string name="linux_image_source_auto_subtitle">根据当前时区自动测速并优选纯净镜像源</string>
+    <string name="linux_image_source_verified_hint">所有来源均在安装前校验官方 SHA-256 哈希，确保系统镜像纯净。</string>
+    <string name="linux_image_source_aliyun">阿里云镜像</string>
+    <string name="linux_image_source_huawei">华为云镜像</string>
+    <string name="linux_image_source_tsinghua">清华大学镜像</string>
+    <string name="linux_image_source_bfsu">北京外国语大学镜像</string>
+    <string name="linux_image_source_docker_hub">Docker Hub 官方</string>
+    <string name="linux_image_source_gcr">GCR 镜像</string>
+    <string name="linux_image_source_canonical">Canonical 官方</string>
+    <string name="linux_image_source_lxc">Linux Containers 官方</string>
 </resources>

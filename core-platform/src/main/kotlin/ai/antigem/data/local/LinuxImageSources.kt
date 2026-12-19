@@ -1,5 +1,23 @@
 package ai.antigem.data.local
 
+/** User-selectable verified Linux image download source. */
+enum class LinuxImageSourcePreference(val id: String) {
+    AUTO("auto"),
+    ALIYUN("aliyun"),
+    HUAWEI_CLOUD("huawei"),
+    TSINGHUA("tsinghua"),
+    BFSU("bfsu"),
+    DOCKER_HUB("docker_hub"),
+    GCR("gcr"),
+    CANONICAL("canonical"),
+    LINUX_CONTAINERS("lxc");
+
+    companion object {
+        fun fromId(id: String?): LinuxImageSourcePreference =
+            entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
 /** HTTPS archive sources are separate artifacts from the pinned Docker manifest.
  * Only fixed distribution/release/architecture paths may be resolved. */
 internal object LinuxImageSources {
@@ -8,6 +26,7 @@ internal object LinuxImageSources {
         val label: String, val base: String, val directory: String,
         val filename: String, val checksum: String, val format: Format,
         val rolling: Boolean = false,
+        val preference: LinuxImageSourcePreference = LinuxImageSourcePreference.AUTO,
     )
     data class Candidate(
         val source: Source, val url: String, val digest: String, val size: Long,
@@ -24,6 +43,11 @@ internal object LinuxImageSources {
         "Asia/Kashgar",
         "PRC",
     )
+
+    /** Pure time-zone check used for automatic Linux image mirror ordering. */
+    fun isChinaTimeZone(
+        timeZoneId: String = java.util.TimeZone.getDefault().id,
+    ): Boolean = timeZoneId in CHINA_TIMEZONE_IDS
 
     /**
      * Determines domestic mirror preference purely from device language/region and time zone,
@@ -47,7 +71,12 @@ internal object LinuxImageSources {
         if (domestic) listOf(NPM_MIRROR_REGISTRY, NPM_OFFICIAL_REGISTRY)
         else listOf(NPM_OFFICIAL_REGISTRY, NPM_MIRROR_REGISTRY)
 
-    private fun lxc(distro: LinuxTerminalRuntime, label: String, base: String): Source {
+    private fun lxc(
+        distro: LinuxTerminalRuntime,
+        label: String,
+        base: String,
+        preference: LinuxImageSourcePreference,
+    ): Source {
         val directory = when (distro) {
             LinuxTerminalRuntime.UBUNTU -> "ubuntu/noble"
             LinuxTerminalRuntime.DEBIAN -> "debian/trixie"
@@ -55,13 +84,20 @@ internal object LinuxImageSources {
             LinuxTerminalRuntime.FEDORA -> "fedora/44"
             LinuxTerminalRuntime.ROCKY -> "rockylinux/10"
         }
-        return Source(label, base, "images/$directory/arm64/default/",
-            "rootfs.tar.xz", "SHA256SUMS", Format.ROOTFS, rolling = true)
+        return Source(
+            label, base, "images/$directory/arm64/default/",
+            "rootfs.tar.xz", "SHA256SUMS", Format.ROOTFS, rolling = true, preference = preference,
+        )
     }
 
-    private fun ubuntuBase(label: String, base: String, prefix: String) = Source(
+    private fun ubuntuBase(
+        label: String,
+        base: String,
+        prefix: String,
+        preference: LinuxImageSourcePreference,
+    ) = Source(
         label, base, "${prefix}ubuntu-base/releases/24.04.5/release/",
-        "ubuntu-base-24.04.5-base-arm64.tar.gz", "SHA256SUMS", Format.ROOTFS,
+        "ubuntu-base-24.04.5-base-arm64.tar.gz", "SHA256SUMS", Format.ROOTFS, preference = preference,
     )
 
     private fun officialMinimal(
@@ -69,40 +105,69 @@ internal object LinuxImageSources {
         label: String,
         base: String,
         includeRocky: Boolean,
+        preference: LinuxImageSourcePreference,
     ): Source? = when (distro) {
-        LinuxTerminalRuntime.UBUNTU -> ubuntuBase(label, base, "ubuntu-cdimage/")
+        LinuxTerminalRuntime.UBUNTU -> ubuntuBase(label, base, "ubuntu-cdimage/", preference)
         LinuxTerminalRuntime.ALPINE -> Source(label, base,
             "alpine/v3.23/releases/aarch64/", "alpine-minirootfs-3.23.8-aarch64.tar.gz",
-            "alpine-minirootfs-3.23.8-aarch64.tar.gz.sha256", Format.ROOTFS)
+            "alpine-minirootfs-3.23.8-aarch64.tar.gz.sha256", Format.ROOTFS, preference = preference)
         LinuxTerminalRuntime.FEDORA -> Source(label, base,
             "fedora/releases/44/Container/aarch64/images/",
             "Fedora-Container-Base-Generic-44-1.7.aarch64.oci.tar.xz",
-            "Fedora-Container-44-1.7-aarch64-CHECKSUM", Format.OCI)
+            "Fedora-Container-44-1.7-aarch64-CHECKSUM", Format.OCI, preference = preference)
         LinuxTerminalRuntime.ROCKY -> if (includeRocky) Source(label, base,
             "rockylinux/10.3/images/aarch64/",
             "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz",
-            "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz.CHECKSUM", Format.OCI) else null
+            "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz.CHECKSUM", Format.OCI, preference = preference) else null
         LinuxTerminalRuntime.DEBIAN -> null
     }
 
-    /** Domestic mirrors serving identical official minimal base/container tarballs (same SHA-256). */
+    /** Verified domestic mirrors serving identical official minimal base/container tarballs (same SHA-256). */
     fun domestic(distro: LinuxTerminalRuntime): List<Source> = listOfNotNull(
-        officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/", includeRocky = true),
-        officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/", includeRocky = true),
-        officialMinimal(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/", includeRocky = false),
-        officialMinimal(distro, "USTC", "https://mirrors.ustc.edu.cn/", includeRocky = false),
+        officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/", includeRocky = true, LinuxImageSourcePreference.ALIYUN),
+        officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/", includeRocky = true, LinuxImageSourcePreference.HUAWEI_CLOUD),
+        officialMinimal(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/", includeRocky = false, LinuxImageSourcePreference.TSINGHUA),
     )
 
-    /** Last-resort domestic LXC fallback used only if official minimal tarballs and domestic registries fail. */
-    fun domesticLxcFallback(distro: LinuxTerminalRuntime): List<Source> =
-        listOf(lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/"))
+    /** Verified domestic LXC mirrors serving official rolling rootfs with matching SHA-256. */
+    fun domesticLxcFallback(distro: LinuxTerminalRuntime): List<Source> = listOf(
+        lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/", LinuxImageSourcePreference.TSINGHUA),
+        lxc(distro, "BFSU", "https://mirrors.bfsu.edu.cn/lxc-images/", LinuxImageSourcePreference.BFSU),
+    )
 
     /** The first direct archive can be discovered even if registry calls are stuck. */
     fun international(distro: LinuxTerminalRuntime): List<Source> = buildList {
         if (distro == LinuxTerminalRuntime.UBUNTU) {
-            add(ubuntuBase("Canonical", "https://cdimage.ubuntu.com/", ""))
+            add(ubuntuBase("Canonical", "https://cdimage.ubuntu.com/", "", LinuxImageSourcePreference.CANONICAL))
         }
-        add(lxc(distro, "Linux Containers", "https://images.linuxcontainers.org/"))
+        add(lxc(distro, "Linux Containers", "https://images.linuxcontainers.org/", LinuxImageSourcePreference.LINUX_CONTAINERS))
+    }
+
+    /** Verified selectable sources for a given distro, ordered by time zone with Auto first. */
+    fun availablePreferences(
+        distro: LinuxTerminalRuntime,
+        chinaTimeZone: Boolean = isChinaTimeZone(),
+    ): List<LinuxImageSourcePreference> {
+        val chinaSources = buildList {
+            domestic(distro).forEach { add(it.preference) }
+            domesticLxcFallback(distro).forEach { add(it.preference) }
+        }.distinct()
+        val globalSources = buildList {
+            if (distro == LinuxTerminalRuntime.UBUNTU) add(LinuxImageSourcePreference.CANONICAL)
+            add(LinuxImageSourcePreference.DOCKER_HUB)
+            add(LinuxImageSourcePreference.GCR)
+            add(LinuxImageSourcePreference.LINUX_CONTAINERS)
+        }
+        return buildList {
+            add(LinuxImageSourcePreference.AUTO)
+            if (chinaTimeZone) {
+                addAll(chinaSources)
+                addAll(globalSources)
+            } else {
+                addAll(globalSources)
+                addAll(chinaSources)
+            }
+        }.distinct()
     }
 
     /** Directory listings supply dates, not arbitrary download URLs. */

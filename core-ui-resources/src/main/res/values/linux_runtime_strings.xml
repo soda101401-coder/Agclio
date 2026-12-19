@@ -156,4 +156,16 @@
     <string name="linux_executor_waiting">Waiting for processes to release the environment…</string>
     <string name="linux_executor_converting">Converting simulated hardlinks. Keep the app open…</string>
     <string name="linux_executor_checking">Checking executor availability…</string>
+    <string name="linux_image_source_title">Download source</string>
+    <string name="linux_image_source_auto">Auto (recommended)</string>
+    <string name="linux_image_source_auto_subtitle">Automatically selects the fastest verified mirror for your time zone</string>
+    <string name="linux_image_source_verified_hint">All sources verify official SHA-256 checksums before installation.</string>
+    <string name="linux_image_source_aliyun">Aliyun</string>
+    <string name="linux_image_source_huawei">Huawei Cloud</string>
+    <string name="linux_image_source_tsinghua">Tsinghua</string>
+    <string name="linux_image_source_bfsu">BFSU</string>
+    <string name="linux_image_source_docker_hub">Docker Hub</string>
+    <string name="linux_image_source_gcr">GCR Mirror</string>
+    <string name="linux_image_source_canonical">Canonical</string>
+    <string name="linux_image_source_lxc">Linux Containers</string>
 </resources>

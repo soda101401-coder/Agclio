@@ -3,6 +3,7 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LinuxImageSourcePreference
 import ai.antigem.data.local.LinuxInstallPhase
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalEnvironmentManager
@@ -97,6 +98,9 @@ fun FullScreenLocalToolsInstaller(
     }
     val linuxInstalling = busyLinuxDistro != null
     val linuxCancellable = busyLinuxDistro?.let { linuxStates[it]?.phase?.cancellable == true } == true
+    var imageSourcePref by remember(context) {
+        mutableStateOf(LinuxEnvironmentManager.imageSourcePreference(context))
+    }
     var checkingLinux by remember { mutableStateOf(false) }
     var linuxError by remember { mutableStateOf<String?>(null) }
     val missingLinux = stringResource(R.string.linux_independent_install)
@@ -283,6 +287,17 @@ fun FullScreenLocalToolsInstaller(
                             )
                         }
                     }
+                    if (!targetInstalled) {
+                        LinuxImageSourceSelectorCard(
+                            distro = targetDistro,
+                            selected = imageSourcePref,
+                            enabled = !checkingLinux && !linuxInstalling,
+                            onSelect = { pref ->
+                                imageSourcePref = pref
+                                LinuxEnvironmentManager.setImageSourcePreference(context, pref)
+                            },
+                        )
+                    }
                 }
                 SourceOption(
                     icon = DsRoundedIcons.Terminal,
@@ -326,6 +341,97 @@ fun FullScreenLocalToolsInstaller(
             stringResource(R.string.linux_guide_get_started),
             stringResource(R.string.linux_guide_components)
         )
+    }
+}
+
+@Composable
+internal fun linuxImageSourceLabel(preference: LinuxImageSourcePreference): String = stringResource(
+    when (preference) {
+        LinuxImageSourcePreference.AUTO -> R.string.linux_image_source_auto
+        LinuxImageSourcePreference.ALIYUN -> R.string.linux_image_source_aliyun
+        LinuxImageSourcePreference.HUAWEI_CLOUD -> R.string.linux_image_source_huawei
+        LinuxImageSourcePreference.TSINGHUA -> R.string.linux_image_source_tsinghua
+        LinuxImageSourcePreference.BFSU -> R.string.linux_image_source_bfsu
+        LinuxImageSourcePreference.DOCKER_HUB -> R.string.linux_image_source_docker_hub
+        LinuxImageSourcePreference.GCR -> R.string.linux_image_source_gcr
+        LinuxImageSourcePreference.CANONICAL -> R.string.linux_image_source_canonical
+        LinuxImageSourcePreference.LINUX_CONTAINERS -> R.string.linux_image_source_lxc
+    }
+)
+
+@Composable
+internal fun LinuxImageSourceSelectorCard(
+    distro: LinuxTerminalRuntime,
+    selected: LinuxImageSourcePreference,
+    enabled: Boolean,
+    onSelect: (LinuxImageSourcePreference) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val options = remember(distro) { LinuxEnvironmentManager.availableImageSources(distro) }
+    val effectiveSelected = if (selected in options) selected else LinuxImageSourcePreference.AUTO
+    var expanded by rememberSaveable(distro.name) { mutableStateOf(false) }
+
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+        DsSettingsRow(
+            title = stringResource(R.string.linux_image_source_title),
+            subtitle = linuxImageSourceLabel(effectiveSelected),
+            icon = DsRoundedIcons.Download,
+            enabled = enabled,
+            expanded = expanded && enabled,
+            trailing = {
+                Icon(
+                    imageVector = if (expanded && enabled) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            onClick = { if (enabled) expanded = !expanded },
+        )
+        DsExpandableContent(expanded = expanded && enabled) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+            ) {
+                options.forEach { option ->
+                    val isSelected = option == effectiveSelected
+                    DsHairlineDivider()
+                    DsSettingsRow(
+                        title = linuxImageSourceLabel(option),
+                        subtitle = if (option == LinuxImageSourcePreference.AUTO) {
+                            stringResource(R.string.linux_image_source_auto_subtitle)
+                        } else null,
+                        trailing = {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            } else {
+                                Spacer(Modifier.size(24.dp))
+                            }
+                        },
+                        onClick = {
+                            onSelect(option)
+                            expanded = false
+                        },
+                    )
+                }
+                DsHairlineDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = AgclioDesign.spacing.lg,
+                            vertical = AgclioDesign.spacing.sm,
+                        ),
+                ) {
+                    Hint(stringResource(R.string.linux_image_source_verified_hint))
+                }
+            }
+        }
     }
 }
 

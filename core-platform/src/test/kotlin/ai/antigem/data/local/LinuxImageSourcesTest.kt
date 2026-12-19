@@ -12,6 +12,10 @@ class LinuxImageSourcesTest {
         assertFalse(LinuxImageSources.preferDomestic(java.util.Locale("zh", "TW"), "Asia/Taipei"))
         assertFalse(LinuxImageSources.preferDomestic(java.util.Locale("zh", "HK"), "Asia/Hong_Kong"))
         assertFalse(LinuxImageSources.preferDomestic(java.util.Locale("en", "US"), "America/Los_Angeles"))
+        assertTrue(LinuxImageSources.isChinaTimeZone("Asia/Shanghai"))
+        assertTrue(LinuxImageSources.isChinaTimeZone("Asia/Urumqi"))
+        assertFalse(LinuxImageSources.isChinaTimeZone("America/Los_Angeles"))
+        assertFalse(LinuxImageSources.isChinaTimeZone("Asia/Taipei"))
         assertEquals(
             listOf(LinuxImageSources.NPM_MIRROR_REGISTRY, LinuxImageSources.NPM_OFFICIAL_REGISTRY),
             LinuxImageSources.npmRegistries(domestic = true),
@@ -31,12 +35,11 @@ class LinuxImageSourcesTest {
                 LinuxTerminalRuntime.ROCKY ->
                     assertEquals(listOf("Aliyun", "Huawei Cloud"), sources.map { it.label })
                 else ->
-                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua", "USTC"), sources.map { it.label })
+                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua"), sources.map { it.label })
             }
-            val fallback = LinuxImageSources.domesticLxcFallback(distro).single()
-            assertEquals("Tsinghua", fallback.label)
-            assertTrue(fallback.rolling)
-            assertTrue(fallback.directory.endsWith("/arm64/default/"))
+            val fallbacks = LinuxImageSources.domesticLxcFallback(distro)
+            assertEquals(listOf("Tsinghua", "BFSU"), fallbacks.map { it.label })
+            assertTrue(fallbacks.all { it.rolling && it.directory.endsWith("/arm64/default/") })
             val international = LinuxImageSources.international(distro)
             assertEquals("Linux Containers", international.last().label)
             if (distro == LinuxTerminalRuntime.UBUNTU) {
@@ -50,9 +53,27 @@ class LinuxImageSourcesTest {
         }
     }
 
+    @Test fun availablePreferencesFollowDistroAndTimeZone() {
+        val debianChina = LinuxImageSources.availablePreferences(LinuxTerminalRuntime.DEBIAN, chinaTimeZone = true)
+        assertEquals(LinuxImageSourcePreference.AUTO, debianChina.first())
+        assertEquals(LinuxImageSourcePreference.TSINGHUA, debianChina[1])
+        assertEquals(LinuxImageSourcePreference.BFSU, debianChina[2])
+        assertFalse(LinuxImageSourcePreference.ALIYUN in debianChina)
+
+        val debianGlobal = LinuxImageSources.availablePreferences(LinuxTerminalRuntime.DEBIAN, chinaTimeZone = false)
+        assertEquals(LinuxImageSourcePreference.AUTO, debianGlobal.first())
+        assertEquals(LinuxImageSourcePreference.DOCKER_HUB, debianGlobal[1])
+        assertEquals(LinuxImageSourcePreference.GCR, debianGlobal[2])
+
+        val ubuntuChina = LinuxImageSources.availablePreferences(LinuxTerminalRuntime.UBUNTU, chinaTimeZone = true)
+        assertTrue(LinuxImageSourcePreference.ALIYUN in ubuntuChina)
+        assertTrue(LinuxImageSourcePreference.CANONICAL in ubuntuChina)
+        assertEquals(ubuntuChina.size, ubuntuChina.distinct().size)
+    }
+
     @Test fun sourceMetadataDoesNotRequireKnownMirrorNames() {
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:Huawei Cloud"))
-        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:USTC"))
+        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:BFSU"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:New mirror"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("local-zip"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("backup-unverified"))
