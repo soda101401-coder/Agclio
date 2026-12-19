@@ -93,15 +93,16 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     val activeProject by IdeDaemonManager.activeProject.collectAsState()
     val ideProjects by IdeDaemonManager.projects.collectAsState()
 
-    var folder by remember { mutableStateOf(prefs.folder ?: activeProject?.path ?: "") }
+    var selectedFolder by remember { mutableStateOf(prefs.folder ?: activeProject?.path ?: "") }
+    val folder = selectedFolder
     var filter by remember { mutableStateOf(CommandFilter.PROJECT) }
     var refreshKey by remember { mutableIntStateOf(0) }
-    var projectConfigs by remember { mutableStateOf<List<RunConfiguration>>(emptyList()) }
-    var projectFileBroken by remember { mutableStateOf(false) }
+    var projectConfigs by remember(folder) { mutableStateOf<List<RunConfiguration>>(emptyList()) }
+    var projectFileBroken by remember(folder) { mutableStateOf(false) }
     var globalConfigs by remember { mutableStateOf<List<RunConfiguration>>(emptyList()) }
-    var suggested by remember { mutableStateOf<List<RunTemplateGroup>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<CommandEdit?>(null) }
+    var suggested by remember(folder) { mutableStateOf<List<RunTemplateGroup>>(emptyList()) }
+    var loading by remember(folder) { mutableStateOf(folder.isNotBlank()) }
+    var editing by remember(folder) { mutableStateOf<CommandEdit?>(null) }
     var showBrowser by remember { mutableStateOf(false) }
     val selectedRunId by RunPanel.selectedRunId.collectAsState()
     val selectedRun = runs.find { it.id == selectedRunId }
@@ -130,8 +131,9 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     }
 
     fun pickFolder(path: String) {
-        folder = path.trimEnd('/').ifBlank { path }
-        prefs.remember(folder)
+        val target = path.trimEnd('/').ifBlank { path }
+        selectedFolder = target
+        prefs.remember(target)
     }
     val requestedFolder by RunPanel.requestedFolder.collectAsState()
     LaunchedEffect(requestedFolder) {
@@ -286,7 +288,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     editing?.let { edit ->
         CommandEditorDialog(
             edit = edit,
-            canSaveToProject = folder.isNotBlank(),
+            canSaveToProject = folder.isNotBlank() && !loading && !projectFileBroken,
             onDismiss = { editing = null },
             onSave = { cfg, global -> editing = null; saveCommand(edit, cfg, global) }
         )

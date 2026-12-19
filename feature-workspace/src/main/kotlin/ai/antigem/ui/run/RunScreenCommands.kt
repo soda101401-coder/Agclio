@@ -173,7 +173,7 @@ internal fun CommandsView(
                             }
                         }
                         itemsIndexed(group.templates, key = { i, t -> "s:" + group.kind + ":$i" }) { _, t ->
-                            TemplateRow(t, onRun = { onRunTemplate(t) }, onAdd = if (folder.isNotBlank()) ({ onAddTemplate(t) }) else null)
+                            TemplateRow(t, onRun = { onRunTemplate(t) }, onAdd = if (folder.isNotBlank() && !loading && !projectFileBroken) ({ onAddTemplate(t) }) else null)
                         }
                     }
                 }
@@ -192,6 +192,7 @@ internal fun CommandsView(
             DsPrimaryPillButton(
                 text = stringResource(R.string.run_screen_new_command),
                 leadingIcon = DsRoundedIcons.Add,
+                enabled = filter == CommandFilter.GLOBAL || folder.isBlank() || (!loading && !projectFileBroken),
                 onClick = onNew
             )
         }
@@ -423,7 +424,8 @@ internal fun CommandEditorDialog(
     var command by remember { mutableStateOf(edit.config?.command.orEmpty()) }
     var cwd by remember { mutableStateOf(edit.config?.cwd?.takeIf { it != "\${workspaceFolder}" }.orEmpty()) }
     var global by remember { mutableStateOf(edit.global || !canSaveToProject) }
-    val canSave = name.isNotBlank() && command.isNotBlank()
+    val canSave = name.isNotBlank() && command.isNotBlank() &&
+        (global || canSaveToProject) && (edit.originalName == null || edit.wasGlobal || canSaveToProject)
 
     DsConfirmDialog(
         title = if (edit.originalName == null) stringResource(R.string.run_screen_new_command) else stringResource(R.string.run_screen_edit_command),
