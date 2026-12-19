@@ -213,7 +213,7 @@ internal fun rememberChatVoiceBinding(
         )
     }
 
-    fun resolveFallbackSttConfig(autoStopOnSilence: Boolean, allowAgyFallback: Boolean = true): DictationRequestConfig {
+    fun resolveFallbackSttConfig(autoStopOnSilence: Boolean): DictationRequestConfig {
         val s = VoicePreferences.settings.value
         val localVoice = LocalVoiceServerManager.state.value
         if (localVoice.phase == LocalVoiceServerPhase.RUNNING && localVoice.hasModel) {
@@ -221,19 +221,6 @@ internal fun rememberChatVoiceBinding(
                 provider = SttProviderKind.OPENAI_COMPATIBLE,
                 baseUrl = localVoice.endpoint,
                 model = localVoice.modelId,
-                apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
-                language = s.dictationLanguage,
-                promptHint = s.dictationPromptHint,
-                hardwareAecEnabled = s.hardwareAecEnabled,
-                autoStopOnSilence = autoStopOnSilence,
-                allowAutoFallback = false
-            )
-        }
-        if (allowAgyFallback && isAgyDictationReadyNow()) {
-            return DictationRequestConfig(
-                provider = SttProviderKind.AGY_NATIVE,
-                baseUrl = s.dictationBaseUrl,
-                model = s.dictationModel,
                 apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
                 language = s.dictationLanguage,
                 promptHint = s.dictationPromptHint,
@@ -277,7 +264,6 @@ internal fun rememberChatVoiceBinding(
                             allowAutoFallback = true
                         )
                     }
-                    return resolveFallbackSttConfig(autoStopOnSilence, allowAgyFallback = false)
                 }
                 AgentKind.CLAUDE -> {
                     return DictationRequestConfig(
@@ -295,7 +281,7 @@ internal fun rememberChatVoiceBinding(
                 else -> Unit
             }
         }
-        return resolveFallbackSttConfig(autoStopOnSilence, allowAgyFallback = true)
+        return resolveFallbackSttConfig(autoStopOnSilence)
     }
 
     val dictation = remember(context, viewModel) {
@@ -305,7 +291,7 @@ internal fun rememberChatVoiceBinding(
             resolveClaudeAccessToken = resolveClaudeToken,
             transcribeViaAgyHub = transcribeViaAgyHub,
             resolveAutoConfig = ::resolveAutoSttConfig,
-            resolveFallbackConfig = { autoStop -> resolveFallbackSttConfig(autoStop, allowAgyFallback = true) }
+            resolveFallbackConfig = ::resolveFallbackSttConfig
         )
     }
     val reader = remember(context, viewModel) { VoiceReadAloudController(context, scope, ::resolveAutoTtsConfig) }
@@ -424,7 +410,7 @@ internal fun rememberChatVoiceBinding(
             resolveClaudeAccessToken = resolveClaudeToken,
             transcribeViaAgyHub = transcribeViaAgyHub,
             resolveAutoSttConfig = ::resolveAutoSttConfig,
-            resolveFallbackSttConfig = { autoStop -> resolveFallbackSttConfig(autoStop, allowAgyFallback = true) },
+            resolveFallbackSttConfig = ::resolveFallbackSttConfig,
             resolveAutoTtsConfig = ::resolveAutoTtsConfig,
             canFallbackToCascaded = { canSendVoice() }
         )
