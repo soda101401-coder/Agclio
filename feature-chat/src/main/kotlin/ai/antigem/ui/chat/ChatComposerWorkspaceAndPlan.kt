@@ -153,7 +153,7 @@ internal enum class WorkspacePopoverTab { PROJECTS, GIT, RUNTIME }
 @Composable
 internal fun ChatComposerWorkspaceControl(
     workspaceExpanded: Boolean,
-    workspaceRuntimeTab: Boolean,
+    workspaceTab: WorkspacePopoverTab,
     workspaceAnchor: IntRect?,
     workspaceTransition: MutableTransitionState<Boolean>,
     showLocalRuntime: Boolean,
@@ -163,7 +163,7 @@ internal fun ChatComposerWorkspaceControl(
     panelWidth: Dp,
     panelHeight: Dp,
     onExpandedChange: (Boolean) -> Unit,
-    onRuntimeTabChange: (Boolean) -> Unit,
+    onTabChange: (WorkspacePopoverTab) -> Unit,
     onAnchorChange: (IntRect?) -> Unit,
     onOpenTerminal: () -> Unit,
     onSelectWorktree: ((path: String, name: String) -> Unit)? = null,
@@ -178,13 +178,13 @@ internal fun ChatComposerWorkspaceControl(
     var nameBounds by remember { mutableStateOf<IntRect?>(null) }
     var openedFromDot by remember { mutableStateOf(false) }
     val showGitTab = showLocalRuntime && !activeLocalWorkspacePath.isNullOrBlank()
-    var activeTab by remember(workspaceRuntimeTab, showGitTab) {
-        mutableStateOf(
-            when {
-                workspaceRuntimeTab -> WorkspacePopoverTab.RUNTIME
-                else -> WorkspacePopoverTab.PROJECTS
-            }
-        )
+    val activeTab = if (workspaceTab == WorkspacePopoverTab.GIT && !showGitTab) {
+        WorkspacePopoverTab.PROJECTS
+    } else {
+        workspaceTab
+    }
+    LaunchedEffect(workspaceTab, activeTab) {
+        if (activeTab != workspaceTab) onTabChange(activeTab)
     }
     val workspaceDotInteraction = remember { MutableInteractionSource() }
     val workspaceNameInteraction = remember { MutableInteractionSource() }
@@ -251,8 +251,8 @@ internal fun ChatComposerWorkspaceControl(
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
                         }
-                        onExpandedChange(!workspaceExpanded || !workspaceRuntimeTab)
-                        onRuntimeTabChange(true)
+                        onExpandedChange(!workspaceExpanded || activeTab != WorkspacePopoverTab.RUNTIME)
+                        onTabChange(WorkspacePopoverTab.RUNTIME)
                     }
                 }
                 Row(
@@ -270,8 +270,8 @@ internal fun ChatComposerWorkspaceControl(
                                 keyboardController?.hide()
                             }
                             openedFromDot = false
-                            onExpandedChange(!workspaceExpanded || workspaceRuntimeTab)
-                            onRuntimeTabChange(false)
+                            onExpandedChange(!workspaceExpanded || activeTab == WorkspacePopoverTab.RUNTIME)
+                            if (activeTab == WorkspacePopoverTab.RUNTIME) onTabChange(WorkspacePopoverTab.PROJECTS)
                         }
                         .padding(start = if (showLocalRuntime) 0.dp else 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -335,10 +335,7 @@ internal fun ChatComposerWorkspaceControl(
                                 ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                                     options = tabs,
                                     selected = activeTab,
-                                    onSelect = { chosen ->
-                                        activeTab = chosen
-                                        onRuntimeTabChange(chosen == WorkspacePopoverTab.RUNTIME)
-                                    },
+                                    onSelect = onTabChange,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(8.dp),

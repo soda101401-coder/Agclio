@@ -166,7 +166,7 @@ internal fun ChatComposerArea(
 ) {
     val context = LocalContext.current
     var workspaceExpanded by remember { mutableStateOf(false) }
-    var workspaceRuntimeTab by remember { mutableStateOf(false) }
+    var workspaceTab by remember { mutableStateOf(WorkspacePopoverTab.PROJECTS) }
     var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
     var composerSpan by remember { mutableStateOf(IntRange.EMPTY) }
     var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
@@ -283,7 +283,7 @@ internal fun ChatComposerArea(
     ) {
         if (!showLocalRuntime) {
             workspaceRuntimeId = null
-            workspaceRuntimeTab = false
+            workspaceTab = WorkspacePopoverTab.PROJECTS
         } else {
             workspaceRuntimeId = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 if (currentConv == null) ai.antigem.data.local.RuntimeEnvironments.current(context).id
@@ -476,7 +476,7 @@ internal fun ChatComposerArea(
                     ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.takeIf { it.startsWith("/") }
                 ChatComposerWorkspaceControl(
                     workspaceExpanded = workspaceExpanded,
-                    workspaceRuntimeTab = workspaceRuntimeTab,
+                    workspaceTab = workspaceTab,
                     workspaceAnchor = workspaceAnchor,
                     workspaceTransition = workspaceTransition,
                     showLocalRuntime = showLocalRuntime,
@@ -486,7 +486,7 @@ internal fun ChatComposerArea(
                     panelWidth = panelWidth,
                     panelHeight = panelHeight,
                     onExpandedChange = { workspaceExpanded = it },
-                    onRuntimeTabChange = { workspaceRuntimeTab = it },
+                    onTabChange = { workspaceTab = it },
                     onAnchorChange = { workspaceAnchor = it },
                     onOpenTerminal = callbacks.onOpenTerminal,
                     onSelectWorktree = { path, name ->
