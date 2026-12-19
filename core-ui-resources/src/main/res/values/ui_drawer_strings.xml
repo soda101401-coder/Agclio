@@ -79,7 +79,7 @@
     <string name="chat_history_drawer_tab_projects">Projects</string>
     <string name="chat_history_drawer_other_dirs">Other directories</string>
     <string name="chat_history_drawer_all_models">All models</string>
-    <string name="chat_history_drawer_history_title">History</string>
+    <string name="chat_history_drawer_home_title">History</string>
     <string name="chat_history_drawer_subagents_count">%1$d subagents</string>
     <string name="chat_history_drawer_subagents_count_active">%1$d subagents · Active</string>
     <string name="chat_history_drawer_switch_model">Switch model</string>

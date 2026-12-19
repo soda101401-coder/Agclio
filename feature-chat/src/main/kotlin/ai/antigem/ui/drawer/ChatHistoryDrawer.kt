@@ -713,7 +713,7 @@ fun ChatHistoryDrawer(
                     val topTitle = when {
                         teamsOnly -> selectedTeam?.root?.title ?: stringResource(R.string.chat_history_drawer_team)
                         showArchived -> stringResource(R.string.chat_history_drawer_archived_title)
-                        else -> agentFilter?.label ?: stringResource(R.string.chat_history_drawer_history_title)
+                        else -> agentFilter?.label ?: stringResource(R.string.chat_history_drawer_home_title)
                     }
                     ChatHistoryDrawerChromeOverlays(
                         drawerVisible = drawerVisible,
