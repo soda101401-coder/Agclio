@@ -11,7 +11,9 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
@@ -52,6 +54,8 @@ internal fun WebSearchSettingsSheet(
     apiNs: DshSettingsNamespace?,
     saving: Boolean,
     anySaving: Boolean,
+    saveError: String?,
+    onDismissSaveError: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (apiOps: List<DshSettingsOp>, webOps: List<DshSettingsOp>) -> Unit
 ) {
@@ -121,6 +125,16 @@ internal fun WebSearchSettingsSheet(
                     { DsStatusPill(label = label, tone = tone) }
                 }
             )
+
+            saveError?.let { message ->
+                DsHintBanner(
+                    text = message,
+                    icon = DsRoundedIcons.Warning,
+                    tone = DsStatusTone.DANGER,
+                    actionLabel = stringResource(R.string.dsh_preset_dismiss),
+                    onAction = onDismissSaveError
+                )
+            }
 
             DsSheetScrollColumn(
                 modifier = Modifier.weight(1f, fill = false),

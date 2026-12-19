@@ -183,6 +183,8 @@ Install DSH from Shared Tools. The progress bar shows the current step even when
 
 ### DeepSeek Harness (DSH) provider settings
 
+If saving **Web Search & Fetch** in the DSH engine settings fails, the reason appears in the open form. Correct the settings there and try again.
+
 If provider settings save but the API key does not, correct the key and save again from the same editor. Settings that already saved are not sent again.
 
 ### ❌ Symptom: The Model Selector sheet is empty or says "No models available".

@@ -69,6 +69,7 @@ fun DshEngineSettingsPage(
     var loading by remember { mutableStateOf(false) }
     var savingSection by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var webSaveError by remember(backend, connected) { mutableStateOf<String?>(null) }
 
     fun reload() {
         if (!backend.connected.value) return
@@ -189,7 +190,10 @@ fun DshEngineSettingsPage(
                         subtitle = webSearchSummary,
                         icon = DsRoundedIcons.Search,
                         showChevron = true,
-                        onClick = { showWebSearchSheet = true }
+                        onClick = {
+                    webSaveError = null
+                    showWebSearchSheet = true
+                }
                     )
                     1 -> DsSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_subagents),
@@ -329,11 +333,14 @@ fun DshEngineSettingsPage(
                 apiNs = namespaces[NS_WEB_DEEPSEEK_API],
                 saving = savingSection == "web",
                 anySaving = savingSection != null,
+                saveError = webSaveError,
+                onDismissSaveError = { webSaveError = null },
                 onDismiss = { showWebSearchSheet = false },
                 onSave = { apiOps, webOps ->
                     scope.launch {
                         savingSection = "web"
                         feedback = null
+                        webSaveError = null
                         var failedMsg: String? = null
                         // Official save order: provider-specific namespaces first, then selection (`web`).
                         if (apiOps.isNotEmpty()) {
@@ -350,7 +357,7 @@ fun DshEngineSettingsPage(
                             feedback = context.getString(R.string.agclio_dsh_engine_web_saved) to true
                             showWebSearchSheet = false
                         } else {
-                            feedback = failedMsg!! to false
+                            webSaveError = failedMsg
                         }
                         savingSection = null
                     }
