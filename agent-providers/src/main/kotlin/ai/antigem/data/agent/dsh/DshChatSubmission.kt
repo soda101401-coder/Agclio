@@ -6,10 +6,64 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.protocol.dsh.DshPromptImage
 import android.content.Context
+import android.net.Uri
 import android.util.Base64
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal const val DSH_MAX_UPLOAD_BYTES = 50L * 1024 * 1024
+
+internal fun readBoundedDshStream(
+    input: InputStream,
+    name: String,
+    maxBytes: Long = DSH_MAX_UPLOAD_BYTES,
+): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        total += n
+        require(total <= maxBytes) { "附件超过允许的大小：$name" }
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
+internal fun resolveDshAttachmentBytes(
+    att: ChatAttachment,
+    openLocalUri: (String) -> InputStream?,
+    resolveHostFile: (String) -> File?,
+    maxBytes: Long = DSH_MAX_UPLOAD_BYTES,
+): ByteArray? {
+    att.localUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
+        openLocalUri(uriStr)?.use { return readBoundedDshStream(it, att.name, maxBytes) }
+    }
+    att.path.takeIf { it.isNotBlank() }?.let { rawPath ->
+        resolveHostFile(rawPath)?.takeIf { it.isFile }?.inputStream()?.use {
+            return readBoundedDshStream(it, att.name, maxBytes)
+        }
+    }
+    att.base64?.takeIf { it.isNotBlank() }?.let { b64 ->
+        val decoded = Base64.decode(b64, Base64.DEFAULT)
+        require(decoded.size.toLong() <= maxBytes) { "附件超过允许的大小：${att.name}" }
+        return decoded
+    }
+    return null
+}
+
+internal fun buildDshWireText(text: String, atts: List<ChatAttachment>): String {
+    if (ai.antigem.data.files.AttachedFiles.parse(text).isNotEmpty()) return text
+    val refs = ai.antigem.data.files.AttachedFiles.refsOf(atts)
+    return if (refs.isEmpty()) text else listOf(text, ai.antigem.data.files.AttachedFiles.block(refs))
+        .filter { it.isNotBlank() }.joinToString("\n\n")
+}
 
 internal class DshChatSubmission(
     private val service: DshBackendService,
@@ -92,18 +146,21 @@ internal class DshChatSubmission(
                 return@launch
             }
             owner = sessionId
-            val images = atts.filter { it.isImage && !it.reference }.mapNotNull { it.toDshPromptImage() }
+            val images = withContext(Dispatchers.IO) {
+                atts.filter { it.isImage && !it.reference }.mapNotNull { it.toDshPromptImage() }
+            }
             val nonImageFiles = atts.filter { !it.isImage && !it.reference }
             val fileReceiptIds = ArrayList<String>(nonImageFiles.size)
             if (nonImageFiles.isNotEmpty()) {
                 for (att in nonImageFiles) {
-                    val file = File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(app, att.path))
-                    if (!file.isFile) {
-                        failSend("无法读取附件：${att.name}")
+                    val bytes = runCatching {
+                        withContext(Dispatchers.IO) { readAttachmentBytes(att) }
+                    }.getOrElse { err ->
+                        failSend("读取附件失败（${att.name}）：${err.message}")
                         return@launch
                     }
-                    val bytes = runCatching { file.readBytes() }.getOrElse { err ->
-                        failSend("读取附件失败（${att.name}）：${err.message}")
+                    if (bytes == null) {
+                        failSend("无法读取附件：${att.name}")
                         return@launch
                     }
                     val receiptId = service.uploadFile(sessionId, bytes, att.name).getOrElse { err ->
@@ -114,8 +171,7 @@ internal class DshChatSubmission(
                 }
             }
             val refs = ai.antigem.data.files.AttachedFiles.refsOf(atts)
-            val wireText = if (refs.isEmpty()) text else listOf(text, ai.antigem.data.files.AttachedFiles.block(refs))
-                .filter { it.isNotBlank() }.joinToString("\n\n")
+            val wireText = buildDshWireText(text, atts)
             val isHostSlashCommand = images.isEmpty() && fileReceiptIds.isEmpty() && refs.isEmpty() &&
                 isKnownHostSlash()
             if (!isHostSlashCommand) {
@@ -161,11 +217,25 @@ internal class DshChatSubmission(
         return true
     }
 
+    private fun readAttachmentBytes(att: ChatAttachment): ByteArray? = resolveDshAttachmentBytes(
+        att = att,
+        openLocalUri = { uriStr ->
+            val uri = Uri.parse(uriStr)
+            if (uri.scheme == "file") {
+                uri.path?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }?.inputStream()
+            } else {
+                app.contentResolver.openInputStream(uri)
+            }
+        },
+        resolveHostFile = { rawPath ->
+            File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(app, rawPath))
+        },
+    )
+
     private fun ChatAttachment.toDshPromptImage(): DshPromptImage? {
         if (!isImage) return null
         val encoded = base64?.takeIf { it.isNotBlank() } ?: runCatching {
-            val file = File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(app, path))
-            if (file.isFile) Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) else null
+            readAttachmentBytes(this)?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
         }.getOrNull() ?: return null
         return DshPromptImage(
             mediaType = mimeType?.takeIf { it.isNotBlank() } ?: "image/png",

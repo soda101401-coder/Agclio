@@ -280,18 +280,19 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
             val resolvedPathFile = att.path.takeIf { it.isNotBlank() }
                 ?.let { java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, it)) }
                 ?.takeIf { it.isFile && it.canRead() }
-            val resolvedLocalFile = att.localUri?.takeIf { it.isNotBlank() }
-                ?.let { android.net.Uri.parse(it).path }
-                ?.takeIf { it.isNotBlank() }
-                ?.let { java.io.File(it) }
-                ?.takeIf { it.isFile && it.canRead() }
             val b64 = when {
                 !att.base64.isNullOrBlank() -> att.base64
                 resolvedPathFile != null -> runCatching {
                     android.util.Base64.encodeToString(resolvedPathFile.readBytes(), android.util.Base64.NO_WRAP)
                 }.getOrNull()
-                resolvedLocalFile != null -> runCatching {
-                    android.util.Base64.encodeToString(resolvedLocalFile.readBytes(), android.util.Base64.NO_WRAP)
+                !att.localUri.isNullOrBlank() -> runCatching {
+                    val uri = android.net.Uri.parse(att.localUri)
+                    val bytes = if (uri.scheme == "file") {
+                        uri.path?.takeIf { it.isNotBlank() }?.let(::java.io.File)?.takeIf { it.isFile && it.canRead() }?.readBytes()
+                    } else {
+                        application.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    }
+                    bytes?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
                 }.getOrNull()
                 else -> null
             }
