@@ -66,6 +66,7 @@ internal class TeamDotController(
     private val reasoningOption = MutableStateFlow<TeamDotReasoningOption?>(null)
     private val sending = MutableStateFlow(false)
     private val coordinatorTyping = MutableStateFlow(false)
+    private val coordinatorRunning = MutableStateFlow(false)
     private val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
     private val seenWakeupMessageIds = LinkedHashSet<String>()
     private val coordinatorTopicEffortByThread = ConcurrentHashMap<String, String>()
@@ -136,6 +137,13 @@ internal class TeamDotController(
     fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) = prefs.setGroupRoutingPolicy(policy)
     fun setMaxRelayRounds(rounds: Int) = prefs.setMaxRelayRounds(rounds)
     fun pauseGroupChat() = group.pause()
+
+    fun stopCoordinatorReply() {
+        dispatchThreadId = null
+        coordinatorTyping.value = false
+        coordinatorRunning.value = false
+        viewModel.stopStreaming()
+    }
 
     fun dispose() = group.dispose()
 
@@ -274,7 +282,7 @@ internal class TeamDotController(
         if (prefs.config.value.dotReasoningChoiceId.isBlank()) {
             val opt = reasoningOption.value
             val targetChoice = opt?.let { TeamDotEffortPolicy.resolveChoiceId(it, desiredEffort) }
-            if (opt != null && !targetChoice.isNullOrBlank()) {
+            if (opt != null && !targetChoice.isNullOrBlank() && targetChoice != opt.selectedChoiceId) {
                 val modelId = activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }
                 (viewModel.backendRegistry.backendOf(activeCoordinator) as? AgentChatOptionsBackend)
                     ?.selectChatOption(backendId, modelId, opt.optionId, targetChoice)
@@ -300,6 +308,7 @@ internal class TeamDotController(
         coordinatorTyping.value = true
         sending.value = true
         scope.launch(Dispatchers.IO) {
+            var dispatched = false
             try {
                 client.upsertNode(
                     sessionId = rootId,
@@ -350,10 +359,16 @@ internal class TeamDotController(
                     if (result == SendMessageResult.REJECTED) {
                         dispatchThreadId = null
                         coordinatorTyping.value = false
+                    } else {
+                        dispatched = true
                     }
                 }
             } finally {
                 sending.value = false
+                if (!dispatched) {
+                    coordinatorTyping.value = false
+                    if (dispatchThreadId == threadId) dispatchThreadId = null
+                }
             }
         }
     }
@@ -373,6 +388,7 @@ internal class TeamDotController(
             ) return
             convStore.bindBackendConversation(threadId, conversationId)
         }
+        coordinatorRunning.value = isRunning
         val latestAssistant = messages.lastOrNull {
             it.conversationId == conversationId && it.role == MessageRole.ASSISTANT && it.content.isNotBlank()
         }
@@ -386,7 +402,7 @@ internal class TeamDotController(
             return
         }
         val itemId = "dot-${latestAssistant.id}"
-        if (itemId != lastAssistantBubbleIdBeforeSend || !isRunning) {
+        if (itemId != lastAssistantBubbleIdBeforeSend || (!isRunning && !sending.value)) {
             coordinatorTyping.value = false
         }
         val bubble = TeamDotThreadItem.DotBubble(
@@ -394,6 +410,7 @@ internal class TeamDotController(
             text = cleaned,
             timestampMs = latestAssistant.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
             isAck = false,
+            groupStatus = if (latestAssistant.isStreaming) GroupBubbleStatus.STREAMING else GroupBubbleStatus.COMPLETED,
         )
         val persist = !latestAssistant.isStreaming && !isRunning
         convStore.upsertMessage(threadId, bubble, persist)
@@ -594,11 +611,11 @@ internal class TeamDotController(
             val extrasFlow = combine(
                 prefs.config,
                 reasoningOption,
-                combine(sending, coordinatorTyping) { s, t -> s to t },
+                combine(sending, coordinatorTyping, coordinatorRunning) { s, t, r -> Triple(s, t, r) },
                 cancelingIds,
                 catalogChanges,
-            ) { config, reasoning, (isSending, isTyping), canceling, _ ->
-                UiExtrasSlice(config, reasoning, isSending, isTyping, canceling)
+            ) { config, reasoning, (isSending, isTyping, isCoordRunning), canceling, _ ->
+                UiExtrasSlice(config, reasoning, isSending, isTyping, isCoordRunning, canceling)
             }
             combine(controlFlow, convFlow, extrasFlow, group.running) { ctrl, conv, extras, groupRunning ->
                 projectUiState(ctrl, conv, extras, groupRunning)
@@ -707,6 +724,7 @@ internal class TeamDotController(
             controlPlaneConnected = ctrl.connected,
             isSending = extras.isSending,
             coordinatorTyping = extras.coordinatorTyping,
+            coordinatorRunning = extras.coordinatorRunning,
             cancelingNodeIds = extras.cancelingIds,
         )
     }
@@ -764,6 +782,7 @@ internal class TeamDotController(
         val reasoningOption: TeamDotReasoningOption?,
         val isSending: Boolean,
         val coordinatorTyping: Boolean,
+        val coordinatorRunning: Boolean,
         val cancelingIds: Set<String>,
     )
 
@@ -813,12 +832,17 @@ private fun buildDotChatPrompt(
     append(userMessage)
 }
 
+private val DOT_INTERNAL_HEADER_LINE = Regex("(?m)^\\[(?:Dot IM Chat \\||Team Child Update\\])[^\\n]*\\n?")
+private val DOT_TRAILING_CONTROL_MARKER = Regex("\\s*\\[(?:PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
+
 private fun cleanDotReplyText(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return ""
     return trimmed
+        .replace(DOT_INTERNAL_HEADER_LINE, "")
         .replace(Regex("^```[a-zA-Z0-9_-]*\\n?"), "")
         .replace(Regex("\\n?```$"), "")
+        .replace(DOT_TRAILING_CONTROL_MARKER, "")
         .trim()
 }
 

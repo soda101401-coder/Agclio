@@ -115,6 +115,7 @@ internal data class TeamDotUiState(
     val controlPlaneConnected: Boolean = false,
     val isSending: Boolean = false,
     val coordinatorTyping: Boolean = false,
+    val coordinatorRunning: Boolean = false,
     val cancelingNodeIds: Set<String> = emptySet(),
 )
 

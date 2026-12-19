@@ -75,7 +75,7 @@ internal class GroupChatRouter(
 
         // Persist user message to Rust room immediately so seq advances even during an active relay.
         val postJob = scope.launch {
-            val posted = mirrorResult {
+            mirror {
                 TeamControlRoomClient.upsertConfig(
                     context,
                     TeamControlRoomConfig(
@@ -87,6 +87,8 @@ internal class GroupChatRouter(
                         memberIds = members.map { it.memberId },
                     ),
                 )
+            }
+            val posted = mirrorResult {
                 TeamControlRoomClient.postMessage(
                     context = context,
                     rootSessionId = roomId,
@@ -168,9 +170,7 @@ internal class GroupChatRouter(
 
         when (policy) {
             GroupRoutingPolicy.MENTION_ONLY -> {
-                val targets = mentioned.ifEmpty {
-                    if (mentionPattern.containsMatchIn(user.text)) emptyList() else listOf(members.first())
-                }
+                val targets = mentioned.ifEmpty { listOf(members.first()) }
                 if (targets.size <= 1) {
                     targets.forEachIndexed { idx, member ->
                         runMember(roomId, member, members, policy, idx + 1)
@@ -477,6 +477,7 @@ internal class GroupChatRouter(
                     onText = { rawPartial ->
                         val cleaned = stripSelfPrefix(rawPartial, member.displayName)
                             .replace(stopMarker, "")
+                            .replace(partialStopTail, "")
                             .trimEnd()
                         if (cleaned.isNotBlank() && cleaned != latestStreamText.get()) {
                             latestStreamText.set(cleaned)
@@ -492,7 +493,14 @@ internal class GroupChatRouter(
                         }
                     },
                 )
-            } ?: DotGroupTurnResult.Failed(null, "Reply timed out after 120s")
+            } ?: run {
+                val partial = latestStreamText.get().orEmpty().trim()
+                if (partial.isNotEmpty()) {
+                    DotGroupTurnResult.Aborted(null, partial)
+                } else {
+                    DotGroupTurnResult.Failed(null, "Reply timed out after 120s")
+                }
+            }
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
                 finalizeAborted(
@@ -749,7 +757,8 @@ internal class GroupChatRouter(
         private const val MEMBER_TURN_TIMEOUT_MS = 120_000L
 
         private val mentionPattern = Regex("(?<![\\p{L}\\p{N}_@])@([\\p{L}\\p{N}_-]+)")
-        private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\]\\s*$", RegexOption.IGNORE_CASE)
+        private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
+        private val partialStopTail = Regex("\\s*\\[(?:P(?:A(?:S(?:S)?)?)?|D(?:O(?:N(?:E)?)?)?)?$", RegexOption.IGNORE_CASE)
 
         private fun parseMentions(text: String, members: List<GroupMemberConfig>): List<GroupMemberConfig> =
             mentionPattern.findAll(text).mapNotNull { match ->

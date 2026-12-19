@@ -408,6 +408,14 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             return sent
         }
 
+        override suspend fun close() {
+            if (!canceled) {
+                canceled = true
+                runCatching { client.kill(id) }
+            }
+            cleanup()
+        }
+
         override suspend fun cancel(): Boolean {
             if (canceled) return false
             canceled = true

@@ -436,6 +436,8 @@ pub struct TeamRoomMember {
 pub struct TeamRoomRecord {
     pub room_id: String,
     #[serde(default)]
+    pub root_session_id: String,
+    #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub mode: TeamRoomMode,
@@ -445,10 +447,12 @@ pub struct TeamRoomRecord {
     pub max_auto_rounds: u32,
     #[serde(default)]
     pub members: Vec<TeamRoomMember>,
+    #[serde(default)]
+    pub paused: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_speaker_id: Option<String>,
-    #[serde(default)]
-    pub next_message_seq: u64,
+    #[serde(default, alias = "next_message_seq")]
+    pub last_seq: u64,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
 }
@@ -461,19 +465,22 @@ fn default_room_max_auto_rounds() -> u32 {
 pub struct TeamRoomMessage {
     pub message_id: String,
     pub room_id: String,
-    pub room_seq: u64,
+    #[serde(default, alias = "room_seq")]
+    pub seq: u64,
     pub sender_id: String,
     #[serde(default)]
     pub sender_name: String,
+    #[serde(default, alias = "sender_kind")]
+    pub agent_kind: String,
     #[serde(default)]
-    pub sender_kind: String,
+    pub model_id: String,
     pub content: String,
     #[serde(default)]
     pub mentions: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reply_to: Option<String>,
     #[serde(default)]
     pub round_index: u32,
+    #[serde(default)]
+    pub status: String,
     pub created_at_ms: u64,
 }
 

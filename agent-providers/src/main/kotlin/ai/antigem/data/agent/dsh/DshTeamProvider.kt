@@ -214,6 +214,8 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
 
         override suspend fun close() {
             cleanupTeamMcp()
+            runCatching { rpc.archiveSession(childId) }
+                .onFailure { if (it is CancellationException) throw it }
         }
 
         override suspend fun cancel(): Boolean {

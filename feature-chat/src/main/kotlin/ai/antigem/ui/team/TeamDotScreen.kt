@@ -7,7 +7,10 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.components.copyPlainTextToClipboard
 import ai.antigem.ui.designsystem.DsTypingDotsIndicator
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -32,9 +35,11 @@ import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -43,16 +48,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,6 +71,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +81,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,9 +145,37 @@ internal fun TeamDotScreen(
 
     val showCoordinatorTyping = !inGroup && state.coordinatorTyping
     val visibleItemCount = state.timeline.size + if (showCoordinatorTyping) 1 else 0
-    LaunchedEffect(state.activeThreadId, visibleItemCount) {
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val isNearBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total == 0) true
+            else {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= (total - 2).coerceAtLeast(0)
+            }
+        }
+    }
+
+    // Always jump to bottom when switching threads.
+    LaunchedEffect(state.activeThreadId) {
         if (visibleItemCount > 0) {
+            listState.scrollToItem(visibleItemCount - 1)
+        }
+    }
+
+    // Follow newly arriving bubbles or typing indicator only when user is already near bottom.
+    LaunchedEffect(visibleItemCount) {
+        if (visibleItemCount > 0 && isNearBottom) {
             listState.animateScrollToItem(visibleItemCount - 1)
+        }
+    }
+
+    // Follow IME opening when user is already near bottom.
+    LaunchedEffect(imeBottomPx) {
+        if (imeBottomPx > 0 && visibleItemCount > 0 && isNearBottom) {
+            listState.scrollToItem(visibleItemCount - 1, scrollOffset = Int.MAX_VALUE / 2)
         }
     }
 
@@ -146,11 +186,8 @@ internal fun TeamDotScreen(
         ?.length
         ?: 0
     LaunchedEffect(state.activeThreadId, state.timeline.size, lastStreamingLength) {
-        if (lastStreamingLength > 0 && state.timeline.isNotEmpty()) {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            if (lastVisible >= (state.timeline.lastIndex - 1).coerceAtLeast(0)) {
-                listState.scrollToItem(state.timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
-            }
+        if (lastStreamingLength > 0 && state.timeline.isNotEmpty() && isNearBottom) {
+            listState.scrollToItem(state.timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
         }
     }
 
@@ -163,7 +200,7 @@ internal fun TeamDotScreen(
                 members = members,
                 onBackToChat = onBackToChat,
                 onOpenHub = { showHubSheet = true },
-                onPauseGroup = controller::pauseGroupChat,
+                onStopReply = if (inGroup) controller::pauseGroupChat else controller::stopCoordinatorReply,
                 onStartVoiceCall = startVoiceCall,
             )
         },
@@ -220,14 +257,20 @@ internal fun TeamDotScreen(
                     start = AgclioDesign.spacing.screenHorizontal,
                     end = AgclioDesign.spacing.screenHorizontal,
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(
+                itemsIndexed(
                     items = state.timeline,
-                    key = { it.id },
-                ) { item ->
+                    key = { _, it -> it.id },
+                ) { index, item ->
+                    val prev = state.timeline.getOrNull(index - 1)
+                    val sameSenderAsPrev = isSameBubbleSender(prev, item)
+                    val topGap = when {
+                        index == 0 -> 0.dp
+                        sameSenderAsPrev -> 3.dp
+                        else -> 10.dp
+                    }
                     val shouldAnimate = remember(item.id) { item.id !in animatedIds }
-                    val itemModifier = dsObjectItemMotion()
+                    val itemModifier = dsObjectItemMotion().padding(top = topGap)
                     when (item) {
                         is TeamDotThreadItem.UserBubble -> TeamDotUserBubble(
                             item = item,
@@ -237,6 +280,7 @@ internal fun TeamDotScreen(
                         )
                         is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(
                             item = item,
+                            showSenderHeader = !sameSenderAsPrev,
                             animateEnter = shouldAnimate,
                             onEnterFinished = { animatedIds.add(item.id) },
                             modifier = itemModifier,
@@ -249,7 +293,7 @@ internal fun TeamDotScreen(
                 if (showCoordinatorTyping) {
                     item(key = "coordinator-typing-bubble") {
                         TeamDotTypingBubble(
-                            modifier = dsObjectItemMotion(),
+                            modifier = dsObjectItemMotion().padding(top = if (state.timeline.isEmpty()) 0.dp else 10.dp),
                         )
                     }
                 }
@@ -282,13 +326,22 @@ internal fun TeamDotScreen(
     }
 }
 
+private fun isSameBubbleSender(prev: TeamDotThreadItem?, curr: TeamDotThreadItem): Boolean = when {
+    prev is TeamDotThreadItem.UserBubble && curr is TeamDotThreadItem.UserBubble -> true
+    prev is TeamDotThreadItem.DotBubble && curr is TeamDotThreadItem.DotBubble ->
+        !prev.isCallSummary && !curr.isCallSummary &&
+            prev.groupMemberId == curr.groupMemberId &&
+            prev.senderName == curr.senderName
+    else -> false
+}
+
 @Composable
 private fun TeamDotTopHeader(
     state: TeamDotUiState,
     members: List<GroupMemberConfig>,
     onBackToChat: () -> Unit,
     onOpenHub: () -> Unit,
-    onPauseGroup: () -> Unit,
+    onStopReply: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
 ) {
     val isDark = isAppInDarkTheme()
@@ -300,6 +353,7 @@ private fun TeamDotTopHeader(
     val pillInteraction = remember { MutableInteractionSource() }
     val actionSlot = when {
         state.mode == TeamDotMode.GROUP_CHAT && state.groupRunning -> HeaderActionSlot.STOP
+        state.mode == TeamDotMode.COORDINATOR && (state.coordinatorTyping || state.coordinatorRunning) -> HeaderActionSlot.STOP
         onStartVoiceCall != null -> HeaderActionSlot.CALL
         else -> HeaderActionSlot.NONE
     }
@@ -395,8 +449,11 @@ private fun TeamDotTopHeader(
                 when (slot) {
                     HeaderActionSlot.STOP -> DsCircleIconButton(
                         icon = DsRoundedIcons.Stop,
-                        contentDescription = stringResource(R.string.team_dot_group_pause_cd),
-                        onClick = onPauseGroup,
+                        contentDescription = stringResource(
+                            if (state.mode == TeamDotMode.GROUP_CHAT) R.string.team_dot_group_pause_cd
+                            else R.string.team_dot_stop_reply_cd,
+                        ),
+                        onClick = onStopReply,
                         containerColor = controlBg,
                         border = controlBorder,
                         separatedSurface = true,
@@ -419,6 +476,7 @@ private fun TeamDotTopHeader(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TeamDotUserBubble(
     item: TeamDotThreadItem.UserBubble,
@@ -427,6 +485,8 @@ private fun TeamDotUserBubble(
     modifier: Modifier = Modifier,
 ) {
     val isDark = isAppInDarkTheme()
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     val borderMod = if (isDark) {
         Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), shape)
@@ -448,6 +508,18 @@ private fun TeamDotUserBubble(
                 .clip(shape)
                 .background(AppColors.userBubble)
                 .then(borderMod)
+                .combinedClickable(
+                    interactionSource = remember(item.id) { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                    onLongClick = {
+                        if (item.text.isNotBlank()) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            copyPlainTextToClipboard(context, item.text, label = "Dot")
+                            AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                        }
+                    },
+                )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -479,14 +551,18 @@ private fun TeamDotUserBubble(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TeamDotLeftBubble(
     item: TeamDotThreadItem.DotBubble,
+    showSenderHeader: Boolean,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     val isLiveStreaming = item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED
     val isTypingOnly = isLiveStreaming && item.text.isBlank()
@@ -524,11 +600,23 @@ private fun TeamDotLeftBubble(
                 .widthIn(max = 310.dp)
                 .clip(shape)
                 .background(dsGroupedCardColor())
+                .combinedClickable(
+                    interactionSource = remember(item.id) { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                    onLongClick = {
+                        if (!isTypingOnly && displayText.isNotBlank()) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            copyPlainTextToClipboard(context, displayText, label = "Dot")
+                            AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                        }
+                    },
+                )
                 .animateContentSize(animationSpec = AppMotion.Springs.gentle(reducedMotion))
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                item.senderName?.let { name ->
+                if (showSenderHeader) item.senderName?.let { name ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),

@@ -116,6 +116,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     )
 
     private val groupMembers = ConcurrentHashMap<GroupMemberKey, PersistentGroupSession>()
+    private val groupMemberLocks = ConcurrentHashMap<GroupMemberKey, Mutex>()
     private val aliases = ConcurrentHashMap<String, String>()
     private val roots = ConcurrentHashMap<String, Root>()
     private val rootLifecycleMutex = Mutex()
@@ -521,7 +522,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             isRemote ||
                 session.runtimeId != currentRuntimeId ||
                 session.profileId != currentProfileId ||
-                (now - session.lastActiveMs) > GROUP_SESSION_IDLE_TTL_MS
+                (now - session.lastActiveMs) > DOT_GROUP_SESSION_IDLE_TTL_MS
         }.map { it.key }
         if (staleKeys.isEmpty()) return
         jobScope.launch {
@@ -576,117 +577,123 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
 
         val key = GroupMemberKey(roomId, memberId)
-        val nowMs = System.currentTimeMillis()
-        val candidate = groupMembers[key]
-        val shouldRotate = candidate != null && (
-            !candidate.initialized ||
-                candidate.runtimeId != runtime.id ||
-                candidate.profileId != profileId ||
-                candidate.modelId != modelId ||
-                candidate.effort != reasoningEffort ||
-                candidate.turnCount >= GROUP_SESSION_MAX_TURNS ||
-                (candidate.estimatedChars + deltaPrompt.length) > GROUP_SESSION_MAX_CHARS ||
-                (nowMs - candidate.lastActiveMs) > GROUP_SESSION_CACHE_IDLE_MS
-            )
-        if (shouldRotate && candidate != null) {
-            groupMembers.remove(key, candidate)
-            closeGroupSession(candidate)
-        }
-        val existing = if (shouldRotate) null else candidate
-        if (existing != null) {
-            val reused = existing.mutex.withLock {
-                try {
+        val memberLock = groupMemberLocks.computeIfAbsent(key) { Mutex() }
+        val supportsEffort = kind == AgentKind.CLAUDE || kind == AgentKind.CODEX
+        memberLock.withLock {
+            val nowMs = System.currentTimeMillis()
+            val candidate = groupMembers[key]
+            val shouldRotate = candidate != null && (
+                !candidate.initialized ||
+                    candidate.runtimeId != runtime.id ||
+                    candidate.profileId != profileId ||
+                    candidate.modelId != modelId ||
+                    (supportsEffort && candidate.effort != reasoningEffort) ||
+                    candidate.turnCount >= GROUP_SESSION_MAX_TURNS ||
+                    (candidate.estimatedChars + deltaPrompt.length) > GROUP_SESSION_MAX_CHARS ||
+                    (nowMs - candidate.lastActiveMs) > GROUP_SESSION_CACHE_IDLE_MS
+                )
+            if (shouldRotate && candidate != null) {
+                groupMembers.remove(key, candidate)
+                closeGroupSession(candidate)
+            }
+            val existing = if (shouldRotate) null else candidate
+            if (existing != null) {
+                val reused = try {
                     onSession(existing.child.id)
                     onPhase(TeamSessionStatus.RUNNING)
                     val delivered = existing.child.message(deltaPrompt, TeamDeliveryMode.QUEUE)
-                    if (!delivered) return@withLock null
-                    var streamedText = ""
-                    val outcome = existing.child.awaitNextTurn(
-                        update = { phase -> onPhase(phase) },
-                        onText = { partial ->
-                            if (partial.isNotBlank() && partial != streamedText) {
-                                streamedText = partial
-                                onText(partial)
-                            }
-                        },
-                    ) ?: return@withLock null
-                    existing.lastActiveMs = System.currentTimeMillis()
-                    existing.turnCount += 1
-                    existing.estimatedChars += deltaPrompt.length + maxOf(outcome.summary.length, streamedText.length)
-                    mapDotOutcome(existing.child.id, outcome, binding.isLive(), streamedText)
-                } catch (e: CancellationException) {
-                    withContext(NonCancellable) {
-                        runCatching { withTimeoutOrNull(3_000L) { existing.child.cancel() } }
+                    if (!delivered) {
+                        null
+                    } else {
+                        var streamedText = ""
+                        val outcome = existing.child.awaitNextTurn(
+                            update = { phase -> onPhase(phase) },
+                            onText = { partial ->
+                                if (partial.isNotBlank() && partial != streamedText) {
+                                    streamedText = partial
+                                    onText(partial)
+                                }
+                            },
+                        )
+                        if (outcome == null) {
+                            null
+                        } else {
+                            existing.lastActiveMs = System.currentTimeMillis()
+                            existing.turnCount += 1
+                            existing.estimatedChars += deltaPrompt.length + maxOf(outcome.summary.length, streamedText.length)
+                            mapDotOutcome(existing.child.id, outcome, binding.isLive(), streamedText)
+                        }
                     }
+                } catch (e: CancellationException) {
+                    groupMembers.remove(key, existing)
+                    closeGroupSession(existing)
                     throw e
                 } catch (_: Exception) {
                     null
                 }
-            }
-            if (reused != null) {
-                if (reused is DotGroupTurnResult.Failed) {
-                    groupMembers.remove(key, existing)
-                    closeGroupSession(existing)
+                if (reused != null) {
+                    if (reused is DotGroupTurnResult.Failed) {
+                        groupMembers.remove(key, existing)
+                        closeGroupSession(existing)
+                    }
+                    return@withLock reused
                 }
-                return@withContext reused
+                // Existing persistent session exited or could not accept queued delta -> transparently respawn.
+                groupMembers.remove(key, existing)
+                closeGroupSession(existing)
             }
-            // Existing persistent session exited or could not accept queued delta -> transparently respawn.
-            groupMembers.remove(key, existing)
-            closeGroupSession(existing)
-        }
 
-        val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
-        val provider = providers.firstOrNull { it.supports(requested) }
-            ?: providers.firstOrNull { kind in it.kinds }
-            ?: return@withContext DotGroupTurnResult.Failed(null, "${kind.name} provider is not available")
+            val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
+            val provider = providers.firstOrNull { it.supports(requested) }
+                ?: providers.firstOrNull { kind in it.kinds }
+                ?: return@withLock DotGroupTurnResult.Failed(null, "${kind.name} provider is not available")
 
-        val availableProfiles = runCatching { provider.profiles(binding, kind) }.getOrDefault(emptyList())
-            .filter { it.available }
-        val resolvedProfile = resolveGroupProfile(availableProfiles, kind, modelId, displayName)
-            ?: return@withContext DotGroupTurnResult.Failed(
-                null,
-                "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}",
+            val availableProfiles = runCatching { provider.profiles(binding, kind) }.getOrDefault(emptyList())
+                .filter { it.available }
+            val resolvedProfile = resolveGroupProfile(availableProfiles, kind, modelId, displayName)
+                ?: return@withLock DotGroupTurnResult.Failed(
+                    null,
+                    "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}",
+                )
+
+            if (!binding.isLive()) {
+                return@withLock DotGroupTurnResult.Failed(null, "Runtime environment changed before launch")
+            }
+
+            val child = try {
+                provider.prepare(
+                    binding,
+                    TeamChildSpawnRequest(
+                        parentSessionId = roomId,
+                        rootSessionId = roomId,
+                        depth = 1,
+                        profile = resolvedProfile,
+                        title = displayName,
+                        prompt = initialPrompt,
+                        readOnly = false,
+                        reasoningEffort = reasoningEffort,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@withLock DotGroupTurnResult.Failed(
+                    null,
+                    e.message?.takeIf { it.isNotBlank() } ?: "Failed to start ${displayName}",
+                )
+            }
+
+            val session = PersistentGroupSession(
+                child = child,
+                runtimeId = runtime.id,
+                profileId = profileId,
+                modelId = modelId,
+                effort = reasoningEffort,
             )
+            groupMembers.put(key, session)?.let { previous ->
+                if (previous !== session) jobScope.launch { closeGroupSession(previous) }
+            }
 
-        if (!binding.isLive()) {
-            return@withContext DotGroupTurnResult.Failed(null, "Runtime environment changed before launch")
-        }
-
-        val child = try {
-            provider.prepare(
-                binding,
-                TeamChildSpawnRequest(
-                    parentSessionId = roomId,
-                    rootSessionId = roomId,
-                    depth = 1,
-                    profile = resolvedProfile,
-                    title = displayName,
-                    prompt = initialPrompt,
-                    readOnly = false,
-                    reasoningEffort = reasoningEffort,
-                ),
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return@withContext DotGroupTurnResult.Failed(
-                null,
-                e.message?.takeIf { it.isNotBlank() } ?: "Failed to start ${displayName}",
-            )
-        }
-
-        val session = PersistentGroupSession(
-            child = child,
-            runtimeId = runtime.id,
-            profileId = profileId,
-            modelId = modelId,
-            effort = reasoningEffort,
-        )
-        groupMembers.put(key, session)?.let { previous ->
-            if (previous !== session) jobScope.launch { closeGroupSession(previous) }
-        }
-
-        session.mutex.withLock {
             try {
                 onSession(child.id)
                 onPhase(TeamSessionStatus.RUNNING)

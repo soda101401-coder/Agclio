@@ -386,6 +386,7 @@ fn persisted_state_backward_compatible_without_rooms_and_roundtrips_rooms() {
         "room-1".to_owned(),
         TeamRoomRecord {
             room_id: "room-1".to_owned(),
+            root_session_id: "room-1".to_owned(),
             title: "Architecture War Room".to_owned(),
             mode: TeamRoomMode::GroupChat,
             routing_policy: RoomRoutingPolicy::RoundRobin,
@@ -400,25 +401,31 @@ fn persisted_state_backward_compatible_without_rooms_and_roundtrips_rooms() {
                 last_seen_seq: 1,
                 muted: false,
             }],
+            paused: false,
             active_speaker_id: None,
-            next_message_seq: 1,
+            last_seq: 1,
             created_at_ms: 1_000,
             updated_at_ms: 1_500,
         },
     );
-    state.group_chat_messages.push(TeamRoomMessage {
-        message_id: "rm-1".to_owned(),
-        room_id: "room-1".to_owned(),
-        room_seq: 1,
-        sender_id: "user".to_owned(),
-        sender_name: "User".to_owned(),
-        sender_kind: "USER".to_owned(),
-        content: "What do you all think?".to_owned(),
-        mentions: vec![],
-        reply_to: None,
-        round_index: 0,
-        created_at_ms: 1_500,
-    });
+    state
+        .group_chat_messages
+        .entry("room-1".to_owned())
+        .or_default()
+        .push(TeamRoomMessage {
+            message_id: "rm-1".to_owned(),
+            room_id: "room-1".to_owned(),
+            seq: 1,
+            sender_id: "user".to_owned(),
+            sender_name: "User".to_owned(),
+            agent_kind: "USER".to_owned(),
+            model_id: String::new(),
+            content: "What do you all think?".to_owned(),
+            mentions: vec![],
+            round_index: 0,
+            status: "COMPLETED".to_owned(),
+            created_at_ms: 1_500,
+        });
     store.save(&state).unwrap();
 
     let (reloaded, _) = store.load_and_recover(2_000).unwrap();

@@ -69,6 +69,7 @@ pub(super) enum RoomAction {
     },
     UpsertRoom {
         room_id: String,
+        #[serde(default)]
         root_session_id: String,
         #[serde(default)]
         title: String,
@@ -87,7 +88,7 @@ pub(super) enum RoomAction {
         sender_id: String,
         #[serde(default)]
         sender_name: String,
-        #[serde(default)]
+        #[serde(default, alias = "sender_kind")]
         agent_kind: String,
         #[serde(default)]
         model_id: String,
@@ -101,13 +102,17 @@ pub(super) enum RoomAction {
     },
     SetRoomSpeaker {
         room_id: String,
+        #[serde(alias = "active_speaker_id")]
         speaker_id: Option<String>,
     },
     UpdateRoomMemberCursor {
         room_id: String,
         member_id: String,
-        last_seen_seq: u64,
+        #[serde(default)]
+        last_seen_seq: Option<u64>,
         session_id: Option<String>,
+        #[serde(default)]
+        muted: Option<bool>,
     },
     ClearRoomMessages {
         room_id: String,
@@ -451,9 +456,18 @@ pub(super) async fn handle_rooms(
                     })
                     .collect()
             };
+            let resolved_root_session_id = if root_session_id.trim().is_empty() {
+                existing
+                    .as_ref()
+                    .map(|e| e.root_session_id.clone())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| room_id.clone())
+            } else {
+                root_session_id
+            };
             let record = TeamRoomRecord {
                 room_id: room_id.clone(),
-                root_session_id: root_session_id.clone(),
+                root_session_id: resolved_root_session_id.clone(),
                 title: if title.trim().is_empty() {
                     existing.as_ref().map(|e| e.title.clone()).unwrap_or_else(|| room_id.clone())
                 } else {
@@ -476,7 +490,7 @@ pub(super) async fn handle_rooms(
             inner.mark_dirty();
             let ev = inner.events.emit(
                 "room_updated",
-                Some(root_session_id),
+                Some(resolved_root_session_id),
                 json!({ "room": record }),
                 ts,
                 Some(&plane.ws_hub),
@@ -582,6 +596,7 @@ pub(super) async fn handle_rooms(
             member_id,
             last_seen_seq,
             session_id,
+            muted,
         } => {
             let Some(room) = inner.state.rooms.get_mut(&room_id) else {
                 return err_json(StatusCode::NOT_FOUND, format!("Room not found: {room_id}"));
@@ -592,9 +607,14 @@ pub(super) async fn handle_rooms(
                     format!("Member not found in room {room_id}: {member_id}"),
                 );
             };
-            member.last_seen_seq = member.last_seen_seq.max(last_seen_seq);
+            if let Some(seq) = last_seen_seq {
+                member.last_seen_seq = member.last_seen_seq.max(seq);
+            }
             if let Some(sid) = session_id {
                 member.session_id = if sid.trim().is_empty() { None } else { Some(sid) };
+            }
+            if let Some(is_muted) = muted {
+                member.muted = is_muted;
             }
             room.updated_at_ms = ts;
             let updated = room.clone();

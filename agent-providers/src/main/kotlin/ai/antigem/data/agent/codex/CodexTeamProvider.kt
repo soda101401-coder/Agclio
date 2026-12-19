@@ -231,6 +231,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             val streamBuf = StringBuilder()
             var triggered = onOpened == null
             var backoffMs = 1_000L
+            var consecutiveCloseFailures = 0
 
             while (!canceled && binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding)) {
                 val since = if (lastEventSeq >= 0) lastEventSeq + 1 else -1L
@@ -240,12 +241,14 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                         when (event) {
                             is CodexSocketEvent.Opened -> {
                                 backoffMs = 1_000L
+                                consecutiveCloseFailures = 0
                                 if (!triggered) {
                                     triggered = true
                                     onOpened?.invoke()
                                 }
                             }
                             is CodexSocketEvent.Frame -> {
+                                consecutiveCloseFailures = 0
                                 val frame = event.frame
                                 frame.long("seq")?.let { seq ->
                                     if (seq > lastEventSeq) lastEventSeq = seq
@@ -317,8 +320,11 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                                 }
                             }
                             is CodexSocketEvent.Closed -> {
+                                consecutiveCloseFailures += 1
                                 if (event.disabled || event.outdated) {
                                     fatalError = event.error ?: "Codex event stream unavailable."
+                                } else if (consecutiveCloseFailures >= 5) {
+                                    fatalError = event.error ?: "Codex event stream closed repeatedly."
                                 }
                             }
                         }
@@ -345,7 +351,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             if (canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
                 return@withLock false
             }
-            val receiptId = UUID.nameUUIDFromBytes(("$id:$text").toByteArray()).toString()
+            val receiptId = UUID.randomUUID().toString()
             val queued = client.rpc(
                 "thread/queue/add",
                 buildJsonObject {

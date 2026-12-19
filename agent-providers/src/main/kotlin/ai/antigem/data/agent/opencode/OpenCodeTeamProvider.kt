@@ -266,6 +266,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
                         "session.idle" -> if (sawStart) {
                             val status = if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.COMPLETED
                             val summary = if (status == TeamSessionStatus.COMPLETED) fetchLastAssistantSummary() else ""
+                            if (summary.isNotBlank()) onText(summary)
                             return@coroutineScope NativeTeamOutcome(status, summary)
                         }
                     }

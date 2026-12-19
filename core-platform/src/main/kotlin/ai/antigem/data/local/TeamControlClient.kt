@@ -530,7 +530,7 @@ data class TeamRoomRecord(
             maxAutoRounds = obj.optInt("max_auto_rounds", 6),
             members = obj.optJSONArray("members").toObjectList(TeamRoomMember::fromJson),
             activeSpeakerId = obj.optNullableString("active_speaker_id"),
-            nextMessageSeq = obj.optLong("next_message_seq", 0L),
+            nextMessageSeq = obj.optLong("last_seq", obj.optLong("next_message_seq", 0L)),
             createdAtMs = obj.optLong("created_at_ms", 0L),
             updatedAtMs = obj.optLong("updated_at_ms", 0L),
         )
@@ -563,10 +563,10 @@ data class TeamRoomMessage(
             return TeamRoomMessage(
                 messageId = obj.optString("message_id"),
                 roomId = obj.optString("room_id"),
-                roomSeq = obj.optLong("room_seq", 0L),
+                roomSeq = obj.optLong("seq", obj.optLong("room_seq", 0L)),
                 senderId = obj.optString("sender_id"),
                 senderName = obj.optString("sender_name"),
-                senderKind = obj.optString("sender_kind"),
+                senderKind = obj.optString("agent_kind").ifBlank { obj.optString("sender_kind") },
                 content = obj.optString("content"),
                 mentions = mentions,
                 replyTo = obj.optNullableString("reply_to"),
@@ -597,7 +597,16 @@ data class TeamControlSnapshot(
             val subscriptions = obj.optJSONArray("subscriptions").toObjectList(TeamControlSubscription::fromJson)
             val tasks = obj.optJSONArray("tasks").toObjectList(TeamControlTask::fromJson)
             val rooms = obj.optJSONArray("rooms").toObjectList(TeamRoomRecord::fromJson)
-            val roomMessages = obj.optJSONArray("room_messages").toObjectList(TeamRoomMessage::fromJson)
+            val roomMessages = obj.optJSONArray("room_messages")?.toObjectList(TeamRoomMessage::fromJson)
+                ?: obj.optJSONObject("room_messages")?.let { mapObj ->
+                    buildList {
+                        val keys = mapObj.keys()
+                        while (keys.hasNext()) {
+                            val roomKey = keys.next()
+                            addAll(mapObj.optJSONArray(roomKey).toObjectList(TeamRoomMessage::fromJson))
+                        }
+                    }
+                }.orEmpty()
             return TeamControlSnapshot(
                 epoch = obj.optString("epoch"),
                 seq = obj.optLong("seq", 0L),
@@ -947,6 +956,7 @@ class TeamControlClient(
 
     suspend fun upsertRoom(
         roomId: String,
+        rootSessionId: String = roomId,
         title: String = "",
         mode: TeamRoomMode = TeamRoomMode.GROUP_CHAT,
         routingPolicy: RoomRoutingPolicy = RoomRoutingPolicy.ROUND_ROBIN,
@@ -960,6 +970,7 @@ class TeamControlClient(
         val body = JSONObject()
             .put("action", "upsert_room")
             .put("room_id", roomId)
+            .put("root_session_id", rootSessionId.ifBlank { roomId })
             .put("title", title)
             .put("mode", mode.name)
             .put("routing_policy", routingPolicy.name)
@@ -1008,7 +1019,7 @@ class TeamControlClient(
         val body = JSONObject()
             .put("action", "set_room_speaker")
             .put("room_id", roomId)
-            .put("active_speaker_id", activeSpeakerId ?: JSONObject.NULL)
+            .put("speaker_id", activeSpeakerId ?: JSONObject.NULL)
         val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return null
         if (!raw.optBoolean("ok", false)) return null
         return raw.optJSONObject("room")?.let(TeamRoomRecord::fromJson)

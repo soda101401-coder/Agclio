@@ -83,6 +83,7 @@
     <string name="team_dot_group_max_rounds_section">自动接力上限</string>
     <string name="team_dot_group_round_value">%1$d 轮</string>
     <string name="team_dot_group_pause_cd">停止群聊回复</string>
+    <string name="team_dot_stop_reply_cd">停止回复</string>
     <string name="team_dot_group_composer_placeholder">发消息或 @成员 点名</string>
     <string name="team_dot_group_member_unavailable">该成员暂时无法回复。</string>
     <string name="team_dot_group_member_replying">正在回复…</string>
