@@ -365,7 +365,7 @@ fun ChatScreen(
     }
     val timelineUiState = ChatTimelineUiState(
         currentConv = currentConv,
-        conversations = conversations,
+        isExistingConversation = listedConversationId != null && currentConv?.title != "New Chat",
         messages = messages,
         canonicalMessages = canonicalMessages,
         hasLocalAcpHistoryMessages = acpHistoryMessages?.isNotEmpty() == true,

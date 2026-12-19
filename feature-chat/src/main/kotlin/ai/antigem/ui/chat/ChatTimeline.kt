@@ -74,7 +74,7 @@ import ai.antigem.data.agent.paseo.PaseoSubmission
 @Stable
 internal data class ChatTimelineUiState(
     val currentConv: Conversation?,
-    val conversations: List<Conversation>,
+    val isExistingConversation: Boolean,
     val messages: List<ChatMessage>,
     val canonicalMessages: List<ChatMessage>,
     val hasLocalAcpHistoryMessages: Boolean,
@@ -158,7 +158,6 @@ internal fun ChatTimeline(
     val chatFontScale by viewModel.chatFontScale.collectAsState(initial = 1.0f)
 
     val currentConv = state.currentConv
-    val conversations = state.conversations
     val messages = state.messages
     val lastMessageId = messages.lastOrNull()?.id
     val canonicalMessages = state.canonicalMessages
@@ -210,8 +209,7 @@ internal fun ChatTimeline(
                 Box(
                     modifier = modifier
                 ) {
-                    val isExistingConversation = currentConv != null && currentConv.title != "New Chat" &&
-                        conversations.any { it.id == currentConv.id }
+                    val isExistingConversation = state.isExistingConversation
                     val userEnterTracker = remember { ChatUserEnterTracker() }
                     userEnterTracker.onFeedUpdated(
                         conversationKey = currentConv?.firstPromptHandoff?.draftId ?: currentConv?.id ?: "new",
