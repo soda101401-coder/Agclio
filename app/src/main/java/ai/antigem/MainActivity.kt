@@ -36,7 +36,9 @@ import kotlinx.coroutines.withContext
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.applyAgclioWindowEdgeToEdge
 import ai.antigem.data.agent.ChatRunNotification
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import ai.antigem.ui.chat.ChatScreen
 import ai.antigem.ui.chat.ChatViewModel
@@ -447,7 +449,6 @@ class MainActivity : ComponentActivity() {
                                 if (!isCurrent || isBackPreview || reducedMotion) this
                                 else graphicsLayer { alpha = routeEnterAlpha() }
 
-                            val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
                             var hasEverOpenedTerminal by remember { mutableStateOf(false) }
                             if (currentViewMode == AppViewMode.TERMINAL && !hasEverOpenedTerminal) {
                                 hasEverOpenedTerminal = true
@@ -545,7 +546,14 @@ class MainActivity : ComponentActivity() {
                                             )
                                             .routeEnterFade(isTerminalVisible)
                                     ) {
-                                        if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
+                                        val keepForNavigation = isTerminalVisible || previewMode == AppViewMode.TERMINAL ||
+                                            (hasEverOpenedTerminal && backDestination == AppViewMode.TERMINAL)
+                                        val hasHiddenSessions = if (hasEverOpenedTerminal && !keepForNavigation) {
+                                            val sessions = ai.antigem.data.local.LocalTerminalManager.sessions
+                                            remember(sessions) { sessions.map { it.isNotEmpty() }.distinctUntilChanged() }
+                                                .collectAsState(initial = sessions.value.isNotEmpty()).value
+                                        } else false
+                                        if (keepForNavigation || hasHiddenSessions) {
                                             CompositionLocalProvider(LocalMaterialPageActive provides (isTerminalVisible || previewMode == AppViewMode.TERMINAL)) {
                                             ai.antigem.ui.components.LocalTerminalContent(
                                                 onInstallRuntime = installRuntime,
