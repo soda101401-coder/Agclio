@@ -49,6 +49,8 @@ internal fun ChatComposerQuickModelPopoverHost(
     activeControls: AgentChatControls?,
     composerWidthPx: Int,
     quickModelOpen: Boolean,
+    quickModels: List<AiModel>,
+    activeQuickModelId: String,
     quickAnchor: IntRect?,
     quickDrag: QuickModelDragState,
     onFinishQuickModel: (QuickModelEntry?) -> Unit,
@@ -56,8 +58,6 @@ internal fun ChatComposerQuickModelPopoverHost(
     if (!quickModelOpen || quickAnchor == null || composerWidthPx <= 0 || state.isPaseoChat || state.isReadOnlyChat) return
     val claudeBackend = viewModel.claudeBackend
     val claudeInfos = if (state.isClaudeChat) claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
-    val activeQuickModelId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null }
-        ?: state.selectedModelId
     val allModelsLabel = stringResource(R.string.chat_quick_model_all_models)
     val quickEntries = remember(
         allModelsLabel,
@@ -65,7 +65,7 @@ internal fun ChatComposerQuickModelPopoverHost(
         activeControls?.models,
         state.isClaudeChat,
         claudeInfos,
-        state.enabledModels,
+        quickModels,
         activeQuickModelId
     ) {
         val raw: List<QuickModelEntry> = when {
@@ -83,7 +83,7 @@ internal fun ChatComposerQuickModelPopoverHost(
                     family = ModelFamily.CLAUDE
                 )
             }
-            else -> state.enabledModels.map { m ->
+            else -> quickModels.map { m ->
                 QuickModelEntry(
                     id = m.id,
                     name = m.displayName.ifBlank { m.id },

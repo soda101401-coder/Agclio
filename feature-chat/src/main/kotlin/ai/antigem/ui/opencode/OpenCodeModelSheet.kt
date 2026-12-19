@@ -2,6 +2,7 @@ package ai.antigem.ui.opencode
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.domain.model.AiModel
 import ai.antigem.ui.components.ModelBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import androidx.compose.ui.unit.dp
@@ -25,12 +26,7 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
     val selected by backend.selectedModelId.collectAsState()
     val refreshing by backend.chatIsRefreshingModels.collectAsState()
     val error by backend.chatModelsError.collectAsState()
-    val speedBases by remember(backend) { backend.observeSpeedBaseIds() }.collectAsState(initial = emptyMap())
-    val pickerModels = remember(models, speedBases) {
-        val ids = models.map { it.id }.toSet()
-        models.filter { speedBases[it.id] !in ids }
-    }
-    val selectedBase = speedBases[selected]?.takeIf { base -> pickerModels.any { it.id == base } } ?: selected
+    val (pickerModels, selectedBase) = rememberOpenCodeModelChoices(backend, models, selected)
     val groups = remember(pickerModels) { pickerModels.groupBy { it.baseName.ifBlank { it.id.substringBefore('/') } } }
     val conversation by backend.currentConversation.collectAsState()
     val conversationId = conversation?.id
@@ -82,4 +78,20 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
             }
         }
     }
+}
+
+/** Native speed entries share their base model row in both model pickers. */
+@Composable
+internal fun rememberOpenCodeModelChoices(
+    backend: OpenCodeChatBackend,
+    models: List<AiModel>,
+    selected: String,
+): Pair<List<AiModel>, String> {
+    val speedBases by remember(backend) { backend.observeSpeedBaseIds() }.collectAsState(initial = emptyMap())
+    val pickerModels = remember(models, speedBases) {
+        val ids = models.map { it.id }.toSet()
+        models.filter { speedBases[it.id] !in ids }
+    }
+    val selectedBase = speedBases[selected]?.takeIf { base -> pickerModels.any { it.id == base } } ?: selected
+    return pickerModels to selectedBase
 }

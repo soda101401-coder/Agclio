@@ -20,6 +20,7 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelQuota
+import ai.antigem.ui.opencode.rememberOpenCodeModelChoices
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatInputBar
 import ai.antigem.ui.components.ChatToastType
@@ -196,6 +197,12 @@ internal fun ChatComposerArea(
 
     val currentConv = state.currentConv
     val activeControls = state.routedControls?.takeIf { it.conversationId == currentConv?.id }
+    val rawQuickModelId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null } ?: state.selectedModelId
+    val (quickModels, activeQuickModelId) = if (quickModelOpen && state.isOpenCodeChat &&
+        currentConv?.acpProvider == null && !state.isPaseoChat && !state.isReadOnlyChat
+    ) {
+        rememberOpenCodeModelChoices(viewModel.openCodeBackend, state.enabledModels, rawQuickModelId)
+    } else state.enabledModels to rawQuickModelId
     fun finishQuickModel(picked: QuickModelEntry?) {
         if (!quickModelOpen) return
         quickModelOpen = false
@@ -204,9 +211,7 @@ internal fun ChatComposerArea(
         if (picked.isMore) {
             callbacks.onOpenModelSelector()
         } else {
-            val currentId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null }
-                ?: state.selectedModelId
-            if (picked.id != currentId) viewModel.selectModelForConversation(currentConv?.id, picked.id)
+            if (picked.id != activeQuickModelId) viewModel.selectModelForConversation(currentConv?.id, picked.id)
         }
     }
     val acpComposer = if (currentConv?.acpProvider != null) key(currentConv.id) {
@@ -613,6 +618,8 @@ internal fun ChatComposerArea(
         activeControls = activeControls,
         composerWidthPx = composerWidthPx,
         quickModelOpen = quickModelOpen,
+        quickModels = quickModels,
+        activeQuickModelId = activeQuickModelId,
         quickAnchor = modelAnchor,
         quickDrag = quickDrag,
         onFinishQuickModel = ::finishQuickModel,
