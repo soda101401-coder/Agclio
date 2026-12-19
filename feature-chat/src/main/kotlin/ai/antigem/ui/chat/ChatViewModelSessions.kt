@@ -332,6 +332,7 @@ internal suspend fun ChatViewModel.attachThreadReferenceImpl(
     title: String,
     sourceAgent: String,
 ): Result<Unit> {
+    val targetConversationId = store.currentConversation.value?.id
     val target = activeTargetEngineKey()
     val handoff = ai.antigem.data.history.UnifiedConversationStore.handoff(
         id = threadId,
@@ -340,6 +341,9 @@ internal suspend fun ChatViewModel.attachThreadReferenceImpl(
     ).getOrElse { return Result.failure(it) }
     val hidden = ai.antigem.data.history.UnifiedConversationStore.formatHiddenHandoffBlock(handoff)
         ?: return Result.failure(IllegalStateException("该对话暂无可引用的有效内容。"))
+    if (store.currentConversation.value?.id != targetConversationId || activeTargetEngineKey() != target) {
+        return Result.failure(IllegalStateException("当前会话已切换，未添加历史引用。"))
+    }
     val item = PendingThreadContext(
         threadId = threadId,
         title = handoff.title.ifBlank { title.ifBlank { "历史对话" } },
