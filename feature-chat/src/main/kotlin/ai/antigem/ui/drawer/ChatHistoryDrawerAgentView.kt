@@ -77,69 +77,93 @@ private fun agentViewSectionAccent(section: AgentViewSection, colors: ColorSchem
 internal fun LazyListScope.agentViewSectionsContent(
     sections: List<AgentViewSectionGroup>,
     subagentsByParent: Map<String, List<Conversation>>,
-    visibleExpandedParents: Set<String>,
     showAgentLogo: Boolean,
     colors: ColorScheme,
     historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
 ) {
-    sections.forEach { group ->
-        val visibleTree = buildVisibleChatTree(
-            group.conversations, subagentsByParent, visibleExpandedParents
-        )
-        if (visibleTree.isEmpty()) return@forEach
+    val ordinary = sections.filter { it.section == AgentViewSection.RECENT || it.section == AgentViewSection.OLDER }
+        .flatMap { it.conversations }
+    val now = java.time.Instant.now()
+    val zone = java.time.ZoneId.systemDefault()
+    val byDay = ordinary.groupBy { historyRecentDay(it.updatedAt, now, zone) }
+    sections.filterNot { it.section == AgentViewSection.RECENT || it.section == AgentViewSection.OLDER }.forEach { group ->
+        agentViewSectionContent(group, null, subagentsByParent, showAgentLogo, colors, historyRow)
+    }
+    HistoryRecentDay.entries.forEach { day ->
+        val conversations = byDay[day].orEmpty()
+        if (conversations.isNotEmpty()) {
+            agentViewSectionContent(
+                AgentViewSectionGroup(AgentViewSection.RECENT, conversations), day,
+                subagentsByParent, showAgentLogo, colors, historyRow,
+            )
+        }
+    }
+}
 
-        item(key = "agent-view-section-${group.section.name}") {
-            val accent = agentViewSectionAccent(group.section, colors)
-            Column(
+private fun LazyListScope.agentViewSectionContent(
+    group: AgentViewSectionGroup,
+    day: HistoryRecentDay?,
+    subagentsByParent: Map<String, List<Conversation>>,
+    showAgentLogo: Boolean,
+    colors: ColorScheme,
+    historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
+) {
+    val visibleTree = buildVisibleChatTree(
+        group.conversations, subagentsByParent, emptySet()
+    )
+    if (visibleTree.isEmpty()) return
+
+    item(key = "agent-view-section-${day?.name ?: group.section.name}") {
+        val accent = agentViewSectionAccent(group.section, colors)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 14.dp),
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 14.dp),
+                    .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                if (group.section == AgentViewSection.NEEDS_YOU ||
+                    group.section == AgentViewSection.WORKING ||
+                    group.section == AgentViewSection.UNREAD
                 ) {
-                    if (group.section == AgentViewSection.NEEDS_YOU ||
-                        group.section == AgentViewSection.WORKING ||
-                        group.section == AgentViewSection.UNREAD
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(accent, CircleShape)
-                        )
-                    } else if (group.section == AgentViewSection.PINNED) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Pin,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
-                    Text(
-                        text = agentViewSectionTitle(group.section),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(accent, CircleShape)
                     )
-                    Text(
-                        text = group.conversations.size.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = accent.copy(alpha = 0.72f),
-                        maxLines = 1,
+                } else if (group.section == AgentViewSection.PINNED) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Pin,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(12.dp),
                     )
                 }
+                Text(
+                    text = if (day == null) agentViewSectionTitle(group.section) else stringResource(day.titleRes),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = group.conversations.size.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = accent.copy(alpha = 0.72f),
+                    maxLines = 1,
+                )
+            }
 
-                visibleTree.forEach { item ->
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        historyRow(item, showAgentLogo)
-                    }
+            visibleTree.forEach { item ->
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    historyRow(item, showAgentLogo)
                 }
             }
         }
@@ -157,7 +181,6 @@ internal fun LazyListScope.projectsTabContent(
     expandedWorkspaceKeys: Set<String>,
     otherDirsExpanded: Boolean,
     quickChatsExpanded: Boolean,
-    visibleExpandedParents: Set<String>,
     onOpenWorkspace: (String, String) -> Unit,
     onShowWorkspaceDetails: (Triple<String, String, String?>) -> Unit,
     onToggleWorkspaceExpand: (String) -> Unit,
@@ -189,7 +212,6 @@ internal fun LazyListScope.projectsTabContent(
                 expandedWorkspaceKeys = expandedWorkspaceKeys,
                 onToggleWorkspaceExpand = onToggleWorkspaceExpand,
                 subagentsByParent = page.subagentsByParent,
-                visibleExpandedParents = visibleExpandedParents,
                 historyRow = historyRow,
             )
         }
@@ -213,7 +235,6 @@ internal fun LazyListScope.projectsTabContent(
                 expandedWorkspaceKeys = expandedWorkspaceKeys,
                 onToggleWorkspaceExpand = onToggleWorkspaceExpand,
                 subagentsByParent = page.subagentsByParent,
-                visibleExpandedParents = visibleExpandedParents,
                 historyRow = historyRow,
             )
         }
@@ -225,7 +246,7 @@ internal fun LazyListScope.projectsTabContent(
         val showAllQuick = quickChatsExpanded || searching || page.quickChats.size <= limit
         val displayedQuick = if (showAllQuick) page.quickChats else page.quickChats.take(limit)
         val quickTree = buildVisibleChatTree(
-            displayedQuick, page.subagentsByParent, visibleExpandedParents
+            displayedQuick, page.subagentsByParent, emptySet()
         )
         item("v5-quick-header") {
             ChatHistoryV5QuickChatsHeader(
@@ -439,11 +460,10 @@ internal fun AgentViewInlineApprovalBar(
 internal fun LazyListScope.flatChatsCardContent(
     topLevelChats: List<Conversation>,
     subagentsByParent: Map<String, List<Conversation>>,
-    visibleExpandedParents: Set<String>,
     showAgentLogo: Boolean,
     historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
 ) {
-    val visibleTree = buildVisibleChatTree(topLevelChats, subagentsByParent, visibleExpandedParents)
+    val visibleTree = buildVisibleChatTree(topLevelChats, subagentsByParent, emptySet())
     item("v6-recent-chats-card") {
         Column(
             modifier = Modifier

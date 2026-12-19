@@ -90,4 +90,10 @@
     <string name="chat_history_open_code_move_accepted">Move request accepted. Check the conversation history and any pending OpenCode tasks.</string>
     <string name="chat_history_open_code_move_unconfirmed">Move not confirmed: %1$s. Refresh the conversation history; the move will not retry automatically.</string>
     <string name="chat_history_open_code_move_review_failed">Could not review the conversation move.</string>
+    <string name="chat_history_drawer_day_today">Today</string>
+    <string name="chat_history_drawer_day_yesterday">Yesterday</string>
+    <string name="chat_history_drawer_day_earlier">Earlier</string>
+    <string name="chat_history_drawer_child_no_session">No separate conversation is available.</string>
+    <string name="chat_history_drawer_child_completed">Completed</string>
+    <string name="chat_history_drawer_child_waiting_reply">Waiting for a reply</string>
 </resources>

@@ -133,6 +133,10 @@ fun ChatHistoryDrawer(
     var showProjectsTab by remember(groupByWorkspace) { mutableStateOf(groupByWorkspace) }
     var expandedWorkspaceKeys by remember { mutableStateOf(setOf<String>()) }
     var otherDirsExpanded by remember { mutableStateOf(false) }
+    var retainChildOrigin by remember { mutableStateOf(false) }
+    var childOriginWasHidden by remember { mutableStateOf(false) }
+    val restoringChildOrigin = retainChildOrigin
+    val drawerContextVisible = drawerVisible || restoringChildOrigin
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -141,7 +145,12 @@ fun ChatHistoryDrawer(
         keyboard?.hide()
     }
     LaunchedEffect(drawerVisible) {
-        if (!drawerVisible) {
+        if (!drawerVisible && retainChildOrigin) {
+            childOriginWasHidden = true
+        } else if (drawerVisible && childOriginWasHidden) {
+            retainChildOrigin = false
+            childOriginWasHidden = false
+        } else if (!drawerVisible) {
             dismissKeyboard()
             searchActive = false
             workbenchOpen = false
@@ -198,28 +207,26 @@ fun ChatHistoryDrawer(
     }
     val currentPage = rememberHistoryDrawerPage(
         visibleConversations, agentFilter, searchQuery, pinnedIds, showProjectsTab,
-        drawerVisible, showArchived, teamsOnly, currentConversationId
+        drawerContextVisible, showArchived, teamsOnly, currentConversationId
     )
-    var expandedParentIds by remember { mutableStateOf(setOf<String>()) }
-
-    var workspaceHistory by remember(drawerVisible, groupByWorkspace, showArchived, teamsOnly) {
+    var workspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var renderedWorkspaceHistory by remember(drawerVisible, groupByWorkspace, showArchived, teamsOnly) {
+    var renderedWorkspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var detailEnterGeneration by remember(drawerVisible, groupByWorkspace, showArchived, teamsOnly) {
+    var detailEnterGeneration by remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
         mutableIntStateOf(0)
     }
-    val detailProgress = remember(drawerVisible, groupByWorkspace, showArchived, teamsOnly) {
+    val detailProgress = remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
         HistoryDetailMotion()
-    }
-    LaunchedEffect(currentConversationId, currentPage.selectedAncestors) {
-        expandedParentIds = expandedParentIds + currentPage.selectedAncestors
     }
     var workspaceDetails by remember(drawerVisible) { mutableStateOf<Triple<String, String, String?>?>(null) }
 
     val searching = searchQuery.isNotBlank()
+    var subagentSheetParent by remember(drawerVisible, agentFilterKey, showProjectsTab, showArchived, searchQuery, workspaceHistory?.first) {
+        mutableStateOf<String?>(null)
+    }
 
     val instancesByConversation = remember(activeInstances) {
         buildMap {
@@ -230,7 +237,7 @@ fun ChatHistoryDrawer(
     }
     val historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit = { item, showAgentLogo ->
         val conv = item.conv
-        val isSelected = conv.id == currentConversationId
+        val isSelected = conv.id == currentConversationId || conv.id in currentPage.selectedAncestors
         val activeInst = instancesByConversation[conv.id]
         val rawPhase = runStates[conv.id]
             ?.takeIf { it.conversationId == conv.id && it.agent == conv.agent }?.phase
@@ -251,17 +258,9 @@ fun ChatHistoryDrawer(
             activeInst = activeInst,
             isActivelyRunning = isActivelyRunning,
             isScheduledOrBackground = isScheduledOrBackground,
-            depth = item.depth,
-            displayName = if (item.depth > 0) conv.subagentRole?.takeIf { it.isNotBlank() }
-                ?: conv.title else conv.title,
-            subagents = item.subagents,
-            isSubagentsExpanded = item.isExpanded,
-            onToggleSubagents = if (item.subagents.isNotEmpty()) {
-                {
-                    expandedParentIds =
-                        if (item.isExpanded) expandedParentIds - conv.id else expandedParentIds + conv.id
-                }
-            } else null,
+            showHistoryTime = showArchived || searching || showProjectsTab,
+            subagentCount = item.subagents.size,
+            onOpenSubagents = { dismissKeyboard(); subagentSheetParent = conv.id },
             onSelectConversation = {
                 dismissKeyboard()
                 onSelectConversation(conv.id)
@@ -288,8 +287,6 @@ fun ChatHistoryDrawer(
             onStopConversation = onStopConversation ?: onTerminateInstance,
         )
     }
-
-
     val reducedMotionForTransition = AgclioDesign.reducedMotion
     LaunchedEffect(workspaceHistory, detailProgress, reducedMotionForTransition) {
         val target = workspaceHistory
@@ -309,6 +306,19 @@ fun ChatHistoryDrawer(
         }
     }
 
+    subagentSheetParent?.let { parentId ->
+        val parent = currentPage.filtered.firstOrNull { it.id == parentId }
+        if (parent == null || currentPage.subagentsByParent[parentId].isNullOrEmpty()) {
+            LaunchedEffect(parentId) { subagentSheetParent = null }
+        } else {
+            HistorySubagentSheet(parent, currentPage.subagentsByParent, runStates, systemConnectionState.isHubOnline, onDismiss = { subagentSheetParent = null }) { child ->
+                retainChildOrigin = true
+                subagentSheetParent = null
+                dismissKeyboard()
+                onSelectConversation(child.id)
+            }
+        }
+    }
     ChatHistoryDrawerDialogs(
         workspaceDetails = workspaceDetails,
         onDismissWorkspaceDetails = { workspaceDetails = null },
@@ -390,7 +400,6 @@ fun ChatHistoryDrawer(
                     val drawerDockCollapse = rememberDsScrollDockCollapseState(lockedExpanded = drawerDockLocked)
                     val drawerDockCollapseProgress by drawerDockCollapse.animatedProgress(lockedExpanded = drawerDockLocked)
 
-
                     val latestAgentFilter by rememberUpdatedState(agentFilter)
 
                     val drawerSourceModifier = Modifier
@@ -427,12 +436,9 @@ fun ChatHistoryDrawer(
                                     val page = run {
                                         rememberHistoryDrawerPage(
                                             visibleConversations, activeAgent, searchQuery, pinnedIds, showProjectsTab,
-                                            drawerVisible, showArchived, teamsOnly, currentConversationId
+                                            drawerContextVisible, showArchived, teamsOnly, currentConversationId
                                         )
                                     }
-                                    val visibleExpandedParents = if (searching) {
-                                        expandedParentIds + page.subagentsByParent.keys
-                                    } else expandedParentIds
                                     val agyCanSync = agyEnabled &&
                                         (activeAgent == null || activeAgent.native == AgentKind.AGY) &&
                                         systemConnectionState.status == ai.antigem.data.remote.SystemStatus.READY
@@ -464,7 +470,7 @@ fun ChatHistoryDrawer(
 
                                     val pageListState = remember(activeAgent, showArchived, teamsOnly) { LazyListState() }
                                     LaunchedEffect(drawerVisible, searchQuery, groupByWorkspace, pageListState) {
-                                        if (drawerVisible && pageListState.firstVisibleItemIndex > 0) {
+                                        if (drawerVisible && !restoringChildOrigin && pageListState.firstVisibleItemIndex > 0) {
                                             pageListState.scrollToItem(0)
                                         }
                                     }
@@ -602,7 +608,6 @@ fun ChatHistoryDrawer(
                                                     agentViewSectionsContent(
                                                         sections = agentSections,
                                                         subagentsByParent = page.subagentsByParent,
-                                                        visibleExpandedParents = visibleExpandedParents,
                                                         showAgentLogo = activeAgent == null,
                                                         colors = colors,
                                                         historyRow = historyRow,
@@ -611,7 +616,6 @@ fun ChatHistoryDrawer(
                                                     flatChatsCardContent(
                                                         topLevelChats = page.topLevelChats,
                                                         subagentsByParent = page.subagentsByParent,
-                                                        visibleExpandedParents = visibleExpandedParents,
                                                         showAgentLogo = activeAgent == null,
                                                         historyRow = historyRow,
                                                     )
@@ -647,7 +651,6 @@ fun ChatHistoryDrawer(
                                                     expandedWorkspaceKeys = expandedWorkspaceKeys,
                                                     otherDirsExpanded = otherDirsExpanded,
                                                     quickChatsExpanded = quickChatsExpanded,
-                                                    visibleExpandedParents = visibleExpandedParents,
                                                     onOpenWorkspace = { groupKey, label ->
                                                         workbenchOpen = false
                                                         workspaceHistory = groupKey to label
@@ -677,9 +680,6 @@ fun ChatHistoryDrawer(
                                     activeDetail = activeDetail,
                                     detailChats = currentPage.grouped[activeDetail.first].orEmpty(),
                                     subagentsByParent = currentPage.subagentsByParent,
-                                    visibleExpandedParents = if (searching) {
-                                        expandedParentIds + currentPage.subagentsByParent.keys
-                                    } else expandedParentIds,
                                     detailEnterGeneration = detailEnterGeneration,
                                     detailProgress = detailProgress,
                                     detailBack = detailBack,

@@ -310,7 +310,6 @@ internal fun ChatHistoryV5WorkspaceCard(
     expandedWorkspaceKeys: Set<String> = emptySet(),
     onToggleWorkspaceExpand: ((String) -> Unit)? = null,
     subagentsByParent: Map<String, List<Conversation>> = emptyMap(),
-    visibleExpandedParents: Set<String> = emptySet(),
     historyRow: (@Composable (VisibleChatTreeItem, Boolean) -> Unit)? = null,
 ) {
     if (workspaces.isEmpty()) return
@@ -448,8 +447,8 @@ internal fun ChatHistoryV5WorkspaceCard(
                             expanded = isExpanded,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            val tree = remember(chats, subagentsByParent, visibleExpandedParents) {
-                                buildVisibleChatTree(chats, subagentsByParent, visibleExpandedParents)
+                            val tree = remember(chats, subagentsByParent) {
+                                buildVisibleChatTree(chats, subagentsByParent, emptySet())
                             }
                             Column(
                                 modifier = Modifier

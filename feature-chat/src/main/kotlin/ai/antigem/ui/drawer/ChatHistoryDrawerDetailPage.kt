@@ -60,7 +60,6 @@ internal fun ChatHistoryV5WorkspaceDetailPage(
     activeDetail: Pair<String, String>,
     detailChats: List<Conversation>,
     subagentsByParent: Map<String, List<Conversation>>,
-    visibleExpandedParents: Set<String>,
     detailEnterGeneration: Int,
     detailProgress: HistoryDetailMotion,
     detailBack: AppPredictiveBackState,
@@ -82,8 +81,8 @@ internal fun ChatHistoryV5WorkspaceDetailPage(
     onNewChat: () -> Unit,
 ) {
     val detailListState = remember(activeDetail.first) { LazyListState() }
-    val detailTree = remember(detailChats, subagentsByParent, visibleExpandedParents) {
-        buildVisibleChatTree(detailChats, subagentsByParent, visibleExpandedParents)
+    val detailTree = remember(detailChats, subagentsByParent) {
+        buildVisibleChatTree(detailChats, subagentsByParent, emptySet())
     }
     val detailEnterKey = "${activeDetail.first}:$detailEnterGeneration"
     val detailRowMotion = rememberDetailRowMotion(detailEnterKey, detailTree, reducedMotion)

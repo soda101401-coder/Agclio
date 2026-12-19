@@ -14,7 +14,7 @@ DSH 的计划模式在等待下一个步骤时会提示，快捷面板与 `/plan
 
 When you are on the Chat screen, you will see:
 1. **Top Bar**:
-   - **Drawer Icon (☰)**: Opens your chat history drawer, search, previous conversations, and session manager.
+   - **Drawer Icon (☰)**: Opens your chat history drawer, search, previous conversations, and session manager. Recent chats use Today, Yesterday, and Earlier in place of a time on every row; projects, search, and archives retain dates. Tap a subagent count at the end of a row to view its history list without leaving the current page.
    - **New Chat**: Tap the `+` icon or tap **New Chat** to start a clean session with fresh context.
    - **Choose project**: Tap the folder icon (**Choose project**) to open the workspace folder browser (**Choose the project folder**). This tells the AI which folder on your phone or server contains your code.
      In a new local Codex or OpenCode chat, select an existing shared project or enter its working directory before sending your first message. The IDE and local Git view use the selected project. If you renamed a directory, select its new name.

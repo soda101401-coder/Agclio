@@ -90,4 +90,10 @@
     <string name="chat_history_open_code_move_accepted">移动已接收，请检查历史和原生待处理任务。</string>
     <string name="chat_history_open_code_move_unconfirmed">移动未确认：%1$s。请刷新历史，不会自动重试。</string>
     <string name="chat_history_open_code_move_review_failed">无法审阅会话移动。</string>
+    <string name="chat_history_drawer_day_today">今天</string>
+    <string name="chat_history_drawer_day_yesterday">昨天</string>
+    <string name="chat_history_drawer_day_earlier">更早</string>
+    <string name="chat_history_drawer_child_no_session">没有可打开的独立会话。</string>
+    <string name="chat_history_drawer_child_completed">已完成</string>
+    <string name="chat_history_drawer_child_waiting_reply">等待回复</string>
 </resources>

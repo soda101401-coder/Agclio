@@ -5,12 +5,7 @@ import ai.antigem.ui.chat.acpBrand
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import ai.antigem.ui.components.AcpAgentIcon
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.AppToastHelper
@@ -24,7 +19,6 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -43,6 +37,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -59,8 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -70,30 +63,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.util.Calendar
 import java.util.Date
 
 @Composable
-private fun historyDate(timestamp: Long): String {
+internal fun historyDate(timestamp: Long): String {
     val context = LocalContext.current
     val date = Date(timestamp)
-    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-    val day = Calendar.getInstance().apply { timeInMillis = timestamp }
-    return when {
-        android.text.format.DateUtils.isToday(timestamp) ->
-            android.text.format.DateFormat.getTimeFormat(context).format(date)
-        day.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
-            day.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR) ->
-            android.text.format.DateUtils.getRelativeTimeSpanString(
-                timestamp, System.currentTimeMillis(), android.text.format.DateUtils.DAY_IN_MILLIS
-            ).toString()
-        else -> android.text.format.DateUtils.formatDateTime(
-            context, timestamp, android.text.format.DateUtils.FORMAT_SHOW_DATE
+    return if (android.text.format.DateUtils.isToday(timestamp)) {
+        android.text.format.DateFormat.getTimeFormat(context).format(date)
+    } else {
+        android.text.format.DateUtils.formatDateTime(
+            context,
+            timestamp,
+            android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                android.text.format.DateUtils.FORMAT_NUMERIC_DATE or
+                android.text.format.DateUtils.FORMAT_SHOW_TIME,
         )
     }
 }
@@ -106,12 +94,10 @@ internal fun ChatHistoryItemRow(
     activeInst: ai.antigem.data.remote.AgyActiveInstance?,
     isActivelyRunning: Boolean,
     isScheduledOrBackground: Boolean,
-    depth: Int = 0,
-    displayName: String = conv.title,
     showAgentLogo: Boolean = true,
-    subagents: List<Conversation> = emptyList(),
-    isSubagentsExpanded: Boolean = false,
-    onToggleSubagents: (() -> Unit)? = null,
+    showHistoryTime: Boolean,
+    subagentCount: Int,
+    onOpenSubagents: () -> Unit,
     onSelectConversation: (String) -> Unit,
     onForkConversation: (String) -> Unit,
     onHandoffConversation: (Conversation) -> Unit = {},
@@ -131,44 +117,15 @@ internal fun ChatHistoryItemRow(
     var menuExpanded by remember(conv.id) { mutableStateOf(false) }
     var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
     val isDark = isAppInDarkTheme()
-    val isSubagent = depth > 0
-    val guideLevels = depth.coerceAtMost(4)
-    val guideColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDark) 0.20f else 0.16f)
     val statusDotColor = when {
         isActivelyRunning -> MaterialTheme.colorScheme.onSurface
         isScheduledOrBackground -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> null
     }
     val neutralSelectedFill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.056f)
-    val hasSubagentToggle = !isSubagent && subagents.isNotEmpty() && onToggleSubagents != null
-    val hasRunningSubagents = conv.hasRunningSubagents || conv.hasActiveChildren
-    val rowShape = RoundedCornerShape(if (isSubagent) 10.dp else AgclioDesign.radii.md)
-    val historyLogoSize = AgclioDesign.iconSizes.md
-    val outerModifier = if (isSubagent) {
-        val subStart = (42 + (guideLevels - 1) * 10).dp
-        Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                repeat(guideLevels) { level ->
-                    // Align primary guide bar directly under the center of the parent's 24dp brand icon (15dp + 12dp = 27dp).
-                    val offset = (27 + level * 10).dp.toPx()
-                    val x = if (layoutDirection == LayoutDirection.Ltr) offset else size.width - offset
-                    drawLine(
-                        color = guideColor,
-                        start = Offset(x, 0f),
-                        end = Offset(x, size.height),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-            .padding(start = subStart, end = 10.dp, top = 1.dp, bottom = 2.dp)
-    } else {
-        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xs)
-    }
-
+    val rowShape = RoundedCornerShape(AgclioDesign.radii.md)
     Row(
-        modifier = outerModifier
+        modifier = Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xs)
             .clip(rowShape)
             .background(
                 when {
@@ -176,259 +133,142 @@ internal fun ChatHistoryItemRow(
                     menuExpanded -> dsSoftSelectedFill()
                     else -> Color.Transparent
                 }
-            )
-            .combinedClickable(
-                onClick = { onSelectConversation(conv.id) },
-                onLongClickLabel = if (conv.readOnly) null else stringResource(R.string.chat_history_drawer_options),
-                onLongClick = if (conv.readOnly) null else {
-                    { if (pendingMenuAction == null) menuExpanded = true }
-                }
-            )
-            .heightIn(min = if (isSubagent) 38.dp else AgclioDesign.sizes.touchTarget)
-            .padding(
-                horizontal = if (isSubagent) 9.dp else 11.dp,
-                vertical = if (isSubagent) 7.dp else AgclioDesign.spacing.sm,
             ),
-        verticalAlignment = if (hasSubagentToggle) Alignment.Top else Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (isSubagent) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .background(
-                        color = when {
-                            isActivelyRunning -> AppColors.success
-                            isSelected -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
-                        },
-                        shape = CircleShape,
+        Row(
+            modifier = Modifier.weight(1f)
+                .heightIn(min = AgclioDesign.sizes.touchTarget)
+                .combinedClickable(
+                    onClick = { onSelectConversation(conv.id) },
+                    onLongClickLabel = if (conv.readOnly) null else stringResource(R.string.chat_history_drawer_options),
+                    onLongClick = if (conv.readOnly) null else {
+                        { if (pendingMenuAction == null) menuExpanded = true }
+                    }
+                )
+                .padding(horizontal = 11.dp, vertical = AgclioDesign.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (conv.isCloud || showAgentLogo) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    HistoryConversationLogo(conv)
+                }
+                Spacer(Modifier.width(AgclioDesign.spacing.sm))
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = conv.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isSelected || conv.hasUnread || isNeedsYou) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                AgentViewRowSubtitle(
+                    conv = conv,
+                    isNeedsYou = isNeedsYou,
+                    isActivelyRunning = isActivelyRunning,
+                    isScheduledOrBackground = isScheduledOrBackground,
+                )
+                if (isNeedsYou && conv.waitingStepIndex != null && (onInlineApprove != null || onInlineDeny != null)) {
+                    AgentViewInlineApprovalBar(
+                        conv = conv,
+                        onApprove = onInlineApprove,
+                        onDeny = onInlineDeny,
                     )
-            )
-            Spacer(Modifier.width(8.dp))
-        } else if (conv.isCloud || showAgentLogo) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .padding(top = if (hasSubagentToggle) 1.dp else 0.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (conv.isCloud) {
-                    Icon(
-                        DsRoundedIcons.Cloud,
-                        stringResource(R.string.chat_history_drawer_cloud_chat),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(historyLogoSize),
-                    )
-                } else {
-                    val acpId = conv.acpProvider
-                    if (!acpId.isNullOrBlank() && !acpId.equals(conv.agent.name, ignoreCase = true)) {
-                        val acpContext = LocalContext.current
-                        val acpProviders by remember(acpContext) {
-                            ai.antigem.data.agent.acp.AcpPreferences.get(acpContext).providers
-                        }.collectAsState()
-                        conv.acpBrand(acpProviders)?.let { brand ->
-                            AcpAgentIcon(
-                                registryId = brand.registryId,
-                                name = brand.name,
-                                iconUrl = brand.iconUrl,
-                                containerSize = AgclioDesign.iconSizes.lg,
-                                iconSize = historyLogoSize,
+                }
+            }
+
+            // Existing primary status cue; time and child access are independent.
+            when {
+                isNeedsYou -> {
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = AppColors.warning.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.agclio_chat_shell_pending_confirmation),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppColors.warning,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+                activeInst != null -> {
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable {
+                                onTerminateInstance(activeInst, conv.title)
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(MaterialTheme.colorScheme.onSurface, CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.agclio_execution_state_running),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                    } else if (conv.paseo && ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) == null) {
-                        Box(Modifier.semantics { contentDescription = "Paseo" }) {
-                            BrandLogo(BrandMarks.PASEO, size = historyLogoSize, tone = BrandLogoTone.BrandColor)
-                        }
-                    } else {
-                        val displayAgent = if (conv.paseo) ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) ?: conv.agent else conv.agent
-                        Box(Modifier.semantics { contentDescription = displayAgent.label() }) {
-                            AgentBrandLogo(displayAgent, size = historyLogoSize, tone = BrandLogoTone.BrandColor)
-                        }
                     }
                 }
-            }
-            Spacer(Modifier.width(AgclioDesign.spacing.sm))
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = displayName,
-                style = if (isSubagent) {
-                    MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp)
-                } else {
-                    MaterialTheme.typography.bodyLarge
-                },
-                color = when {
-                    isSelected -> MaterialTheme.colorScheme.onSurface
-                    isSubagent -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                fontWeight = when {
-                    isSelected -> if (isSubagent) FontWeight.SemiBold else FontWeight.Medium
-                    conv.hasUnread || isNeedsYou -> FontWeight.Medium
-                    else -> FontWeight.Normal
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            AgentViewRowSubtitle(
-                conv = conv,
-                isNeedsYou = isNeedsYou,
-                isActivelyRunning = isActivelyRunning,
-                isScheduledOrBackground = isScheduledOrBackground,
-            )
-            if (hasSubagentToggle) {
-                val chevronRotation by animateFloatAsState(
-                    targetValue = if (isSubagentsExpanded) 180f else 0f,
-                    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
-                    label = "subagent_chevron_rotation",
-                )
-                Row(
-                    modifier = Modifier
-                        .padding(top = 3.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onToggleSubagents!!)
-                        .padding(top = 2.dp, bottom = 2.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (hasRunningSubagents) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(AppColors.success, CircleShape)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = DsRoundedIcons.Branch,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
-                    Text(
-                        text = stringResource(
-                            if (hasRunningSubagents) R.string.chat_history_drawer_subagents_count_active
-                            else R.string.chat_history_drawer_subagents_count,
-                            subagents.size,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                    Icon(
-                        imageVector = DsRoundedIcons.Down,
-                        contentDescription = stringResource(
-                            if (isSubagentsExpanded) R.string.chat_history_drawer_collapse_subagents
-                            else R.string.chat_history_drawer_expand_subagents
-                        ),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                statusDotColor != null -> {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
                         modifier = Modifier
-                            .size(12.dp)
-                            .graphicsLayer { rotationZ = chevronRotation },
+                            .size(7.dp)
+                            .background(statusDotColor, CircleShape)
+                    )
+                }
+                conv.hasUnread && !isSelected -> {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                    )
+                }
+                isPinned -> {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        DsRoundedIcons.Pin,
+                        stringResource(R.string.upgrade_201_chat_pinned),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(12.dp)
                     )
                 }
             }
-            if (isNeedsYou && conv.waitingStepIndex != null && (onInlineApprove != null || onInlineDeny != null)) {
-                AgentViewInlineApprovalBar(
-                    conv = conv,
-                    onApprove = onInlineApprove,
-                    onDeny = onInlineDeny,
+
+            if (showHistoryTime && conv.updatedAt > 0L) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    historyDate(conv.updatedAt),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(max = 116.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-
-        // At most 2 prioritized trailing cues: (1) primary status cue, (2) concise timestamp or subagent count.
-        when {
-            isNeedsYou -> {
-                Spacer(Modifier.width(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = AppColors.warning.copy(alpha = 0.16f)
-                ) {
-                    Text(
-                        text = stringResource(R.string.agclio_chat_shell_pending_confirmation),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AppColors.warning,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        maxLines = 1
-                    )
-                }
-            }
-            activeInst != null -> {
-                Spacer(Modifier.width(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable {
-                            onTerminateInstance(activeInst, conv.title)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(MaterialTheme.colorScheme.onSurface, CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.agclio_execution_state_running),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-            statusDotColor != null -> {
-                Spacer(Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .background(statusDotColor, CircleShape)
-                )
-            }
-            conv.hasUnread && !isSelected -> {
-                Spacer(Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape)
-                )
-            }
-            isPinned -> {
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    DsRoundedIcons.Pin,
-                    stringResource(R.string.upgrade_201_chat_pinned),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(12.dp)
-                )
-            }
-        }
-
-        if (conv.updatedAt > 0L) {
-            Spacer(Modifier.width(6.dp))
-            Text(
-                historyDate(conv.updatedAt),
-                style = if (isSubagent) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        } else if (subagents.isNotEmpty()) {
-            Spacer(Modifier.width(6.dp))
-            DsRollingText(
-                text = subagents.size.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (subagentCount > 0) {
+            HistorySubagentCountButton(subagentCount, onOpenSubagents)
         }
 
         var showRename by remember { mutableStateOf(false) }
@@ -762,6 +602,45 @@ internal fun ChatHistoryItemRow(
                         onRequestDelete(conv)
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HistoryConversationLogo(conv: Conversation) {
+    val historyLogoSize = AgclioDesign.iconSizes.md
+    if (conv.isCloud) {
+        Icon(
+            DsRoundedIcons.Cloud,
+            stringResource(R.string.chat_history_drawer_cloud_chat),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(historyLogoSize),
+        )
+    } else {
+        val acpId = conv.acpProvider
+        if (!acpId.isNullOrBlank() && !acpId.equals(conv.agent.name, ignoreCase = true)) {
+            val acpContext = LocalContext.current
+            val acpProviders by remember(acpContext) {
+                ai.antigem.data.agent.acp.AcpPreferences.get(acpContext).providers
+            }.collectAsState()
+            conv.acpBrand(acpProviders)?.let { brand ->
+                AcpAgentIcon(
+                    registryId = brand.registryId,
+                    name = brand.name,
+                    iconUrl = brand.iconUrl,
+                    containerSize = AgclioDesign.iconSizes.lg,
+                    iconSize = historyLogoSize,
+                )
+            }
+        } else if (conv.paseo && ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) == null) {
+            Box(Modifier.semantics { contentDescription = "Paseo" }) {
+                BrandLogo(BrandMarks.PASEO, size = historyLogoSize, tone = BrandLogoTone.BrandColor)
+            }
+        } else {
+            val displayAgent = if (conv.paseo) ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) ?: conv.agent else conv.agent
+            Box(Modifier.semantics { contentDescription = displayAgent.label() }) {
+                AgentBrandLogo(displayAgent, size = historyLogoSize, tone = BrandLogoTone.BrandColor)
             }
         }
     }
