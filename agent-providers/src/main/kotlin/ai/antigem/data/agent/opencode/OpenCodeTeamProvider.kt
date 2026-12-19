@@ -134,7 +134,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
             if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             check(binding.isLive()) { "The original OpenCode runtime is unavailable." }
 
-            request.teamMcpEndpoint?.let { endpoint ->
+            if (!request.dotImMode) request.teamMcpEndpoint?.let { endpoint ->
                 if (mcpServerName == null) {
                     val plannedName = endpoint.headers["X-Agclio-Team-Session"]
                         ?.takeIf { it.isNotBlank() }

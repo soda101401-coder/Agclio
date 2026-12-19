@@ -118,7 +118,9 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
             Log.w(TAG, "Unable to attach shared memory MCP", it)
         }
         val cwd = conv.workspaceUri.removePrefix("file://").takeIf { it.isNotBlank() }
-        val teamSetup = if (!AuthPreferences.isRemoteEndpoint() && !processLive &&
+        val dotDisableTools = ai.antigem.data.context.DotSessionProfileRegistry
+            .resolve(conv.id, ai.antigem.domain.model.AgentKind.CLAUDE)?.disableTools == true
+        val teamSetup = if (!dotDisableTools && !AuthPreferences.isRemoteEndpoint() && !processLive &&
             !localTeam.isRegistered(conv.id) && cwd != null) {
             localTeam.enrollForRoot(conv, cwd)
         } else null

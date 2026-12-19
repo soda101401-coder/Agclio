@@ -21,8 +21,10 @@ object DotSessionProfileRegistry {
         val id = conversationId?.trim().orEmpty()
         if (id.isNotEmpty()) {
             byConversationId[id] = profile
+            pendingByAgent.remove(agent)
+        } else {
+            pendingByAgent[agent] = profile
         }
-        pendingByAgent[agent] = profile
     }
 
     fun bind(conversationId: String?, agent: AgentKind) {

@@ -447,136 +447,6 @@ data class TeamControlHealthState(
 }
 
 
-enum class TeamRoomMode {
-    SUPERVISOR,
-    GROUP_CHAT;
-
-    companion object {
-        fun fromWire(value: String?): TeamRoomMode = when (value?.trim()?.uppercase()) {
-            "GROUP_CHAT" -> GROUP_CHAT
-            else -> SUPERVISOR
-        }
-    }
-}
-
-enum class RoomRoutingPolicy {
-    ROUND_ROBIN,
-    MENTION_ONLY,
-    AUTO_RELAY;
-
-    companion object {
-        fun fromWire(value: String?): RoomRoutingPolicy = when (value?.trim()?.uppercase()) {
-            "MENTION_ONLY" -> MENTION_ONLY
-            "AUTO_RELAY" -> AUTO_RELAY
-            else -> ROUND_ROBIN
-        }
-    }
-}
-
-data class TeamRoomMember(
-    val memberId: String,
-    val profileId: String = "",
-    val agentKind: String = "",
-    val modelId: String = "",
-    val displayName: String = "",
-    val sessionId: String? = null,
-    val lastSeenSeq: Long = 0L,
-    val muted: Boolean = false,
-) {
-    fun toJson(): JSONObject = JSONObject()
-        .put("member_id", memberId)
-        .put("profile_id", profileId)
-        .put("agent_kind", agentKind)
-        .put("model_id", modelId)
-        .put("display_name", displayName)
-        .put("last_seen_seq", lastSeenSeq)
-        .put("muted", muted)
-        .apply {
-            if (!sessionId.isNullOrBlank()) put("session_id", sessionId)
-        }
-
-    companion object {
-        fun fromJson(obj: JSONObject): TeamRoomMember = TeamRoomMember(
-            memberId = obj.optString("member_id"),
-            profileId = obj.optString("profile_id"),
-            agentKind = obj.optString("agent_kind"),
-            modelId = obj.optString("model_id"),
-            displayName = obj.optString("display_name"),
-            sessionId = obj.optNullableString("session_id"),
-            lastSeenSeq = obj.optLong("last_seen_seq", 0L),
-            muted = obj.optBoolean("muted", false),
-        )
-    }
-}
-
-data class TeamRoomRecord(
-    val roomId: String,
-    val title: String = "",
-    val mode: TeamRoomMode = TeamRoomMode.GROUP_CHAT,
-    val routingPolicy: RoomRoutingPolicy = RoomRoutingPolicy.ROUND_ROBIN,
-    val maxAutoRounds: Int = 6,
-    val members: List<TeamRoomMember> = emptyList(),
-    val activeSpeakerId: String? = null,
-    val nextMessageSeq: Long = 0L,
-    val createdAtMs: Long = 0L,
-    val updatedAtMs: Long = 0L,
-) {
-    companion object {
-        fun fromJson(obj: JSONObject): TeamRoomRecord = TeamRoomRecord(
-            roomId = obj.optString("room_id"),
-            title = obj.optString("title"),
-            mode = TeamRoomMode.fromWire(obj.optString("mode")),
-            routingPolicy = RoomRoutingPolicy.fromWire(obj.optString("routing_policy")),
-            maxAutoRounds = obj.optInt("max_auto_rounds", 6),
-            members = obj.optJSONArray("members").toObjectList(TeamRoomMember::fromJson),
-            activeSpeakerId = obj.optNullableString("active_speaker_id"),
-            nextMessageSeq = obj.optLong("last_seq", obj.optLong("next_message_seq", 0L)),
-            createdAtMs = obj.optLong("created_at_ms", 0L),
-            updatedAtMs = obj.optLong("updated_at_ms", 0L),
-        )
-    }
-}
-
-data class TeamRoomMessage(
-    val messageId: String,
-    val roomId: String,
-    val roomSeq: Long,
-    val senderId: String,
-    val senderName: String = "",
-    val senderKind: String = "",
-    val content: String,
-    val mentions: List<String> = emptyList(),
-    val replyTo: String? = null,
-    val roundIndex: Int = 0,
-    val createdAtMs: Long = 0L,
-) {
-    companion object {
-        fun fromJson(obj: JSONObject): TeamRoomMessage {
-            val mentionsArr = obj.optJSONArray("mentions")
-            val mentions = buildList {
-                if (mentionsArr != null) {
-                    for (i in 0 until mentionsArr.length()) {
-                        mentionsArr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
-                    }
-                }
-            }
-            return TeamRoomMessage(
-                messageId = obj.optString("message_id"),
-                roomId = obj.optString("room_id"),
-                roomSeq = obj.optLong("seq", obj.optLong("room_seq", 0L)),
-                senderId = obj.optString("sender_id"),
-                senderName = obj.optString("sender_name"),
-                senderKind = obj.optString("agent_kind").ifBlank { obj.optString("sender_kind") },
-                content = obj.optString("content"),
-                mentions = mentions,
-                replyTo = obj.optNullableString("reply_to"),
-                roundIndex = obj.optInt("round_index", 0),
-                createdAtMs = obj.optLong("created_at_ms", 0L),
-            )
-        }
-    }
-}
-
 data class TeamControlSnapshot(
     val epoch: String = "",
     val seq: Long = 0L,
@@ -585,8 +455,6 @@ data class TeamControlSnapshot(
     val pendingWakeups: List<TeamControlWakeupBatch> = emptyList(),
     val subscriptions: List<TeamControlSubscription> = emptyList(),
     val tasks: List<TeamControlTask> = emptyList(),
-    val rooms: List<TeamRoomRecord> = emptyList(),
-    val roomMessages: List<TeamRoomMessage> = emptyList(),
     val recovery: TeamControlRecoveryStats = TeamControlRecoveryStats(),
 ) {
     companion object {
@@ -596,17 +464,6 @@ data class TeamControlSnapshot(
             val pendingWakeups = obj.optJSONArray("pending_wakeups").toObjectList(TeamControlWakeupBatch::fromJson)
             val subscriptions = obj.optJSONArray("subscriptions").toObjectList(TeamControlSubscription::fromJson)
             val tasks = obj.optJSONArray("tasks").toObjectList(TeamControlTask::fromJson)
-            val rooms = obj.optJSONArray("rooms").toObjectList(TeamRoomRecord::fromJson)
-            val roomMessages = obj.optJSONArray("room_messages")?.toObjectList(TeamRoomMessage::fromJson)
-                ?: obj.optJSONObject("room_messages")?.let { mapObj ->
-                    buildList {
-                        val keys = mapObj.keys()
-                        while (keys.hasNext()) {
-                            val roomKey = keys.next()
-                            addAll(mapObj.optJSONArray(roomKey).toObjectList(TeamRoomMessage::fromJson))
-                        }
-                    }
-                }.orEmpty()
             return TeamControlSnapshot(
                 epoch = obj.optString("epoch"),
                 seq = obj.optLong("seq", 0L),
@@ -615,8 +472,6 @@ data class TeamControlSnapshot(
                 pendingWakeups = pendingWakeups,
                 subscriptions = subscriptions,
                 tasks = tasks,
-                rooms = rooms,
-                roomMessages = roomMessages,
                 recovery = TeamControlRecoveryStats.fromJson(obj.optJSONObject("recovery")),
             )
         }
@@ -954,122 +809,6 @@ class TeamControlClient(
         return raw.optJSONObject("task")?.let(TeamControlTask::fromJson)
     }
 
-    suspend fun upsertRoom(
-        roomId: String,
-        rootSessionId: String = roomId,
-        title: String = "",
-        mode: TeamRoomMode = TeamRoomMode.GROUP_CHAT,
-        routingPolicy: RoomRoutingPolicy = RoomRoutingPolicy.ROUND_ROBIN,
-        maxAutoRounds: Int? = null,
-        members: List<TeamRoomMember> = emptyList(),
-        expectedHost: RustLocalBridge.Session? = null,
-    ): TeamRoomRecord? {
-        val host = resolveHost(expectedHost) ?: return null
-        val membersArr = JSONArray()
-        members.forEach { membersArr.put(it.toJson()) }
-        val body = JSONObject()
-            .put("action", "upsert_room")
-            .put("room_id", roomId)
-            .put("root_session_id", rootSessionId.ifBlank { roomId })
-            .put("title", title)
-            .put("mode", mode.name)
-            .put("routing_policy", routingPolicy.name)
-            .put("members", membersArr)
-        if (maxAutoRounds != null) body.put("max_auto_rounds", maxAutoRounds)
-        val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return null
-        if (!raw.optBoolean("ok", false)) return null
-        return raw.optJSONObject("room")?.let(TeamRoomRecord::fromJson)
-    }
-
-    suspend fun postRoomMessage(
-        roomId: String,
-        senderId: String,
-        senderName: String,
-        senderKind: String,
-        content: String,
-        mentions: List<String> = emptyList(),
-        replyTo: String? = null,
-        roundIndex: Int = 0,
-        messageId: String? = null,
-        expectedHost: RustLocalBridge.Session? = null,
-    ): TeamRoomMessage? {
-        val host = resolveHost(expectedHost) ?: return null
-        val body = JSONObject()
-            .put("action", "post_room_message")
-            .put("room_id", roomId)
-            .put("sender_id", senderId)
-            .put("sender_name", senderName)
-            .put("sender_kind", senderKind)
-            .put("content", content)
-            .put("mentions", JSONArray(mentions))
-            .put("round_index", roundIndex)
-        if (!messageId.isNullOrBlank()) body.put("message_id", messageId)
-        if (!replyTo.isNullOrBlank()) body.put("reply_to", replyTo)
-        val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return null
-        if (!raw.optBoolean("ok", false)) return null
-        return raw.optJSONObject("message")?.let(TeamRoomMessage::fromJson)
-    }
-
-    suspend fun setRoomSpeaker(
-        roomId: String,
-        activeSpeakerId: String?,
-        expectedHost: RustLocalBridge.Session? = null,
-    ): TeamRoomRecord? {
-        val host = resolveHost(expectedHost) ?: return null
-        val body = JSONObject()
-            .put("action", "set_room_speaker")
-            .put("room_id", roomId)
-            .put("speaker_id", activeSpeakerId ?: JSONObject.NULL)
-        val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return null
-        if (!raw.optBoolean("ok", false)) return null
-        return raw.optJSONObject("room")?.let(TeamRoomRecord::fromJson)
-    }
-
-    suspend fun updateRoomMemberCursor(
-        roomId: String,
-        memberId: String,
-        sessionId: String? = null,
-        lastSeenSeq: Long? = null,
-        muted: Boolean? = null,
-        expectedHost: RustLocalBridge.Session? = null,
-    ): TeamRoomRecord? {
-        val host = resolveHost(expectedHost) ?: return null
-        val body = JSONObject()
-            .put("action", "update_room_member_cursor")
-            .put("room_id", roomId)
-            .put("member_id", memberId)
-        if (sessionId != null) body.put("session_id", sessionId)
-        if (lastSeenSeq != null) body.put("last_seen_seq", lastSeenSeq)
-        if (muted != null) body.put("muted", muted)
-        val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return null
-        if (!raw.optBoolean("ok", false)) return null
-        return raw.optJSONObject("room")?.let(TeamRoomRecord::fromJson)
-    }
-
-    suspend fun clearRoomMessages(
-        roomId: String,
-        expectedHost: RustLocalBridge.Session? = null,
-    ): Boolean {
-        val host = resolveHost(expectedHost) ?: return false
-        val body = JSONObject()
-            .put("action", "clear_room_messages")
-            .put("room_id", roomId)
-        val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return false
-        return raw.optBoolean("ok", false)
-    }
-
-    suspend fun deleteRoom(
-        roomId: String,
-        expectedHost: RustLocalBridge.Session? = null,
-    ): Boolean {
-        val host = resolveHost(expectedHost) ?: return false
-        val body = JSONObject()
-            .put("action", "delete_room")
-            .put("room_id", roomId)
-        val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return false
-        return raw.optBoolean("ok", false) && raw.optBoolean("deleted", false)
-    }
-
     companion object {
         const val CAPABILITY_TEAM_CONTROL = "team-control-v1"
     }
@@ -1210,7 +949,7 @@ class TeamControlChannel private constructor(appContext: Context) {
             }
             client.snapshot()?.let { snap ->
                 _snapshot.value = snap
-                if (lastEventEpoch != snap.epoch) {
+                if (lastEventEpoch != snap.epoch || snap.seq > lastEventSeq) {
                     lastEventEpoch = snap.epoch
                     lastEventSeq = snap.seq
                 }

@@ -75,6 +75,7 @@ pub struct TeamControlPlane {
     store: ControlStore,
     ws_hub: WsHub,
     inner: Arc<Mutex<ControlInner>>,
+    save_lock: Arc<Mutex<()>>,
 }
 
 pub struct TeamControlHandle {
@@ -113,6 +114,7 @@ impl TeamControlPlane {
                 saved_gen: 0,
                 ready: false,
             })),
+            save_lock: Arc::new(Mutex::new(())),
         }
     }
 
@@ -223,9 +225,16 @@ impl TeamControlPlane {
         };
 
         if let Some((captured_gen, state_snapshot)) = snapshot_to_save {
-            self.store.save(&state_snapshot)?;
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            guard.saved_gen = guard.saved_gen.max(captured_gen);
+            let _save_guard = self.save_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let already_saved = {
+                let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                captured_gen <= guard.saved_gen
+            };
+            if !already_saved {
+                self.store.save(&state_snapshot)?;
+                let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                guard.saved_gen = guard.saved_gen.max(captured_gen);
+            }
         }
         Ok(flushed_count)
     }
@@ -250,9 +259,16 @@ impl TeamControlPlane {
             inner.state.updated_at_ms = ts;
             (inner.dirty_gen, inner.state.clone())
         };
-        self.store.save(&snapshot)?;
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.saved_gen = guard.saved_gen.max(captured_gen);
+        let _save_guard = self.save_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let already_saved = {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            captured_gen <= guard.saved_gen
+        };
+        if !already_saved {
+            self.store.save(&snapshot)?;
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.saved_gen = guard.saved_gen.max(captured_gen);
+        }
         Ok(())
     }
 
@@ -410,22 +426,32 @@ async fn handle_snapshot(
         .filter(|b| root_filter.is_none() || node_ids.contains(b.parent_session_id.as_str()))
         .collect();
 
-    let rooms: Vec<&model::TeamRoomRecord> = guard
+    let room_configs: Vec<&model::RoomConfigRecord> = guard
         .state
-        .rooms
+        .room_configs
         .values()
         .filter(|r| match root_filter {
-            Some(root) => r.root_session_id == root || r.room_id == root,
+            Some(root) => r.root_session_id == root,
             None => true,
         })
         .collect();
-    let mut room_messages: std::collections::BTreeMap<String, Vec<model::TeamRoomMessage>> =
+    let mut room_messages: std::collections::BTreeMap<String, Vec<model::RoomMessageRecord>> =
         std::collections::BTreeMap::new();
-    for room in &rooms {
-        if let Some(msgs) = guard.state.group_chat_messages.get(&room.room_id) {
-            room_messages.insert(room.room_id.clone(), msgs.clone());
+    for (root, msgs) in &guard.state.room_messages {
+        if root_filter.is_none() || root_filter == Some(root.as_str()) {
+            room_messages.insert(root.clone(), msgs.clone());
         }
     }
+    let member_read_cursors: std::collections::BTreeMap<String, u64> = guard
+        .state
+        .member_read_cursors
+        .iter()
+        .filter(|(k, _)| match root_filter {
+            Some(root) => k.starts_with(&format!("{root}:")),
+            None => true,
+        })
+        .map(|(k, v)| (k.clone(), *v))
+        .collect();
 
     ok_json(json!({
         "epoch": guard.events.epoch(),
@@ -435,8 +461,9 @@ async fn handle_snapshot(
         "pending_wakeups": pending_wakeups,
         "subscriptions": subscriptions,
         "tasks": tasks,
-        "rooms": rooms,
+        "room_configs": room_configs,
         "room_messages": room_messages,
+        "member_read_cursors": member_read_cursors,
         "recovery": guard.recovery,
     }))
 }

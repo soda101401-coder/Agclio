@@ -111,8 +111,9 @@ impl ControlStore {
         let raw = read_file_nofollow(&path)?;
         let mut state: PersistedControlState = match serde_json::from_str(&raw) {
             Ok(parsed) => parsed,
-            Err(_) => {
+            Err(err) => {
                 // Quarantine corrupt state file instead of crashing the entire bridge.
+                eprintln!("Team control state corrupt, backing up: {err}");
                 let backup = self.dir.join(format!("state.corrupt-{now_ms}.json"));
                 if fs::rename(&path, &backup).is_ok() {
                     sync_dir(&self.dir);
@@ -176,23 +177,12 @@ impl ControlStore {
             }
         }
 
-        // 4. Clear stale active_speaker_id in group chat rooms after bridge restart.
-        let mut cleared_speakers = false;
-        for room in state.rooms.values_mut() {
-            if room.active_speaker_id.is_some() {
-                room.active_speaker_id = None;
-                room.updated_at_ms = now_ms;
-                cleared_speakers = true;
-            }
-        }
-
         state.schema_version = SCHEMA_VERSION;
         state.updated_at_ms = now_ms;
 
         if stats.recovered_nodes > 0
             || stats.recovered_messages > 0
             || stats.recovered_tasks > 0
-            || cleared_speakers
         {
             self.write_atomic_locked(&state)?;
         }

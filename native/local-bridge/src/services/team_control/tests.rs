@@ -3,8 +3,8 @@ use super::graph;
 use super::mailbox;
 use super::model::{
     DeliveryMode, MAX_MAILBOX_PER_RECIPIENT, MailboxMessage, MailboxStatus, PersistedControlState,
-    RoomRoutingPolicy, TaskDagNode, TaskStatus, TeamNodeRecord, TeamNodeStatus,
-    TeamProviderCapabilities, TeamRoomMember, TeamRoomMessage, TeamRoomMode, TeamRoomRecord,
+    GroupRoutingPolicy, RoomConfigRecord, RoomMessageRecord, RoomMessageStatus, RoomMode,
+    TaskDagNode, TaskStatus, TeamNodeRecord, TeamNodeStatus, TeamProviderCapabilities,
     WAKEUP_MAX_WAIT_MS, WAKEUP_QUIET_WINDOW_MS, WakeupNotice,
 };
 use super::store::ControlStore;
@@ -365,7 +365,7 @@ fn recovery_sets_error_on_interrupted_nodes() {
 }
 
 #[test]
-fn persisted_state_backward_compatible_without_rooms_and_roundtrips_rooms() {
+fn persisted_state_backward_compatible_with_legacy_b_stack_and_roundtrips_room_configs() {
     let legacy_json = r#"{
         "schema_version": 1,
         "updated_at_ms": 1000,
@@ -373,66 +373,56 @@ fn persisted_state_backward_compatible_without_rooms_and_roundtrips_rooms() {
         "mailbox": [],
         "pending_wakeups": {},
         "subscriptions": [],
-        "tasks": {}
+        "tasks": {},
+        "rooms": { "legacy-room": { "room_id": "legacy-room" } },
+        "group_chat_messages": { "legacy-room": [] }
     }"#;
     let parsed: PersistedControlState = serde_json::from_str(legacy_json).unwrap();
-    assert!(parsed.rooms.is_empty());
-    assert!(parsed.group_chat_messages.is_empty());
+    assert!(parsed.room_configs.is_empty());
+    assert!(parsed.room_messages.is_empty());
+    assert!(parsed.member_read_cursors.is_empty());
 
     let dir = TempDir::new().unwrap();
     let store = ControlStore::new(dir.path());
     let mut state = PersistedControlState::default();
-    state.rooms.insert(
+    state.room_configs.insert(
         "room-1".to_owned(),
-        TeamRoomRecord {
-            room_id: "room-1".to_owned(),
+        RoomConfigRecord {
             root_session_id: "room-1".to_owned(),
-            title: "Architecture War Room".to_owned(),
-            mode: TeamRoomMode::GroupChat,
-            routing_policy: RoomRoutingPolicy::RoundRobin,
-            max_auto_rounds: 6,
-            members: vec![TeamRoomMember {
-                member_id: "codex".to_owned(),
-                profile_id: "codex:gpt-5".to_owned(),
-                agent_kind: "CODEX".to_owned(),
-                model_id: "gpt-5".to_owned(),
-                display_name: "Codex".to_owned(),
-                session_id: Some("sess-1".to_owned()),
-                last_seen_seq: 1,
-                muted: false,
-            }],
+            mode: RoomMode::GroupChat,
+            routing_policy: GroupRoutingPolicy::MentionOnly,
+            max_auto_rounds: 3,
             paused: false,
-            active_speaker_id: None,
-            last_seq: 1,
-            created_at_ms: 1_000,
+            member_ids: vec!["codex".to_owned()],
             updated_at_ms: 1_500,
         },
     );
     state
-        .group_chat_messages
+        .room_messages
         .entry("room-1".to_owned())
         .or_default()
-        .push(TeamRoomMessage {
+        .push(RoomMessageRecord {
             message_id: "rm-1".to_owned(),
-            room_id: "room-1".to_owned(),
+            root_session_id: "room-1".to_owned(),
             seq: 1,
             sender_id: "user".to_owned(),
             sender_name: "User".to_owned(),
-            agent_kind: "USER".to_owned(),
+            agent_kind: String::new(),
             model_id: String::new(),
+            mentions: vec!["codex".to_owned()],
             content: "What do you all think?".to_owned(),
-            mentions: vec![],
             round_index: 0,
-            status: "COMPLETED".to_owned(),
+            status: RoomMessageStatus::Completed,
             created_at_ms: 1_500,
         });
+    state.member_read_cursors.insert("room-1:codex".to_owned(), 1);
     store.save(&state).unwrap();
 
     let (reloaded, _) = store.load_and_recover(2_000).unwrap();
-    assert_eq!(reloaded.rooms.len(), 1);
-    assert_eq!(reloaded.group_chat_messages.len(), 1);
-    let room = reloaded.rooms.get("room-1").unwrap();
-    assert_eq!(room.mode, TeamRoomMode::GroupChat);
-    assert_eq!(room.routing_policy, RoomRoutingPolicy::RoundRobin);
-    assert_eq!(room.members[0].last_seen_seq, 1);
+    assert_eq!(reloaded.room_configs.len(), 1);
+    assert_eq!(reloaded.room_messages.len(), 1);
+    let cfg = reloaded.room_configs.get("room-1").unwrap();
+    assert_eq!(cfg.mode, RoomMode::GroupChat);
+    assert_eq!(cfg.routing_policy, GroupRoutingPolicy::MentionOnly);
+    assert_eq!(reloaded.member_read_cursors.get("room-1:codex"), Some(&1));
 }

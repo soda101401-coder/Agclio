@@ -330,7 +330,7 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
             client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
         }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
     }
-    val desiredPerm = draftPermission ?: resolvePreferredPermissionPreset()
+    val desiredPerm = if (dotProfile?.disableTools == true) "read-only" else (draftPermission ?: resolvePreferredPermissionPreset())
     val confirmed = if (draftPermission != null) {
         try {
             client.setTypedPermissionPreset(created.sessionId, draftPermission).also {

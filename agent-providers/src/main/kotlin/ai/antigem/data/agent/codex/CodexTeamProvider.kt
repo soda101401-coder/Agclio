@@ -135,6 +135,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 put("approvalPolicy", "on-request")
             }
             if (request.dotImMode) {
+                put("sandbox", "read-only")
                 put("config", buildJsonObject {
                     put("features.shell_tool", false)
                     put("web_search", "disabled")

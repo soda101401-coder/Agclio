@@ -68,7 +68,16 @@ internal class TeamDotController(
     private val coordinatorTyping = MutableStateFlow(false)
     private val coordinatorRunning = MutableStateFlow(false)
     private val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
-    private val seenWakeupMessageIds = LinkedHashSet<String>()
+    private val seenWakeupMessageIds = object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 500
+    }
+    private val seenWakeupLock = Any()
+    private fun markWakeupSeen(id: String): Boolean = synchronized(seenWakeupLock) {
+        if (seenWakeupMessageIds.containsKey(id)) false else {
+            seenWakeupMessageIds[id] = true
+            true
+        }
+    }
     private val coordinatorTopicEffortByThread = ConcurrentHashMap<String, String>()
     private val coordinatorTurnCountByThread = ConcurrentHashMap<String, Int>()
     private val coordinatorLastActiveByThread = ConcurrentHashMap<String, Long>()
@@ -183,6 +192,12 @@ internal class TeamDotController(
         prefs.setDotWorkProfile(profile)
         val threadId = convStore.activeThreadId.value
         if (activeMode() == TeamDotMode.COORDINATOR) {
+            ai.antigem.data.context.DotSessionProfileRegistry.clearPending(activeAgent())
+            if (threadId.isNotBlank()) {
+                convStore.boundBackendConversationIds(threadId).forEach {
+                    ai.antigem.data.context.DotSessionProfileRegistry.clear(it)
+                }
+            }
             ensureActiveBackendConversation(forceFresh = true)
         } else if (threadId.isNotBlank()) {
             group.onTopicReset(threadId)
@@ -386,22 +401,22 @@ internal class TeamDotController(
                     isComplex = desiredEffort == TeamDotEffortPolicy.EFFORT_HIGH,
                 )
                 val disableTools = prefs.config.value.dotWorkProfile == DotWorkProfile.PURE_CHAT
-                if (disableTools) {
-                    ai.antigem.data.context.DotSessionProfileRegistry.register(
-                        backendId,
-                        activeCoordinator,
-                        ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotContext),
-                    )
-                } else {
-                    ai.antigem.data.context.DotSessionProfileRegistry.clear(backendId)
-                    ai.antigem.data.context.DotSessionProfileRegistry.clearPending(activeCoordinator)
-                }
                 withContext(Dispatchers.Main.immediate) {
                     if (dispatchThreadId != threadId ||
                         !origin.matchesDestination(viewModel.currentSendOrigin().snapshot())
                     ) {
                         clearPendingCoordinatorBubble()
                         return@withContext
+                    }
+                    if (disableTools) {
+                        ai.antigem.data.context.DotSessionProfileRegistry.register(
+                            backendId,
+                            activeCoordinator,
+                            ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotContext),
+                        )
+                    } else {
+                        ai.antigem.data.context.DotSessionProfileRegistry.clear(backendId)
+                        ai.antigem.data.context.DotSessionProfileRegistry.clearPending(activeCoordinator)
                     }
                     val result = viewModel.sendMessage(
                         content = text,
@@ -559,7 +574,7 @@ internal class TeamDotController(
             val flushed = client.flushWakeups(forceAll = true)
             flushed.forEach { msg ->
                 val threadId = convStore.threadIdForBackend(msg.recipientSessionId) ?: return@forEach
-                if (seenWakeupMessageIds.add(msg.messageId)) {
+                if (markWakeupSeen(msg.messageId)) {
                     val human = formatCoalescedForChat(msg.body)
                     if (human.isNotBlank()) {
                         convStore.appendMessage(
@@ -631,7 +646,7 @@ internal class TeamDotController(
             val threadId = convStore.threadIdForBackend(rootId) ?: return
             val body = event.payload.optString("body")
             val messageId = event.payload.optString("message_id").ifBlank { "${event.epoch}-${event.seq}" }
-            if (body.isNotBlank() && seenWakeupMessageIds.add(messageId)) {
+            if (body.isNotBlank() && markWakeupSeen(messageId)) {
                 val human = formatCoalescedForChat(body)
                 if (human.isNotBlank()) {
                     convStore.appendMessage(

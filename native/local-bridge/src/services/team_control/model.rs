@@ -11,8 +11,6 @@ pub const MAX_SUMMARY_CHARS: usize = 4_000;
 pub const MAX_ROOM_MESSAGES_PER_ROOT: usize = 500;
 pub const DEFAULT_MAX_AUTO_ROUNDS: u32 = 3;
 pub const MAX_ALLOWED_AUTO_ROUNDS: u32 = 5;
-pub const MAX_ROOM_MESSAGES_PER_ROOM: usize = 500;
-pub const DEFAULT_ROOM_MAX_AUTO_ROUNDS: u32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -386,104 +384,6 @@ pub struct RoomMessageRecord {
     pub created_at_ms: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum TeamRoomMode {
-    Supervisor,
-    GroupChat,
-}
-
-impl Default for TeamRoomMode {
-    fn default() -> Self {
-        Self::Supervisor
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RoomRoutingPolicy {
-    RoundRobin,
-    MentionOnly,
-    AutoRelay,
-}
-
-impl Default for RoomRoutingPolicy {
-    fn default() -> Self {
-        Self::RoundRobin
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TeamRoomMember {
-    pub member_id: String,
-    #[serde(default)]
-    pub profile_id: String,
-    #[serde(default)]
-    pub agent_kind: String,
-    #[serde(default)]
-    pub model_id: String,
-    #[serde(default)]
-    pub display_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<String>,
-    #[serde(default)]
-    pub last_seen_seq: u64,
-    #[serde(default)]
-    pub muted: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TeamRoomRecord {
-    pub room_id: String,
-    #[serde(default)]
-    pub root_session_id: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub mode: TeamRoomMode,
-    #[serde(default)]
-    pub routing_policy: RoomRoutingPolicy,
-    #[serde(default = "default_room_max_auto_rounds")]
-    pub max_auto_rounds: u32,
-    #[serde(default)]
-    pub members: Vec<TeamRoomMember>,
-    #[serde(default)]
-    pub paused: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub active_speaker_id: Option<String>,
-    #[serde(default, alias = "next_message_seq")]
-    pub last_seq: u64,
-    pub created_at_ms: u64,
-    pub updated_at_ms: u64,
-}
-
-fn default_room_max_auto_rounds() -> u32 {
-    DEFAULT_ROOM_MAX_AUTO_ROUNDS
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TeamRoomMessage {
-    pub message_id: String,
-    pub room_id: String,
-    #[serde(default, alias = "room_seq")]
-    pub seq: u64,
-    pub sender_id: String,
-    #[serde(default)]
-    pub sender_name: String,
-    #[serde(default, alias = "sender_kind")]
-    pub agent_kind: String,
-    #[serde(default)]
-    pub model_id: String,
-    pub content: String,
-    #[serde(default)]
-    pub mentions: Vec<String>,
-    #[serde(default)]
-    pub round_index: u32,
-    #[serde(default)]
-    pub status: String,
-    pub created_at_ms: u64,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedControlState {
     pub schema_version: u32,
@@ -504,10 +404,6 @@ pub struct PersistedControlState {
     pub room_messages: BTreeMap<String, Vec<RoomMessageRecord>>,
     #[serde(default)]
     pub member_read_cursors: BTreeMap<String, u64>,
-    #[serde(default)]
-    pub rooms: BTreeMap<String, TeamRoomRecord>,
-    #[serde(default)]
-    pub group_chat_messages: BTreeMap<String, Vec<TeamRoomMessage>>,
 }
 
 impl Default for PersistedControlState {
@@ -523,8 +419,6 @@ impl Default for PersistedControlState {
             room_configs: BTreeMap::new(),
             room_messages: BTreeMap::new(),
             member_read_cursors: BTreeMap::new(),
-            rooms: BTreeMap::new(),
-            group_chat_messages: BTreeMap::new(),
         }
     }
 }

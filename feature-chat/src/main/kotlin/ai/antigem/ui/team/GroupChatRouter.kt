@@ -54,15 +54,18 @@ internal class GroupChatRouter(
     val running = _running.asStateFlow()
 
     private val dispatch = Mutex()
+    private val stateLock = Any()
     private var turn: Job? = null
     @Volatile private var runningRoom: String? = null
     private val topicEffortByRoom = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val activePostJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
     private data class PendingInterjection(
         val roomId: String,
         val user: TeamDotThreadItem.UserBubble,
         val config: TeamDotConfig,
         val members: List<GroupMemberConfig>,
+        val postJob: Job? = null,
     )
 
     private val pendingInterjection = AtomicReference<PendingInterjection?>(null)
@@ -106,53 +109,61 @@ internal class GroupChatRouter(
                 )
             }
             val effectiveSeq = store.allocateSeq(roomId, posted?.seq ?: 0L)
-            if (user.seq != effectiveSeq) {
+            if (user.seq != effectiveSeq && store.messagesOfThread(roomId).any { it.id == user.id }) {
                 store.upsertMessage(roomId, user.copy(seq = effectiveSeq), persist = true)
             }
         }
+        activePostJobs[user.id] = postJob
+        postJob.invokeOnCompletion { activePostJobs.remove(user.id, postJob) }
 
-        // Graceful mid-relay interjection: if the same room is already running a relay,
-        // let the current baton finish cleanly and pick up this new user message on the very next baton.
-        if (runningRoom == roomId && turn?.isActive == true) {
-            pendingInterjection.set(PendingInterjection(roomId, user, config, members))
-            return
-        }
+        val startedJob: Job? = synchronized(stateLock) {
+            // Graceful mid-relay interjection: if the same room is already running a relay,
+            // let the current baton finish cleanly and pick up this new user message on the very next baton.
+            if (runningRoom == roomId && turn?.isActive == true) {
+                pendingInterjection.set(PendingInterjection(roomId, user, config, members, postJob))
+                return@synchronized null
+            }
 
-        // Different room or idle -> start fresh room run.
-        turn?.cancel()
-        pendingInterjection.set(null)
-        runningRoom = roomId
-        _running.value = true
+            // Different room or idle -> start fresh room run.
+            turn?.cancel()
+            pendingInterjection.set(null)
+            runningRoom = roomId
+            _running.value = true
 
-        turn = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                postJob.join()
-                dispatch.withLock {
-                    var activeUser = user
-                    var activeConfig = config
-                    var activeMembers = members
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    postJob.join()
+                    dispatch.withLock {
+                        var activeUser = user
+                        var activeConfig = config
+                        var activeMembers = members
 
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        runSingleUserWave(roomId, activeUser, activeConfig, activeMembers)
-                        val interjection = pendingInterjection.getAndSet(null)
-                        if (interjection != null && interjection.roomId == roomId) {
-                            activeUser = interjection.user
-                            activeConfig = interjection.config
-                            activeMembers = interjection.members
-                            continue
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            runSingleUserWave(roomId, activeUser, activeConfig, activeMembers)
+                            val interjection = pendingInterjection.getAndSet(null)
+                            if (interjection != null && interjection.roomId == roomId) {
+                                interjection.postJob?.join()
+                                activeUser = interjection.user
+                                activeConfig = interjection.config
+                                activeMembers = interjection.members
+                                continue
+                            }
+                            break
                         }
-                        break
+                    }
+                } finally {
+                    val selfJob = currentCoroutineContext()[Job]
+                    synchronized(stateLock) {
+                        if (turn === selfJob) {
+                            runningRoom = null
+                            _running.value = false
+                        }
                     }
                 }
-            } finally {
-                if (turn === currentCoroutineContext()[Job]) {
-                    runningRoom = null
-                    _running.value = false
-                }
-            }
+            }.also { turn = it }
         }
-        turn?.start()
+        startedJob?.start()
     }
 
     private suspend fun runSingleUserWave(
@@ -214,23 +225,30 @@ internal class GroupChatRouter(
     }
 
     fun pause() {
-        val roomId = runningRoom ?: return
-        pendingInterjection.set(null)
-        turn?.cancel()
-        runtime.cancelDotGroupRoomActiveTurns(roomId)
-        turn = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                dispatch.withLock {
-                    mirror { TeamControlRoomClient.setPaused(context, roomId, paused = true) }
-                }
-            } finally {
-                if (turn === currentCoroutineContext()[Job]) {
-                    runningRoom = null
-                    _running.value = false
+        val (roomId, pauseJob) = synchronized(stateLock) {
+            val activeRoom = runningRoom ?: return
+            pendingInterjection.set(null)
+            turn?.cancel()
+            runtime.cancelDotGroupRoomActiveTurns(activeRoom)
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    dispatch.withLock {
+                        mirror { TeamControlRoomClient.setPaused(context, activeRoom, paused = true) }
+                    }
+                } finally {
+                    val selfJob = currentCoroutineContext()[Job]
+                    synchronized(stateLock) {
+                        if (turn === selfJob) {
+                            runningRoom = null
+                            _running.value = false
+                        }
+                    }
                 }
             }
+            turn = job
+            activeRoom to job
         }
-        turn?.start()
+        pauseJob.start()
     }
 
     fun delete(roomId: String) {
@@ -247,6 +265,8 @@ internal class GroupChatRouter(
     fun clearRoom(roomId: String) {
         if (runningRoom == roomId) pause()
         pendingInterjection.updateAndGet { if (it?.roomId == roomId) null else it }
+        activePostJobs.values.forEach { it.cancel() }
+        activePostJobs.clear()
         runtime.closeDotGroupRoom(roomId)
         scope.launch {
             dispatch.withLock {
