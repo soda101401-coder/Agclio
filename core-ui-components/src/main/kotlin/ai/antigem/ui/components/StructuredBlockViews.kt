@@ -155,7 +155,11 @@ fun BackgroundTaskStatusCard(
     modifier: Modifier = Modifier,
     summary: String? = null,
 ) {
-    val label = if (count > 1) "后台观察中 ($count)" else "后台观察中"
+    val label = if (count > 1) {
+        stringResource(R.string.agclio_chat_tool_action_background_observing_count, count)
+    } else {
+        stringResource(R.string.agclio_chat_tool_action_background_observing)
+    }
     val foreground = chatContentColors().execution
     val isAnimating = !AgclioDesign.reducedMotion
     Row(

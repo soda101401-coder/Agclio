@@ -708,7 +708,8 @@ internal fun CodexChatBackend.requestTitleOnce(threadId: String) {
     if (threadId !in created) return
     val prompts = transcript.prompts()
     if (prompts.size != 1 || !titleAsked.add(threadId)) return
-    val subject = ai.antigem.data.agent.titleSubject(prompts.first())
+    val titleLanguage = ai.antigem.data.agent.resolveAppTitleLanguage(application)
+    val subject = ai.antigem.data.agent.titleSubject(prompts.first(), titleLanguage)
     if (subject.isBlank()) return
     val fallbackModel = _conversations.value.firstOrNull { it.id == threadId }?.modelId.orEmpty()
     backendScope.launch {
@@ -731,7 +732,14 @@ internal fun CodexChatBackend.requestTitleOnce(threadId: String) {
             put("dynamicTools", JsonArray(emptyList()))
             put("runtimeWorkspaceRoots", JsonArray(emptyList()))
             put("selectedCapabilityRoots", JsonArray(emptyList()))
-            put("baseInstructions", "You write short titles for chats. Follow the user's instructions exactly.")
+            put(
+                "baseInstructions",
+                if (titleLanguage == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS) {
+                    "You write short titles for chats in Simplified Chinese. Follow the user's instructions exactly."
+                } else {
+                    "You write short titles for chats in English. Follow the user's instructions exactly."
+                }
+            )
             if (mcp.isNotEmpty()) put("config", buildJsonObject {
                 put("mcp_servers", buildJsonObject { mcp.forEach { name -> put(name, buildJsonObject { put("enabled", false) }) } })
             })
@@ -739,7 +747,7 @@ internal fun CodexChatBackend.requestTitleOnce(threadId: String) {
         val done = kotlinx.coroutines.CompletableDeferred<String?>()
         titleRuns[temp] = done
         try {
-            val prompt = titlePrompt(subject)
+            val prompt = titlePrompt(subject, titleLanguage)
             val started = client.rpc("turn/start", buildJsonObject {
                 put("threadId", temp)
                 put("input", JsonArray(listOf(textInput(prompt))))
@@ -761,23 +769,11 @@ internal fun CodexChatBackend.requestTitleOnce(threadId: String) {
     }
 }
 
-/** Codex's own title instructions (its terminal app), at most 960 bytes in all. */
-internal fun CodexChatBackend.titlePrompt(subject: String) : String {
-    val prefix = "Generate a concise, single-line task title of at most 36 characters and under five words where possible. " +
-        "Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, " +
-        "or code terms require otherwise. Preserve ticket references exactly. Write in the user's language. " +
-        "Do not use quotes, markdown, or trailing punctuation. Do not answer the request.\n\nUser prompt:\n"
-    val room = 960 - prefix.toByteArray().size
-    val sb = StringBuilder()
-    var used = 0
-    for (ch in subject.trim()) {
-        val n = ch.toString().toByteArray().size
-        if (used + n > room) break
-        sb.append(ch)
-        used += n
-    }
-    return prefix + sb
-}
+/** Codex title instructions aligned to the app's configured language, at most 960 bytes in all. */
+internal fun CodexChatBackend.titlePrompt(
+    subject: String,
+    language: ai.antigem.data.agent.AppTitleLanguage = ai.antigem.data.agent.resolveAppTitleLanguage(application),
+): String = ai.antigem.data.agent.buildCodexTitlePrompt(subject, language)
 
 /** Everything that may have been missed while the event stream was down (on [worker]). */
 internal suspend fun CodexChatBackend.resync(binding: RustCodexRuntime.Binding?) {

@@ -236,6 +236,7 @@ class AgyChatBackend(
     // Creation is a lifecycle fact, not a conversation title. Retain drafts
     // across a failed first send until the Hub confirms creation.
     internal val unstartedCascadeIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    internal val protectedChineseAutoTitleIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     fun nativeRuntimeId(id: String): String? =
         ai.antigem.data.local.LocalServerManager.agyHubCascadeRuntimeId(application, id)

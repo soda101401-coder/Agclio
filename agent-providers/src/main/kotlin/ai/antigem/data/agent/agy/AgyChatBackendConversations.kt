@@ -420,6 +420,7 @@ internal fun AgyChatBackend.deleteConversationImpl(id: String) {
 /** Renames a chat: the daemon stores the title in its annotations and the summaries stream pushes it back. */
 internal fun AgyChatBackend.renameConversationImpl(id: String, title: String) {
     val clean = title.trim().ifBlank { return }
+    protectedChineseAutoTitleIds.remove(id)
     val pinned = pinCascadeAction(id) ?: return
     val oldTitle = _conversations.value.find { it.id == id }?.title
     _conversations.updateConversationRow(id) { it.copy(title = clean) }

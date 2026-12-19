@@ -34,7 +34,13 @@
     <string name="agclio_chat_tool_action_directory_view">查看目录</string>
     <string name="agclio_chat_tool_action_background_observe">后台观察</string>
     <string name="agclio_chat_tool_action_background_observing">后台观察中</string>
+    <string name="agclio_chat_tool_action_background_observing_count">后台观察中 (%1$d)</string>
     <string name="agclio_chat_tool_action_background_observed">已完成后台观察</string>
+    <string name="agclio_chat_run_status_canceling">正在取消…</string>
+    <string name="agclio_chat_run_status_hook">正在执行钩子</string>
+    <string name="agclio_chat_run_status_slash_command">正在执行指令</string>
+    <string name="agclio_chat_run_status_analyzing">分析结果中</string>
+    <string name="agclio_chat_run_status_continuing">继续执行中</string>
     <string name="agclio_chat_tool_action_subagent">调用子代理</string>
     <string name="agclio_chat_tool_action_dependency_install">安装依赖</string>
     <string name="agclio_chat_tool_action_device_debug">调试设备</string>

@@ -863,7 +863,7 @@ private fun liveTraceHeadline(
             stringResource(R.string.agclio_chat_tool_action_system_event_in_progress).removeSuffix("…")
         else -> stringResource(R.string.agclio_chat_trace_action_in_progress, stringResource(action))
     }
-} ?: ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
+} ?: ai.antigem.ui.components.localizedWorkingStatusLabel(snapshot, fallback)
 
 internal fun liveTraceActionResource(records: List<ChatFeedItem>): Int? {
     val runningTool = records.asReversed().firstNotNullOfOrNull { item ->

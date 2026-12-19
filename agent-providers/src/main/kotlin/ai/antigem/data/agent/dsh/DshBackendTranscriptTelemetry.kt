@@ -253,7 +253,16 @@ internal fun DshBackendService.publishFollowTranscript(
     }
     updateTelemetry(sessionId, msgs)
     _trajectory.value = transcript.buildTrajectorySnapshot()
-    val updatedTitle = transcript.sessionTitle
+    val rawUpdatedTitle = transcript.sessionTitle
+    val existingTitle = _currentConversation.value?.takeIf { it.id == sessionId }?.title
+        ?: _conversations.value.firstOrNull { it.id == sessionId }?.title
+    val updatedTitle = rawUpdatedTitle?.takeUnless { incoming ->
+        val lang = ai.antigem.data.agent.resolveAppTitleLanguage(context)
+        lang == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS &&
+            existingTitle != null &&
+            ai.antigem.data.agent.containsCjk(existingTitle) &&
+            !ai.antigem.data.agent.titleMatchesAppLanguage(incoming, lang)
+    }
     if (updatedTitle != null) {
         _currentConversation.value = _currentConversation.value?.copy(
             title = updatedTitle,

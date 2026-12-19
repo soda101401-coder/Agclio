@@ -34,7 +34,13 @@
     <string name="agclio_chat_tool_action_directory_view">Directory check</string>
     <string name="agclio_chat_tool_action_background_observe">Background observation</string>
     <string name="agclio_chat_tool_action_background_observing">Observing in background</string>
+    <string name="agclio_chat_tool_action_background_observing_count">Observing in background (%1$d)</string>
     <string name="agclio_chat_tool_action_background_observed">Background observation complete</string>
+    <string name="agclio_chat_run_status_canceling">Canceling…</string>
+    <string name="agclio_chat_run_status_hook">Running hook</string>
+    <string name="agclio_chat_run_status_slash_command">Running command</string>
+    <string name="agclio_chat_run_status_analyzing">Analyzing results</string>
+    <string name="agclio_chat_run_status_continuing">Continuing</string>
     <string name="agclio_chat_tool_action_subagent">Subagent call</string>
     <string name="agclio_chat_tool_action_dependency_install">Dependency install</string>
     <string name="agclio_chat_tool_action_device_debug">Device debug</string>

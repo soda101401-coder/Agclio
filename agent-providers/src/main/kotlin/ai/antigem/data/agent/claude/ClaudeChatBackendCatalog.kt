@@ -469,18 +469,29 @@ internal fun ClaudeChatBackend.requestTitleOnce() {
     val first = prompts.first()
     val typed = ai.antigem.data.remote.PromptExpansion.cleanTitle(first.content).trim()
     val files = first.attachments.map { it.name }.filter { it.isNotBlank() }
-    val description = listOfNotNull(
-        typed.takeIf { it.isNotBlank() },
-        files.takeIf { it.isNotEmpty() }?.let { "Attached files: " + it.joinToString(", ") }
-    ).joinToString("\n").take(2_000)
-    if (description.isBlank()) return
+    if (typed.isBlank() && files.isEmpty()) return
+    val titleLanguage = ai.antigem.data.agent.resolveAppTitleLanguage(application)
+    val description = ai.antigem.data.agent.buildClaudeTitleDescription(typed, files, titleLanguage).take(2_000)
     backendScope.launch(worker) {
         val reply = request(ClaudeControlRequestBody(subtype = "generate_session_title", description = description, persist = true), 60_000)
-        val title = reply?.response?.get("title")?.jsonPrimitive?.contentOrNull
+        val generated = reply?.response?.get("title")?.jsonPrimitive?.contentOrNull
             ?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it).trim() }
-        if (title.isNullOrBlank()) {
+        if (generated.isNullOrBlank()) {
             Log.w(TAG, "no title for $id: ${reply?.error ?: "no reply"}")
             return@launch
+        }
+        val title = if (
+            titleLanguage == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS &&
+            !ai.antigem.data.agent.titleMatchesAppLanguage(generated, titleLanguage) &&
+            ai.antigem.data.agent.containsCjk(typed)
+        ) {
+            val fallback = ai.antigem.data.agent.fallbackFirstMessageTitle(typed) ?: generated
+            if (fallback != generated) {
+                backendScope.launch { client.rename(id, fallback) }
+            }
+            fallback
+        } else {
+            generated
         }
         _conversations.updateConversationRow(id) { it.copy(title = title) }
         synchronized(localConversations) { localConversations[id]?.let { localConversations[id] = it.copy(title = title) } }

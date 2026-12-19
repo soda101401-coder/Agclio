@@ -611,23 +611,25 @@ internal fun OpenCodeChatBackend.forkConversationImpl(id: String) {
 internal fun OpenCodeChatBackend.titleIfMissing(sessionId: String) {
     val prompts = transcript.userPrompts()
     if (prompts.size != 1 || !titleChecked.add(sessionId)) return
-    val subject = ai.antigem.data.agent.titleSubject(prompts.first()).take(900)
+    val titleLanguage = ai.antigem.data.agent.resolveAppTitleLanguage(application)
+    val subject = ai.antigem.data.agent.titleSubject(prompts.first(), titleLanguage).take(900)
     if (subject.isBlank()) return
     val model = modelRefJson(_selectedModelId.value)
     backendScope.launch {
         delay(6_000)
         val current = client.get("/session/$sessionId").getOrNull().obj().o("data").str("title")
-        if (!current.isNullOrBlank()) return@launch
+        if (!current.isNullOrBlank() && ai.antigem.data.agent.titleMatchesAppLanguage(current, titleLanguage)) {
+            return@launch
+        }
         // one stateless call with just this prompt (the chat's own context would be its whole system prompt, tools
         // and history); an OpenCode without it gets no title rather than that heavy call
         val text = client.post("/experimental/generate/text", buildJsonObject {
-            put("prompt", "Name this conversation for a list of past chats: reply with a title of three to five words and " +
-                "nothing else (one line, no quotes, no trailing period). Name the subject; do not answer the request.\n\n" +
-                "First message:\n$subject")
+            put("prompt", ai.antigem.data.agent.buildOpenCodeTitlePrompt(subject, titleLanguage, current))
             model?.let { put("model", it) }
         }).getOrNull().obj().o("data").str("text") ?: return@launch
         val title = ai.antigem.data.remote.PromptExpansion.cleanTitle(text).lines().firstOrNull { it.isNotBlank() }
-            ?.trim()?.trim('"', '\'', '`')?.removeSuffix(".")?.take(60)?.takeIf { it.isNotBlank() } ?: return@launch
+            ?.trim()?.trim('"', '\'', '`', '“', '”', '「', '」')?.removeSuffix(".")?.removeSuffix("。")
+            ?.take(60)?.takeIf { it.isNotBlank() } ?: return@launch
         client.api("PATCH", "/session/$sessionId", buildJsonObject { put("title", title) })
             .onSuccess { backendScope.launch(worker) { conversationCatalog.rename(sessionId, title) } }
             .onFailure { Log.w(TAG, "could not save the title of $sessionId: ${it.message}") }

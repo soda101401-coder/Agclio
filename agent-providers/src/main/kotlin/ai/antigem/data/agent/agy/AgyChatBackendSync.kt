@@ -237,13 +237,7 @@ internal fun AgyChatBackend.startImpl() {
             val activeId = _currentConversation.value?.id ?: return@collect
             val activeInList = convList.find { it.id == activeId } ?: return@collect
             val curr = _currentConversation.value ?: return@collect
-            val newTitle = if (activeInList.title.isNotBlank() &&
-                activeInList.title != "Conversation" &&
-                activeInList.title != "New Chat") {
-                activeInList.title
-            } else {
-                curr.title
-            }
+            val newTitle = resolveSyncedDaemonTitle(curr, activeInList.title)
             if (newTitle != curr.title) {
                 _currentConversation.value = curr.copy(
                     title = newTitle,
@@ -352,7 +346,7 @@ internal fun AgyChatBackend.syncCloudConversations(force: Boolean) {
                     val curr = _currentConversation.value
                     val fresh = activeId?.let { byId[it] }
                     if (curr != null && fresh != null && fresh.isCloud && curr.id == fresh.id) {
-                        val title = fresh.title.takeIf { it.isNotBlank() && it != "Conversation" && it != "New Chat" } ?: curr.title
+                        val title = resolveSyncedDaemonTitle(curr, fresh.title)
                         if (title != curr.title || curr.isRunning != fresh.isRunning || curr.notFullyIdle != fresh.notFullyIdle) {
                             _currentConversation.value = curr.copy(
                                 title = title, isRunning = fresh.isRunning, notFullyIdle = fresh.notFullyIdle,
@@ -449,13 +443,7 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                         val activeInMap = currentMap[activeId]
                         val curr = _currentConversation.value
                         if (activeInMap != null && curr != null && curr.id == activeId) {
-                            val newTitle = if (activeInMap.title.isNotBlank() &&
-                                activeInMap.title != "Conversation" &&
-                                activeInMap.title != "New Chat") {
-                                activeInMap.title
-                            } else {
-                                curr.title
-                            }
+                            val newTitle = resolveSyncedDaemonTitle(curr, activeInMap.title)
                             val newWorkspaceUri = curr.workspaceUri.ifBlank { activeInMap.workspaceUri }
                             if (newTitle != curr.title ||
                                 newWorkspaceUri != curr.workspaceUri ||
@@ -643,4 +631,32 @@ internal fun AgyChatBackend.disposeImpl() {
     // the singleton must not keep this backend (and its ViewModel) alive
     ai.antigem.data.remote.AgyAccounts.replyRunning = { false }
     ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime = { false }
+}
+
+/** Preserves a Chinese first-message title when App language is Chinese and the daemon pushes an English auto-title. */
+internal fun AgyChatBackend.resolveSyncedDaemonTitle(
+    curr: Conversation,
+    incomingTitle: String,
+): String {
+    if (incomingTitle.isBlank() || incomingTitle == "Conversation" || incomingTitle == "New Chat") {
+        return curr.title
+    }
+    val titleLanguage = ai.antigem.data.agent.resolveAppTitleLanguage(application)
+    if (
+        titleLanguage == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS &&
+        curr.id in protectedChineseAutoTitleIds &&
+        ai.antigem.data.agent.containsCjk(curr.title) &&
+        !ai.antigem.data.agent.titleMatchesAppLanguage(incomingTitle, titleLanguage)
+    ) {
+        if (protectedChineseAutoTitleIds.remove(curr.id)) {
+            val preserved = ai.antigem.data.agent.fallbackFirstMessageTitle(curr.title) ?: curr.title
+            _conversations.updateConversationRow(curr.id) { it.copy(title = preserved) }
+            backendScope.launch {
+                agyHubClient.updateConversationTitle(curr.id, preserved, AuthPreferences.currentHubUrl)
+            }
+            return preserved
+        }
+        return curr.title
+    }
+    return incomingTitle
 }

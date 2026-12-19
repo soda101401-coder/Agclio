@@ -224,6 +224,12 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
         val firstLine = ai.antigem.data.remote.PromptExpansion.collapse(finalPrompt).trim().lines().firstOrNull { it.isNotBlank() } ?: "Chat"
         val cleanTitle = firstLine.take(40) + if (firstLine.length > 40) "..." else ""
         updatedConv = updatedConv.copy(title = cleanTitle)
+        if (
+            ai.antigem.data.agent.resolveAppTitleLanguage(application) == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS &&
+            ai.antigem.data.agent.containsCjk(cleanTitle)
+        ) {
+            protectedChineseAutoTitleIds.add(updatedConv.id)
+        }
     }
 
     updatedConv = updatedConv.copy(updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)

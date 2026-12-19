@@ -111,6 +111,68 @@ fun agentWorkingStatusLabel(
     else -> snapshot.effectiveLabel
 }
 
+private val BG_OBSERVING_COUNT_REGEX = Regex("""^后台观察中\s*\((\d+)\)$""")
+
+@Composable
+private fun formatLocalizedRetryLabel(snapshot: AgentRunSnapshot, nowMs: Long): String {
+    val base = stringResource(snapshot.phase.compactLabelResource())
+    val remainSec = snapshot.retryAtEpochMs?.let { ((it - nowMs) / 1000L).coerceAtLeast(0L) }
+    val attemptPart = when {
+        snapshot.retryAttempt > 0 && snapshot.maxRetries > 0 -> "(${snapshot.retryAttempt}/${snapshot.maxRetries})"
+        snapshot.retryAttempt > 0 -> "(#${snapshot.retryAttempt})"
+        else -> null
+    }
+    return buildString {
+        append(base)
+        if (remainSec != null && remainSec > 0L) append(" · ${remainSec}s")
+        if (attemptPart != null) append(" $attemptPart")
+    }
+}
+
+/** Localized live status label formatter synced with the app's configured language. */
+@Composable
+fun localizedWorkingStatusLabel(
+    snapshot: AgentRunSnapshot?,
+    fallback: String,
+    nowMs: Long = System.currentTimeMillis(),
+): String {
+    if (snapshot == null) return fallback
+    if (snapshot.isCanceling) return stringResource(R.string.agclio_chat_run_status_canceling)
+    if (
+        (snapshot.phase == AgentRunPhase.RETRYING || snapshot.phase == AgentRunPhase.RATE_LIMITED) &&
+        (snapshot.retryAtEpochMs != null || snapshot.retryAttempt > 0)
+    ) {
+        return formatLocalizedRetryLabel(snapshot, nowMs)
+    }
+    val rawLabel = snapshot.label.trim()
+    if (rawLabel.isNotEmpty()) {
+        val bgCount = BG_OBSERVING_COUNT_REGEX.matchEntire(rawLabel)?.groupValues?.get(1)?.toIntOrNull()
+        return when {
+            rawLabel == "后台观察中" -> stringResource(R.string.agclio_chat_tool_action_background_observing)
+            bgCount != null -> stringResource(R.string.agclio_chat_tool_action_background_observing_count, bgCount)
+            rawLabel == "正在执行钩子" -> stringResource(R.string.agclio_chat_run_status_hook)
+            rawLabel == "正在执行指令" || rawLabel.startsWith("正在执行 /") ->
+                stringResource(R.string.agclio_chat_run_status_slash_command)
+            rawLabel == "分析结果中" -> stringResource(R.string.agclio_chat_run_status_analyzing)
+            rawLabel == "继续执行中" -> stringResource(R.string.agclio_chat_run_status_continuing)
+            rawLabel == "思考中" -> stringResource(R.string.agclio_chat_run_phase_waiting_model)
+            else -> rawLabel
+        }
+    }
+    if (
+        !snapshot.activeHookName.isNullOrBlank() &&
+        (snapshot.phase == AgentRunPhase.RUNNING_COMMAND || snapshot.phase == AgentRunPhase.WAITING_MODEL)
+    ) {
+        return stringResource(R.string.agclio_chat_run_status_hook)
+    }
+    val phaseLabel = stringResource(snapshot.phase.compactLabelResource())
+    return if (snapshot.phase == AgentRunPhase.DELEGATING && snapshot.activeSubagentCount > 1) {
+        "$phaseLabel (${snapshot.activeSubagentCount})"
+    } else {
+        phaseLabel
+    }
+}
+
 /** Live turn status at the timeline tail when no active Trace group is hosting the live header. */
 @Composable
 fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapshot? = null) {
@@ -127,7 +189,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         }
         nowMs = System.currentTimeMillis()
     }
-    val label = agentWorkingStatusLabel(snapshot, stringResource(R.string.agent_working_spinner_running), nowMs)
+    val label = localizedWorkingStatusLabel(snapshot, stringResource(R.string.agent_working_spinner_running), nowMs)
     val foreground = workingForeground(active, snapshot?.phase)
     val textStyle = TextStyle(
         fontSize = 12.5.sp,
