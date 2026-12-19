@@ -399,7 +399,19 @@ internal fun ChatComposerArea(
         collapseLightStrips = scrollCollapseAllowed && inputState.text.isBlank() && attachments.isEmpty() && !state.isDictating,
     )
 
-    val showAttachedStatus = hasChatAttachedStatus(isTopWorkspaceCard, latestPlan, activeSubagents)
+    val executionStatus: (@Composable () -> Unit)? = if (
+        currentConv != null && hasChatExecutionStatus(latestPlan, activeSubagents)
+    ) {
+        {
+            ChatComposerExecutionPlanSlot(
+                convId = currentConv.id,
+                latestPlan = latestPlan,
+                subagents = activeSubagents,
+                autoExpandOnAttention = isTopWorkspaceCard,
+                onOpenChild = { childId -> viewModel.selectConversation(childId) },
+            )
+        }
+    } else null
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
         onComposerWidthChanged = onComposerWidthChanged,
@@ -445,41 +457,15 @@ internal fun ChatComposerArea(
         collapsedStatusNeedsAttention = collapsedNeedsAttention,
         onExpandComposer = onExpandComposer,
         workspaceStatusOverhang = petEnabled,
-        workspaceStatus = if (petEnabled || (!isTopWorkspaceCard && (latestPlan != null || activeSubagents.isNotEmpty()))) {
+        workspaceStatus = if (petEnabled) {
             {
-                val onOpenSubagentChild: (String) -> Unit = { childId -> viewModel.selectConversation(childId) }
-                if (petEnabled) {
-                    CompanionAndPlan(
-                        hasWorkspace = showBottomWorkspace,
-                        conversationId = currentConv?.id,
-                        plan = if (isTopWorkspaceCard) null else latestPlan,
-                        subagents = if (isTopWorkspaceCard) emptyList() else activeSubagents,
-                        onOpenChild = onOpenSubagentChild
-                    ) {
-                        key(activeConversationKey) {
-                            CrimsonIris(visibleRunSnapshot?.phase ?: AgentRunPhase.IDLE, petVisible)
-                        }
+                CompanionAndPlan(hasWorkspace = showBottomWorkspace, status = executionStatus) {
+                    key(activeConversationKey) {
+                        CrimsonIris(visibleRunSnapshot?.phase ?: AgentRunPhase.IDLE, petVisible)
                     }
-                } else if (!isTopWorkspaceCard && currentConv != null && (latestPlan != null || activeSubagents.isNotEmpty())) {
-                    ChatComposerExecutionPlanSlot(
-                        convId = currentConv.id,
-                        latestPlan = latestPlan,
-                        subagents = activeSubagents,
-                        onOpenChild = onOpenSubagentChild
-                    )
                 }
             }
-        } else null,
-        attachedHeader = if (showAttachedStatus && currentConv != null) {
-            {
-                ChatComposerAttachedStatusCard(
-                    convId = currentConv.id,
-                    latestPlan = latestPlan,
-                    subagents = activeSubagents,
-                    onOpenChild = { childId -> viewModel.selectConversation(childId) },
-                )
-            }
-        } else null,
+        } else executionStatus,
         workspaceAction = if (showBottomWorkspace) {
             {
                 val activeLocalWsPath = state.currentConv

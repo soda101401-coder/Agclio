@@ -2,7 +2,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
-import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import android.content.res.AssetManager
@@ -56,27 +55,16 @@ private val PetSide = 68.dp
 @Composable
 internal fun CompanionAndPlan(
     hasWorkspace: Boolean,
-    conversationId: String?,
-    plan: StructuredBlock.PlanProgress?,
-    subagents: List<StructuredBlock.SubagentActivity> = emptyList(),
-    onOpenChild: ((String) -> Unit)? = null,
-    pet: @Composable () -> Unit
+    status: (@Composable () -> Unit)?,
+    pet: @Composable () -> Unit,
 ) {
     BoxWithConstraints {
         val room = maxWidth - (if (hasWorkspace) 96.dp else 0.dp)
-        val hasStatus = conversationId != null && (plan != null || subagents.isNotEmpty())
-        val showPet = room >= PetSide + (if (hasStatus) 80.dp else 0.dp)
+        val showPet = room >= PetSide + (if (status != null) 80.dp else 0.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (hasStatus) {
+            if (status != null) {
                 val limit = if (showPet) room - PetSide else room.coerceAtLeast(80.dp)
-                Box(Modifier.widthIn(max = limit)) {
-                    ChatComposerExecutionPlanSlot(
-                        convId = conversationId!!,
-                        latestPlan = plan,
-                        subagents = subagents,
-                        onOpenChild = onOpenChild
-                    )
-                }
+                Box(Modifier.widthIn(max = limit)) { status() }
             }
             if (showPet) pet()
         }

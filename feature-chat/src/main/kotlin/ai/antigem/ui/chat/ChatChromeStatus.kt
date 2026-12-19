@@ -7,11 +7,10 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.StructuredBlock
 
-internal fun hasChatAttachedStatus(
-    topWorkspace: Boolean,
+internal fun hasChatExecutionStatus(
     plan: StructuredBlock.PlanProgress?,
     subagents: List<StructuredBlock.SubagentActivity>,
-): Boolean = topWorkspace && (plan != null || subagents.isNotEmpty())
+): Boolean = plan != null || subagents.isNotEmpty()
 
 internal fun chatChromeTaskMessages(
     conversationId: String?,

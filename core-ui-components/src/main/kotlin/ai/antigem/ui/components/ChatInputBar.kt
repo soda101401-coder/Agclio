@@ -163,7 +163,6 @@ fun ChatInputBar(
     onComposerBoundsChanged: ((IntRect) -> Unit)? = null,
     workspaceCapsuleVisible: Boolean = true,
     workspaceStatus: (@Composable () -> Unit)? = null,
-    attachedHeader: (@Composable () -> Unit)? = null,
     scrollCollapseComposer: Boolean = false,
     collapsedStatusLabel: String? = null,
     collapsedStatusMeta: String? = null,
@@ -260,16 +259,6 @@ fun ChatInputBar(
                     statusLayer.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) { workspaceStatus() }
-            }
-
-            if (attachedHeader != null && showExpandedExecutionStatus) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 4.dp, bottom = 8.dp)
-                ) {
-                    attachedHeader()
-                }
             }
 
             // Claude-style unified rounded input card (dynamic border glow active only while running)

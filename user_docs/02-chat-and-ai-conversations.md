@@ -35,6 +35,7 @@ When you are on the Chat screen, you will see:
    - Your first message stays visible as Codex, DeepSeek Harness, or Paseo opens the native session. The bubble displays the text you entered.
    - **Jump to Bottom**: Tap the floating down arrow to return to the latest message.
 4. **Chat Input Bar**: The bottom area where you type messages, attach files, dictate a draft, or start a voice conversation.
+   - When a chat has a plan or child-agent activity, tap the compact status pill above the input on the right to see the details. The same pill stays on the right in both workspace layouts.
 
 ---
 

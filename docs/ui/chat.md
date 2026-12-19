@@ -10,9 +10,7 @@
 - 顶栏默认放历史导航、中央 Agent 胶囊（`ChatTopBarGestureSwipeCapsule`）和新建会话；切至「右上工作区 + 悬浮状态卡」布局时，右上角替换为 `ChatTopBarWorkspaceButton`（含本地运行态角标及 `Projects / Git / Runtime` 弹窗），新建对话仍可从历史抽屉或上拉手势进入。
 - 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、会话用量、可折叠会话级 MCP 状态 `HudMcpSection` 及 Diff/终端/服务日志入口）；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭；原生 CLI 入口留在输入框加号菜单。
 - 单条回复底栏（`AssistantMessageFooter`）统一使用 `onSurface` 72% 不透明度的公共图标（复制、全文选择、朗读、二次确认重新生成、原始载荷与产物入口），右侧仅通过 `ReplyUsageLink` 露实际耗时，金额、额度和估算放二级详情。
-- 「工作区与子任务布局」保留两种装配，共用同一套无边框状态正文 `UnifiedExecutionStatusBody`：
-  - 默认底栏：左工作区胶囊（`ChatComposerWorkspaceControl`）、右计划/子任务共享状态胶囊（`ChatComposerExecutionPlanSlot`），点击向上弹出 `DsFloatingPopover`。
-  - 「右上工作区 + 悬浮状态卡」：计划/子任务统一置于输入框上方悬浮状态卡（`ChatComposerAttachedStatusCard`）并向上展开。
+- 两种工作区布局都在输入框上方右侧使用同一个计划/子任务短胶囊（`ChatComposerExecutionPlanSlot`），点击向上展开实底浮层，正文共用 `UnifiedExecutionStatusBody`。工作区按钮按偏好留在底栏左侧（`ChatComposerWorkspaceControl`）或右上角，不在中间另放状态胶囊。
 - **滚动折叠液态玻璃胶囊（`ChatInputCollapsedCapsule`）**：仅在无草稿、无附件、无排队消息、无菜单/听写及无阻塞性审批/离线态时允许随滚动收起，并同步收起上方工作区行、运行状态入口与 `PlanModeStatusBar`。胶囊复用 `DsMaterial` 液态玻璃背板（无背板时回退 `dsSubtleSpecularHighlight`）+ `dsFloatingControlBorder()` + `dsFloatingControlElevation()`；运行态显示带 `agentLabelShimmer` 扫光的「回复」文案、最多 2 项精简元信息（计划进度 / 活跃子任务数 / 计划模式）与独立 `42.dp` 圆形停止按钮；等待审批、等待输入或限流态切为警告描边与提示文案并隐藏停止按钮。
 - 快捷面板按运行方式、模式、推理和权限的统一顺序按整行呈现，按当前会话能力显示。Claude 的执行和计划独立展示，计划期间调整的执行权限在退出计划时应用。可用的速度放在权限之后。Paseo 的 Codex 计划设置归入模式，独立的审批预设归入权限。
 - Codex「持续执行」只在原生模型支持时从快捷面板开关，不列为推理档；开启时不显示普通推理档。
@@ -22,10 +20,9 @@
 
 ### 输入框上方子任务与计划运行态（强制规范）
 
-- **单一入口，禁止叠放**：当前会话的计划与子任务运行态在输入框上方只允许存在一个入口——要么走底栏右侧 `ChatComposerExecutionPlanSlot`，要么走悬浮状态卡 `ChatComposerAttachedStatusCard`。严禁在其上方再叠放旧版 `ClaudeSubagentsControl` 胶囊或其他独立子任务条；有真实原生计划或子任务数据时才显示，不把普通工具步骤当任务清单，Codex 原生目标留原入口。
+- **单一入口**：有实际计划或子任务时在输入框上方右侧显示一个短胶囊。普通工具步骤不当作任务清单，Codex 原生目标留在原入口。
 - **语义色与共享状态指示，禁用实心黑点/呼吸点**：禁止使用 `primary` / `onSurface` 实心黑点或任何呼吸点动画；运行中、等待审批/输入、完成、失败与中性态统一取自 `chatContentColors()` 语义色，并复用共享状态图标、`DsActivityIndicator`、`Modifier.agentLabelShimmer` / `Modifier.agentIconShimmer` 扫光，以及尾部实时状态行专属的四角星 `AgentWorkingSpark`。
-- **可读的实底与镜面高光**：计划与子任务的展开面板、悬浮状态卡使用不透明的主题抬升底色，可保留镜面高光。底栏状态胶囊继续沿用 `DsMaterial` 液态玻璃表面；等待关注态仅在描边与图标使用警告语义色。
-- **向上展开时底栏切换汇总标题**：悬浮状态卡向上展开后，底部触发条必须切换为精简汇总标题（如计划/子任务总览与计数），禁止继续复读展开列表第一行的步骤或子任务详情。
+- **可读的实底与汇总**：计划与子任务的短胶囊和展开面板都使用不透明的主题抬升底色，保留各自现有高光规则。触发胶囊只显示汇总，不复读展开列表；工作区及其他玻璃触发器不受影响。
 
 ## 聊天手势导航
 

@@ -37,18 +37,13 @@ class ChatChromeStatusTest {
     }
 
     @Test
-    fun topWorkspaceKeepsActualAttachedTasksReachable() {
+    fun executionStatusRequiresAnActualPlanOrChildForEitherWorkspaceLayout() {
         val plan = StructuredBlock.PlanProgress("plan", steps = listOf(PlanStepItem("Review", "pending")))
-        assertTrue(hasChatAttachedStatus(topWorkspace = true, plan = plan, subagents = emptyList()))
         val child = StructuredBlock.SubagentActivity("child", status = ExecutionState.WAITING_APPROVAL)
-        assertTrue(hasChatAttachedStatus(topWorkspace = true, plan = null, subagents = listOf(child)))
-    }
-
-    @Test
-    fun regularBottomLayoutAndEmptyAlternateLayoutHaveNoAttachedCard() {
-        val plan = StructuredBlock.PlanProgress("plan", steps = listOf(PlanStepItem("Review", "pending")))
-        assertFalse(hasChatAttachedStatus(topWorkspace = false, plan = plan, subagents = emptyList()))
-        assertFalse(hasChatAttachedStatus(topWorkspace = true, plan = null, subagents = emptyList()))
+        assertFalse(hasChatExecutionStatus(plan = null, subagents = emptyList()))
+        assertTrue(hasChatExecutionStatus(plan = plan, subagents = emptyList()))
+        assertTrue(hasChatExecutionStatus(plan = null, subagents = listOf(child)))
+        assertTrue(hasChatExecutionStatus(plan = plan, subagents = listOf(child)))
     }
 
     @Test

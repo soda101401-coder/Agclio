@@ -80,6 +80,7 @@ internal fun ChatComposerExecutionPlanSlot(
     convId: String,
     latestPlan: StructuredBlock.PlanProgress?,
     subagents: List<StructuredBlock.SubagentActivity> = emptyList(),
+    autoExpandOnAttention: Boolean = false,
     onOpenChild: ((String) -> Unit)? = null,
 ) {
     if (latestPlan == null && subagents.isEmpty()) return
@@ -88,9 +89,13 @@ internal fun ChatComposerExecutionPlanSlot(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var processAnchor by remember { mutableStateOf<IntRect?>(null) }
-    var processExpanded by remember(convId) { mutableStateOf(false) }
-    val processTransition = remember { MutableTransitionState(false) }
-    LaunchedEffect(processExpanded) { processTransition.targetState = processExpanded }
+    var processExpanded by remember(convId, autoExpandOnAttention) { mutableStateOf(false) }
+    val processTransition = remember(convId, autoExpandOnAttention) { MutableTransitionState(false) }
+    val waitingCount = if (autoExpandOnAttention) subagents.count { it.isWaiting() } else 0
+    LaunchedEffect(convId, waitingCount) {
+        if (waitingCount > 0) processExpanded = true
+    }
+    LaunchedEffect(processExpanded, processTransition) { processTransition.targetState = processExpanded }
     BackHandler(enabled = processExpanded) { processExpanded = false }
     Box {
         ExecutionPlanCapsule(
