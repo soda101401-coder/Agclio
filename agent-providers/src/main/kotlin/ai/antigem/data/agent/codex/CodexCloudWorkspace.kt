@@ -318,6 +318,8 @@ object CodexCloudWorkspace {
                                     publish(true, AgentRunPhase.RUNNING_COMMAND)
                                 }
                                 "file_change" -> {
+                                    // A failed native patch may still list files it attempted to change.
+                                    if (!done || item.strField("status") != "completed") return@executeArgvLive
                                     val changes = item["changes"] as? JsonArray
                                     changes?.forEach { el ->
                                         val c = el as? JsonObject ?: return@forEach

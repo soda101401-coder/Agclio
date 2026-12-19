@@ -141,6 +141,8 @@ When the AI agent performs actions on your phone (terminal commands, file edits,
 - Displays the tool name (e.g. `pnpm install`, `write_to_file`).
 - Expand the card to inspect parameters and execution output.
 
+In Codex Cloud, the file change card lists only changes the CLI confirms it applied. Failed attempts do not add files to the list.
+
 ### 3. Approval Cards (`PENDING_APPROVAL`)
 When the app is set to ask before running commands, or when the agent asks for approval:
 - When the agent attempts an action that requires confirmation, execution pauses and an approval card appears.
