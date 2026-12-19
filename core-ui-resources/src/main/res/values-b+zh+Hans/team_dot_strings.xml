@@ -68,4 +68,19 @@
     <string name="team_dot_voice_fast_badge">快速</string>
     <string name="team_dot_threads_section">Dot 独立会话</string>
     <string name="team_dot_new_thread">新建 Dot 对话</string>
+    <string name="team_dot_mode_section">对话模式</string>
+    <string name="team_dot_mode_coordinator">主控</string>
+    <string name="team_dot_mode_group">群聊</string>
+    <string name="team_dot_group_title_count">群聊 · %1$d</string>
+    <string name="team_dot_group_members_section">群成员（2–5 个）</string>
+    <string name="team_dot_group_members_hint">选择 2 到 5 个模型加入群聊。</string>
+    <string name="team_dot_group_routing_section">发言规则</string>
+    <string name="team_dot_routing_mention">仅 @ 回复</string>
+    <string name="team_dot_routing_auto_relay">自动接力</string>
+    <string name="team_dot_routing_round_robin">圆桌轮流</string>
+    <string name="team_dot_group_max_rounds_section">自动接力上限</string>
+    <string name="team_dot_group_round_value">%1$d 轮</string>
+    <string name="team_dot_group_pause_cd">停止群聊回复</string>
+    <string name="team_dot_group_composer_placeholder">发消息或 @成员 点名</string>
+    <string name="team_dot_group_member_unavailable">该成员暂时无法回复。</string>
 </resources>

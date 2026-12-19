@@ -6,6 +6,22 @@ import ai.antigem.data.local.TeamControlTask
 import ai.antigem.domain.model.AgentKind
 import androidx.compose.runtime.Immutable
 
+internal enum class TeamDotMode { COORDINATOR, GROUP_CHAT }
+
+internal enum class GroupRoutingPolicy { MENTION_ONLY, AUTO_RELAY, ROUND_ROBIN }
+
+@Immutable
+internal data class GroupMemberConfig(
+    val memberId: String,
+    val agentKind: AgentKind,
+    val modelId: String,
+    val displayName: String,
+    val mentionHandle: String,
+)
+
+internal val TeamDotModelOption.groupMemberId: String
+    get() = "${agentKind.name}:$modelId"
+
 @Immutable
 data class TeamDotModelOption(
     val agentKind: AgentKind,
@@ -48,6 +64,9 @@ sealed interface TeamDotThreadItem {
         val isAck: Boolean = false,
         val isCallSummary: Boolean = false,
         val callDurationSec: Int = 0,
+        val groupMemberId: String? = null,
+        val senderName: String? = null,
+        val failed: Boolean = false,
     ) : TeamDotThreadItem
 }
 
@@ -55,6 +74,12 @@ sealed interface TeamDotThreadItem {
 internal data class TeamDotUiState(
     val rootSessionId: String = DEFAULT_TEAM_DOT_ROOT_ID,
     val activeThreadId: String = "",
+    val mode: TeamDotMode = TeamDotMode.COORDINATOR,
+    val groupMembers: List<GroupMemberConfig> = emptyList(),
+    val groupModelOptions: List<TeamDotModelOption> = emptyList(),
+    val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.MENTION_ONLY,
+    val maxRelayRounds: Int = 3,
+    val groupRunning: Boolean = false,
     val threads: List<TeamDotThreadMeta> = emptyList(),
     val coordinatorAgent: AgentKind = AgentKind.AGY,
     val coordinatorModelId: String = "",

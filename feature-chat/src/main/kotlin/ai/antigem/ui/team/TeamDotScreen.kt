@@ -7,6 +7,7 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
@@ -18,6 +19,8 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,11 +76,16 @@ internal fun TeamDotScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by controller.uiState.collectAsStateWithLifecycle()
-    var draft by rememberSaveable { mutableStateOf("") }
+    var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
+    val inGroup = state.mode == TeamDotMode.GROUP_CHAT
+    val memberOptions = state.groupModelOptions.mapTo(hashSetOf()) { it.groupMemberId }
+    val members = state.groupMembers.filter { it.memberId in memberOptions }
+    val sendEnabled = if (inGroup) members.size >= 2 else !state.isSending
+    val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
     var showHubSheet by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(state.timeline.size) {
+    LaunchedEffect(state.activeThreadId, state.timeline.size) {
         if (state.timeline.isNotEmpty()) {
             listState.animateScrollToItem(state.timeline.lastIndex)
         }
@@ -91,23 +99,26 @@ internal fun TeamDotScreen(
                 state = state,
                 onBackToChat = onBackToChat,
                 onOpenHub = { showHubSheet = true },
-                onStartVoiceCall = onStartVoiceCall,
+                onPauseGroup = controller::pauseGroupChat,
+                onStartVoiceCall = startVoiceCall,
             )
         },
         footer = {
             TeamDotComposerFooter(
                 draft = draft,
                 onDraftChange = { draft = it },
-                isSending = state.isSending,
+                sendEnabled = sendEnabled,
+                inGroup = inGroup,
+                members = members,
                 onOpenHub = { showHubSheet = true },
                 onSend = {
                     val toSend = draft.trim()
-                    if (toSend.isNotEmpty()) {
+                    if (sendEnabled && toSend.isNotEmpty()) {
                         draft = ""
                         controller.sendMessage(toSend)
                     }
                 },
-                onStartVoiceCall = onStartVoiceCall,
+                onStartVoiceCall = startVoiceCall,
             )
         },
     ) {
@@ -126,7 +137,7 @@ internal fun TeamDotScreen(
                 DsEmptyState(
                     icon = DsRoundedIcons.Chat,
                     title = stringResource(R.string.team_dot_empty_title),
-                    subtitle = stringResource(R.string.team_dot_empty_subtitle),
+                    subtitle = stringResource(if (inGroup) R.string.team_dot_group_members_hint else R.string.team_dot_empty_subtitle),
                 )
             }
         } else {
@@ -157,6 +168,10 @@ internal fun TeamDotScreen(
     if (showHubSheet) {
         TeamDotHubSheet(
             state = state,
+            onSetMode = controller::setMode,
+            onToggleGroupMember = controller::toggleGroupMember,
+            onSetRoutingPolicy = controller::setGroupRoutingPolicy,
+            onSetMaxRelayRounds = controller::setMaxRelayRounds,
             onSelectModel = { option ->
                 controller.selectModel(option)
             },
@@ -180,6 +195,7 @@ private fun TeamDotTopHeader(
     state: TeamDotUiState,
     onBackToChat: () -> Unit,
     onOpenHub: () -> Unit,
+    onPauseGroup: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
 ) {
     val isDark = isAppInDarkTheme()
@@ -205,7 +221,7 @@ private fun TeamDotTopHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
+                    if (state.mode == TeamDotMode.COORDINATOR) Box(
                         modifier = Modifier
                             .size(22.dp)
                             .clip(CircleShape),
@@ -217,7 +233,9 @@ private fun TeamDotTopHeader(
                         )
                     }
                     Text(
-                        text = state.coordinatorDisplayName,
+                        text = if (state.mode == TeamDotMode.GROUP_CHAT) {
+                            stringResource(R.string.team_dot_group_title_count, state.groupMembers.size)
+                        } else state.coordinatorDisplayName,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -241,7 +259,17 @@ private fun TeamDotTopHeader(
         expandedHeight = 60.dp,
         containerColor = Color.Transparent, // ui-native: transparent floating IM header
         actions = {
-            if (onStartVoiceCall != null) {
+            if (state.mode == TeamDotMode.GROUP_CHAT && state.groupRunning) {
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Stop,
+                    contentDescription = stringResource(R.string.team_dot_group_pause_cd),
+                    onClick = onPauseGroup,
+                    containerColor = controlBg,
+                    border = controlBorder,
+                    separatedSurface = true,
+                    modifier = Modifier.padding(end = AgclioDesign.spacing.md),
+                )
+            } else if (onStartVoiceCall != null) {
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Headset,
                     contentDescription = stringResource(R.string.team_dot_call_cd),
@@ -322,6 +350,13 @@ private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item.senderName?.let { name ->
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (item.isCallSummary) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -342,7 +377,8 @@ private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
                     }
                 }
                 Text(
-                    text = item.text.ifBlank { stringResource(R.string.team_dot_call_summary_empty) },
+                    text = if (item.failed) stringResource(R.string.team_dot_group_member_unavailable)
+                    else item.text.ifBlank { stringResource(R.string.team_dot_call_summary_empty) },
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -355,7 +391,9 @@ private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
 private fun TeamDotComposerFooter(
     draft: String,
     onDraftChange: (String) -> Unit,
-    isSending: Boolean,
+    sendEnabled: Boolean,
+    inGroup: Boolean,
+    members: List<GroupMemberConfig>,
     onOpenHub: () -> Unit,
     onSend: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
@@ -374,54 +412,74 @@ private fun TeamDotComposerFooter(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(AgclioDesign.radii.composer),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Add,
-                    contentDescription = stringResource(R.string.team_dot_roster_cd),
-                    onClick = onOpenHub,
-                    size = AgclioDesign.sizes.composerActionButton,
-                    iconSize = 18.dp,
-                    containerColor = Color.Transparent, // ui-native: clean inline composer icon
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                DsTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    modifier = Modifier.weight(1f),
-                    placeholder = stringResource(R.string.team_dot_composer_placeholder),
-                    singleLine = false,
-                    minLines = 1,
-                    maxLines = 4,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { onSend() }),
-                )
-                val canSend = draft.isNotBlank() && !isSending
-                if (canSend) {
+            Column {
+                if (inGroup && members.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    ) {
+                        members.forEach { member ->
+                            DsPresetChip(
+                                label = "@${member.mentionHandle}",
+                                selected = false,
+                                onClick = {
+                                    val prefix = draft.trimEnd().let { if (it.isEmpty()) "" else "$it " }
+                                    onDraftChange("$prefix@${member.mentionHandle} ")
+                                },
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                ) {
                     DsCircleIconButton(
-                        icon = DsRoundedIcons.ArrowUp,
-                        contentDescription = stringResource(R.string.team_dot_send_cd),
-                        onClick = onSend,
-                        size = AgclioDesign.sizes.composerActionButton,
-                        iconSize = 18.dp,
-                        containerColor = dsHighContrastFill(),
-                        contentColor = dsOnHighContrastFill(),
-                    )
-                } else if (onStartVoiceCall != null) {
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.Mic,
-                        contentDescription = stringResource(R.string.team_dot_call_cd),
-                        onClick = onStartVoiceCall,
+                        icon = DsRoundedIcons.Add,
+                        contentDescription = stringResource(R.string.team_dot_roster_cd),
+                        onClick = onOpenHub,
                         size = AgclioDesign.sizes.composerActionButton,
                         iconSize = 18.dp,
                         containerColor = Color.Transparent, // ui-native: clean inline composer icon
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    DsTextField(
+                        value = draft,
+                        onValueChange = onDraftChange,
+                        modifier = Modifier.weight(1f),
+                        placeholder = stringResource(if (inGroup) R.string.team_dot_group_composer_placeholder else R.string.team_dot_composer_placeholder),
+                        singleLine = false,
+                        minLines = 1,
+                        maxLines = 4,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { onSend() }),
+                    )
+                    val canSend = draft.isNotBlank() && sendEnabled
+                    if (canSend) {
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.ArrowUp,
+                            contentDescription = stringResource(R.string.team_dot_send_cd),
+                            onClick = onSend,
+                            size = AgclioDesign.sizes.composerActionButton,
+                            iconSize = 18.dp,
+                            containerColor = dsHighContrastFill(),
+                            contentColor = dsOnHighContrastFill(),
+                        )
+                    } else if (onStartVoiceCall != null) {
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.Mic,
+                            contentDescription = stringResource(R.string.team_dot_call_cd),
+                            onClick = onStartVoiceCall,
+                            size = AgclioDesign.sizes.composerActionButton,
+                            iconSize = 18.dp,
+                            containerColor = Color.Transparent, // ui-native: clean inline composer icon
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

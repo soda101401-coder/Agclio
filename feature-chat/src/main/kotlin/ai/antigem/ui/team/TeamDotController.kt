@@ -54,6 +54,7 @@ internal class TeamDotController(
 ) {
     private val prefs = TeamDotPreferences.get(appContext)
     private val convStore = TeamDotConversationStore.get(appContext)
+    private val group = GroupChatRouter(appContext, viewModel.teamRuntime, convStore, scope)
     private val channel = viewModel.teamRuntime.controlChannel
     private val client = channel.client
     private val coordinatorAgent = MutableStateFlow(
@@ -105,24 +106,50 @@ internal class TeamDotController(
         }
     }
 
-    fun createNewThread() {
-        convStore.createThread()
+    private fun activeMode(): TeamDotMode =
+        convStore.threads.value.firstOrNull { it.id == convStore.activeThreadId.value }?.mode
+            ?: TeamDotMode.COORDINATOR
+
+    fun setMode(mode: TeamDotMode) {
+        if (mode == activeMode()) return
+        val thread = convStore.threads.value.firstOrNull { it.mode == mode }
+        if (thread == null) createThread(mode) else switchThread(thread.id)
+    }
+
+    fun toggleGroupMember(option: TeamDotModelOption) = prefs.toggleGroupMember(option)
+    fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) = prefs.setGroupRoutingPolicy(policy)
+    fun setMaxRelayRounds(rounds: Int) = prefs.setMaxRelayRounds(rounds)
+    fun pauseGroupChat() = group.pause()
+
+    fun createNewThread() = createThread(activeMode())
+
+    private fun createThread(mode: TeamDotMode) {
+        if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
+        convStore.createThread(mode)
         dispatchThreadId = null
-        ensureActiveBackendConversation(forceFresh = true)
+        if (mode == TeamDotMode.COORDINATOR) ensureActiveBackendConversation(forceFresh = true)
     }
 
     fun switchThread(threadId: String) {
+        if (threadId == convStore.activeThreadId.value) return
+        val previousMode = activeMode()
         if (!convStore.switchThread(threadId)) return
+        if (previousMode == TeamDotMode.GROUP_CHAT) group.pause()
         dispatchThreadId = null
-        val bound = convStore.activeBoundBackendConversationId()
-        ensureActiveBackendConversation(forceFresh = bound == null)
+        if (activeMode() == TeamDotMode.COORDINATOR) {
+            ensureActiveBackendConversation(forceFresh = convStore.activeBoundBackendConversationId() == null)
+        }
     }
 
     fun deleteThread(threadId: String) {
         val wasActive = convStore.activeThreadId.value == threadId
+        if (convStore.threads.value.any { it.id == threadId && it.mode == TeamDotMode.GROUP_CHAT }) {
+            group.delete(threadId)
+        }
         convStore.deleteThread(threadId)
         if (!wasActive) return
         dispatchThreadId = null
+        if (activeMode() != TeamDotMode.COORDINATOR) return
         val nextBound = convStore.activeBoundBackendConversationId()
         if (nextBound != null && viewModel.conversationFor(nextBound) != null) {
             viewModel.selectConversation(nextBound)
@@ -133,6 +160,7 @@ internal class TeamDotController(
 
     /** Ensures a voice call started from Dot runs inside the active isolated Dot conversation. */
     fun prepareVoiceCall(): String? {
+        if (activeMode() == TeamDotMode.GROUP_CHAT) return null
         val id = ensureActiveBackendConversation(forceFresh = false) ?: return null
         voiceThreadId = convStore.activeThreadId.value
         return id
@@ -157,7 +185,20 @@ internal class TeamDotController(
 
     fun sendMessage(rawText: String, fromVoice: Boolean = false) {
         val text = rawText.trim()
-        if (text.isEmpty() || sending.value) return
+        if (text.isEmpty()) return
+        if (activeMode() == TeamDotMode.GROUP_CHAT) {
+            val config = prefs.config.value
+            val members = config.groupMembers.filter {
+                it.agentKind in viewModel.enabledAgents.value && viewModel.teamRuntime.supportsDotGroupMember(it.agentKind)
+            }
+            if (members.size < 2) return
+            val roomId = convStore.activeThreadId.value
+            val user = TeamDotThreadItem.UserBubble("user-${UUID.randomUUID()}", text, System.currentTimeMillis())
+            convStore.appendMessage(roomId, user)
+            group.submit(roomId, user, config, members)
+            return
+        }
+        if (sending.value) return
         val activeCoordinator = activeAgent()
         val threadId = convStore.activeThreadId.value.ifBlank { convStore.createThread().id }
         val backendId = ensureActiveBackendConversation(forceFresh = false) ?: return
@@ -243,6 +284,7 @@ internal class TeamDotController(
     fun mirrorConversationMessages(conversationId: String?, messages: List<ChatMessage>, isRunning: Boolean) {
         if (conversationId == null) return
         val threadId = convStore.activeThreadId.value.ifBlank { return }
+        if (activeMode() == TeamDotMode.GROUP_CHAT) return
         val boundIds = convStore.boundBackendConversationIds(threadId)
         if (conversationId !in boundIds) {
             val handoff = viewModel.currentConversation.value?.firstPromptHandoff ?: return
@@ -446,16 +488,20 @@ internal class TeamDotController(
             ) { messages, threads, activeThreadId ->
                 ConvSlice(messages, threads, activeThreadId)
             }
+            val catalogChanges = combine(AgentKind.entries.map {
+                viewModel.backendRegistry.backendOf(it).availableModels
+            }) { Unit }
             val extrasFlow = combine(
                 prefs.config,
                 reasoningOption,
                 sending,
                 cancelingIds,
-            ) { config, reasoning, isSending, canceling ->
+                catalogChanges,
+            ) { config, reasoning, isSending, canceling, _ ->
                 UiExtrasSlice(config, reasoning, isSending, canceling)
             }
-            combine(controlFlow, convFlow, extrasFlow) { ctrl, conv, extras ->
-                projectUiState(ctrl, conv, extras)
+            combine(controlFlow, convFlow, extrasFlow, group.running) { ctrl, conv, extras, groupRunning ->
+                projectUiState(ctrl, conv, extras, groupRunning)
             }.collect { projected ->
                 _uiState.value = projected
             }
@@ -466,6 +512,7 @@ internal class TeamDotController(
         ctrl: ControlSlice,
         conv: ConvSlice,
         extras: UiExtrasSlice,
+        groupRunning: Boolean,
     ): TeamDotUiState {
         val snap = ctrl.snapshot
         val runtimeAsNodes = ctrl.runtimeSessions.map { it.toControlNode() }
@@ -522,10 +569,20 @@ internal class TeamDotController(
         val timeline = conv.messages.sortedBy { it.timestampMs }
         val heldCount = snap.mailbox.count { it.recipientSessionId in dotRoots && it.status == TeamControlMailboxStatus.HELD }
 
+        val mode = conv.threads.firstOrNull { it.id == conv.activeThreadId }?.mode ?: TeamDotMode.COORDINATOR
+        val groupOptions = modelOptions.filter {
+            it.modelId.isNotBlank() && viewModel.teamRuntime.supportsDotGroupMember(it.agentKind)
+        }
         return TeamDotUiState(
+            mode = mode,
+            groupMembers = extras.config.groupMembers,
+            groupModelOptions = groupOptions,
+            groupRoutingPolicy = extras.config.groupRoutingPolicy,
+            maxRelayRounds = extras.config.maxRelayRounds,
+            groupRunning = groupRunning,
             rootSessionId = activeRootId,
             activeThreadId = conv.activeThreadId,
-            threads = conv.threads,
+            threads = conv.threads.filter { it.mode == mode },
             coordinatorAgent = activeCoord,
             coordinatorModelId = activeModelOption?.modelId.orEmpty(),
             coordinatorDisplayName = coordDisplay,

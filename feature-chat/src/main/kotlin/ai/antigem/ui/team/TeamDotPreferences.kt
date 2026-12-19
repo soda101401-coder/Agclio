@@ -5,7 +5,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -22,6 +22,9 @@ internal data class TeamDotConfig(
     val voiceAutoFastModel: Boolean = true,
     val voiceAgent: AgentKind? = null,
     val voiceModelId: String = "",
+    val groupMembers: List<GroupMemberConfig> = emptyList(),
+    val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.MENTION_ONLY,
+    val maxRelayRounds: Int = 3,
 )
 
 internal class TeamDotPreferences private constructor(appContext: Context) {
@@ -72,6 +75,43 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }
     }
 
+    fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) {
+        update { prev -> prev.copy(groupRoutingPolicy = policy) }
+    }
+
+    fun setMaxRelayRounds(rounds: Int) {
+        update { prev -> prev.copy(maxRelayRounds = rounds.coerceIn(3, 5)) }
+    }
+
+    fun toggleGroupMember(option: TeamDotModelOption) {
+        update { prev ->
+            val memberId = option.groupMemberId
+            val existing = prev.groupMembers
+            val next = if (existing.any { it.memberId == memberId }) {
+                existing.filterNot { it.memberId == memberId }
+            } else if (existing.size < MAX_GROUP_MEMBERS) {
+                existing + GroupMemberConfig(
+                    memberId = memberId,
+                    agentKind = option.agentKind,
+                    modelId = option.modelId,
+                    displayName = option.displayName,
+                    mentionHandle = availableHandle(option, existing),
+                )
+            } else {
+                existing
+            }
+            prev.copy(groupMembers = next)
+        }
+    }
+
+    private fun availableHandle(option: TeamDotModelOption, members: List<GroupMemberConfig>): String {
+        val label = option.displayName.lowercase().replace(Regex("[^\\p{L}\\p{N}_-]+"), "-").trim('-')
+        val base = label.ifBlank { option.agentKind.name.lowercase() }
+        return generateSequence(1) { it + 1 }
+            .map { if (it == 1) base else "$base-$it" }
+            .first { candidate -> members.none { it.mentionHandle.equals(candidate, ignoreCase = true) } }
+    }
+
     private fun loadFromDisk(): TeamDotConfig {
         if (!file.exists()) return TeamDotConfig()
         return runCatching {
@@ -84,6 +124,28 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 voiceAutoFastModel = obj.optBoolean("voiceAutoFastModel", true),
                 voiceAgent = obj.optString("voiceAgent", "").takeIf { it.isNotBlank() }?.let { runCatching { AgentKind.valueOf(it) }.getOrNull() },
                 voiceModelId = obj.optString("voiceModelId", ""),
+                groupRoutingPolicy = obj.optString("groupRoutingPolicy", "").let { raw ->
+                    runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.MENTION_ONLY)
+                },
+                maxRelayRounds = obj.optInt("maxRelayRounds", 3).coerceIn(3, 5),
+                groupMembers = buildList {
+                    val arr = obj.optJSONArray("groupMembers") ?: return@buildList
+                    for (i in 0 until minOf(arr.length(), MAX_GROUP_MEMBERS)) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        val agent = runCatching { AgentKind.valueOf(m.optString("agentKind")) }.getOrNull() ?: continue
+                        val memberId = m.optString("memberId").ifBlank { continue }
+                        val displayName = m.optString("displayName").ifBlank { agentDisplayName(agent) }
+                        add(
+                            GroupMemberConfig(
+                                memberId = memberId,
+                                agentKind = agent,
+                                modelId = m.optString("modelId", ""),
+                                displayName = displayName,
+                                mentionHandle = m.optString("mentionHandle").ifBlank { agent.name.lowercase() },
+                            ),
+                        )
+                    }
+                },
             )
         }.getOrDefault(TeamDotConfig())
     }
@@ -99,6 +161,21 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("voiceAutoFastModel", cfg.voiceAutoFastModel)
                 put("voiceAgent", cfg.voiceAgent?.name ?: "")
                 put("voiceModelId", cfg.voiceModelId)
+                put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
+                put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
+                val membersArr = JSONArray()
+                cfg.groupMembers.forEach { m ->
+                    membersArr.put(
+                        JSONObject().apply {
+                            put("memberId", m.memberId)
+                            put("agentKind", m.agentKind.name)
+                            put("modelId", m.modelId)
+                            put("displayName", m.displayName)
+                            put("mentionHandle", m.mentionHandle)
+                        },
+                    )
+                }
+                put("groupMembers", membersArr)
             }
             val tmp = File(dir, "${file.name}.tmp")
             tmp.writeText(obj.toString(), Charsets.UTF_8)
@@ -110,6 +187,9 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
     }
 
     companion object {
+        const val MAX_GROUP_MEMBERS = 5
+        const val MIN_GROUP_MEMBERS = 2
+
         @Volatile
         private var instance: TeamDotPreferences? = null
 

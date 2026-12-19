@@ -1,0 +1,394 @@
+use super::*;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub(super) enum NodeAction {
+    Upsert {
+        session_id: String,
+        root_session_id: String,
+        parent_session_id: Option<String>,
+        #[serde(default)]
+        depth: u32,
+        #[serde(default)]
+        profile_id: String,
+        #[serde(default)]
+        agent_kind: String,
+        #[serde(default)]
+        model_id: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default = "default_running")]
+        status: TeamNodeStatus,
+        #[serde(default)]
+        read_only: bool,
+        worktree_path: Option<String>,
+        #[serde(default)]
+        binding_epoch: String,
+        #[serde(default)]
+        capabilities: TeamProviderCapabilities,
+    },
+    Phase {
+        session_id: String,
+        status: TeamNodeStatus,
+        summary: Option<String>,
+        triggered_by: Option<String>,
+    },
+    Heartbeat {
+        session_id: String,
+    },
+    TurnFinished {
+        session_id: String,
+        status: TeamNodeStatus,
+        #[serde(default)]
+        summary: String,
+        checkpoint_id: Option<String>,
+        #[serde(default)]
+        immediate_wake: bool,
+        #[serde(default)]
+        suppress_wakeup: bool,
+    },
+    CloseRoot {
+        root_session_id: String,
+    },
+    Dismiss {
+        session_id: String,
+    },
+}
+
+fn default_running() -> TeamNodeStatus {
+    TeamNodeStatus::Running
+}
+
+pub(super) async fn handle_nodes(
+    State(plane): State<TeamControlPlane>,
+    Json(req): Json<NodeAction>,
+) -> Response {
+    let ts = now_ms();
+    let mut guard = plane.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let inner = &mut *guard;
+
+    match req {
+        NodeAction::Upsert {
+            session_id,
+            root_session_id,
+            parent_session_id,
+            depth,
+            profile_id,
+            agent_kind,
+            model_id,
+            title,
+            status,
+            read_only,
+            worktree_path,
+            binding_epoch,
+            capabilities,
+        } => {
+            if session_id.trim().is_empty() || root_session_id.trim().is_empty() {
+                return err_json(
+                    StatusCode::BAD_REQUEST,
+                    "session_id and root_session_id are required",
+                );
+            }
+            let existing = inner.state.nodes.get(&session_id).cloned();
+            let record = TeamNodeRecord {
+                session_id: session_id.clone(),
+                root_session_id: root_session_id.clone(),
+                parent_session_id: parent_session_id.or_else(|| existing.as_ref().and_then(|e| e.parent_session_id.clone())),
+                depth,
+                profile_id,
+                agent_kind,
+                model_id,
+                title,
+                status,
+                turn_count: existing.as_ref().map(|e| e.turn_count).unwrap_or(0),
+                read_only,
+                worktree_path: worktree_path.or_else(|| existing.as_ref().and_then(|n| n.worktree_path.clone())),
+                binding_epoch,
+                last_summary: existing.as_ref().map(|e| e.last_summary.clone()).unwrap_or_default(),
+                error: existing.as_ref().and_then(|e| e.error.clone()),
+                capabilities,
+                checkpoints: existing.as_ref().map(|e| e.checkpoints.clone()).unwrap_or_default(),
+                last_triggered_by: existing.as_ref().and_then(|e| e.last_triggered_by.clone()),
+                last_heartbeat_ms: ts,
+                created_at_ms: existing.as_ref().map(|e| e.created_at_ms).unwrap_or(ts),
+                updated_at_ms: ts,
+            };
+            inner.state.nodes.insert(session_id.clone(), record.clone());
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_upserted",
+                Some(root_session_id),
+                serde_json::to_value(&record).unwrap_or(Value::Null),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "node": record,
+            }))
+        }
+
+        NodeAction::Phase {
+            session_id,
+            status,
+            summary,
+            triggered_by,
+        } => {
+            let Some(node) = inner.state.nodes.get_mut(&session_id) else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+            node.status = status;
+            if let Some(s) = summary {
+                node.last_summary = clip_summary(&s);
+            }
+            if triggered_by.is_some() {
+                node.last_triggered_by = triggered_by;
+            }
+            node.last_heartbeat_ms = ts;
+            node.updated_at_ms = ts;
+            let updated = node.clone();
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_phase_changed",
+                Some(updated.root_session_id.clone()),
+                serde_json::to_value(&updated).unwrap_or(Value::Null),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "node": updated,
+            }))
+        }
+
+        NodeAction::Heartbeat { session_id } => {
+            let Some(node) = inner.state.nodes.get_mut(&session_id) else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+            node.last_heartbeat_ms = ts;
+            node.updated_at_ms = ts;
+            ok_json(json!({
+                "session_id": session_id,
+                "last_heartbeat_ms": ts,
+            }))
+        }
+
+        NodeAction::TurnFinished {
+            session_id,
+            status,
+            summary,
+            checkpoint_id,
+            immediate_wake,
+            suppress_wakeup,
+        } => {
+            let Some(existing) = inner.state.nodes.get(&session_id).cloned() else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+
+            let waiting_summary = graph::compute_waiting_on(
+                &session_id,
+                &inner.state.nodes,
+                &inner.state.subscriptions,
+                &inner.state.mailbox,
+            );
+
+            // If child reports COMPLETED while still waiting on active descendants/subscriptions,
+            // keep it IDLE rather than prematurely waking its parent.
+            let effective_status = if status == TeamNodeStatus::Completed && waiting_summary.total_waiting_on > 0 {
+                TeamNodeStatus::Idle
+            } else {
+                status
+            };
+
+            let clipped = clip_summary(&summary);
+            let updated = {
+                let node = inner.state.nodes.get_mut(&session_id).unwrap();
+                node.turn_count = node.turn_count.saturating_add(1);
+                node.status = effective_status;
+                if !clipped.is_empty() {
+                    node.last_summary = clipped.clone();
+                }
+                node.last_heartbeat_ms = ts;
+                node.updated_at_ms = ts;
+                node.clone()
+            };
+
+            // Determine wake targets: parent (if settled/terminal) + any explicit subscribers,
+            // applying Paseo-style loop suppression.
+            let mut wake_targets: Vec<String> = Vec::new();
+            if effective_status.is_terminal() && !suppress_wakeup {
+                if let Some(parent_id) = updated.parent_session_id.as_ref() {
+                    if !graph::should_suppress_completion_notice(&updated, parent_id) {
+                        wake_targets.push(parent_id.clone());
+                    }
+                }
+                for sub in &mut inner.state.subscriptions {
+                    if sub.target_session_id == session_id
+                        && sub.last_notified_turn < updated.turn_count
+                        && !wake_targets.contains(&sub.subscriber_session_id)
+                        && !graph::should_suppress_completion_notice(
+                            &updated,
+                            &sub.subscriber_session_id,
+                        )
+                    {
+                        sub.last_notified_turn = updated.turn_count;
+                        wake_targets.push(sub.subscriber_session_id.clone());
+                    }
+                }
+            }
+
+            let agent_label = if updated.model_id.trim().is_empty() {
+                updated.agent_kind.clone()
+            } else {
+                format!("{}/{}", updated.agent_kind, updated.model_id)
+            };
+
+            let mut buffered_for = Vec::new();
+            let mut flushed_messages = Vec::new();
+            for target_parent in wake_targets {
+                let notice = WakeupNotice {
+                    child_session_id: updated.session_id.clone(),
+                    child_title: if updated.title.trim().is_empty() {
+                        updated.profile_id.clone()
+                    } else {
+                        updated.title.clone()
+                    },
+                    agent_label: agent_label.clone(),
+                    status: effective_status,
+                    turns: updated.turn_count,
+                    read_only: updated.read_only,
+                    worktree_path: updated.worktree_path.clone(),
+                    checkpoint_id: checkpoint_id.clone(),
+                    summary: clipped.clone(),
+                    completed_at_ms: ts,
+                };
+                mailbox::buffer_wakeup_notice(
+                    &mut inner.state.pending_wakeups,
+                    target_parent.clone(),
+                    notice,
+                    ts,
+                );
+                buffered_for.push(target_parent);
+            }
+
+            if immediate_wake && !buffered_for.is_empty() {
+                let nodes_ref = &inner.state.nodes;
+                flushed_messages = mailbox::drain_wakeup_batches_filtered(
+                    &mut inner.state.pending_wakeups,
+                    &mut inner.state.mailbox,
+                    |pid| nodes_ref.get(pid).map(|n| n.capabilities.clone()),
+                    ts,
+                    true,
+                    Some(&buffered_for),
+                );
+                TeamControlPlane::emit_flushed_wakeups(inner, &flushed_messages, ts, &plane.ws_hub);
+            }
+
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_turn_finished",
+                Some(existing.root_session_id),
+                json!({
+                    "node": updated,
+                    "buffered_wake_targets": buffered_for,
+                    "flushed_messages": flushed_messages,
+                }),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "node": updated,
+                "buffered_wake_targets": buffered_for,
+                "flushed_messages": flushed_messages,
+            }))
+        }
+
+        NodeAction::CloseRoot { root_session_id } => {
+            let mut closed = 0usize;
+            let mut root_sessions = std::collections::HashSet::new();
+            root_sessions.insert(root_session_id.clone());
+            for node in inner.state.nodes.values_mut() {
+                if node.root_session_id == root_session_id {
+                    root_sessions.insert(node.session_id.clone());
+                    if node.status.is_active() {
+                        node.status = TeamNodeStatus::Cancelled;
+                        node.updated_at_ms = ts;
+                        closed += 1;
+                    }
+                }
+            }
+            // Purge subscriptions, buffered wakeups, and undelivered mail for the closed root so
+            // tick_supervisor never flushes stale wakes after a team closes.
+            inner.state.subscriptions.retain(|s| {
+                !root_sessions.contains(&s.subscriber_session_id)
+                    && !root_sessions.contains(&s.target_session_id)
+            });
+            inner.state.pending_wakeups.retain(|parent_id, batch| {
+                if root_sessions.contains(parent_id) {
+                    return false;
+                }
+                batch.notices.retain(|n| !root_sessions.contains(&n.child_session_id));
+                !batch.notices.is_empty()
+            });
+            for msg in &mut inner.state.mailbox {
+                if (root_sessions.contains(&msg.recipient_session_id)
+                    || root_sessions.contains(&msg.sender_session_id))
+                    && matches!(
+                        msg.status,
+                        MailboxStatus::Queued | MailboxStatus::Held | MailboxStatus::Dispatching
+                    )
+                {
+                    msg.status = MailboxStatus::Cancelled;
+                    msg.updated_at_ms = ts;
+                }
+            }
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "root_closed",
+                Some(root_session_id.clone()),
+                json!({ "root_session_id": root_session_id, "closed_nodes": closed }),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "closed_nodes": closed,
+            }))
+        }
+
+        NodeAction::Dismiss { session_id } => {
+            let Some(removed) = inner.state.nodes.remove(&session_id) else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+            inner.state.subscriptions.retain(|s| {
+                s.subscriber_session_id != session_id && s.target_session_id != session_id
+            });
+            inner.state.pending_wakeups.remove(&session_id);
+            for batch in inner.state.pending_wakeups.values_mut() {
+                batch.notices.retain(|n| n.child_session_id != session_id);
+            }
+            inner.state.pending_wakeups.retain(|_, batch| !batch.notices.is_empty());
+            inner.state.mailbox.retain(|m| {
+                m.recipient_session_id != session_id && m.sender_session_id != session_id
+            });
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_dismissed",
+                Some(removed.root_session_id),
+                json!({ "session_id": session_id }),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "dismissed": true,
+            }))
+        }
+    }
+}

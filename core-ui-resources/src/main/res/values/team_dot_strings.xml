@@ -68,4 +68,19 @@
     <string name="team_dot_voice_fast_badge">Fast</string>
     <string name="team_dot_threads_section">Dot conversations</string>
     <string name="team_dot_new_thread">New Dot chat</string>
+    <string name="team_dot_mode_section">Mode</string>
+    <string name="team_dot_mode_coordinator">Supervisor</string>
+    <string name="team_dot_mode_group">Group Chat</string>
+    <string name="team_dot_group_title_count">Group · %1$d</string>
+    <string name="team_dot_group_members_section">Group Members (2–5)</string>
+    <string name="team_dot_group_members_hint">Pick 2 to 5 models to join this room.</string>
+    <string name="team_dot_group_routing_section">Reply Rule</string>
+    <string name="team_dot_routing_mention">Mentions Only</string>
+    <string name="team_dot_routing_auto_relay">Auto Relay</string>
+    <string name="team_dot_routing_round_robin">Round Robin</string>
+    <string name="team_dot_group_max_rounds_section">Max Auto Rounds</string>
+    <string name="team_dot_group_round_value">%1$d rounds</string>
+    <string name="team_dot_group_pause_cd">Stop group replies</string>
+    <string name="team_dot_group_composer_placeholder">Message or @mention a member</string>
+    <string name="team_dot_group_member_unavailable">This member is currently unable to reply.</string>
 </resources>

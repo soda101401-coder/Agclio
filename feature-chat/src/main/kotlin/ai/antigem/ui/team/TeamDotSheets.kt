@@ -44,6 +44,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun TeamDotHubSheet(
     state: TeamDotUiState,
+    onSetMode: (TeamDotMode) -> Unit,
+    onToggleGroupMember: (TeamDotModelOption) -> Unit,
+    onSetRoutingPolicy: (GroupRoutingPolicy) -> Unit,
+    onSetMaxRelayRounds: (Int) -> Unit,
     onSelectModel: (TeamDotModelOption) -> Unit,
     onSelectReasoningTier: (String, String) -> Unit,
     onCreateNewThread: () -> Unit,
@@ -62,7 +66,8 @@ internal fun TeamDotHubSheet(
         skipPartiallyExpanded = true,
     ) {
         DsSheetHeader(
-            title = state.coordinatorDisplayName,
+            title = if (state.mode == TeamDotMode.GROUP_CHAT) stringResource(R.string.team_dot_mode_group)
+            else state.coordinatorDisplayName,
             subtitle = stringResource(R.string.team_dot_roster_subtitle),
         )
         DsSheetScrollColumn(
@@ -84,56 +89,61 @@ internal fun TeamDotHubSheet(
                 )
             }
 
-            // Section 1: Concrete model switcher (plain names only, no thinking tiers or engineering parameters)
-            DsSectionHeader(
-                title = stringResource(R.string.team_dot_roster_coordinator_section),
-                leadingIcon = DsRoundedIcons.Model,
-            )
-            if (state.modelOptions.isEmpty()) {
-                DsEmptyState(
-                    icon = DsRoundedIcons.Model,
-                    title = stringResource(R.string.team_dot_roster_empty),
-                )
+            TeamDotModeSelector(state.mode, onSetMode)
+            if (state.mode == TeamDotMode.GROUP_CHAT) {
+                TeamDotGroupSettings(state, onToggleGroupMember, onSetRoutingPolicy, onSetMaxRelayRounds)
             } else {
-                DsSettingsGroup(count = state.modelOptions.size) { idx ->
-                    val option = state.modelOptions[idx]
-                    DsChoiceRow(
-                        title = option.displayName,
-                        subtitle = if (option.modelId.isNotBlank()) agentDisplayName(option.agentKind) else null,
-                        selected = option.selected,
-                        onClick = { onSelectModel(option) },
-                        leading = {
-                            AgentBrandLogo(
-                                agent = option.agentKind,
-                                size = 20.dp,
-                            )
-                        },
-                        badge = if (option.selected) {
-                            stringResource(R.string.team_dot_roster_coordinator_badge)
-                        } else null,
+                // Section 1: Concrete model switcher (plain names only, no thinking tiers or engineering parameters)
+                DsSectionHeader(
+                    title = stringResource(R.string.team_dot_roster_coordinator_section),
+                    leadingIcon = DsRoundedIcons.Model,
+                )
+                if (state.modelOptions.isEmpty()) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Model,
+                        title = stringResource(R.string.team_dot_roster_empty),
                     )
+                } else {
+                    DsSettingsGroup(count = state.modelOptions.size) { idx ->
+                        val option = state.modelOptions[idx]
+                        DsChoiceRow(
+                            title = option.displayName,
+                            subtitle = if (option.modelId.isNotBlank()) agentDisplayName(option.agentKind) else null,
+                            selected = option.selected,
+                            onClick = { onSelectModel(option) },
+                            leading = {
+                                AgentBrandLogo(
+                                    agent = option.agentKind,
+                                    size = 20.dp,
+                                )
+                            },
+                            badge = if (option.selected) {
+                                stringResource(R.string.team_dot_roster_coordinator_badge)
+                            } else null,
+                        )
+                    }
                 }
-            }
 
-            state.reasoningOption?.let { option ->
-                DsSectionHeader(title = stringResource(R.string.team_dot_reasoning_section))
-                DsSettingsGroup(count = option.choices.size) { index ->
-                    val choice = option.choices[index]
-                    DsChoiceRow(
-                        title = choice.label.ifBlank { choice.id },
-                        selected = choice.id == option.selectedChoiceId,
-                        onClick = { onSelectReasoningTier(option.optionId, choice.id) },
-                    )
+                state.reasoningOption?.let { option ->
+                    DsSectionHeader(title = stringResource(R.string.team_dot_reasoning_section))
+                    DsSettingsGroup(count = option.choices.size) { index ->
+                        val choice = option.choices[index]
+                        DsChoiceRow(
+                            title = choice.label.ifBlank { choice.id },
+                            selected = choice.id == option.selectedChoiceId,
+                            onClick = { onSelectReasoningTier(option.optionId, choice.id) },
+                        )
+                    }
                 }
-            }
-            state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }?.let { target ->
-                DsSectionHeader(title = stringResource(R.string.team_dot_voice_fast_section))
-                DsSettingsGroup(count = 1) {
-                    DsSettingsRow(
-                        title = target.displayName,
-                        subtitle = stringResource(R.string.team_dot_voice_fast_subtitle),
-                        trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
-                    )
+                state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }?.let { target ->
+                    DsSectionHeader(title = stringResource(R.string.team_dot_voice_fast_section))
+                    DsSettingsGroup(count = 1) {
+                        DsSettingsRow(
+                            title = target.displayName,
+                            subtitle = stringResource(R.string.team_dot_voice_fast_subtitle),
+                            trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
+                        )
+                    }
                 }
             }
             DsSectionHeader(title = stringResource(R.string.team_dot_threads_section))

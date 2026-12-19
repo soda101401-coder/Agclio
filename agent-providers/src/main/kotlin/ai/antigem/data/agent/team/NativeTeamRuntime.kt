@@ -413,6 +413,58 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private fun TeamRuntimeBinding.live(): Boolean = isLive() && !AuthPreferences.isRemoteEndpoint() &&
         AgentPersistentStorage.activeProfile(app) == profile
 
+    fun supportsDotGroupMember(kind: AgentKind): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && providers.any { it.capabilities.supportsReadOnly && kind in it.kinds }
+
+    /** A user-selected room member runs in its own native session, without team dispatch credentials. */
+    suspend fun runDotGroupMember(
+        roomId: String,
+        kind: AgentKind,
+        modelId: String,
+        displayName: String,
+        prompt: String,
+        onSession: (String) -> Unit,
+    ): String? = withContext(Dispatchers.IO) {
+        val runtime = RuntimeEnvironments.current(app)
+        val profileId = AgentPersistentStorage.activeProfile(app)
+        val binding = TeamRuntimeBinding(runtime, runtime.homePath, runtime.homePath, profileId) {
+            !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).id == runtime.id &&
+                AgentPersistentStorage.activeProfile(app) == profileId
+        }
+        if (!runtime.isInstalled || !binding.isLive()) return@withContext null
+        val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
+        val provider = providers.firstOrNull { it.capabilities.supportsReadOnly && it.supports(requested) }
+            ?: return@withContext null
+        val profile = provider.profiles(binding, kind).firstOrNull {
+            it.available && it.acpProviderId == null && it.modelId == modelId
+        } ?: return@withContext null
+        if (!binding.isLive()) return@withContext null
+        val child = provider.prepare(binding, TeamChildSpawnRequest(
+            parentSessionId = roomId,
+            rootSessionId = roomId,
+            depth = 1,
+            profile = profile,
+            title = displayName,
+            prompt = prompt,
+            readOnly = true,
+        ))
+        try {
+            onSession(child.id)
+            if (!binding.isLive()) return@withContext null
+            val result = child.run(prompt) { phase ->
+                if (phase == TeamSessionStatus.WAITING_APPROVAL || phase == TeamSessionStatus.WAITING_INPUT ||
+                    !binding.isLive()
+                ) throw TeamDispatchRefused("Dot member needs native interaction")
+            }
+            result.summary.takeIf { binding.isLive() && result.status == TeamSessionStatus.COMPLETED }
+        } finally {
+            withContext(NonCancellable) {
+                runCatching { withTimeoutOrNull(5_000L) { child.cancel() } }
+                runCatching { withTimeoutOrNull(5_000L) { child.close() } }
+            }
+        }
+    }
+
     // An App/runtime-bound caller is required to enumerate anything.
     override suspend fun listProfiles(providerFilter: AgentKind?): List<TeamMemberProfile> = emptyList()
     override suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> {

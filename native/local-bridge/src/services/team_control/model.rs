@@ -8,6 +8,9 @@ pub const MAX_MAILBOX_PER_RECIPIENT: usize = 100;
 pub const WAKEUP_QUIET_WINDOW_MS: u64 = 2_000;
 pub const WAKEUP_MAX_WAIT_MS: u64 = 10_000;
 pub const MAX_SUMMARY_CHARS: usize = 4_000;
+pub const MAX_ROOM_MESSAGES_PER_ROOT: usize = 500;
+pub const DEFAULT_MAX_AUTO_ROUNDS: u32 = 3;
+pub const MAX_ALLOWED_AUTO_ROUNDS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -293,6 +296,94 @@ pub struct ControlHealthSnapshot {
     pub recovery: RecoveryStats,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RoomMode {
+    Supervisor,
+    GroupChat,
+}
+
+impl Default for RoomMode {
+    fn default() -> Self {
+        Self::Supervisor
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GroupRoutingPolicy {
+    MentionOnly,
+    AutoRelay,
+    RoundRobin,
+}
+
+impl Default for GroupRoutingPolicy {
+    fn default() -> Self {
+        Self::MentionOnly
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RoomMessageStatus {
+    Queued,
+    Streaming,
+    Parked,
+    Completed,
+    Aborted,
+    Failed,
+}
+
+impl Default for RoomMessageStatus {
+    fn default() -> Self {
+        Self::Completed
+    }
+}
+
+fn default_max_auto_rounds() -> u32 {
+    DEFAULT_MAX_AUTO_ROUNDS
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomConfigRecord {
+    pub root_session_id: String,
+    #[serde(default)]
+    pub mode: RoomMode,
+    #[serde(default)]
+    pub routing_policy: GroupRoutingPolicy,
+    #[serde(default = "default_max_auto_rounds")]
+    pub max_auto_rounds: u32,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub member_ids: Vec<String>,
+    #[serde(default)]
+    pub updated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomMessageRecord {
+    pub message_id: String,
+    pub root_session_id: String,
+    pub seq: u64,
+    pub sender_id: String,
+    #[serde(default)]
+    pub sender_name: String,
+    #[serde(default)]
+    pub agent_kind: String,
+    #[serde(default)]
+    pub model_id: String,
+    #[serde(default)]
+    pub mentions: Vec<String>,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub round_index: u32,
+    #[serde(default)]
+    pub status: RoomMessageStatus,
+    pub created_at_ms: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedControlState {
     pub schema_version: u32,
@@ -307,6 +398,12 @@ pub struct PersistedControlState {
     pub subscriptions: Vec<SubscriptionEdge>,
     #[serde(default)]
     pub tasks: BTreeMap<String, TaskDagNode>,
+    #[serde(default)]
+    pub room_configs: BTreeMap<String, RoomConfigRecord>,
+    #[serde(default)]
+    pub room_messages: BTreeMap<String, Vec<RoomMessageRecord>>,
+    #[serde(default)]
+    pub member_read_cursors: BTreeMap<String, u64>,
 }
 
 impl Default for PersistedControlState {
@@ -319,6 +416,9 @@ impl Default for PersistedControlState {
             pending_wakeups: BTreeMap::new(),
             subscriptions: Vec::new(),
             tasks: BTreeMap::new(),
+            room_configs: BTreeMap::new(),
+            room_messages: BTreeMap::new(),
+            member_read_cursors: BTreeMap::new(),
         }
     }
 }

@@ -21,6 +21,7 @@ internal data class TeamDotThreadMeta(
     val createdAtMs: Long,
     val updatedAtMs: Long,
     val lastPreview: String = "",
+    val mode: TeamDotMode = TeamDotMode.COORDINATOR,
     val boundBackendConversationIds: Set<String> = emptySet(),
 )
 
@@ -55,11 +56,12 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
         loadIndexAndActiveLocked()
     }
 
-    fun createThread(title: String = DEFAULT_THREAD_TITLE): TeamDotThreadMeta = synchronized(lock) {
+    fun createThread(mode: TeamDotMode = TeamDotMode.COORDINATOR): TeamDotThreadMeta = synchronized(lock) {
         val now = System.currentTimeMillis()
         val meta = TeamDotThreadMeta(
             id = "dot-thread-${UUID.randomUUID()}",
-            title = title,
+            title = DEFAULT_THREAD_TITLE,
+            mode = mode,
             createdAtMs = now,
             updatedAtMs = now,
         )
@@ -204,6 +206,10 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
         _threads.value.firstOrNull { it.id == id || id in it.boundBackendConversationIds }?.id
     }
 
+    fun messagesOfThread(threadId: String): List<TeamDotThreadItem> = synchronized(lock) {
+        if (_activeThreadId.value == threadId) _activeMessages.value else loadMessagesLocked(threadId)
+    }
+
     fun boundBackendConversationIds(threadId: String): Set<String> = synchronized(lock) {
         _threads.value.firstOrNull { it.id == threadId }?.boundBackendConversationIds.orEmpty()
     }
@@ -270,6 +276,8 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
                         updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
                         lastPreview = obj.optString("lastPreview", ""),
+                        mode = TeamDotMode.entries.firstOrNull { it.name == obj.optString("mode") }
+                            ?: TeamDotMode.COORDINATOR,
                         boundBackendConversationIds = bound,
                     )
                 }
@@ -355,6 +363,9 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         isAck = obj.optBoolean("isAck", false),
                         isCallSummary = obj.optBoolean("isCallSummary", false),
                         callDurationSec = obj.optInt("callDurationSec", 0),
+                        groupMemberId = obj.optString("groupMemberId").takeIf { it.isNotBlank() },
+                        senderName = obj.optString("senderName").takeIf { it.isNotBlank() },
+                        failed = obj.optBoolean("failed"),
                     )
                 }
             }
@@ -384,6 +395,9 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         obj.put("isAck", item.isAck)
                         obj.put("isCallSummary", item.isCallSummary)
                         obj.put("callDurationSec", item.callDurationSec)
+                        item.groupMemberId?.let { obj.put("groupMemberId", it) }
+                        item.senderName?.let { obj.put("senderName", it) }
+                        if (item.failed) obj.put("failed", true)
                     }
                 }
                 arr.put(obj)
@@ -403,6 +417,7 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                     put("createdAtMs", meta.createdAtMs)
                     put("updatedAtMs", meta.updatedAtMs)
                     put("lastPreview", meta.lastPreview)
+                    put("mode", meta.mode.name)
                     put("boundBackendConversationIds", JSONArray(meta.boundBackendConversationIds.toList()))
                 }
                 arr.put(obj)
