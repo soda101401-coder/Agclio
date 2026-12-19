@@ -4,21 +4,16 @@ import ai.antigem.core.voice.CascadedCallSummarySnapshot
 import ai.antigem.core.voice.VoiceModeSessionController
 import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.TeamSessionStatus
-import ai.antigem.data.local.TeamControlClient
-import ai.antigem.data.local.TeamControlDeliveryMode
 import ai.antigem.data.local.TeamControlEvent
 import ai.antigem.data.local.TeamControlMailboxStatus
 import ai.antigem.data.local.TeamControlNode
 import ai.antigem.data.local.TeamControlNodeStatus
 import ai.antigem.data.local.TeamControlSnapshot
-import ai.antigem.data.local.TeamControlStore
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.chat.ChatViewModel
-import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -38,19 +33,19 @@ import java.util.UUID
 /**
  * Single-source-of-truth controller for the standalone Dots-style Team page.
  * Unifies:
- * - Headless Rust `team-control-v1` control plane (`TeamControlStore`)
+ * - Headless Rust `team-control-v1` control plane (shared process-wide `TeamControlChannel`)
  * - Local `NativeTeamRuntime` active children
  * - Enabled multi-model roster & Coordinator selection
  * - Non-blocking dual-sided IM timeline + Stage 1 unified voice call summaries
  */
 @Stable
 internal class TeamDotController(
-    appContext: Context,
     private val viewModel: ChatViewModel,
     private val scope: CoroutineScope,
     private val voiceController: VoiceModeSessionController?,
 ) {
-    private val client = TeamControlClient(appContext.applicationContext)
+    private val channel = viewModel.teamRuntime.controlChannel
+    private val client = channel.client
     private val localEntries = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
     private val coordinatorAgent = MutableStateFlow(
         viewModel.enabledAgents.value.firstOrNull() ?: viewModel.newChatAgent.value
@@ -64,23 +59,14 @@ internal class TeamDotController(
     private var lastDispatchedPrompt: String? = null
     private var lastMirroredConversationId: String? = null
 
-    private val store = TeamControlStore(
-        client = client,
-        scope = scope,
-        rootSessionId = null,
-        onEventApplied = ::onControlEvent,
-    )
-
     private val _uiState = MutableStateFlow(TeamDotUiState(coordinatorAgent = coordinatorAgent.value))
     val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
 
     init {
-        store.start()
+        scope.launch {
+            channel.events.collect(::onControlEvent)
+        }
         observeUnifiedState()
-    }
-
-    fun dispose() {
-        store.stop()
     }
 
     fun selectCoordinator(agent: AgentKind) {
@@ -126,18 +112,7 @@ internal class TeamDotController(
                     status = TeamControlNodeStatus.RUNNING,
                 )
 
-                // 2. Enqueue user turn into team-control-v1 mailbox (non-blocking continuous IM thread).
-                val enqueueRes = client.enqueueMailbox(
-                    recipientSessionId = rootId,
-                    senderSessionId = "user",
-                    bodyText = text,
-                    mode = TeamControlDeliveryMode.QUEUE,
-                )
-                if (enqueueRes?.degradedToQueue == true) {
-                    degradedQueue.value = true
-                }
-
-                // 3. Dispatch to the selected Coordinator agent with Dot concise-colleague & delegation framing.
+                // 2. Dispatch directly to the selected Coordinator agent with Dot concise-colleague & delegation framing.
                 val enabledPool = viewModel.enabledAgents.value
                     .ifEmpty { setOf(activeCoordinator) }
                     .joinToString(", ") { agentDisplayName(it) }
@@ -203,15 +178,23 @@ internal class TeamDotController(
         cancelingIds.update { it + node.sessionId }
         scope.launch(Dispatchers.IO) {
             try {
-                viewModel.teamRuntime.cancelChild(node.rootSessionId, node.sessionId)
-                client.updateNodePhase(
-                    sessionId = node.sessionId,
-                    status = TeamControlNodeStatus.CANCEL_REQUESTED,
-                )
-                store.refreshNow()
+                val handled = viewModel.teamRuntime.cancelChild(node.rootSessionId, node.sessionId)
+                if (!handled) {
+                    client.updateNodePhase(
+                        sessionId = node.sessionId,
+                        status = TeamControlNodeStatus.CANCEL_REQUESTED,
+                    )
+                }
+                channel.refreshNow()
             } finally {
                 cancelingIds.update { it - node.sessionId }
             }
+        }
+    }
+
+    fun dismissNode(node: TeamControlNode) {
+        scope.launch(Dispatchers.IO) {
+            viewModel.teamRuntime.dismissRecoveredNode(node.sessionId)
         }
     }
 
@@ -230,7 +213,7 @@ internal class TeamDotController(
                     viewModel.teamRuntime.cancelChild(target.rootSessionId, target.sessionId)
                 }
             }
-            store.refreshNow()
+            channel.refreshNow()
         }
     }
 
@@ -238,7 +221,7 @@ internal class TeamDotController(
         val rootId = _uiState.value.rootSessionId
         scope.launch(Dispatchers.IO) {
             client.holdMailbox(rootId)
-            store.refreshNow()
+            channel.refreshNow()
         }
     }
 
@@ -246,7 +229,7 @@ internal class TeamDotController(
         val rootId = _uiState.value.rootSessionId
         scope.launch(Dispatchers.IO) {
             client.resumeMailbox(rootId)
-            store.refreshNow()
+            channel.refreshNow()
         }
     }
 
@@ -266,7 +249,7 @@ internal class TeamDotController(
                     )
                 }
             }
-            store.refreshNow()
+            channel.refreshNow()
         }
     }
 
@@ -274,7 +257,7 @@ internal class TeamDotController(
         val rootId = _uiState.value.rootSessionId
         scope.launch(Dispatchers.IO) {
             client.closeRoot(rootId)
-            store.refreshNow()
+            channel.refreshNow()
         }
     }
 
@@ -325,8 +308,8 @@ internal class TeamDotController(
     private fun observeUnifiedState() {
         scope.launch {
             val controlFlow = combine(
-                store.snapshot,
-                store.connected,
+                channel.snapshot,
+                channel.connected,
                 viewModel.teamRuntime.sessions,
                 viewModel.enabledAgents,
                 coordinatorAgent,
@@ -403,7 +386,7 @@ internal class TeamDotController(
                         agentKind = parseAgentKindOrDefault(node.agentKind, activeCoord),
                         modelId = node.modelId,
                         status = node.status,
-                        summary = node.lastSummary,
+                        summary = node.lastSummary.ifBlank { node.error.orEmpty() },
                         readOnly = node.readOnly,
                         timestampMs = node.updatedAtMs.takeIf { it > 0L } ?: node.createdAtMs,
                     )
@@ -496,18 +479,13 @@ internal fun rememberTeamDotController(
     messages: List<ChatMessage>,
     isRunning: Boolean,
 ): TeamDotController {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val controller = remember(viewModel, voiceController) {
         TeamDotController(
-            appContext = context.applicationContext,
             viewModel = viewModel,
             scope = scope,
             voiceController = voiceController,
         )
-    }
-    DisposableEffect(controller) {
-        onDispose { controller.dispose() }
     }
     LaunchedEffect(conversationId, messages, isRunning) {
         controller.mirrorConversationMessages(conversationId, messages, isRunning)

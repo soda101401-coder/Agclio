@@ -60,5 +60,6 @@
     <string name="team_dot_node_status_canceling">停止中</string>
     <string name="team_dot_node_status_cancelled">已停止</string>
     <string name="team_dot_node_status_interrupted">已中断</string>
+    <string name="team_dot_dismiss_node_cd">清除已中断任务</string>
     <string name="team_dot_voice_tag">语音</string>
 </resources>

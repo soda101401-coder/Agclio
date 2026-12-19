@@ -96,3 +96,6 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
 - **UI Surfacing**:
   - `AgentTeamManagementScreen`: displays live `team-control-v1` engine status (`Active`/`Standby`, active/queued/recovered counts) in the Guardrails section.
   - `ChatLocalTeamMode`: strictly single-source recovery — renders only Rust `recoveredNodes` when `isControlPlaneActive` is true, falling back to `team-attempts.json` only on remote/legacy bridges.
+
+## Unified Process-Wide Control Plane Channel
+- `core-platform/.../TeamControlClient.kt` (`TeamControlChannel.get(context)`) is the sole process-wide `team-control-v1` channel shared by `agent-providers` and `feature-chat`.

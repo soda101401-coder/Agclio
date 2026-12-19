@@ -1,12 +1,18 @@
 package ai.antigem.data.local
 
+import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -16,8 +22,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Strongly-typed Kotlin client & monotonic state synchronizer for the headless Rust
+ * Single unified Kotlin client, wire models, and process-wide live channel for the headless Rust
  * `team-control-v1` control plane (`RustPublicServices.teamControl*` & `localTeamControlEvents`).
+ *
+ * Shared by both runtime orchestration (`agent-providers`) and UI surfaces (`feature-chat` Team Dot
+ * and Chat local team status) so the entire app maintains exactly ONE WebSocket connection, ONE
+ * monotonic `(epoch, seq)` cursor, and ONE canonical snapshot/health state.
  */
 enum class TeamControlNodeStatus {
     PENDING,
@@ -173,6 +183,7 @@ data class TeamControlNode(
     val worktreePath: String?,
     val bindingEpoch: String,
     val lastSummary: String,
+    val error: String? = null,
     val capabilities: TeamControlCapabilities,
     val checkpoints: List<TeamControlCheckpoint>,
     val lastTriggeredBy: String?,
@@ -180,6 +191,9 @@ data class TeamControlNode(
     val createdAtMs: Long,
     val updatedAtMs: Long,
 ) {
+    val isInterrupted: Boolean
+        get() = status == TeamControlNodeStatus.INTERRUPTED
+
     companion object {
         fun fromJson(obj: JSONObject): TeamControlNode {
             val cpArray = obj.optJSONArray("checkpoints")
@@ -205,6 +219,7 @@ data class TeamControlNode(
                 worktreePath = obj.optNullableString("worktree_path"),
                 bindingEpoch = obj.optString("binding_epoch"),
                 lastSummary = obj.optString("last_summary"),
+                error = obj.optNullableString("error"),
                 capabilities = TeamControlCapabilities.fromJson(obj.optJSONObject("capabilities")),
                 checkpoints = checkpoints,
                 lastTriggeredBy = obj.optNullableString("last_triggered_by"),
@@ -382,6 +397,55 @@ data class TeamControlRecoveryStats(
     }
 }
 
+data class TeamControlHealthState(
+    val ready: Boolean,
+    val epoch: String = "",
+    val seq: Long = 0L,
+    val totalNodes: Int = 0,
+    val activeNodes: Int = 0,
+    val queuedMessages: Int = 0,
+    val heldMessages: Int = 0,
+    val pendingWakeupBatches: Int = 0,
+    val totalTasks: Int = 0,
+    val readyTasks: Int = 0,
+    val subscriptions: Int = 0,
+    val dirty: Boolean = false,
+    val busy: Boolean = false,
+    val recovery: TeamControlRecoveryStats = TeamControlRecoveryStats(),
+) {
+    companion object {
+        fun fromJson(
+            obj: JSONObject?,
+            previous: TeamControlHealthState? = null,
+        ): TeamControlHealthState? {
+            val body = obj?.optJSONObject("health") ?: obj ?: return null
+            val busy = body.optBoolean("busy", false)
+            if (busy && previous != null) {
+                return previous.copy(
+                    ready = body.optBoolean("ready", previous.ready),
+                    busy = true,
+                )
+            }
+            return TeamControlHealthState(
+                ready = body.optBoolean("ready", false),
+                epoch = body.optString("epoch"),
+                seq = body.optLong("seq", 0L),
+                totalNodes = body.optInt("total_nodes", 0),
+                activeNodes = body.optInt("active_nodes", 0),
+                queuedMessages = body.optInt("queued_messages", 0),
+                heldMessages = body.optInt("held_messages", 0),
+                pendingWakeupBatches = body.optInt("pending_wakeup_batches", 0),
+                totalTasks = body.optInt("total_tasks", 0),
+                readyTasks = body.optInt("ready_tasks", 0),
+                subscriptions = body.optInt("subscriptions", 0),
+                dirty = body.optBoolean("dirty", false),
+                busy = busy,
+                recovery = TeamControlRecoveryStats.fromJson(body.optJSONObject("recovery")),
+            )
+        }
+    }
+}
+
 data class TeamControlSnapshot(
     val epoch: String = "",
     val seq: Long = 0L,
@@ -452,13 +516,33 @@ sealed interface TeamControlEventsReplay {
     data class ResyncRequired(val epoch: String, val seq: Long, val reason: String) : TeamControlEventsReplay
 }
 
-class TeamControlClient(private val appContext: Context) {
+class TeamControlClient(
+    private val appContext: Context,
+    private val activeHostProvider: () -> RustLocalBridge.Session? = { RustPublicServices.localTeamHosts.value },
+) {
+    private fun resolveHost(expectedHost: RustLocalBridge.Session? = null): RustLocalBridge.Session? {
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        val host = expectedHost ?: activeHostProvider() ?: return null
+        return host.takeIf { it.isAlive && CAPABILITY_TEAM_CONTROL in it.capabilities }
+    }
+
+    fun isActive(expectedHost: RustLocalBridge.Session? = null): Boolean = resolveHost(expectedHost) != null
+
+    suspend fun health(
+        expectedHost: RustLocalBridge.Session? = null,
+        previous: TeamControlHealthState? = null,
+    ): TeamControlHealthState? {
+        val host = resolveHost(expectedHost) ?: return null
+        val raw = RustPublicServices.teamControlHealth(appContext, host) ?: return null
+        return TeamControlHealthState.fromJson(raw, previous)
+    }
 
     suspend fun snapshot(
         rootSessionId: String? = null,
         expectedHost: RustLocalBridge.Session? = null,
     ): TeamControlSnapshot? {
-        val raw = RustPublicServices.teamControlSnapshot(appContext, rootSessionId, expectedHost) ?: return null
+        val host = resolveHost(expectedHost) ?: return null
+        val raw = RustPublicServices.teamControlSnapshot(appContext, rootSessionId, host) ?: return null
         if (!raw.optBoolean("ok", true)) return null
         return TeamControlSnapshot.fromJson(raw)
     }
@@ -469,7 +553,8 @@ class TeamControlClient(private val appContext: Context) {
         rootSessionId: String? = null,
         expectedHost: RustLocalBridge.Session? = null,
     ): TeamControlEventsReplay? {
-        val raw = RustPublicServices.teamControlEventsSince(appContext, epoch, sinceSeq, rootSessionId, expectedHost)
+        val host = resolveHost(expectedHost) ?: return null
+        val raw = RustPublicServices.teamControlEventsSince(appContext, epoch, sinceSeq, rootSessionId, host)
             ?: return null
         if (!raw.optBoolean("ok", true)) return null
         val respEpoch = raw.optString("epoch")
@@ -502,7 +587,9 @@ class TeamControlClient(private val appContext: Context) {
         worktreePath: String? = null,
         bindingEpoch: String = "",
         capabilities: TeamControlCapabilities = TeamControlCapabilities(),
+        expectedHost: RustLocalBridge.Session? = null,
     ): TeamControlNode? {
+        val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
             .put("action", "upsert")
             .put("session_id", sessionId)
@@ -518,7 +605,7 @@ class TeamControlClient(private val appContext: Context) {
             .put("capabilities", capabilities.toJson())
         if (!parentSessionId.isNullOrBlank()) body.put("parent_session_id", parentSessionId)
         if (!worktreePath.isNullOrBlank()) body.put("worktree_path", worktreePath)
-        val raw = RustPublicServices.teamControlNodes(appContext, body) ?: return null
+        val raw = RustPublicServices.teamControlNodes(appContext, body, host) ?: return null
         return raw.optJSONObject("node")?.let(TeamControlNode::fromJson)
     }
 
@@ -527,22 +614,60 @@ class TeamControlClient(private val appContext: Context) {
         status: TeamControlNodeStatus,
         summary: String? = null,
         triggeredBy: String? = null,
+        expectedHost: RustLocalBridge.Session? = null,
     ): TeamControlNode? {
+        val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
             .put("action", "phase")
             .put("session_id", sessionId)
             .put("status", status.name)
         if (summary != null) body.put("summary", summary)
         if (!triggeredBy.isNullOrBlank()) body.put("triggered_by", triggeredBy)
-        val raw = RustPublicServices.teamControlNodes(appContext, body) ?: return null
+        val raw = RustPublicServices.teamControlNodes(appContext, body, host) ?: return null
         return raw.optJSONObject("node")?.let(TeamControlNode::fromJson)
     }
 
-    suspend fun closeRoot(rootSessionId: String): Int {
+    suspend fun turnFinished(
+        sessionId: String,
+        status: TeamControlNodeStatus,
+        summary: String,
+        immediateWake: Boolean = false,
+        suppressWakeup: Boolean = false,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): TeamControlNode? {
+        val host = resolveHost(expectedHost) ?: return null
+        val body = JSONObject()
+            .put("action", "turn_finished")
+            .put("session_id", sessionId)
+            .put("status", status.name)
+            .put("summary", summary)
+            .put("immediate_wake", immediateWake)
+            .put("suppress_wakeup", suppressWakeup)
+        val raw = RustPublicServices.teamControlNodes(appContext, body, host) ?: return null
+        return raw.optJSONObject("node")?.let(TeamControlNode::fromJson)
+    }
+
+    suspend fun dismissNode(
+        sessionId: String,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Boolean {
+        val host = resolveHost(expectedHost) ?: return false
+        val body = JSONObject()
+            .put("action", "dismiss")
+            .put("session_id", sessionId)
+        val raw = RustPublicServices.teamControlNodes(appContext, body, host) ?: return false
+        return raw.optBoolean("ok", false)
+    }
+
+    suspend fun closeRoot(
+        rootSessionId: String,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Int {
+        val host = resolveHost(expectedHost) ?: return 0
         val body = JSONObject()
             .put("action", "close_root")
             .put("root_session_id", rootSessionId)
-        val raw = RustPublicServices.teamControlNodes(appContext, body) ?: return 0
+        val raw = RustPublicServices.teamControlNodes(appContext, body, host) ?: return 0
         return raw.optInt("closed_nodes", 0)
     }
 
@@ -553,7 +678,9 @@ class TeamControlClient(private val appContext: Context) {
         mode: TeamControlDeliveryMode = TeamControlDeliveryMode.QUEUE,
         fromSubscription: Boolean = false,
         sourceTurn: Int? = null,
+        expectedHost: RustLocalBridge.Session? = null,
     ): TeamControlEnqueueResult? {
+        val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
             .put("action", "enqueue")
             .put("recipient_session_id", recipientSessionId)
@@ -562,7 +689,8 @@ class TeamControlClient(private val appContext: Context) {
             .put("body", bodyText)
             .put("from_subscription", fromSubscription)
         if (sourceTurn != null) body.put("source_turn", sourceTurn)
-        val raw = RustPublicServices.teamControlMailbox(appContext, body) ?: return null
+        val raw = RustPublicServices.teamControlMailbox(appContext, body, host) ?: return null
+        if (!raw.optBoolean("ok", false)) return null
         val msg = raw.optJSONObject("message")?.let(TeamControlMailboxMessage::fromJson) ?: return null
         return TeamControlEnqueueResult(
             message = msg,
@@ -570,27 +698,67 @@ class TeamControlClient(private val appContext: Context) {
         )
     }
 
-    suspend fun holdMailbox(recipientSessionId: String): Int {
+    suspend fun claimNextMailboxMessage(
+        recipientSessionId: String,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): TeamControlMailboxMessage? {
+        val host = resolveHost(expectedHost) ?: return null
+        val body = JSONObject()
+            .put("action", "claim")
+            .put("recipient_session_id", recipientSessionId)
+        val raw = RustPublicServices.teamControlMailbox(appContext, body, host) ?: return null
+        val msgObj = raw.optJSONObject("message") ?: return null
+        val parsed = TeamControlMailboxMessage.fromJson(msgObj)
+        return parsed.takeIf { it.messageId.isNotBlank() && it.recipientSessionId.isNotBlank() }
+    }
+
+    suspend fun ackMailboxMessage(
+        messageId: String,
+        delivered: Boolean,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Boolean {
+        val host = resolveHost(expectedHost) ?: return false
+        val body = JSONObject()
+            .put("action", "ack")
+            .put("message_id", messageId)
+            .put("delivered", delivered)
+        val raw = RustPublicServices.teamControlMailbox(appContext, body, host) ?: return false
+        return raw.optBoolean("ok", false)
+    }
+
+    suspend fun holdMailbox(
+        recipientSessionId: String,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Int {
+        val host = resolveHost(expectedHost) ?: return 0
         val body = JSONObject()
             .put("action", "hold")
             .put("recipient_session_id", recipientSessionId)
-        val raw = RustPublicServices.teamControlMailbox(appContext, body) ?: return 0
+        val raw = RustPublicServices.teamControlMailbox(appContext, body, host) ?: return 0
         return raw.optInt("held_count", 0)
     }
 
-    suspend fun resumeMailbox(recipientSessionId: String): Int {
+    suspend fun resumeMailbox(
+        recipientSessionId: String,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Int {
+        val host = resolveHost(expectedHost) ?: return 0
         val body = JSONObject()
             .put("action", "resume")
             .put("recipient_session_id", recipientSessionId)
-        val raw = RustPublicServices.teamControlMailbox(appContext, body) ?: return 0
+        val raw = RustPublicServices.teamControlMailbox(appContext, body, host) ?: return 0
         return raw.optInt("resumed_count", 0)
     }
 
-    suspend fun flushWakeups(forceAll: Boolean = false): List<TeamControlMailboxMessage> {
+    suspend fun flushWakeups(
+        forceAll: Boolean = false,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): List<TeamControlMailboxMessage> {
+        val host = resolveHost(expectedHost) ?: return emptyList()
         val body = JSONObject()
             .put("action", "flush_wakeups")
             .put("force_all", forceAll)
-        val raw = RustPublicServices.teamControlMailbox(appContext, body) ?: return emptyList()
+        val raw = RustPublicServices.teamControlMailbox(appContext, body, host) ?: return emptyList()
         return raw.optJSONArray("flushed").toObjectList(TeamControlMailboxMessage::fromJson)
     }
 
@@ -605,7 +773,9 @@ class TeamControlClient(private val appContext: Context) {
         dependsOn: List<String> = emptyList(),
         parentTaskId: String? = null,
         handoffContext: String? = null,
+        expectedHost: RustLocalBridge.Session? = null,
     ): TeamControlTask? {
+        val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
             .put("action", "upsert")
             .put("task_id", taskId)
@@ -618,7 +788,7 @@ class TeamControlClient(private val appContext: Context) {
         if (!assignedSessionId.isNullOrBlank()) body.put("assigned_session_id", assignedSessionId)
         if (!parentTaskId.isNullOrBlank()) body.put("parent_task_id", parentTaskId)
         if (!handoffContext.isNullOrBlank()) body.put("handoff_context", handoffContext)
-        val raw = RustPublicServices.teamControlTasks(appContext, body) ?: return null
+        val raw = RustPublicServices.teamControlTasks(appContext, body, host) ?: return null
         return raw.optJSONObject("task")?.let(TeamControlTask::fromJson)
     }
 
@@ -626,80 +796,132 @@ class TeamControlClient(private val appContext: Context) {
         taskId: String,
         status: TeamControlTaskStatus,
         assignedSessionId: String? = null,
+        expectedHost: RustLocalBridge.Session? = null,
     ): TeamControlTask? {
+        val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
             .put("action", "transition")
             .put("task_id", taskId)
             .put("status", status.name)
         if (!assignedSessionId.isNullOrBlank()) body.put("assigned_session_id", assignedSessionId)
-        val raw = RustPublicServices.teamControlTasks(appContext, body) ?: return null
+        val raw = RustPublicServices.teamControlTasks(appContext, body, host) ?: return null
         return raw.optJSONObject("task")?.let(TeamControlTask::fromJson)
+    }
+
+    companion object {
+        const val CAPABILITY_TEAM_CONTROL = "team-control-v1"
     }
 }
 
 /**
- * Monotonic, crash-recovery-aware live store for a `team-control-v1` root session.
- * Subscribes to WS events first, loads `/snapshot`, drains buffered post-snapshot events,
+ * Single process-wide live channel for `team-control-v1`.
+ *
+ * Maintains ONE WebSocket connection, ONE monotonic `{epoch, seq}` cursor, and ONE authoritative
+ * snapshot/health state shared across `NativeTeamRuntime`, `TeamDotController`, and `ChatLocalTeamMode`.
+ * Subscribes to WS events first, loads `/snapshot` + `/health`, drains buffered post-snapshot events,
  * and falls back to `/events` replay or full `/snapshot` resync on any `{epoch, seq}` gap.
  */
-class TeamControlStore(
-    private val client: TeamControlClient,
-    private val scope: CoroutineScope,
-    private val rootSessionId: String? = null,
-    private val onEventApplied: ((TeamControlEvent) -> Unit)? = null,
-) {
+class TeamControlChannel private constructor(appContext: Context) {
+    val client = TeamControlClient(appContext.applicationContext)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val syncMutex = Mutex()
+    private var lastEventEpoch: String = ""
+    private var lastEventSeq: Long = 0L
+
     private val _snapshot = MutableStateFlow(TeamControlSnapshot())
     val snapshot: StateFlow<TeamControlSnapshot> = _snapshot.asStateFlow()
+
+    private val _health = MutableStateFlow<TeamControlHealthState?>(null)
+    val health: StateFlow<TeamControlHealthState?> = _health.asStateFlow()
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
-    private val syncMutex = Mutex()
-    private var collectorJob: Job? = null
+    private val _events = MutableSharedFlow<TeamControlEvent>(extraBufferCapacity = 256)
+    val events: SharedFlow<TeamControlEvent> = _events.asSharedFlow()
 
-    fun start() {
-        if (collectorJob?.isActive == true) return
-        collectorJob = scope.launch {
+    private val _resyncEvents = MutableSharedFlow<TeamControlSnapshot>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val resyncEvents: SharedFlow<TeamControlSnapshot> = _resyncEvents.asSharedFlow()
+
+    private fun resetStateLocked() {
+        _connected.value = false
+        _health.value = null
+        _snapshot.value = TeamControlSnapshot()
+        lastEventEpoch = ""
+        lastEventSeq = 0L
+    }
+
+    init {
+        scope.launch {
             RustPublicServices.localTeamHosts.collectLatest { host ->
-                if (host == null || "team-control-v1" !in host.capabilities) {
-                    _connected.value = false
+                if (host == null || AuthPreferences.isRemoteEndpoint() ||
+                    TeamControlClient.CAPABILITY_TEAM_CONTROL !in host.capabilities
+                ) {
+                    syncMutex.withLock { resetStateLocked() }
                     return@collectLatest
                 }
-                while (true) {
+                while (host.isAlive && !AuthPreferences.isRemoteEndpoint()) {
                     val buffered = ArrayDeque<TeamControlEvent>()
                     var snapshotReady = false
                     try {
                         RustPublicServices.localTeamControlEvents(host).collect { raw ->
                             val type = raw.optString("type")
                             if (type == "connected") {
-                                _connected.value = true
+                                var resyncedSnap: TeamControlSnapshot? = null
+                                val drainedEvents = mutableListOf<TeamControlEvent>()
                                 syncMutex.withLock {
-                                    val snap = client.snapshot(rootSessionId, host)
+                                    val snap = client.snapshot(expectedHost = host)
                                     if (snap != null) {
                                         _snapshot.value = snap
+                                        lastEventEpoch = snap.epoch
+                                        lastEventSeq = snap.seq
                                         snapshotReady = true
+                                        _connected.value = true
+                                        resyncedSnap = snap
                                         while (buffered.isNotEmpty()) {
                                             val queued = buffered.removeFirst()
-                                            if (queued.epoch == snap.epoch && queued.seq > snap.seq) {
-                                                handleEventLocked(queued, host)
+                                            if (queued.epoch == lastEventEpoch && queued.seq > lastEventSeq) {
+                                                drainedEvents += handleEventLocked(queued, host)
                                             }
                                         }
+                                    } else {
+                                        _connected.value = false
+                                    }
+                                    client.health(expectedHost = host, previous = _health.value)?.let {
+                                        _health.value = it
+                                    }
+                                }
+                                resyncedSnap?.let { _resyncEvents.tryEmit(it) }
+                                drainedEvents.forEach { ev ->
+                                    if (!_events.tryEmit(ev)) {
+                                        _resyncEvents.tryEmit(_snapshot.value)
                                     }
                                 }
                             } else if (type == "team_control_event") {
                                 val event = TeamControlEvent.fromJson(raw) ?: return@collect
-                                if (rootSessionId != null &&
-                                    event.rootSessionId != null &&
-                                    event.rootSessionId != rootSessionId
-                                ) {
-                                    return@collect
-                                }
+                                val emitted = mutableListOf<TeamControlEvent>()
+                                var resyncedSnap: TeamControlSnapshot? = null
                                 syncMutex.withLock {
                                     if (!snapshotReady) {
                                         buffered.addLast(event)
                                         if (buffered.size > 256) buffered.removeFirst()
                                     } else {
-                                        handleEventLocked(event, host)
+                                        val prevEpoch = lastEventEpoch
+                                        val prevSeq = lastEventSeq
+                                        emitted += handleEventLocked(event, host)
+                                        if (lastEventEpoch != prevEpoch || lastEventSeq > prevSeq + 1L) {
+                                            resyncedSnap = _snapshot.value
+                                        }
+                                    }
+                                }
+                                resyncedSnap?.let { _resyncEvents.tryEmit(it) }
+                                emitted.forEach { ev ->
+                                    if (!_events.tryEmit(ev)) {
+                                        _resyncEvents.tryEmit(_snapshot.value)
                                     }
                                 }
                             }
@@ -707,65 +929,113 @@ class TeamControlStore(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Throwable) {
+                        // Reconnect on transient drop; finally clears _connected below.
+                    } finally {
                         _connected.value = false
                     }
-                    delay(1_500L)
+                    delay(1_000L)
                 }
+                syncMutex.withLock { resetStateLocked() }
             }
         }
     }
 
     suspend fun refreshNow() {
         syncMutex.withLock {
-            val snap = client.snapshot(rootSessionId) ?: return
-            _snapshot.value = snap
+            if (!client.isActive()) {
+                resetStateLocked()
+                return
+            }
+            client.snapshot()?.let { snap ->
+                _snapshot.value = snap
+                if (lastEventEpoch != snap.epoch) {
+                    lastEventEpoch = snap.epoch
+                    lastEventSeq = snap.seq
+                }
+            }
+            client.health(previous = _health.value)?.let { _health.value = it }
         }
     }
 
-    fun stop() {
-        collectorJob?.cancel()
-        collectorJob = null
-        _connected.value = false
+    suspend fun refreshHealth() {
+        syncMutex.withLock {
+            if (!client.isActive()) {
+                _health.value = null
+                return
+            }
+            val updated = client.health(previous = _health.value)
+            if (client.isActive() && updated != null) {
+                _health.value = updated
+            } else if (!client.isActive()) {
+                _health.value = null
+            }
+        }
     }
 
-    private suspend fun handleEventLocked(event: TeamControlEvent, host: RustLocalBridge.Session) {
-        val current = _snapshot.value
-        if (event.epoch == current.epoch && event.seq <= current.seq) {
-            return
+    private suspend fun handleEventLocked(
+        event: TeamControlEvent,
+        host: RustLocalBridge.Session,
+    ): List<TeamControlEvent> {
+        if (event.epoch == lastEventEpoch && event.seq <= lastEventSeq) {
+            return emptyList()
         }
-        val isContiguous = event.epoch == current.epoch && event.seq == current.seq + 1L
+        val isContiguous = event.epoch == lastEventEpoch && event.seq == lastEventSeq + 1L
         if (!isContiguous) {
-            val replay = client.eventsSince(current.epoch.ifBlank { null }, current.seq, rootSessionId, host)
+            val replay = client.eventsSince(lastEventEpoch.ifBlank { null }, lastEventSeq, expectedHost = host)
             when (replay) {
                 is TeamControlEventsReplay.Replay -> {
                     if (replay.events.isNotEmpty()) {
-                        val refreshed = client.snapshot(rootSessionId, host)
-                        if (refreshed != null) {
-                            _snapshot.value = refreshed
-                        }
-                        replay.events.forEach { onEventApplied?.invoke(it) }
-                        return
+                        client.snapshot(expectedHost = host)?.let { _snapshot.value = it }
+                        client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
+                        lastEventEpoch = replay.epoch.ifBlank { event.epoch }
+                        lastEventSeq = replay.events.maxOf { it.seq }.coerceAtLeast(replay.seq)
+                        return replay.events
                     }
                 }
-                is TeamControlEventsReplay.Current -> return
+                is TeamControlEventsReplay.Current -> {
+                    lastEventEpoch = replay.epoch.ifBlank { lastEventEpoch }
+                    lastEventSeq = replay.seq.coerceAtLeast(lastEventSeq)
+                    client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
+                    return emptyList()
+                }
                 is TeamControlEventsReplay.ResyncRequired, null -> {
-                    val refreshed = client.snapshot(rootSessionId, host)
-                    if (refreshed != null) {
-                        _snapshot.value = refreshed
+                    val snap = client.snapshot(expectedHost = host)
+                    if (snap != null) {
+                        _snapshot.value = snap
+                        lastEventEpoch = snap.epoch
+                        lastEventSeq = snap.seq
+                    } else {
+                        lastEventEpoch = event.epoch
+                        lastEventSeq = event.seq
                     }
-                    onEventApplied?.invoke(event)
-                    return
+                    client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
+                    return listOf(event)
                 }
             }
         }
-        // Contiguous event: fetch fresh snapshot for exact Rust state parity (cheap local loopback JSON)
-        val refreshed = client.snapshot(rootSessionId, host)
+        // Contiguous event: advance event cursor strictly by this event's seq (not by a potentially newer
+        // HTTP /snapshot seq) so in-flight WS events (e.g. wakeup_batch_flushed) are never dropped.
+        lastEventEpoch = event.epoch
+        lastEventSeq = event.seq
+        val current = _snapshot.value
+        val refreshed = client.snapshot(expectedHost = host)
         if (refreshed != null && (refreshed.epoch != current.epoch || refreshed.seq >= event.seq)) {
             _snapshot.value = refreshed
         } else {
             _snapshot.value = current.copy(epoch = event.epoch, seq = event.seq)
         }
-        onEventApplied?.invoke(event)
+        client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
+        return listOf(event)
+    }
+
+    companion object {
+        @Volatile
+        private var instance: TeamControlChannel? = null
+
+        fun get(context: Context): TeamControlChannel =
+            instance ?: synchronized(this) {
+                instance ?: TeamControlChannel(context.applicationContext).also { instance = it }
+            }
     }
 }
 

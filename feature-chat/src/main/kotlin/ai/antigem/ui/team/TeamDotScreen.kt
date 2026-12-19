@@ -199,6 +199,7 @@ internal fun TeamDotScreen(
             state = state,
             onDismiss = { showActivitySheet = false },
             onCancelNode = controller::cancelNode,
+            onDismissNode = controller::dismissNode,
             onResolveApproval = controller::resolveApproval,
             onHoldMailbox = controller::holdRootMailbox,
             onResumeMailbox = controller::resumeRootMailbox,

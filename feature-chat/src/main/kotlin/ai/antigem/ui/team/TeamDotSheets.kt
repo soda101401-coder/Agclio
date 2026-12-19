@@ -45,6 +45,7 @@ internal fun TeamDotActivitySheet(
     state: TeamDotUiState,
     onDismiss: () -> Unit,
     onCancelNode: (TeamControlNode) -> Unit,
+    onDismissNode: (TeamControlNode) -> Unit,
     onResolveApproval: (String, Boolean) -> Unit,
     onHoldMailbox: () -> Unit,
     onResumeMailbox: () -> Unit,
@@ -195,6 +196,7 @@ internal fun TeamDotActivitySheet(
                             fallbackAgent = state.coordinatorAgent,
                             canceling = false,
                             onCancel = null,
+                            onDismiss = if (node.isInterrupted) ({ onDismissNode(node) }) else null,
                         )
                     }
                 }
@@ -211,11 +213,13 @@ private fun ActivityNodeRow(
     canceling: Boolean,
     onCancel: (() -> Unit)?,
     onApprove: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val kind = parseAgentKindOrDefault(node.agentKind, fallbackAgent)
     val title = node.title.ifBlank { node.modelId.ifBlank { agentDisplayName(kind) } }
     val subtitle = node.lastSummary.ifBlank {
-        listOfNotNull(agentDisplayName(kind), node.modelId.takeIf { it.isNotBlank() }).joinToString(" · ")
+        node.error?.takeIf { it.isNotBlank() }
+            ?: listOfNotNull(agentDisplayName(kind), node.modelId.takeIf { it.isNotBlank() }).joinToString(" · ")
     }
     DsSettingsRow(
         title = title,
@@ -249,6 +253,13 @@ private fun ActivityNodeRow(
                         label = stringResource(R.string.team_dot_dispatch_stop_cd),
                         onClick = onCancel,
                         loading = canceling,
+                    )
+                }
+                if (onDismiss != null && node.isInterrupted) {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.team_dot_dismiss_node_cd),
+                        onClick = onDismiss,
                     )
                 }
             }

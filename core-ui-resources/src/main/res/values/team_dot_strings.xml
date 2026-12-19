@@ -60,5 +60,6 @@
     <string name="team_dot_node_status_canceling">Stopping</string>
     <string name="team_dot_node_status_cancelled">Stopped</string>
     <string name="team_dot_node_status_interrupted">Interrupted</string>
+    <string name="team_dot_dismiss_node_cd">Dismiss interrupted task</string>
     <string name="team_dot_voice_tag">Voice</string>
 </resources>

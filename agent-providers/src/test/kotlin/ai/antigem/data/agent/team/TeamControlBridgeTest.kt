@@ -1,13 +1,13 @@
 package ai.antigem.data.agent.team
 
+import ai.antigem.data.local.TeamControlDeliveryMode
+import ai.antigem.data.local.TeamControlNodeStatus
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,7 +19,7 @@ class TeamControlBridgeTest {
         val events = mutableListOf<String>()
 
         override fun mirrorUpsertNode(node: TeamSessionNode) {
-            events += "upsert:${node.sessionId}:${node.status.toControlPlaneStatus()}"
+            events += "upsert:${node.sessionId}:${node.status.toControlNodeStatus().name}"
         }
 
         override fun mirrorNodePhase(
@@ -28,7 +28,7 @@ class TeamControlBridgeTest {
             summary: String?,
             triggeredBy: String?,
         ) {
-            events += "phase:$sessionId:${status.toControlPlaneStatus()}"
+            events += "phase:$sessionId:${status.toControlNodeStatus().name}"
         }
 
         override fun mirrorTurnFinished(
@@ -36,7 +36,7 @@ class TeamControlBridgeTest {
             status: TeamSessionStatus,
             summary: String,
         ) {
-            events += "finished:$sessionId:${status.toControlPlaneStatus()}:$summary"
+            events += "finished:$sessionId:${status.toControlNodeStatus().name}:$summary"
         }
 
         override fun mirrorCloseRoot(rootSessionId: String) {
@@ -50,111 +50,36 @@ class TeamControlBridgeTest {
             body: String,
             sourceTurn: Int?,
         ) {
-            events += "msg:$senderSessionId->$recipientSessionId:${mode.name}"
+            events += "msg:$senderSessionId->$recipientSessionId:${mode.toControlDeliveryMode().name}"
         }
     }
 
     @Test
-    fun statusMappingRoundTripsAndPreservesLegacyEnums() {
-        assertEquals("INTERRUPTED", TeamSessionStatus.UNCONFIRMED.toControlPlaneStatus())
-        assertEquals("FAILED", TeamSessionStatus.REJECTED.toControlPlaneStatus())
-        assertEquals("RUNNING", TeamSessionStatus.RUNNING.toControlPlaneStatus())
-        assertEquals("CANCEL_REQUESTED", TeamSessionStatus.CANCEL_REQUESTED.toControlPlaneStatus())
+    fun statusAndCapabilityMappingRoundTripsCleanly() {
+        assertEquals(TeamControlNodeStatus.INTERRUPTED, TeamSessionStatus.UNCONFIRMED.toControlNodeStatus())
+        assertEquals(TeamControlNodeStatus.FAILED, TeamSessionStatus.REJECTED.toControlNodeStatus())
+        assertEquals(TeamControlNodeStatus.RUNNING, TeamSessionStatus.RUNNING.toControlNodeStatus())
+        assertEquals(TeamControlNodeStatus.CANCEL_REQUESTED, TeamSessionStatus.CANCEL_REQUESTED.toControlNodeStatus())
 
-        assertEquals(TeamSessionStatus.UNCONFIRMED, parseControlPlaneStatus("INTERRUPTED"))
-        assertEquals(TeamSessionStatus.COMPLETED, parseControlPlaneStatus("COMPLETED"))
-        assertEquals(TeamSessionStatus.WAITING_APPROVAL, parseControlPlaneStatus("WAITING_APPROVAL"))
-        assertEquals(TeamSessionStatus.UNCONFIRMED, parseControlPlaneStatus("UNKNOWN_FUTURE_STATUS"))
-    }
+        assertEquals(TeamSessionStatus.UNCONFIRMED, TeamControlNodeStatus.INTERRUPTED.toSessionStatus())
+        assertEquals(TeamSessionStatus.COMPLETED, TeamControlNodeStatus.COMPLETED.toSessionStatus())
+        assertEquals(TeamSessionStatus.WAITING_APPROVAL, TeamControlNodeStatus.WAITING_APPROVAL.toSessionStatus())
+        assertEquals(TeamControlDeliveryMode.STEER, TeamDeliveryMode.STEER.toControlDeliveryMode())
+        assertEquals(TeamControlDeliveryMode.INTERRUPT, TeamDeliveryMode.INTERRUPT.toControlDeliveryMode())
 
-    @Test
-    fun parseControlHealthPreservesPreviousCursorWhenBusy() {
-        val initial = parseControlHealth(
-            buildJsonObject {
-                put(
-                    "health",
-                    buildJsonObject {
-                        put("ready", true)
-                        put("epoch", "tc-100-1")
-                        put("seq", 14L)
-                        put("total_nodes", 3)
-                        put("active_nodes", 2)
-                        put("queued_messages", 1)
-                        put("held_messages", 0)
-                        put("recovery", buildJsonObject { put("recovered_nodes", 1) })
-                    },
-                )
-            },
-        )
-        assertNotNull(initial)
-        assertEquals("tc-100-1", initial!!.epoch)
-        assertEquals(14L, initial.seq)
-        assertEquals(2, initial.activeNodes)
-        assertEquals(1, initial.recovery.recoveredNodes)
-
-        val busy = parseControlHealth(
-            buildJsonObject {
-                put(
-                    "health",
-                    buildJsonObject {
-                        put("ready", true)
-                        put("busy", true)
-                    },
-                )
-            },
-            previous = initial,
-        )
-        assertNotNull(busy)
-        assertTrue(busy!!.busy)
-        assertEquals("tc-100-1", busy.epoch)
-        assertEquals(14L, busy.seq)
-        assertEquals(2, busy.activeNodes)
-    }
-
-    @Test
-    fun parseControlSnapshotExtractsInterruptedChildNodes() {
-        val payload = buildJsonObject {
-            put("ok", true)
-            put("epoch", "tc-200-2")
-            put("seq", 9L)
-            put(
-                "nodes",
-                buildJsonArray {
-                    add(
-                        buildJsonObject {
-                            put("session_id", "child-99")
-                            put("root_session_id", "root-1")
-                            put("parent_session_id", "root-1")
-                            put("depth", 1)
-                            put("profile_id", "claude:sonnet")
-                            put("agent_kind", "CLAUDE")
-                            put("model_id", "sonnet")
-                            put("title", "Auditor")
-                            put("status", "INTERRUPTED")
-                            put("turn_count", 2)
-                            put("read_only", true)
-                            put("binding_epoch", "b-1")
-                            put("last_summary", "Interrupted by bridge restart")
-                            put("created_at_ms", 1000L)
-                            put("updated_at_ms", 2000L)
-                        },
-                    )
-                },
-            )
-            put("recovery", buildJsonObject { put("recovered_nodes", 1) })
-        }
-
-        val snap = parseControlSnapshot(payload)
-        assertNotNull(snap)
-        assertEquals("tc-200-2", snap!!.epoch)
-        assertEquals(9L, snap.seq)
-        assertEquals(1, snap.nodes.size)
-        val node = snap.nodes.single()
-        assertEquals("child-99", node.sessionId)
-        assertEquals(AgentKind.CLAUDE, node.agentKind)
-        assertEquals(TeamSessionStatus.UNCONFIRMED, node.status)
-        assertTrue(node.isInterrupted)
-        assertEquals(1, snap.recovery.recoveredNodes)
+        val caps = TeamProviderCapabilities(
+            supportsReadOnly = true,
+            supportsWorktree = false,
+            supportsSteer = true,
+            supportsQueue = true,
+            supportsInterrupt = false,
+            supportsMultiHop = true,
+        ).toControlCapabilities()
+        assertTrue(caps.readOnly)
+        assertFalse(caps.worktree)
+        assertTrue(caps.steer)
+        assertFalse(caps.interrupt)
+        assertTrue(caps.multiHop)
     }
 
     @Test
@@ -220,31 +145,6 @@ class TeamControlBridgeTest {
             bridge.events,
         )
         assertFalse(orchestrator.hasActiveDescendants("root-1"))
-    }
-
-    @Test
-    fun parseControlMailboxMessageReadsSubscriptionWakeup() {
-        val payload = buildJsonObject {
-            put("ok", true)
-            put(
-                "message",
-                buildJsonObject {
-                    put("message_id", "msg-42")
-                    put("recipient_session_id", "root-1")
-                    put("sender_session_id", "team-control-batch")
-                    put("effective_mode", "QUEUE")
-                    put("body", "[Team Child Update] done")
-                    put("from_subscription", true)
-                },
-            )
-        }
-        val msg = parseControlMailboxMessage(payload)
-        assertNotNull(msg)
-        assertEquals("msg-42", msg!!.messageId)
-        assertEquals("root-1", msg.recipientSessionId)
-        assertEquals(TeamDeliveryMode.QUEUE, msg.effectiveMode)
-        assertTrue(msg.fromSubscription)
-        assertEquals("[Team Child Update] done", msg.body)
     }
 
     @Test

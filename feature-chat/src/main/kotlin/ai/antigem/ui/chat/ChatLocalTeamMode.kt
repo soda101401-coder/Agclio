@@ -30,6 +30,7 @@ import ai.antigem.data.agent.team.TeamResultDelivery
 import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.TeamStatusReceipt
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
@@ -144,18 +145,32 @@ internal fun ChatLocalTeamStatus(
         if (index >= treeRows.size + recovered.size) {
             val rec = controlInterrupted[index - treeRows.size - recovered.size]
             key("ctrl-${rec.sessionId}") {
-                val recTitle = rec.title.ifBlank { rec.agentKind.label() }
-                val recSubtitle = listOf(
-                    rec.agentKind.label(),
+                val recAgentKind = AgentKind.entries.firstOrNull {
+                    it.name.equals(rec.agentKind, ignoreCase = true)
+                } ?: AgentKind.AGY
+                val recTitle = rec.title.ifBlank { recAgentKind.label() }
+                val recSubtitle = listOfNotNull(
+                    recAgentKind.label(),
                     stringResource(R.string.chat_local_team_interrupted),
+                    rec.error?.takeIf { it.isNotBlank() },
                 ).joinToString(" · ")
                 DsSettingsRow(
                     title = recTitle,
                     subtitle = recSubtitle,
                     leading = {
-                        AgentBrandLogo(agent = rec.agentKind, size = 18.dp)
+                        AgentBrandLogo(agent = recAgentKind, size = 18.dp)
                     },
-                    showChevron = true,
+                    trailing = {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Close,
+                            label = stringResource(R.string.team_dot_dismiss_node_cd),
+                            onClick = {
+                                viewModel.viewModelScope.launch {
+                                    team.dismissRecoveredNode(rec.sessionId)
+                                }
+                            },
+                        )
+                    },
                     onClick = {
                         if (stillShowingOriginal()) {
                             openConversation(rec.sessionId)
