@@ -200,8 +200,9 @@ internal fun TerminalSettingsScreen(
                     0 -> {
                         val expanded = expandedAppearanceRow == "fontSize"
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            val fontSizeLabel = stringResource(R.string.settings_dialog_font_size)
                             DsSettingsRow(
-                                title = stringResource(R.string.settings_dialog_font_size),
+                                title = fontSizeLabel,
                                 trailingText = "${fontSizeState} sp",
                                 expanded = expanded,
                                 onClick = { toggleAppearanceRow("fontSize") }
@@ -220,6 +221,7 @@ internal fun TerminalSettingsScreen(
                                 ) {
                                     DsSlider(
                                         value = fontSizeState.toFloat().coerceIn(10f, 24f),
+                                        accessibilityLabel = fontSizeLabel,
                                         onValueChange = {
                                             isDraggingFontSlider = true
                                             fontSizeState = kotlin.math.round(it).toInt()

@@ -394,6 +394,7 @@ private fun CustomAccentColorModal(
             // Hue slider
             HsvSliderRow(
                 label = "H",
+                accessibilityLabel = stringResource(R.string.prism_accent_custom_hue),
                 valueText = "${hue.toInt()}°",
                 value = hue,
                 valueRange = 0f..360f,
@@ -409,6 +410,7 @@ private fun CustomAccentColorModal(
             // Saturation slider
             HsvSliderRow(
                 label = "S",
+                accessibilityLabel = stringResource(R.string.prism_accent_custom_saturation),
                 valueText = "${(saturation * 100).toInt()}%",
                 value = saturation,
                 valueRange = 0f..1f,
@@ -424,6 +426,7 @@ private fun CustomAccentColorModal(
             // Brightness slider
             HsvSliderRow(
                 label = "V",
+                accessibilityLabel = stringResource(R.string.prism_accent_custom_brightness),
                 valueText = "${(brightness * 100).toInt()}%",
                 value = brightness,
                 valueRange = 0f..1f,
@@ -478,6 +481,7 @@ private fun CustomAccentColorModal(
 @Composable
 private fun HsvSliderRow(
     label: String,
+    accessibilityLabel: String,
     valueText: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
@@ -505,6 +509,7 @@ private fun HsvSliderRow(
         }
         DsSlider(
             value = value,
+            accessibilityLabel = accessibilityLabel,
             onValueChange = onValueChange,
             valueRange = valueRange,
             modifier = Modifier.fillMaxWidth()

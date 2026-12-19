@@ -409,11 +409,14 @@ fun DsSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
     enabled: Boolean = true,
+    accessibilityLabel: String? = null,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     Slider(
-        value = value, onValueChange = onValueChange, modifier = modifier,
+        value = value,
+        onValueChange = onValueChange,
+        modifier = if (accessibilityLabel == null) modifier else modifier.semantics { contentDescription = accessibilityLabel },
         valueRange = valueRange, steps = steps, enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         colors = SliderDefaults.colors(

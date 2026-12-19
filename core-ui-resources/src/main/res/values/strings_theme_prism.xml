@@ -14,6 +14,9 @@
     <string name="prism_accent_reset">Reset</string>
     <string name="prism_accent_system">Default</string>
     <string name="prism_accent_custom_title">Custom accent color</string>
+    <string name="prism_accent_custom_hue">Hue</string>
+    <string name="prism_accent_custom_saturation">Saturation</string>
+    <string name="prism_accent_custom_brightness">Brightness</string>
     <string name="prism_accent_custom_hex_label">HEX color</string>
     <string name="prism_accent_custom_apply">Apply</string>
     <string name="prism_accent_custom_cancel">Cancel</string>

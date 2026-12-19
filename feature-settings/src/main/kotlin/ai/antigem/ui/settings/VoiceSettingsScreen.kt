@@ -278,14 +278,16 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                 }
                 add {
                     val clampedSpeed = settings.ttsSpeed.coerceIn(0.75f, 2.0f)
+                    val speedLabel = stringResource(R.string.voice_settings_tts_speed)
                     VoiceExpandableRow(
-                        title = stringResource(R.string.voice_settings_tts_speed),
+                        title = speedLabel,
                         value = stringResource(R.string.voice_settings_tts_speed_value, clampedSpeed),
                         expanded = expandedSection == "tts_speed",
                         onToggle = { toggleSection("tts_speed") }
                     ) {
                         DsSlider(
                             value = clampedSpeed,
+                            accessibilityLabel = speedLabel,
                             onValueChange = { raw ->
                                 val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.75f, 2.0f)
                                 VoicePreferences.update(context) { it.copy(ttsSpeed = snapped) }
