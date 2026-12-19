@@ -100,7 +100,7 @@ private fun SettingsRow(item: SettingsRowItem) {
     val colors = MaterialTheme.colorScheme
     val roundedIcon = DsRoundedIcons.contains(item.icon)
     val iconTint = when {
-        item.destructive -> AppColors.danger
+        item.destructive -> AppColors.current.danger
         item.useBrandTint -> item.tint
         roundedIcon || item.neutralizeUnbranded -> colors.onSurface
         else -> item.tint

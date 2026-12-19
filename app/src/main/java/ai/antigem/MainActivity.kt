@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
                     themeSnapshotAlpha.snapTo(0f)
                     return@LaunchedEffect
                 }
-                if (reducedMotion || !rootView.isLaidOut || rootView.width <= 0 || rootView.height <= 0) {
+                if (ThemeManager.themeCrossFadeEnabled || reducedMotion || !rootView.isLaidOut || rootView.width <= 0 || rootView.height <= 0) {
                     themeSnapshot = null
                     themeSnapshotAlpha.snapTo(0f)
                     displayedDarkTheme = useDarkTheme

@@ -119,7 +119,7 @@ fun DsFormFieldRow(
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
     val floatSpec = AppMotion.standardTween<Float>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
     val hairlineDp = AgclioDesign.borders.hairline
-    val successColor = AppColors.success
+    val successColor = AppColors.current.success
 
     val rowBg by animateColorAsState(
         targetValue = when {

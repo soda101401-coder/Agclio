@@ -301,7 +301,7 @@ internal fun GitExecutionOutputDialog(
                         if (isRunning) {
                             DsActivityIndicator(modifier = Modifier.size(20.dp))
                         } else {
-                            Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
+                            Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.current.danger)
                         }
                         Text(
                             if (isRunning) remoteTitle else executionError?.first.orEmpty(),

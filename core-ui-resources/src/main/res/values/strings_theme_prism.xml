@@ -9,6 +9,8 @@
     <string name="prism_dark_surface_standard_desc">Soft neutral dark elevation</string>
     <string name="prism_dark_surface_oled">Pure black OLED</string>
     <string name="prism_dark_surface_oled_desc">True black background for OLED screens</string>
+    <string name="prism_dark_surface_light_mode_hint">Applies in dark mode only</string>
+    <string name="prism_accent_monochrome_tip">Selecting any swatch in Monochrome automatically switches back to Vivid</string>
     <string name="prism_section_accent_color">Theme color &amp; style</string>
     <string name="prism_accent_custom_btn">Custom</string>
     <string name="prism_accent_reset">Reset</string>

@@ -615,11 +615,13 @@ fun <T> DsSlidingSelector(
                         ((pillScaleY.value - 1f) / liftRef.coerceAtLeast(0.08f)).coerceIn(0f, 1f)
                     }
                     val maxTrackRight = (this@drawBehind.size.width - endInset.toPx()).coerceAtLeast(startInset.toPx())
-                    val bulgeMarginX = (if (isDroplet) (6f + 3f * slidingGlassJelly) else 5f).dp.toPx() * liftProgress
-                    val scaledW = (rect.width * dynScaleX)
+                    val overhangX = (if (isDroplet) (8f + 4f * slidingGlassJelly) else (6f + 3f * slidingGlassJelly)).dp.toPx() * liftProgress
+                    val overhangY = (if (isDroplet) (6f + 2f * slidingGlassJelly) else 5f).dp.toPx() * liftProgress
+                    val bulgeMarginX = overhangX
+                    val scaledW = (rect.width * dynScaleX + overhangX)
                         .coerceAtMost((maxTrackRight - startInset.toPx()) + bulgeMarginX * 2f)
-                    // Unclipped vertical bulge so the active blob breathes out of the capsule row on press.
-                    val scaledH = rect.height * dynScaleY
+                    // Unclipped vertical bulge so the active lens breathes out of the capsule row on press (prism_ui style).
+                    val scaledH = rect.height * dynScaleY + overhangY
                     val minLeft = startInset.toPx() - bulgeMarginX
                     val maxLeft = (maxTrackRight + bulgeMarginX - scaledW).coerceAtLeast(minLeft)
                     val rawLeft = (rect.center.x - scaledW / 2f).coerceIn(minLeft, maxLeft)
@@ -671,11 +673,15 @@ fun <T> DsSlidingSelector(
                 val trackFill = if (floatingTrack) dsGroupedCardColor() else if (containerColor.alpha < 1f) {
                     containerColor.compositeOver(MaterialTheme.colorScheme.surface)
                 } else containerColor
-                val itemFill = if (!isHighlighted || isGlassLifted) trackFill
-                    else if (indicatorColor.alpha < 1f) indicatorColor.compositeOver(trackFill)
-                    else indicatorColor
+                val indicatorOnTrack = if (indicatorColor.alpha < 1f) indicatorColor.compositeOver(trackFill) else indicatorColor
+                val glassLiftAmount = if (useGlassLift) (pillGeometry?.liftProgress ?: 0f).coerceIn(0f, 1f) else 0f
+                val fillFade = (glassLiftAmount * 1.15f).coerceIn(0f, 1f)
+                val itemFill = if (!isHighlighted) trackFill
+                    else if (fillFade > 0.01f) lerp(indicatorOnTrack, trackFill, fillFade)
+                    else indicatorOnTrack
+                val liftedInk = MaterialTheme.colorScheme.onSurface
                 val preferred = when {
-                    isHighlighted && isGlassLifted -> MaterialTheme.colorScheme.primary
+                    isHighlighted && glassLiftAmount > 0.01f -> lerp(selectedContentColor, liftedInk, glassLiftAmount)
                     isHighlighted -> selectedContentColor
                     else -> unselectedContentColor
                 }

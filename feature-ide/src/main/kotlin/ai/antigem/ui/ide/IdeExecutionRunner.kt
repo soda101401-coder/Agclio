@@ -160,7 +160,7 @@ fun IdeExecutionRunnerSheet(
     }
 
     Surface(
-        color = ai.antigem.theme.AppColors.editorBg,
+        color = ai.antigem.theme.AppColors.current.editorBg,
         modifier = modifier.fillMaxSize()
     ) {
         Column(
@@ -172,8 +172,8 @@ fun IdeExecutionRunnerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ai.antigem.theme.AppColors.editorPanel)
-                    .border(BorderStroke(0.5.dp, ai.antigem.theme.AppColors.editorBorder))
+                    .background(ai.antigem.theme.AppColors.current.editorPanel)
+                    .border(BorderStroke(0.5.dp, ai.antigem.theme.AppColors.current.editorBorder))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Row(
@@ -185,7 +185,7 @@ fun IdeExecutionRunnerSheet(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(if (!isExited) ai.antigem.theme.AppColors.success else ai.antigem.theme.AppColors.danger)
+                            .background(if (!isExited) ai.antigem.theme.AppColors.current.success else ai.antigem.theme.AppColors.current.danger)
                     )
 
                     Column {
@@ -193,7 +193,7 @@ fun IdeExecutionRunnerSheet(
                             text = request.profileName,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = AppColors.editorText,
+                            color = AppColors.current.editorText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -206,7 +206,7 @@ fun IdeExecutionRunnerSheet(
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = if (!isExited) ai.antigem.theme.AppColors.success else ai.antigem.theme.AppColors.danger
+                            color = if (!isExited) ai.antigem.theme.AppColors.current.success else ai.antigem.theme.AppColors.current.danger
                         )
                     }
                 }
@@ -225,7 +225,7 @@ fun IdeExecutionRunnerSheet(
                             sessionKey = UUID.randomUUID().toString()
                         },
                         modifier = Modifier.size(32.dp),
-                        tint = ai.antigem.theme.AppColors.terminalFg,
+                        tint = ai.antigem.theme.AppColors.current.terminalFg,
                         iconSize = 18.dp
                     )
 
@@ -243,7 +243,7 @@ fun IdeExecutionRunnerSheet(
                             }
                         },
                         modifier = Modifier.size(32.dp),
-                        tint = if (!isExited) ai.antigem.theme.AppColors.danger else ai.antigem.theme.AppColors.terminalFg.copy(alpha = 0.45f),
+                        tint = if (!isExited) ai.antigem.theme.AppColors.current.danger else ai.antigem.theme.AppColors.current.terminalFg.copy(alpha = 0.45f),
                         iconSize = 18.dp
                     )
 
@@ -258,7 +258,7 @@ fun IdeExecutionRunnerSheet(
                             } catch (_: Exception) {}
                         },
                         modifier = Modifier.size(32.dp),
-                        tint = ai.antigem.theme.AppColors.terminalFg,
+                        tint = ai.antigem.theme.AppColors.current.terminalFg,
                         iconSize = 18.dp
                     )
 
@@ -268,7 +268,7 @@ fun IdeExecutionRunnerSheet(
                         label = stringResource(R.string.accounts_ui_close),
                         onClick = onClose,
                         modifier = Modifier.size(32.dp),
-                        tint = ai.antigem.theme.AppColors.terminalFg,
+                        tint = ai.antigem.theme.AppColors.current.terminalFg,
                         iconSize = 19.dp
                     )
                 }
@@ -279,7 +279,7 @@ fun IdeExecutionRunnerSheet(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(ai.antigem.theme.AppColors.terminalBg)
+                    .background(ai.antigem.theme.AppColors.current.terminalBg)
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 if (ptySession != null) key(sessionKey) {
@@ -405,8 +405,8 @@ fun IdeExecutionRunnerSheet(
 
             // Bottom Extra Keys Bar (Quick access to terminal navigation)
             Surface(
-                color = ai.antigem.theme.AppColors.editorBg,
-                border = BorderStroke(0.5.dp, ai.antigem.theme.AppColors.editorBorder),
+                color = ai.antigem.theme.AppColors.current.editorBg,
+                border = BorderStroke(0.5.dp, ai.antigem.theme.AppColors.current.editorBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -499,26 +499,26 @@ private fun IdeTermKey(
         )
     }
 
-    val accent = AppColors.terminalCursor
+    val accent = AppColors.current.terminalCursor
     val backgroundColor = when {
-        isPressed -> AppColors.editorLine
+        isPressed -> AppColors.current.editorLine
         isLocked -> accent.copy(alpha = 0.5f)
         isActive -> accent.copy(alpha = 0.25f)
-        else -> AppColors.editorPanel
+        else -> AppColors.current.editorPanel
     }
 
-    val opaqueFill = backgroundColor.compositeOver(AppColors.editorBg)
+    val opaqueFill = backgroundColor.compositeOver(AppColors.current.editorBg)
     val textColor = when {
-        isPressed -> dsReadableForeground(opaqueFill, AppColors.editorText)
-        isLocked -> dsReadableForeground(opaqueFill, AppColors.editorText)
+        isPressed -> dsReadableForeground(opaqueFill, AppColors.current.editorText)
+        isLocked -> dsReadableForeground(opaqueFill, AppColors.current.editorText)
         isActive -> dsReadableForeground(opaqueFill, accent)
-        else -> AppColors.editorText
+        else -> AppColors.current.editorText
     }
 
     val border = when {
         isLocked -> BorderStroke(1.dp, accent)
         isActive -> BorderStroke(0.5.dp, accent.copy(alpha = 0.5f))
-        else -> BorderStroke(0.5.dp, AppColors.editorBorder)
+        else -> BorderStroke(0.5.dp, AppColors.current.editorBorder)
     }
 
     Surface(

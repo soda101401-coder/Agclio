@@ -35,6 +35,48 @@ val LocalIsDarkTheme = compositionLocalOf { false }
 /** Fixed dark workspace chrome, without changing global theme state or system bars. */
 val LocalDarkWorkspaceUi = compositionLocalOf { false }
 
+/** Current 4-tier surface hierarchy level (Page -> Card -> Block -> Inset). */
+val LocalSurfaceLevel = compositionLocalOf { DsSurfaceLevel.Page }
+
+/** Scopes descendants to a specific surface hierarchy level. */
+@Composable
+fun DsSurfaceScope(
+    level: DsSurfaceLevel,
+    content: @Composable () -> Unit
+) {
+    CompositionLocalProvider(LocalSurfaceLevel provides level, content = content)
+}
+
+/**
+ * Dark-only elevated surface scope (aligned with prism_ui ElevatedSurfaceTheme).
+ * Lifts surface tokens up one rung in dark/OLED themes so modal sheets, dialogs, and overlays
+ * retain clear container hierarchy against #000000 canvases; no-op in light mode.
+ */
+@Composable
+fun DsElevatedSurfaceTheme(content: @Composable () -> Unit) {
+    val isDark = LocalIsDarkTheme.current
+    if (!isDark) {
+        content()
+        return
+    }
+    val currentScheme = MaterialTheme.colorScheme
+    val elevatedScheme = remember(currentScheme) { elevateDarkColorScheme(currentScheme) }
+    val baseThemeColors = LocalThemeColors.current
+    val elevatedThemeColors = remember(baseThemeColors, elevatedScheme) {
+        ThemeColors(
+            elevatedScheme,
+            LinkedHashMap(baseThemeColors.map).apply {
+                put("card", elevatedScheme.surfaceContainer.toArgb().toLong() and 0xFFFFFFFFL)
+                put("selected_surface", elevatedScheme.surfaceContainerHighest.toArgb().toLong() and 0xFFFFFFFFL)
+                put("fill", elevatedScheme.surfaceContainerHigh.toArgb().toLong() and 0xFFFFFFFFL)
+            }
+        )
+    }
+    CompositionLocalProvider(LocalThemeColors provides elevatedThemeColors) {
+        MaterialTheme(colorScheme = elevatedScheme, content = content)
+    }
+}
+
 val LocalSettingsGlyphPalette = staticCompositionLocalOf<SettingsGlyphPalette> {
     deriveSettingsGlyphPalette(
         androidx.compose.material3.lightColorScheme(),
@@ -57,6 +99,7 @@ fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
         LocalDarkWorkspaceUi provides true,
+        LocalSurfaceLevel provides DsSurfaceLevel.Page,
         LocalThemeColors provides darkColors,
         LocalSettingsGlyphPalette provides glyphPalette
     ) {
@@ -200,6 +243,7 @@ fun GeminiTheme(
     }
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
+        LocalSurfaceLevel provides DsSurfaceLevel.Page,
         LocalActivityNavigationBarSurfaces provides navigationBarSurfaces,
         LocalThemeColors provides themeColors,
         LocalSettingsGlyphPalette provides glyphPalette,

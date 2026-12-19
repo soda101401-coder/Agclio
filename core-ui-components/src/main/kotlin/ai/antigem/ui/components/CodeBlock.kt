@@ -464,12 +464,13 @@ fun CodeBlock(
 
             // Subtle Expand/Collapse footer for long code blocks
             if (isLongCode) {
-                DsHairlineDivider(color = AppColors.codeText.copy(alpha = 0.05f))
+                val footerTextColor = AppColors.current.codeText.copy(alpha = 0.78f)
+                DsHairlineDivider(color = AppColors.current.codeText.copy(alpha = 0.08f))
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { toggleExpand() },
-                    color = AppColors.codeBg.copy(alpha = 0.7f)
+                    color = AppColors.current.codeBg.copy(alpha = 0.85f)
                 ) {
                     Row(
                         modifier = Modifier
@@ -483,13 +484,13 @@ fun CodeBlock(
                             text = if (isExpanded && !readOnly) stringResource(R.string.code_block_collapse_code_block_2) else stringResource(R.string.code_block_show_all_lines_more, lineCount.toString(), hiddenLines.toString()),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = footerTextColor
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = if (isExpanded && !readOnly) DsRoundedIcons.Up else DsRoundedIcons.Down,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = footerTextColor,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -765,16 +766,17 @@ private fun CodePreviewSelector(
         DsSegmentOption(1, stringResource(R.string.cloud_preview_preview))
     )
     if (onCodeSurface) {
+        val codeInk = AppColors.current.codeText
         DsSlidingSelector(
             options = options,
             selected = selected,
             onSelect = onSelect,
-            containerColor = AppColors.codeText.copy(alpha = 0.08f),
+            containerColor = codeInk.copy(alpha = 0.08f),
             border = null,
-            indicatorColor = AppColors.codeText.copy(alpha = 0.16f),
+            indicatorColor = codeInk.copy(alpha = 0.16f),
             indicatorBorderColor = Color.Transparent,
-            selectedContentColor = AppColors.codeText,
-            unselectedContentColor = AppColors.codeText.copy(alpha = 0.7f),
+            selectedContentColor = codeInk,
+            unselectedContentColor = codeInk.copy(alpha = 0.7f),
             contentPadding = PaddingValues(2.dp),
             itemSpacing = 2.dp,
             itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),

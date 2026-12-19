@@ -74,7 +74,7 @@ fun dsElevatedFloatingSurfaceColor(): Color =
 
 /** 分组卡片使用当前主题的前景表面色。 */
 @Composable
-fun dsGroupedCardColor(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainer else AppColors.card
+fun dsGroupedCardColor(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainer else AppColors.current.card
 
 /** 主操作使用当前主题的配对语义色；内置主题保持黑白高对比度。 */
 @Composable
@@ -86,7 +86,7 @@ fun dsOnHighContrastFill(): Color = MaterialTheme.colorScheme.onPrimary
 
 /** 柔和选中高亮底色。 */
 @Composable
-fun dsSoftSelectedFill(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainerHighest else AppColors.selectedSurface
+fun dsSoftSelectedFill(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainerHighest else AppColors.current.selectedSurface
 
 private fun Color.hasChroma(): Boolean {
     val maxC = maxOf(red, green, blue)
@@ -107,17 +107,16 @@ fun dsSemanticSelectedFill(): Color {
             lerp(dsGroupedCardColor(), scheme.primary, if (isDark) 0.22f else 0.11f)
         }
     }
-    return if (isDark) Color(0xFF232E4B) else Color(0xFFE7ECFC)
+    return dsSoftSelectedFill()
 }
 
 /** Semantic accent color for the 3dp left indicator bar on selected rows. */
 @Composable
 fun dsSemanticSelectedIndicatorColor(): Color {
-    val isDark = isAppInDarkTheme()
     val scheme = MaterialTheme.colorScheme
     if (ThemeManager.colorStyle == ThemeColorStyle.MONOCHROME) return scheme.onSurface
     if (scheme.primary.hasChroma()) return scheme.primary
-    return if (isDark) Color(0xFF6485FF) else Color(0xFF4166E8)
+    return scheme.onSurface
 }
 
 /** Semantic high-contrast title color paired with [dsSemanticSelectedFill]. */
@@ -135,7 +134,7 @@ fun dsSemanticSelectedTitleColor(): Color {
             lerp(scheme.primary, Color.Black, 0.42f)
         }
     }
-    return if (isDark) Color(0xFFDCE6FF) else Color(0xFF1D3A8A)
+    return scheme.onSurface
 }
 
 /** M02: shared selected-surface transition; caller owns its unselected surface. */
@@ -407,13 +406,13 @@ fun DsSettingsRow(
     onClick: (() -> Unit)? = null
 ) {
     val contentColor = when {
-        destructive -> AppColors.danger
+        destructive -> AppColors.current.danger
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.disabled)
         else -> MaterialTheme.colorScheme.onSurface
     }
     val roundedIcon = icon != null && DsRoundedIcons.contains(icon)
     val iconTint = when {
-        destructive -> AppColors.danger
+        destructive -> AppColors.current.danger
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.disabled)
         else -> MaterialTheme.colorScheme.onSurface
     }

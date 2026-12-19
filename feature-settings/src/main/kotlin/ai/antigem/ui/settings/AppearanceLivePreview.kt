@@ -72,7 +72,7 @@ internal fun AppearanceLivePreview(
     val isDark = isAppInDarkTheme()
     val manager = ThemeManager
     val baseScheme = remember(isDark, manager.lightId, manager.darkId, manager.customThemes) {
-        manager.schemeOf(manager.themeFor(isDark))
+        manager.baseSchemeOf(manager.themeFor(isDark))
     }
     val previewScheme = remember(
         baseScheme,
@@ -298,7 +298,7 @@ private fun MiniChatPage(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(scheme.primary)
+                        .background(scheme.surfaceVariant)
                         .padding(horizontal = 7.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -306,7 +306,7 @@ private fun MiniChatPage(
                         fontSize = scaledFont,
                         lineHeight = scaledLine,
                         fontWeight = FontWeight.Medium,
-                        color = bubbleText,
+                        color = scheme.onSurface,
                         maxLines = 1
                     )
                 }

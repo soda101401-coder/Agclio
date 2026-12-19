@@ -80,7 +80,7 @@ fun FloatingVideoPlayerOverlay(
     val isDark = isAppInDarkTheme()
     val bgColor = ai.antigem.theme.AppColors.card
     val borderColor = ai.antigem.theme.AppColors.border
-    val contentColor = ai.antigem.theme.AppColors.onBackground
+    val contentColor = ai.antigem.theme.AppColors.current.onBackground
 
     Box(
         modifier = modifier
@@ -138,7 +138,7 @@ fun FloatingVideoPlayerOverlay(
                         Icon(
                             imageVector = if (activeState.isPlaying) DsRoundedIcons.Pause else DsRoundedIcons.Play,
                             contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
-                            tint = Color.White,
+                            tint = if (!activeState.thumbnailUrl.isNullOrBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )
 
@@ -283,8 +283,8 @@ fun FloatingVideoPlayerOverlay(
                                 },
                                 size = 34.dp,
                                 iconSize = 18.dp,
-                                containerColor = if (activeState.isPlaying) AppColors.danger else AppColors.primary,
-                                contentColor = Color.White,
+                                containerColor = if (activeState.isPlaying) AppColors.current.danger else MaterialTheme.colorScheme.primary,
+                                contentColor = if (activeState.isPlaying) Color.White else MaterialTheme.colorScheme.onPrimary,
                                 border = null
                             )
 

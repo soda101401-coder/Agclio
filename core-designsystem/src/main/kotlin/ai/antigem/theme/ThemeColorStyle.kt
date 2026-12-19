@@ -68,12 +68,54 @@ val DefaultAccentSeedPresets: List<Long> = listOf(
 private val PureInk = Color(0xFF111114)
 private val PureWhite = Color.White
 
+/**
+ * 4-tier surface hierarchy aligned with FlClash / prism_ui:
+ * Page -> Card -> Block -> Inset, with dark-only elevation for sheets/dialogs.
+ */
+enum class DsSurfaceLevel {
+    Page,
+    Card,
+    Block,
+    Inset;
+
+    fun next(): DsSurfaceLevel = when (this) {
+        Page -> Card
+        Card -> Block
+        Block, Inset -> Inset
+    }
+
+    fun colorOf(scheme: ColorScheme, isDark: Boolean): Color = when (this) {
+        Page -> if (isDark) scheme.surface else scheme.surfaceContainerLow
+        Card -> if (isDark) scheme.surfaceContainer else scheme.surfaceContainerLowest
+        Block -> if (isDark) scheme.surfaceContainerHigh else scheme.surfaceContainer
+        Inset -> scheme.surfaceContainerHighest
+    }
+}
+
+/**
+ * Lifts every dark surface slot up one tier (prism_ui ElevatedSurfaceExt.elevated),
+ * preventing BottomSheets, Dialogs, and floating overlays from vanishing into Pure Black OLED.
+ */
+fun elevateDarkColorScheme(scheme: ColorScheme): ColorScheme {
+    val liftedHighest = lerp(scheme.surfaceContainerHighest, Color.White, 0.06f)
+    return scheme.copy(
+        background = scheme.surfaceContainer,
+        surface = scheme.surfaceContainer,
+        surfaceContainerLowest = scheme.surfaceContainerLow,
+        surfaceContainerLow = scheme.surfaceContainer,
+        surfaceContainer = scheme.surfaceContainerHigh,
+        surfaceContainerHigh = scheme.surfaceContainerHighest,
+        surfaceContainerHighest = liftedHighest,
+        surfaceVariant = scheme.surfaceContainerHigh
+    )
+}
+
 private val OledLowest = Color(0xFF000000)
-private val OledLow = Color(0xFF0A0A0D)
-private val OledContainer = Color(0xFF111115)
-private val OledHigh = Color(0xFF18181D)
-private val OledHighest = Color(0xFF202026)
-private val OledVariant = Color(0xFF141419)
+private val OledLow = Color(0xFF0B0B0F)
+private val OledContainer = Color(0xFF131318)
+private val OledHigh = Color(0xFF1B1B22)
+private val OledHighest = Color(0xFF24242D)
+private val OledVariant = Color(0xFF16161C)
 
 /**
  * Derives a restrained-chroma Prism-inspired [ColorScheme] from [baseScheme].

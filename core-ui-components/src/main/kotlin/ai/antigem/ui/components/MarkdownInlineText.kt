@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import androidx.compose.ui.graphics.toArgb
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.ChatContentColors
 import ai.antigem.theme.ChatPaletteSettings
@@ -936,7 +937,7 @@ internal fun buildRichAnnotatedString(
 
             val mathId = "inline_math_${inlineContentMap.size}"
             val textSizePx = if (density != null) with(density) { 14.5.sp.toPx() } else 38f
-            val baseColor = if (isDark) android.graphics.Color.parseColor("#ECECF1") else android.graphics.Color.parseColor("#1A1A1A")
+            val baseColor = ThemeManager.colorsOf(ThemeManager.themeFor(isDark)).onBackground.toArgb()
 
             // \ce{...} / \pu{...} chemistry rewritten into plain LaTeX (Settings → STEM & diagrams), kept one colour
             val texMath = if (ai.antigem.data.render.RenderBundle.isActive(ai.antigem.data.render.RenderComponent.CHEM))

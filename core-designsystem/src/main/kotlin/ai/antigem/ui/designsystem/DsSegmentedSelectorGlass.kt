@@ -129,7 +129,7 @@ internal fun DrawScope.drawSlidingPillSurface(
     }
 }
 
-private fun DrawScope.drawGlassSpecularRim(
+internal fun DrawScope.drawGlassSpecularRim(
     left: Float,
     top: Float,
     width: Float,

@@ -183,7 +183,7 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                                 label = stringResource(R.string.git_source_control_view_discard_all),
                                 onClick = onRequestDiscardAll,
                                 modifier = Modifier.size(32.dp),
-                                tint = ai.antigem.theme.AppColors.danger,
+                                tint = ai.antigem.theme.AppColors.current.danger,
                                 iconSize = DsRoundedIcons.fileTreeSize
                             )
                             DsIconButton(
@@ -197,7 +197,7 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                                     }
                                 },
                                 modifier = Modifier.size(32.dp),
-                                tint = ai.antigem.theme.AppColors.success,
+                                tint = ai.antigem.theme.AppColors.current.success,
                                 iconSize = DsRoundedIcons.fileTreeSize
                             )
                         }
@@ -242,7 +242,7 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                                 label = stringResource(R.string.git_source_control_view_discard_all_untracked),
                                 onClick = onRequestDiscardAllUntracked,
                                 modifier = Modifier.size(32.dp),
-                                tint = ai.antigem.theme.AppColors.danger,
+                                tint = ai.antigem.theme.AppColors.current.danger,
                                 iconSize = DsRoundedIcons.fileTreeSize
                             )
                             DsIconButton(
@@ -256,7 +256,7 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                                     }
                                 },
                                 modifier = Modifier.size(32.dp),
-                                tint = ai.antigem.theme.AppColors.success,
+                                tint = ai.antigem.theme.AppColors.current.success,
                                 iconSize = DsRoundedIcons.fileTreeSize
                             )
                         }
@@ -436,10 +436,10 @@ private fun GitFileRow(
     val parentDir = remember(file.path) { File(file.path).parent ?: "" }
 
     val statusFg = when (file.status) {
-        "M" -> AppColors.warning
-        "A", "U", "?" -> AppColors.success
-        "D" -> AppColors.danger
-        "R" -> AppColors.info
+        "M" -> AppColors.current.warning
+        "A", "U", "?" -> AppColors.current.success
+        "D" -> AppColors.current.danger
+        "R" -> AppColors.current.info
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -492,7 +492,7 @@ private fun GitFileRow(
                 label = stringResource(R.string.git_source_control_view_discard),
                 onClick = onDiscard,
                 modifier = Modifier.size(32.dp),
-                tint = ai.antigem.theme.AppColors.danger,
+                tint = ai.antigem.theme.AppColors.current.danger,
                 iconSize = DsRoundedIcons.fileTreeSize
             )
         }
@@ -570,7 +570,7 @@ private fun CommitLogRow(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = AppColors.primary,
+                        color = AppColors.current.primary,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                     )
                 }
@@ -643,10 +643,10 @@ private fun CommitLogRow(
 
                                         loadedDetails.changedFiles.forEach { fileChange ->
                                 val (badgeBg, badgeFg) = when (fileChange.status) {
-                                    "M" -> Pair(ai.antigem.theme.AppColors.warningContainer, ai.antigem.theme.AppColors.warning)
-                                    "A" -> Pair(ai.antigem.theme.AppColors.successContainer, ai.antigem.theme.AppColors.success)
-                                    "D" -> Pair(ai.antigem.theme.AppColors.dangerContainer, ai.antigem.theme.AppColors.danger)
-                                    else -> Pair(ai.antigem.theme.AppColors.fill, ai.antigem.theme.AppColors.textSecondary)
+                                    "M" -> Pair(ai.antigem.theme.AppColors.current.warningContainer, ai.antigem.theme.AppColors.current.warning)
+                                    "A" -> Pair(ai.antigem.theme.AppColors.current.successContainer, ai.antigem.theme.AppColors.current.success)
+                                    "D" -> Pair(ai.antigem.theme.AppColors.current.dangerContainer, ai.antigem.theme.AppColors.current.danger)
+                                    else -> Pair(ai.antigem.theme.AppColors.current.fill, ai.antigem.theme.AppColors.current.textSecondary)
                                 }
 
                                 Row(

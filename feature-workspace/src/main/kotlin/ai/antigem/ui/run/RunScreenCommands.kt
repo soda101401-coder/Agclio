@@ -106,7 +106,7 @@ internal fun CommandsView(
 
         DsExpandableContent(expanded = cannotRun) {
             Box(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal)) {
-                Banner("这台电脑不允许手机执行命令。请在电脑上开启（shell 访问），或切换到手机。", AppColors.warning)
+                Banner("这台电脑不允许手机执行命令。请在电脑上开启（shell 访问），或切换到手机。", AppColors.current.warning)
             }
         }
 
@@ -132,7 +132,7 @@ internal fun CommandsView(
                     if (folder.isBlank()) {
                         item { EmptyHint("先在上面选一个文件夹：它的命令保存在该文件夹的 .agclio/run.json 里。") }
                     } else {
-                        if (projectFileBroken) item { Banner("这个文件夹里的 .agclio/run.json 不是有效的 JSON。修好它（或删掉）才能看到其中的命令。", AppColors.danger) }
+                        if (projectFileBroken) item { Banner("这个文件夹里的 .agclio/run.json 不是有效的 JSON。修好它（或删掉）才能看到其中的命令。", AppColors.current.danger) }
                         if (usableProject.isEmpty() && !loading && !projectFileBroken) {
                             item {
                                 EmptyHint(
@@ -169,7 +169,7 @@ internal fun CommandsView(
                         }
                         if (group.needsAndroidSetup) {
                             item(key = "w:" + group.kind) {
-                                Banner("这些需要 Android 构建工具：请先在 设置 → Android 开发 里配好。", AppColors.warning)
+                                Banner("这些需要 Android 构建工具：请先在 设置 → Android 开发 里配好。", AppColors.current.warning)
                             }
                         }
                         itemsIndexed(group.templates, key = { i, t -> "s:" + group.kind + ":$i" }) { _, t ->
@@ -382,9 +382,9 @@ private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?)
 @Composable
 private fun Banner(text: String, color: Color) {
     val tone = when (color) {
-        AppColors.danger -> DsStatusTone.DANGER
-        AppColors.warning -> DsStatusTone.WARNING
-        AppColors.success -> DsStatusTone.SUCCESS
+        AppColors.current.danger -> DsStatusTone.DANGER
+        AppColors.current.warning -> DsStatusTone.WARNING
+        AppColors.current.success -> DsStatusTone.SUCCESS
         else -> DsStatusTone.NEUTRAL
     }
     DsHintBanner(

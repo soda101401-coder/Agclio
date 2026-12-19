@@ -9,6 +9,8 @@
     <string name="prism_dark_surface_standard_desc">柔和的中性暗色层次</string>
     <string name="prism_dark_surface_oled">纯黑 OLED</string>
     <string name="prism_dark_surface_oled_desc">纯黑底色，极致省电与沉浸</string>
+    <string name="prism_dark_surface_light_mode_hint">仅深色模式生效</string>
+    <string name="prism_accent_monochrome_tip">黑白极简模式下点选任意色板将自动切回鲜明模式</string>
     <string name="prism_section_accent_color">主题强调色与色度风格</string>
     <string name="prism_accent_custom_btn">自定义</string>
     <string name="prism_accent_reset">重置</string>

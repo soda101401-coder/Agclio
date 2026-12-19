@@ -144,12 +144,17 @@ object ThemeManager {
 
     fun updateCustomAccentArgb(argb: Long?) {
         val normalized = argb?.let { it or 0xFF000000L }
-        if (customAccentArgb != normalized) {
+        val exitMonochrome = normalized != null && colorStyle == ThemeColorStyle.MONOCHROME
+        if (customAccentArgb != normalized || exitMonochrome) {
             customAccentArgb = normalized
+            if (exitMonochrome) {
+                colorStyle = ThemeColorStyle.VIVID
+            }
             cachedColors = null
             prefs?.edit()?.apply {
                 if (normalized == null) remove("custom_accent_argb")
                 else putLong("custom_accent_argb", normalized)
+                if (exitMonochrome) putString("color_style", ThemeColorStyle.VIVID.name)
             }?.apply()
         }
     }
@@ -474,6 +479,10 @@ object ThemeManager {
         return fresh
     }
 
+    /** Raw pre-derivation Material ColorScheme of [theme], for preview/settings to avoid double derivation. */
+    fun baseSchemeOf(theme: AppTheme): ColorScheme =
+        ThemeTokens.scheme(resolveMap(theme, 0), theme.dark)
+
     fun schemeOf(theme: AppTheme): ColorScheme =
         resolve(theme, pureBlackEnabled, colorStyle, customAccentArgb).scheme
 
@@ -529,8 +538,13 @@ object ThemeManager {
                 put("user_bubble", argb(derivedScheme.surfaceVariant))
                 put("thinking_bg", argb(derivedScheme.surfaceContainerLow))
                 put("text_secondary", argb(derivedScheme.onSurfaceVariant))
+                put("text_tertiary", argb(derivedScheme.onSurfaceVariant.copy(alpha = 0.72f)))
                 put("border", argb(derivedScheme.outlineVariant))
                 put("fill", argb(derivedScheme.surfaceContainerHigh))
+                put("accent_alt", argb(derivedScheme.tertiary))
+                put("accent_indigo", argb(derivedScheme.primary))
+                put("accent_teal", argb(derivedScheme.secondary))
+                put("accent_pink", argb(derivedScheme.tertiary))
                 if (pureBlack && theme.dark) {
                     put("terminal_bg", 0xFF000000L)
                 }
@@ -680,7 +694,7 @@ object ThemeManager {
 }
 
 /** The resolved colors of one theme, ready to use. */
-class ThemeColors(internal val scheme: ColorScheme, map: Map<String, Long>) {
+class ThemeColors(internal val scheme: ColorScheme, internal val map: Map<String, Long>) {
     private fun c(map: Map<String, Long>, k: String, d: Color) = map[k]?.let { Color(it.toInt()) } ?: d
 
     val primary = scheme.primary

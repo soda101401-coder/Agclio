@@ -101,7 +101,7 @@ internal fun LocalTerminalSessionHeader(
                             .width(36.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(AppColors.terminalFg.copy(alpha = 0.35f))
+                            .background(AppColors.current.terminalFg.copy(alpha = 0.35f))
                     )
                 }
             }
@@ -124,7 +124,7 @@ internal fun LocalTerminalSessionHeader(
                     text = activeTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.terminalFg,
+                    color = AppColors.current.terminalFg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -136,7 +136,7 @@ internal fun LocalTerminalSessionHeader(
                         label = if (isMaximized) stringResource(R.string.local_terminal_dialog_minimize_restore) else stringResource(R.string.local_terminal_dialog_maximize),
                         onClick = onToggleMaximize,
                         modifier = Modifier.size(30.dp),
-                        tint = ai.antigem.theme.AppColors.terminalFg,
+                        tint = ai.antigem.theme.AppColors.current.terminalFg,
                         iconSize = 20.dp
                     )
                     Spacer(modifier = Modifier.width(2.dp))
@@ -148,7 +148,7 @@ internal fun LocalTerminalSessionHeader(
                         label = stringResource(R.string.chat_screen_retry),
                         onClick = onRetry,
                         modifier = Modifier.size(30.dp),
-                        tint = ai.antigem.theme.AppColors.success,
+                        tint = ai.antigem.theme.AppColors.current.success,
                         iconSize = 18.dp
                     )
                     Spacer(modifier = Modifier.width(2.dp))
@@ -159,13 +159,13 @@ internal fun LocalTerminalSessionHeader(
                     label = stringResource(R.string.accounts_ui_close),
                     onClick = onClose,
                     modifier = Modifier.size(30.dp),
-                    tint = ai.antigem.theme.AppColors.terminalFg,
+                    tint = ai.antigem.theme.AppColors.current.terminalFg,
                     iconSize = 18.dp
                 )
             }
         }
     }
-    DsHairlineDivider(color = ai.antigem.theme.AppColors.editorText.copy(alpha = 0.1f))
+    DsHairlineDivider(color = ai.antigem.theme.AppColors.current.editorText.copy(alpha = 0.1f))
 }
 
 @Composable
@@ -270,8 +270,8 @@ internal fun LocalTerminalFloatingTabPill(
                 }
             },
         shape = RoundedCornerShape(20.dp),
-        color = ai.antigem.theme.AppColors.editorPanel.copy(alpha = 0.95f),
-        border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorText.copy(alpha = 0.22f)),
+        color = ai.antigem.theme.AppColors.current.editorPanel.copy(alpha = 0.95f),
+        border = BorderStroke(1.dp, ai.antigem.theme.AppColors.current.editorText.copy(alpha = 0.22f)),
         shadowElevation = 8.dp
     ) {
         Row(
@@ -294,12 +294,12 @@ internal fun LocalTerminalFloatingTabPill(
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = AppColors.terminalFg
+                        color = AppColors.current.terminalFg
                     )
                     Icon(
                         imageVector = DsRoundedIcons.Down,
                         contentDescription = stringResource(R.string.local_terminal_dialog_switch_tab),
-                        tint = ai.antigem.theme.AppColors.terminalFg,
+                        tint = ai.antigem.theme.AppColors.current.terminalFg,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -517,13 +517,13 @@ internal fun LocalTerminalFloatingTabPill(
 
             if (isSyncingTmux && AgclioDesign.reducedMotion) {
                 Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
-                    tint = AppColors.terminalFg, modifier = Modifier.size(DsRoundedIcons.messageSize))
+                    tint = AppColors.current.terminalFg, modifier = Modifier.size(DsRoundedIcons.messageSize))
             } else if (isSyncingTmux) {
                 DsActivityIndicator(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
                         .size(12.dp),
-                    color = AppColors.primary,
+                    color = AppColors.current.primary,
                     strokeWidth = 1.5.dp
                 )
             }
@@ -536,7 +536,7 @@ internal fun LocalTerminalFloatingTabPill(
                 label = stringResource(R.string.accounts_ui_close),
                 onClick = onClose,
                 modifier = Modifier.size(24.dp),
-                tint = ai.antigem.theme.AppColors.terminalFg,
+                tint = ai.antigem.theme.AppColors.current.terminalFg,
                 iconSize = 14.dp
             )
         }

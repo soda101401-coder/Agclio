@@ -288,6 +288,7 @@ fun IdeScreen(
         if (!isVisible) drawerState.snapTo(DrawerValue.Closed)
     }
 
+    ai.antigem.theme.DarkWorkspaceTheme {
     if (isVisible) commitReference?.let { reference ->
         CommitReferenceDialog(reference) { IdeDaemonManager.dismissCommitReference(reference) }
     }
@@ -334,7 +335,7 @@ fun IdeScreen(
                     coroutineScope = coroutineScope
                 )
             },
-            containerColor = AppColors.editorBg,
+            containerColor = AppColors.current.editorBg,
             // Navigation bars + IME, so the dark editor extends behind the gesture pill and the soft keyboard doesn't cover it
             contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.displayCutout).union(WindowInsets.ime)
         ) { paddingValues ->
@@ -349,7 +350,7 @@ fun IdeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(ai.antigem.theme.AppColors.editorBg)
+                        .background(ai.antigem.theme.AppColors.current.editorBg)
                 ) {
                     // Open File Tabs Bar
                     DsExpandableContent(expanded = openTabs.size > 1) {
@@ -463,6 +464,7 @@ fun IdeScreen(
                 }
             }
         }
+    }
     }
 }
 

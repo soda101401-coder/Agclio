@@ -1,7 +1,7 @@
 package ai.antigem.ui.components
 
+import androidx.compose.ui.graphics.toArgb
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.isAppInDarkTheme
 import android.widget.ImageView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -49,8 +49,7 @@ fun NativeMathView(
     isDisplay: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isAppInDarkTheme()
-    val textColor = if (isDark) android.graphics.Color.parseColor("#ECECF1") else android.graphics.Color.parseColor("#1A1A1A")
+    val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
     val density = LocalDensity.current
     val textSizePx = with(density) { (if (isDisplay) 18.sp else 15.sp).toPx() }
 

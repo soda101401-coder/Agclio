@@ -149,7 +149,7 @@ internal fun rememberDiffReviewControls(
                 text = stringResource(R.string.diff_review_pick_hint),
                 modifier = Modifier.padding(start = spacing.md, end = spacing.md, bottom = spacing.xs),
                 style = MaterialTheme.typography.labelSmall,
-                color = AppColors.editorMuted
+                color = AppColors.current.editorMuted
             )
         }
     )

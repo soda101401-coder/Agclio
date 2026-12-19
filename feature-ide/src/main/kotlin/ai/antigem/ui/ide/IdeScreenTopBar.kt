@@ -22,7 +22,6 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
-import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.foundation.BorderStroke
@@ -81,8 +80,8 @@ internal fun IdeNavigationDrawerSheet(
     ai.antigem.theme.DarkWorkspaceTheme {
         ModalDrawerSheet(
             drawerState = drawerState,
-            drawerContainerColor = ai.antigem.theme.AppColors.editorPanel,
-            drawerContentColor = ai.antigem.theme.AppColors.editorText,
+            drawerContainerColor = ai.antigem.theme.AppColors.current.editorPanel,
+            drawerContentColor = ai.antigem.theme.AppColors.current.editorText,
             modifier = Modifier.width(300.dp)
         ) {
             // One shared file explorer; Git is loaded only when explicitly requested.
@@ -206,7 +205,6 @@ internal fun IdeScreenTopBar(
     val showSave = isTextEditable && (activeTab.isModified || isExternal)
     var showMoreOptionsMenu by remember { mutableStateOf(false) }
 
-    val pillFill = dsMaterialCardColor(dsGroupedCardColor())
     val pillBorder = BorderStroke(
         AgclioDesign.borders.hairline,
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
@@ -270,42 +268,34 @@ internal fun IdeScreenTopBar(
             border = pillBorder,
             separatedSurface = true,
         )
-        DsTopBarCapsuleSurface(
-            color = pillFill,
-            border = pillBorder,
-            backdropBase = dsGroupedCardColor(),
+        Row(
             modifier = Modifier
                 .weight(1f)
                 .height(AgclioDesign.sizes.topBarCircleButton)
+                .padding(horizontal = AgclioDesign.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = AgclioDesign.spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = if (hasMultipleTabs) {
-                        activeProject?.name ?: activeTab?.name ?: stringResource(R.string.workspace_ide_open_project_or_file)
-                    } else {
-                        activeTab?.name ?: activeProject?.name ?: stringResource(R.string.workspace_ide_open_project_or_file)
-                    },
-                    style = AgclioDesign.typography.pageTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
-                    modifier = Modifier.weight(1f, fill = false)
+            Text(
+                text = if (hasMultipleTabs) {
+                    activeProject?.name ?: activeTab?.name ?: stringResource(R.string.workspace_ide_open_project_or_file)
+                } else {
+                    activeTab?.name ?: activeProject?.name ?: stringResource(R.string.workspace_ide_open_project_or_file)
+                },
+                style = AgclioDesign.typography.pageTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (!hasMultipleTabs && activeTab?.isModified == true) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
                 )
-                if (!hasMultipleTabs && activeTab?.isModified == true) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
             }
         }
         val rightActions = buildList {

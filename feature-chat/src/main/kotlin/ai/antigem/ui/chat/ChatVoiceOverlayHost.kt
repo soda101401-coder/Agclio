@@ -95,8 +95,8 @@ internal fun ChatVoiceOverlayHost(
         val bgColor = MaterialTheme.colorScheme.background.copy(alpha = 0.97f)
         val highContrastBg = dsHighContrastFill()
         val highContrastFg = dsOnHighContrastFill()
-        val cardFill = dsMaterialCardColor(MaterialTheme.colorScheme.surface)
-        val controlFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant)
+        val cardFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHigh)
+        val controlFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHighest)
 
         Box(
             modifier = Modifier.fillMaxSize().background(bgColor).pointerInput(Unit) {

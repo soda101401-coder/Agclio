@@ -170,14 +170,14 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                     modifier = Modifier
                         .size(36.dp)
                         .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                        .background(AppColors.primary.copy(alpha = 0.14f))
-                        .border(AgclioDesign.borders.hairline, AppColors.primary.copy(alpha = 0.25f), RoundedCornerShape(AgclioDesign.radii.sm)),
+                        .background(AppColors.current.primary.copy(alpha = 0.14f))
+                        .border(AgclioDesign.borders.hairline, AppColors.current.primary.copy(alpha = 0.25f), RoundedCornerShape(AgclioDesign.radii.sm)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = DsRoundedIcons.Branch,
                         contentDescription = null,
-                        tint = AppColors.primary,
+                        tint = AppColors.current.primary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -212,7 +212,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = AppColors.primary,
+                                color = AppColors.current.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -312,14 +312,14 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                                    .background(AppColors.dangerContainer)
-                                    .border(AgclioDesign.borders.hairline, AppColors.danger.copy(alpha = 0.3f), RoundedCornerShape(AgclioDesign.radii.md)),
+                                    .background(AppColors.current.dangerContainer)
+                                    .border(AgclioDesign.borders.hairline, AppColors.current.danger.copy(alpha = 0.3f), RoundedCornerShape(AgclioDesign.radii.md)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = DsRoundedIcons.Error,
                                     contentDescription = null,
-                                    tint = AppColors.danger,
+                                    tint = AppColors.current.danger,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -332,15 +332,15 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(AppColors.dangerContainer)
-                                    .border(AgclioDesign.borders.hairline, AppColors.danger.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                                    .background(AppColors.current.dangerContainer)
+                                    .border(AgclioDesign.borders.hairline, AppColors.current.danger.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
                                     text = reference.hash,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
-                                    color = AppColors.danger
+                                    color = AppColors.current.danger
                                 )
                             }
                             Text(
@@ -398,11 +398,11 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             Text(
                                 text = errText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = AppColors.danger,
+                                color = AppColors.current.danger,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                                    .background(AppColors.dangerContainer)
+                                    .background(AppColors.current.dangerContainer)
                                     .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
                             )
                         }
@@ -452,14 +452,14 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                     modifier = Modifier
                                         .size(22.dp)
                                         .clip(CircleShape)
-                                        .background(AppColors.primary.copy(alpha = 0.16f)),
+                                        .background(AppColors.current.primary.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = commit.author.trim().take(2).ifBlank { "?" },
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = AppColors.primary,
+                                        color = AppColors.current.primary,
                                         maxLines = 1
                                     )
                                 }
@@ -508,10 +508,10 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 commit.changedFiles.forEach { fileChange ->
                                     val (badgeBg, badgeFg) = when (fileChange.status) {
-                                        "M" -> Pair(AppColors.warningContainer, AppColors.warning)
-                                        "A" -> Pair(AppColors.successContainer, AppColors.success)
-                                        "D" -> Pair(AppColors.dangerContainer, AppColors.danger)
-                                        else -> Pair(AppColors.fill, AppColors.textSecondary)
+                                        "M" -> Pair(AppColors.current.warningContainer, AppColors.current.warning)
+                                        "A" -> Pair(AppColors.current.successContainer, AppColors.current.success)
+                                        "D" -> Pair(AppColors.current.dangerContainer, AppColors.current.danger)
+                                        else -> Pair(AppColors.current.fill, AppColors.current.textSecondary)
                                     }
                                     val fileName = fileChange.path.substringAfterLast('/')
                                     val parentDir = fileChange.path.substringBeforeLast('/', "")

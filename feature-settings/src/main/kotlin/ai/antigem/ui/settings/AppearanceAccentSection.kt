@@ -108,14 +108,20 @@ internal fun AppearanceAccentSection(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             AccentSwatchRow(
-                selectedSeed = selectedSeed,
+                selectedSeed = if (colorStyle == ThemeColorStyle.MONOCHROME) null else selectedSeed,
                 presets = presets,
                 onSelectSeed = { manager.updateCustomAccentArgb(it) },
                 onRemovePreset = { manager.removeCustomAccentPreset(it) },
                 onAddCustomClick = { showCustomColorDialog = true }
             )
 
-            if (hasCustomPresets) {
+            if (colorStyle == ThemeColorStyle.MONOCHROME) {
+                Text(
+                    text = stringResource(R.string.prism_accent_monochrome_tip),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (hasCustomPresets) {
                 Text(
                     text = stringResource(R.string.prism_accent_delete_tip),
                     style = AgclioDesign.typography.rowSubtitle,

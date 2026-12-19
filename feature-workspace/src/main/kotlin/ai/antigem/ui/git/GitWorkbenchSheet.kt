@@ -586,10 +586,10 @@ internal fun GitChangesTabContent(
             if (idx > 0) DsHairlineDivider()
             val isOpen = expandedPath == change.path
             val badgeColor = when (change.status) {
-                "A", "U", "?" -> AppColors.success
-                "D" -> AppColors.danger
-                "R" -> AppColors.info
-                else -> AppColors.warning
+                "A", "U", "?" -> AppColors.current.success
+                "D" -> AppColors.current.danger
+                "R" -> AppColors.current.info
+                else -> AppColors.current.warning
             }
             val badgeTint = badgeColor.copy(alpha = 0.16f)
             Column(modifier = Modifier.fillMaxWidth()) {

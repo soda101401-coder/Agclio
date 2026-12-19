@@ -225,14 +225,14 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
         val exitCode by session.exitCode.collectAsState()
         DsFullScreenDialog(
             onDismissRequest = onDetach,
-            systemBarSurfaceColor = AppColors.editorBg
+            systemBarSurfaceColor = AppColors.current.editorBg
         ) {
-            Column(Modifier.fillMaxSize().background(AppColors.terminalBg).imePadding()) {
-                Column(Modifier.fillMaxWidth().background(AppColors.editorBg)
+            Column(Modifier.fillMaxSize().background(AppColors.current.terminalBg).imePadding()) {
+                Column(Modifier.fillMaxWidth().background(AppColors.current.editorBg)
                     .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(title, style = AgclioDesign.typography.rowTitle,
-                            color = AppColors.editorText, modifier = Modifier.weight(1f))
+                            color = AppColors.current.editorText, modifier = Modifier.weight(1f))
                         DsButton(text = stringResource(R.string.open_code_pty_detach),
                             kind = DsButtonKind.TEXT, onClick = onDetach)
                     }
@@ -240,12 +240,12 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
                         if (exited) stringResource(R.string.runtime_local_execution_exited) else null,
                         status, exitCode?.let { "exit=$it" }
                     ).joinToString(" · ").ifBlank { stringResource(R.string.open_code_pty_attached) },
-                        style = AgclioDesign.typography.rowSubtitle, color = AppColors.editorText)
+                        style = AgclioDesign.typography.rowSubtitle, color = AppColors.current.editorText)
                 }
                 DsHairlineDivider()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     LocalTerminalContent(onClose = onDetach, customSession = session,
-                        showFloatingPill = false, backgroundColor = AppColors.terminalBg,
+                        showFloatingPill = false, backgroundColor = AppColors.current.terminalBg,
                         showSessionHeader = false, focusScreenMode = null, showKeyboardOnOpen = true)
                 }
             }

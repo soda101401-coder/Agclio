@@ -289,25 +289,11 @@ fun DsSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val colors = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
-    Switch(
+    DsLiquidSwitchImpl(
         checked = checked,
-        onCheckedChange = onCheckedChange?.let { callback ->
-            { next ->
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                callback(next)
-            }
-        },
+        onCheckedChange = onCheckedChange,
         modifier = modifier,
         enabled = enabled,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = dsOnHighContrastFill(),
-            checkedTrackColor = dsHighContrastFill(),
-            uncheckedThumbColor = if (isAppInDarkTheme()) colors.onSurface else colors.surface,
-            uncheckedTrackColor = colors.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder),
-            uncheckedBorderColor = Color.Transparent
-        )
     )
 }
 
@@ -412,17 +398,15 @@ fun DsSlider(
     accessibilityLabel: String? = null,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
-    val colors = MaterialTheme.colorScheme
-    Slider(
+    DsLiquidSliderImpl(
         value = value,
         onValueChange = onValueChange,
-        modifier = if (accessibilityLabel == null) modifier else modifier.semantics { contentDescription = accessibilityLabel },
-        valueRange = valueRange, steps = steps, enabled = enabled,
+        modifier = modifier,
+        valueRange = valueRange,
+        steps = steps,
+        enabled = enabled,
+        accessibilityLabel = accessibilityLabel,
         onValueChangeFinished = onValueChangeFinished,
-        colors = SliderDefaults.colors(
-            thumbColor = dsHighContrastFill(), activeTrackColor = dsHighContrastFill(),
-            inactiveTrackColor = colors.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder)
-        )
     )
 }
 

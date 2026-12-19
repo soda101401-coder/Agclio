@@ -232,9 +232,9 @@ enum class DsStatusTone {
 @Composable
 fun dsStatusContentColor(tone: DsStatusTone): Color = when (tone) {
     DsStatusTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
-    DsStatusTone.SUCCESS -> AppColors.success
-    DsStatusTone.WARNING -> AppColors.warning
-    DsStatusTone.DANGER -> AppColors.danger
+    DsStatusTone.SUCCESS -> AppColors.current.success
+    DsStatusTone.WARNING -> AppColors.current.warning
+    DsStatusTone.DANGER -> AppColors.current.danger
 }
 
 /** One shared set of rounded feedback icons; a specific neutral DS icon may retain its meaning. */
@@ -306,9 +306,9 @@ fun DsStatusPill(
     modifier: Modifier = Modifier
 ) {
     val tone = when (dotColor) {
-        AppColors.danger -> DsStatusTone.DANGER
-        AppColors.warning -> DsStatusTone.WARNING
-        AppColors.success -> DsStatusTone.SUCCESS
+        AppColors.current.danger -> DsStatusTone.DANGER
+        AppColors.current.warning -> DsStatusTone.WARNING
+        AppColors.current.success -> DsStatusTone.SUCCESS
         else -> DsStatusTone.NEUTRAL
     }
     DsStatusPill(label = label, tone = tone, modifier = modifier, lifecycleDot = true)

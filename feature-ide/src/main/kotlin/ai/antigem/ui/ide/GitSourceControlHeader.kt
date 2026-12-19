@@ -118,7 +118,7 @@ internal fun GitSourceControlHeader(
                                     Text(
                                         text = b.name,
                                         fontWeight = if (b.isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (b.isCurrent) AppColors.primary else MaterialTheme.colorScheme.onSurface
+                                        color = if (b.isCurrent) AppColors.current.primary else MaterialTheme.colorScheme.onSurface
                                     )
                                 },
                                 selected = b.isCurrent,
@@ -160,7 +160,7 @@ internal fun GitSourceControlHeader(
                         label = stringResource(R.string.git_source_control_view_push),
                         onClick = onOpenPushDialog,
                         modifier = Modifier.size(32.dp),
-                        tint = if (unpushedCount > 0) AppColors.primary else MaterialTheme.colorScheme.onSurface,
+                        tint = if (unpushedCount > 0) AppColors.current.primary else MaterialTheme.colorScheme.onSurface,
                         iconSize = DsRoundedIcons.fileTreeSize
                     )
                     if (unpushedCount > 0) {
@@ -169,7 +169,7 @@ internal fun GitSourceControlHeader(
                                 .align(Alignment.TopEnd)
                                 .offset(x = 2.dp, y = (-2).dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(AppColors.primary)
+                                .background(AppColors.current.primary)
                         ) {
                             Text(
                                 text = if (unpushedCount > 99) "99+" else "$unpushedCount",

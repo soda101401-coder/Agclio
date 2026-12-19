@@ -172,16 +172,16 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     val capsuleShellAlpha = (1f - armedProgress).coerceIn(0f, 1f)
     val arrowAlpha = (((clampedProgress - 0.16f) / 0.44f).coerceIn(0f, 1f)) * capsuleShellAlpha
 
-    val capsuleFill = (if (isDark) Color.Black.copy(alpha = 0.56f) else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
-        .copy(alpha = (if (isDark) 0.56f else 0.92f) * capsuleShellAlpha)
-    val capsuleBorder = (if (isDark) Color.White else MaterialTheme.colorScheme.onSurface)
-        .copy(alpha = (if (isDark) 0.14f else 0.08f) * capsuleShellAlpha)
+    val capsuleFill = MaterialTheme.colorScheme.surfaceContainerHigh
+        .copy(alpha = (if (isDark) 0.88f else 0.94f) * capsuleShellAlpha)
+    val capsuleBorder = MaterialTheme.colorScheme.outlineVariant
+        .copy(alpha = (if (isDark) 0.55f else 0.45f) * capsuleShellAlpha)
 
     val idleBadgeFill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.24f else 0.55f)
     val accentColor = MaterialTheme.colorScheme.primary
     val badgeColor = lerpColor(idleBadgeFill, accentColor, (clampedProgress * 0.35f + armedProgress * 0.65f).coerceIn(0f, 1f))
     val badgeContentColor = lerpColor(
-        if (isDark) Color.White.copy(alpha = 0.90f) else Color.White,
+        if (isDark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface,
         MaterialTheme.colorScheme.onPrimary,
         armedProgress.coerceIn(0f, 1f),
     )
@@ -212,7 +212,7 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
                     Icon(
                         imageVector = DsRoundedIcons.ArrowUp,
                         contentDescription = null,
-                        tint = if (isDark) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 10.dp)

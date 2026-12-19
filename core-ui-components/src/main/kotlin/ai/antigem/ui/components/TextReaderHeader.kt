@@ -16,7 +16,6 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTopBarSelector
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
-import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.foundation.BorderStroke
@@ -250,7 +249,6 @@ private fun TextReaderTopRow(
     onEdit: (() -> Unit)?,
     onSearch: (() -> Unit)?,
 ) {
-    val pillFill = dsMaterialCardColor(dsGroupedCardColor())
     val pillBorder = BorderStroke(
         AgclioDesign.borders.hairline,
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
@@ -272,37 +270,29 @@ private fun TextReaderTopRow(
             border = pillBorder,
             separatedSurface = true,
         )
-        DsTopBarCapsuleSurface(
-            color = pillFill,
-            border = pillBorder,
-            backdropBase = dsGroupedCardColor(),
+        Row(
             modifier = Modifier
                 .weight(1f)
                 .height(AgclioDesign.sizes.topBarCircleButton)
+                .padding(horizontal = AgclioDesign.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = AgclioDesign.spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    title,
-                    style = AgclioDesign.typography.pageTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
+            Text(
+                title,
+                style = AgclioDesign.typography.pageTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (!subtitle.isNullOrBlank()) {
+                DsRollingText(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
                 )
-                if (!subtitle.isNullOrBlank()) {
-                    DsRollingText(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
             }
         }
         val searchDesc = stringResource(R.string.browser_screen_search)

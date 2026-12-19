@@ -124,7 +124,7 @@ internal fun IdeScreenDialogs(
                     IdeDaemonManager.closeTab(target.path)
                 },
                 kind = DsButtonKind.TEXT,
-                contentColor = ai.antigem.theme.AppColors.danger,
+                contentColor = ai.antigem.theme.AppColors.current.danger,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -172,7 +172,7 @@ internal fun IdeScreenDialogs(
                     AppToastHelper.showToast(context.getString(R.string.ide_screen_reverted_to_disk), ChatToastType.SUCCESS)
                 },
                 kind = DsButtonKind.TEXT,
-                contentColor = ai.antigem.theme.AppColors.danger,
+                contentColor = ai.antigem.theme.AppColors.current.danger,
                 modifier = Modifier.fillMaxWidth()
             )
         }

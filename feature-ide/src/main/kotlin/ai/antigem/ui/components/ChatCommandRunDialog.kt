@@ -72,8 +72,8 @@ fun ChatCommandRunDialog(command: String, onDismiss: () -> Unit) {
             if (isRunning && activeRequest != null) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = ai.antigem.theme.AppColors.editorBg,
-                    border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorBorder),
+                    color = ai.antigem.theme.AppColors.current.editorBg,
+                    border = BorderStroke(1.dp, ai.antigem.theme.AppColors.current.editorBorder),
                     modifier = Modifier
                         .fillMaxWidth(0.97f)
                         .fillMaxHeight(0.92f)
@@ -113,7 +113,7 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(ai.antigem.theme.AgclioDesign.radii.sm)).background(AppColors.primary.copy(alpha = 0.15f)),
+                    Modifier.size(34.dp).clip(RoundedCornerShape(ai.antigem.theme.AgclioDesign.radii.sm)).background(AppColors.current.primary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(DsRoundedIcons.Terminal, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
@@ -127,20 +127,20 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
 
             Surface(
                 shape = RoundedCornerShape(ai.antigem.theme.AgclioDesign.radii.sm),
-                color = ai.antigem.theme.AppColors.terminalBg,
-                border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.35f)),
+                color = ai.antigem.theme.AppColors.current.terminalBg,
+                border = BorderStroke(1.dp, AppColors.current.primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Text("$ ", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.terminalFg)
+                    Text("$ ", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.current.terminalFg)
                     // ui-native: monospace terminal command input with inline '$ ' prompt prefix
                     androidx.compose.foundation.text.BasicTextField(
                         value = value,
                         onValueChange = { value = it },
                         singleLine = singleLine,
                         maxLines = if (singleLine) 1 else 12,
-                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = ai.antigem.theme.AppColors.editorText),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.terminalFg),
+                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = ai.antigem.theme.AppColors.current.editorText),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.current.terminalFg),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.None,
                             autoCorrectEnabled = false,

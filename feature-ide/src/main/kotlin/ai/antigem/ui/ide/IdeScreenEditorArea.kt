@@ -101,7 +101,7 @@ internal fun IdeOpenTabsBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 42.dp)
-                .background(ai.antigem.theme.AppColors.editorPanel)
+                .background(ai.antigem.theme.AppColors.current.editorPanel)
         ) {
             items(openTabs, key = { it.path }) { tab ->
                 val isSelected = tab.path == activeTabPath
@@ -125,7 +125,7 @@ internal fun IdeOpenTabsBar(
                             Icon(
                                 imageVector = DsRoundedIcons.Diff,
                                 contentDescription = null,
-                                tint = AppColors.editorInfoText,
+                                tint = AppColors.current.editorInfoText,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
@@ -133,7 +133,7 @@ internal fun IdeOpenTabsBar(
                             Icon(
                                 imageVector = DsRoundedIcons.Lock,
                                 contentDescription = stringResource(R.string.ide_screen_read_only),
-                                tint = ai.antigem.theme.AppColors.warning.copy(alpha = 0.85f),
+                                tint = ai.antigem.theme.AppColors.current.warning.copy(alpha = 0.85f),
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
@@ -212,7 +212,7 @@ internal fun IdeFindInFileBar(
         } catch (_: Exception) {}
     }
     Surface(
-        color = ai.antigem.theme.AppColors.editorPanel,
+        color = ai.antigem.theme.AppColors.current.editorPanel,
         shadowElevation = 4.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -243,10 +243,10 @@ internal fun IdeFindInFileBar(
                     onResetSearchCounts()
                 },
                 onSearch = { currentEditorView?.findNext() },
-                containerColor = AppColors.editorLine,
-                textColor = AppColors.editorText,
-                mutedColor = AppColors.editorMuted,
-                cursorColor = AppColors.editorText,
+                containerColor = AppColors.current.editorLine,
+                textColor = AppColors.current.editorText,
+                mutedColor = AppColors.current.editorMuted,
+                cursorColor = AppColors.current.editorText,
                 textStyle = TextStyle(fontSize = 13.sp, fontFamily = FontFamily.Monospace)
             )
 
@@ -259,7 +259,7 @@ internal fun IdeFindInFileBar(
                 }
                 Text(
                     text = matchText,
-                    color = if (searchMatchCount > 0) AppColors.editorMuted else ai.antigem.theme.AppColors.danger,
+                    color = if (searchMatchCount > 0) AppColors.current.editorMuted else ai.antigem.theme.AppColors.current.danger,
                     fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -272,7 +272,7 @@ internal fun IdeFindInFileBar(
                 label = stringResource(R.string.ide_screen_previous_match),
                 onClick = { currentEditorView?.findPrevious() },
                 modifier = Modifier.size(32.dp),
-                tint = if (searchMatchCount > 0) AppColors.editorText else AppColors.editorMuted.copy(alpha = 0.5f),
+                tint = if (searchMatchCount > 0) AppColors.current.editorText else AppColors.current.editorMuted.copy(alpha = 0.5f),
                 iconSize = 18.dp,
                 enabled = searchMatchCount > 0
             )
@@ -283,7 +283,7 @@ internal fun IdeFindInFileBar(
                 label = stringResource(R.string.ide_screen_next_match),
                 onClick = { currentEditorView?.findNext() },
                 modifier = Modifier.size(32.dp),
-                tint = if (searchMatchCount > 0) AppColors.editorText else AppColors.editorMuted.copy(alpha = 0.5f),
+                tint = if (searchMatchCount > 0) AppColors.current.editorText else AppColors.current.editorMuted.copy(alpha = 0.5f),
                 iconSize = 18.dp,
                 enabled = searchMatchCount > 0
             )
@@ -297,7 +297,7 @@ internal fun IdeFindInFileBar(
                     currentEditorView?.search(findQuery, newCase)
                 },
                 modifier = Modifier.size(32.dp).semantics { selected = isCaseSensitive },
-                tint = if (isCaseSensitive) AppColors.editorInfoText else AppColors.editorMuted,
+                tint = if (isCaseSensitive) AppColors.current.editorInfoText else AppColors.current.editorMuted,
                 iconSize = 20.dp
             )
 
@@ -310,7 +310,7 @@ internal fun IdeFindInFileBar(
                     keyboardController?.hide()
                 },
                 modifier = Modifier.size(32.dp),
-                tint = AppColors.editorMuted,
+                tint = AppColors.current.editorMuted,
                 iconSize = DsRoundedIcons.fileTreeSize
             )
         }
@@ -606,8 +606,8 @@ internal fun IdeRunnerTerminalOverlay(
                 .fillMaxWidth()
                 .height(panelHeightDp),
             shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
-            color = ai.antigem.theme.AppColors.editorBg,
-            border = if (isRunnerMaximized) null else BorderStroke(1.dp, ai.antigem.theme.AppColors.editorText.copy(alpha = 0.2f)),
+            color = ai.antigem.theme.AppColors.current.editorBg,
+            border = if (isRunnerMaximized) null else BorderStroke(1.dp, ai.antigem.theme.AppColors.current.editorText.copy(alpha = 0.2f)),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
@@ -615,7 +615,7 @@ internal fun IdeRunnerTerminalOverlay(
                 customSession = session,
                 isVisible = isVisible,
                 showFloatingPill = false,
-                backgroundColor = ai.antigem.theme.AppColors.terminalBg,
+                backgroundColor = ai.antigem.theme.AppColors.current.terminalBg,
                 isMaximized = isRunnerMaximized,
                 applyImePadding = false,
                 onToggleMaximize = {

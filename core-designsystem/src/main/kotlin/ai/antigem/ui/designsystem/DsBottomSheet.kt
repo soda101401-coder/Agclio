@@ -78,7 +78,8 @@ fun Modifier.dsSheetHeightCap(fraction: Float): Modifier {
 fun dsSheetContainerColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
-    return lerp(dsGroupedCanvasColor(), colors.primary, if (isDark) 0.032f else 0.018f)
+    val base = if (isDark) colors.surfaceContainer else dsGroupedCanvasColor()
+    return lerp(base, colors.primary, if (isDark) 0.025f else 0.018f)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -165,23 +166,25 @@ fun DsBottomSheet(
                 DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
                 // Disable BouncyOverscroll inside bottom sheets so inner verticalScroll/LazyColumn
                 // never swallow downward drags before ModalBottomSheet's NestedScrollConnection.
-                CompositionLocalProvider(
-                    LocalOverscrollFactory provides null,
-                    LocalDsSheetContainerColor provides containerColor,
-                ) {
-                    if (animateContentSize) {
-                        val reducedMotion = AgclioDesign.reducedMotion
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize(
-                                    animationSpec = AppMotion.Springs.disclosureSize(reducedMotion),
-                                    alignment = Alignment.TopCenter,
-                                ),
-                            content = content,
-                        )
-                    } else {
-                        content()
+                ai.antigem.theme.DsElevatedSurfaceTheme {
+                    CompositionLocalProvider(
+                        LocalOverscrollFactory provides null,
+                        LocalDsSheetContainerColor provides containerColor,
+                    ) {
+                        if (animateContentSize) {
+                            val reducedMotion = AgclioDesign.reducedMotion
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize(
+                                        animationSpec = AppMotion.Springs.disclosureSize(reducedMotion),
+                                        alignment = Alignment.TopCenter,
+                                    ),
+                                content = content,
+                            )
+                        } else {
+                            content()
+                        }
                     }
                 }
                 DsWindowNotificationOverlay(

@@ -1259,8 +1259,11 @@ public final class TerminalView extends View {
                         float left = getWidth() - rightMargin - barWidth;
                         float right = left + barWidth;
 
-                        mScrollBarPaint.setColor(0xFFFFFFFF);
-                        mScrollBarPaint.setAlpha((int) (mScrollBarAlpha * 125)); // sleek translucent white
+                        int fg = (mEmulator != null && mEmulator.mColors != null)
+                            ? mEmulator.mColors.mCurrentColors[com.termux.terminal.TextStyle.COLOR_INDEX_FOREGROUND]
+                            : 0xFFFFFFFF;
+                        mScrollBarPaint.setColor(fg);
+                        mScrollBarPaint.setAlpha((int) (mScrollBarAlpha * 125));
                         canvas.drawRoundRect(left, thumbTop, right, thumbTop + thumbHeight, barWidth / 2f, barWidth / 2f, mScrollBarPaint);
                     }
                 }

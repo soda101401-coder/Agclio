@@ -100,6 +100,7 @@ class CrashActivity : ComponentActivity() {
             )
         )
         super.onCreate(savedInstanceState)
+        ai.antigem.theme.ThemeManager.init(applicationContext)
         applyAgclioWindowEdgeToEdge(window)
         val report = runCatching { CrashHandler.reportFile(this).readText() }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: getString(R.string.crash_report_missing)

@@ -74,7 +74,7 @@ fun LocalTerminalContent(
     onClose: () -> Unit,
     customSession: LocalPtySession? = null,
     showFloatingPill: Boolean = true,
-    backgroundColor: Color = ai.antigem.theme.AppColors.terminalBg,
+    backgroundColor: Color = ai.antigem.theme.AppColors.current.terminalBg,
     isMaximized: Boolean = true,
     onToggleMaximize: (() -> Unit)? = null,
     onDragDelta: ((Float) -> Unit)? = null,
@@ -475,9 +475,9 @@ fun LocalTerminalContent(
                     .align(Alignment.TopCenter)
                     .background(
                         Brush.verticalGradient(
-                            0.0f to ai.antigem.theme.AppColors.terminalBg.copy(alpha = 0.85f),
-                            0.7f to ai.antigem.theme.AppColors.terminalBg.copy(alpha = 0.53f),
-                            1.0f to ai.antigem.theme.AppColors.terminalBg.copy(alpha = 0f)
+                            0.0f to ai.antigem.theme.AppColors.current.terminalBg.copy(alpha = 0.85f),
+                            0.7f to ai.antigem.theme.AppColors.current.terminalBg.copy(alpha = 0.53f),
+                            1.0f to ai.antigem.theme.AppColors.current.terminalBg.copy(alpha = 0f)
                         )
                     )
             )

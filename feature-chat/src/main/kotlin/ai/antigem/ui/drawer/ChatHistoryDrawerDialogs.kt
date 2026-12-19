@@ -237,9 +237,9 @@ private fun HistorySearchFilterSurface(
     val shape = RoundedCornerShape(8.dp)
     Surface(
         shape = shape,
-        color = if (selected) AppColors.primary.copy(alpha = 0.15f)
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, if (selected) AppColors.primary
+        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)),
         modifier = Modifier.clip(shape)
             .semantics { this.selected = selected }
@@ -313,7 +313,7 @@ fun SearchChatsDialog(
                 .fillMaxWidth(0.92f)
                 .fillMaxHeight(0.82f),
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
             shadowElevation = 12.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
@@ -406,7 +406,7 @@ fun SearchChatsDialog(
                                 }),
                                 fontSize = 11.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(
                                     alpha = 0.8f
                                 ),
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
@@ -434,7 +434,7 @@ fun SearchChatsDialog(
                                         Icon(
                                             imageVector = DsRoundedIcons.Folder,
                                             contentDescription = null,
-                                            tint = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(
                                                 alpha = 0.6f
                                             ),
                                             modifier = Modifier.size(12.dp)
@@ -444,7 +444,7 @@ fun SearchChatsDialog(
                                         text = if (wsName == "All") stringResource(R.string.skills_and_plugins_sub_screen_all) else wsName,
                                         fontSize = 11.5.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(
                                             alpha = 0.8f
                                         )
                                     )
@@ -487,12 +487,12 @@ fun SearchChatsDialog(
                             val isSelected = conv.id == currentConversationId
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) AppColors.primary.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(
                                     alpha = 0.35f
                                 ),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isSelected) AppColors.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(
+                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(
                                         alpha = 0.15f
                                     )
                                 ),
@@ -514,7 +514,7 @@ fun SearchChatsDialog(
                                             text = conv.title,
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)

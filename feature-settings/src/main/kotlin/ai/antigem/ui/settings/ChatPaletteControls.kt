@@ -63,7 +63,15 @@ internal fun ChatPaletteControls() {
         dark, { dark = it }
     )
     val palette = manager.colors(dark)
-    val previewScheme = remember(dark, ThemeManager.lightId, ThemeManager.darkId, ThemeManager.customThemes) {
+    val previewScheme = remember(
+        dark,
+        ThemeManager.lightId,
+        ThemeManager.darkId,
+        ThemeManager.customThemes,
+        ThemeManager.pureBlackEnabled,
+        ThemeManager.colorStyle,
+        ThemeManager.customAccentArgb
+    ) {
         ThemeManager.schemeOf(ThemeManager.themeFor(dark))
     }
     val previewBg = previewScheme.background

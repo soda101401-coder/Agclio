@@ -434,20 +434,20 @@ private fun ExtraKey(
         }
     }
 
-    val accent = AppColors.terminalCursor
+    val accent = AppColors.current.terminalCursor
     val backgroundColor = when {
-        isPressed -> AppColors.editorLine
+        isPressed -> AppColors.current.editorLine
         isLocked -> accent.copy(alpha = 0.5f)
         isActive -> accent.copy(alpha = 0.25f)
         else -> Color.Transparent
     }
 
-    val opaqueFill = backgroundColor.compositeOver(AppColors.terminalBg)
+    val opaqueFill = backgroundColor.compositeOver(AppColors.current.terminalBg)
     val textColor = when {
-        isPressed -> dsReadableForeground(opaqueFill, AppColors.terminalFg)
-        isLocked -> dsReadableForeground(opaqueFill, AppColors.terminalFg)
+        isPressed -> dsReadableForeground(opaqueFill, AppColors.current.terminalFg)
+        isLocked -> dsReadableForeground(opaqueFill, AppColors.current.terminalFg)
         isActive -> dsReadableForeground(opaqueFill, accent)
-        else -> AppColors.editorText
+        else -> AppColors.current.editorText
     }
 
     val border = when {

@@ -145,14 +145,14 @@ internal fun RunsView(
                             modifier = Modifier
                                 .padding(horizontal = 4.dp)
                                 .clip(stopShape)
-                                .background(AppColors.danger.copy(alpha = 0.14f))
-                                .border(AgclioDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f), stopShape)
+                                .background(AppColors.current.danger.copy(alpha = 0.14f))
+                                .border(AgclioDesign.borders.hairline, AppColors.current.danger.copy(alpha = 0.35f), stopShape)
                                 .clickable { RunManager.stop(selected.id) }
                         ) {
                             Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(DsRoundedIcons.Stop, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                                Icon(DsRoundedIcons.Stop, null, tint = AppColors.current.danger, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.chat_input_bar_stop), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.danger)
+                                Text(stringResource(R.string.chat_input_bar_stop), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.current.danger)
                             }
                         }
                     }
@@ -181,13 +181,13 @@ internal fun RunsView(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(AppColors.danger.copy(alpha = 0.12f))
+                    .background(AppColors.current.danger.copy(alpha = 0.12f))
                     .clickable { onSendToChat(selected) }
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Send, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                    Icon(DsRoundedIcons.Send, null, tint = AppColors.current.danger, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.run_screen_failed_send_the_output_to_the_chat), fontSize = 12.sp, color = AppColors.danger)
+                    Text(stringResource(R.string.run_screen_failed_send_the_output_to_the_chat), fontSize = 12.sp, color = AppColors.current.danger)
                 }
             }
         }
@@ -234,8 +234,8 @@ private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
         } else {
             DsActivityIndicator(modifier, color = DsRoundedIcons.foreground())
         }
-        RunStatus.SUCCEEDED -> Icon(DsRoundedIcons.Success, stringResource(R.string.browser_screen_done), tint = AppColors.success, modifier = modifier)
-        RunStatus.FAILED -> Icon(DsRoundedIcons.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.danger, modifier = modifier)
+        RunStatus.SUCCEEDED -> Icon(DsRoundedIcons.Success, stringResource(R.string.browser_screen_done), tint = AppColors.current.success, modifier = modifier)
+        RunStatus.FAILED -> Icon(DsRoundedIcons.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.current.danger, modifier = modifier)
         RunStatus.STOPPED -> Icon(DsRoundedIcons.Stop, stringResource(R.string.run_screen_stopped), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
     }
 }
@@ -261,8 +261,8 @@ private fun statusLine(run: RunEntry, isVisible: Boolean): String {
 @Composable
 private fun statusColor(status: RunStatus): Color = when (status) {
     RunStatus.RUNNING -> DsRoundedIcons.foreground()
-    RunStatus.SUCCEEDED -> AppColors.success
-    RunStatus.FAILED -> AppColors.danger
+    RunStatus.SUCCEEDED -> AppColors.current.success
+    RunStatus.FAILED -> AppColors.current.danger
     RunStatus.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
@@ -282,9 +282,9 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
     val stopped = target?.status == RunStatus.STOPPED
     val ring = when {
         running > 0 -> DsRoundedIcons.foreground()
-        failed -> AppColors.danger
+        failed -> AppColors.current.danger
         stopped -> statusColor(RunStatus.STOPPED)
-        else -> AppColors.success
+        else -> AppColors.current.success
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -331,9 +331,9 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                             }
                             Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs), tint = ring, modifier = Modifier.size(22.dp))
                         }
-                        failed -> Icon(DsRoundedIcons.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.danger, modifier = Modifier.size(26.dp))
+                        failed -> Icon(DsRoundedIcons.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.current.danger, modifier = Modifier.size(26.dp))
                         stopped -> StatusDot(RunStatus.STOPPED, Modifier.size(26.dp))
-                        else -> Icon(DsRoundedIcons.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.success, modifier = Modifier.size(26.dp))
+                        else -> Icon(DsRoundedIcons.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.current.success, modifier = Modifier.size(26.dp))
                     }
                 }
             }

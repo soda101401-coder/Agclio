@@ -107,6 +107,13 @@ object AppMotion {
         const val CAPSULE_HIGHLIGHT_ALPHA = 0.055f
     }
 
+    internal object LiquidGlassControls {
+        val switchLift = tween<Float>(durationMillis = 120)
+        val sliderLift = tween<Float>(durationMillis = 110)
+        val liftReturn = spring<Float>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
+        val switchSettle = spring<Float>(dampingRatio = 0.68f, stiffness = 420f)
+    }
+
     object Durations {
         const val INSTANT = 0
         const val MICRO = 110

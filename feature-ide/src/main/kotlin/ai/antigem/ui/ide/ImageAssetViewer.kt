@@ -1,6 +1,8 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsCard
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -13,6 +15,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -147,8 +150,8 @@ fun ImageAssetViewer(
             .background(
                 when (bgMode) {
                     1 -> Color.White
-                    2 -> ai.antigem.theme.AppColors.editorBg
-                    else -> ai.antigem.theme.AppColors.editorBg
+                    2 -> ai.antigem.theme.AppColors.current.editorBg
+                    else -> ai.antigem.theme.AppColors.current.editorBg
                 }
             )
     ) {
@@ -200,33 +203,41 @@ fun ImageAssetViewer(
             when {
                 preparing || imageState is AsyncImagePainter.State.Loading -> {
                     DsActivityIndicator(
-                        color = AppColors.editorInfoText,
+                        color = AppColors.current.editorInfoText,
                         modifier = Modifier.size(40.dp)
                     )
                 }
                 imageSource == null || imageState is AsyncImagePainter.State.Error -> {
-                    DsEmptyState(
-                        icon = DsRoundedIcons.ImageOff,
-                        title = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(AgclioDesign.radii.lg),
+                        color = AppColors.current.editorPanel.copy(alpha = 0.92f),
+                        contentColor = AppColors.current.editorText,
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        DsEmptyState(
+                            icon = DsRoundedIcons.ImageOff,
+                            title = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset)
+                        )
+                    }
                 }
                 else -> {}
             }
         }
 
         // 3. Floating Control & Info Overlay Bar
-        val panelBg = AppColors.editorPanel
-        val panelText = dsReadableForeground(panelBg, AppColors.editorText)
-        val panelMuted = dsReadableForeground(panelBg, AppColors.editorMuted, 3f)
-        val panelAccent = dsReadableForeground(panelBg, AppColors.editorInfoText, 3f)
-        Surface(
+        val panelBg = AppColors.current.editorPanel
+        val panelText = dsReadableForeground(panelBg, AppColors.current.editorText)
+        val panelMuted = dsReadableForeground(panelBg, AppColors.current.editorMuted, 3f)
+        val panelAccent = dsReadableForeground(panelBg, AppColors.current.editorInfoText, 3f)
+        DsCard(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(12.dp)
                 .fillMaxWidth(0.92f),
-            shape = RoundedCornerShape(10.dp),
-            color = panelBg.copy(alpha = 0.93f),
-            tonalElevation = 6.dp
+            cornerRadius = 10.dp,
+            containerColor = panelBg.copy(alpha = 0.93f),
+            borderColor = Color.Transparent,
+            contentPadding = PaddingValues(0.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -345,12 +356,12 @@ fun ImageAssetViewer(
 
 @Composable
 private fun CheckerboardCanvas(modifier: Modifier = Modifier) {
+    val dark = ai.antigem.theme.AppColors.current.editorPanel
+    val light = ai.antigem.theme.AppColors.current.editorLine
     Canvas(modifier = modifier) {
         val squareSize = 16.dp.toPx()
         val cols = (size.width / squareSize).toInt() + 1
         val rows = (size.height / squareSize).toInt() + 1
-        val dark = ai.antigem.theme.AppColors.editorPanel
-        val light = ai.antigem.theme.AppColors.editorLine
 
         for (c in 0 until cols) {
             for (r in 0 until rows) {

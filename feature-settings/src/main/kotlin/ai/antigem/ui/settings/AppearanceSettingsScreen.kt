@@ -144,10 +144,10 @@ private fun AppearanceSubScreen(
     }
 
     val baseLightScheme = remember(manager.lightId, manager.customThemes) {
-        manager.schemeOf(manager.themeFor(false))
+        manager.baseSchemeOf(manager.themeFor(false))
     }
     val baseDarkScheme = remember(manager.darkId, manager.customThemes) {
-        manager.schemeOf(manager.themeFor(true))
+        manager.baseSchemeOf(manager.themeFor(true))
     }
     val lightPreviewScheme = remember(
         baseLightScheme,
@@ -248,6 +248,12 @@ private fun AppearanceSubScreen(
         )
 
         // 3. Dark Surface preview selector (Standard vs Pure Black OLED)
+        val isCurrentlyDark = isAppInDarkTheme()
+        val oledSubtitle = if (isCurrentlyDark) {
+            stringResource(R.string.prism_dark_surface_oled_desc)
+        } else {
+            stringResource(R.string.prism_dark_surface_light_mode_hint)
+        }
         DsPreviewChoiceGroup(
             title = stringResource(R.string.prism_section_dark_surface),
             choices = listOf(
@@ -267,7 +273,7 @@ private fun AppearanceSubScreen(
                 DsPreviewChoice(
                     value = true,
                     label = stringResource(R.string.prism_dark_surface_oled),
-                    subtitle = stringResource(R.string.prism_dark_surface_oled_desc),
+                    subtitle = oledSubtitle,
                     preview = {
                         DsMiniScreenThumb(
                             surfaceColor = oledDarkScheme.background,

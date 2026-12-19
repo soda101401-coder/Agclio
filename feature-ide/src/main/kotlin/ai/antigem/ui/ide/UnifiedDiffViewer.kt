@@ -7,7 +7,6 @@ import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.foundation.BorderStroke
@@ -72,23 +71,22 @@ internal fun UnifiedDiffViewer(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(ai.antigem.theme.AppColors.editorBg)
+            .background(ai.antigem.theme.AppColors.current.editorBg)
     ) {
         // --- 1. Diff Header Toolbar (Clean capsule bar + single-line path & stats strip) ---
         val pillBorder = BorderStroke(
             AgclioDesign.borders.hairline,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         )
-        val pillFill = dsMaterialCardColor(dsGroupedCardColor())
-        val statusBg = when {
-            commitHash != null -> AppColors.editorInfoText.copy(alpha = 0.20f)
-            isStaged -> ai.antigem.theme.AppColors.success.copy(alpha = 0.20f)
-            else -> ai.antigem.theme.AppColors.warning.copy(alpha = 0.20f)
+            val statusBg = when {
+            commitHash != null -> AppColors.current.editorInfoText.copy(alpha = 0.20f)
+            isStaged -> ai.antigem.theme.AppColors.current.success.copy(alpha = 0.20f)
+            else -> ai.antigem.theme.AppColors.current.warning.copy(alpha = 0.20f)
         }
         val statusFg = when {
-            commitHash != null -> AppColors.editorInfoText
-            isStaged -> ai.antigem.theme.AppColors.success
-            else -> ai.antigem.theme.AppColors.warning
+            commitHash != null -> AppColors.current.editorInfoText
+            isStaged -> ai.antigem.theme.AppColors.current.success
+            else -> ai.antigem.theme.AppColors.current.warning
         }
         val statusLabel = when {
             isAgentDiff -> "Agent"
@@ -99,7 +97,7 @@ internal fun UnifiedDiffViewer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(ai.antigem.theme.AppColors.editorPanel)
+                .background(ai.antigem.theme.AppColors.current.editorPanel)
         ) {
             Row(
                 modifier = Modifier
@@ -114,32 +112,24 @@ internal fun UnifiedDiffViewer(
                     onClick = onClose,
                     size = AgclioDesign.sizes.topBarCircleButton,
                     containerColor = dsGroupedCardColor(),
-                    contentColor = ai.antigem.theme.AppColors.editorText,
+                    contentColor = ai.antigem.theme.AppColors.current.editorText,
                     border = pillBorder,
                     separatedSurface = true,
                 )
-                DsTopBarCapsuleSurface(
-                    color = pillFill,
-                    border = pillBorder,
-                    backdropBase = dsGroupedCardColor(),
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(AgclioDesign.sizes.topBarCircleButton)
+                        .padding(horizontal = AgclioDesign.spacing.xs),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = AgclioDesign.spacing.md),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(
-                            text = fileName,
-                            style = AgclioDesign.typography.pageTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = ai.antigem.theme.AppColors.editorText,
-                        )
-                    }
+                    Text(
+                        text = fileName,
+                        style = AgclioDesign.typography.pageTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = ai.antigem.theme.AppColors.current.editorText,
+                    )
                 }
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Edit,
@@ -147,7 +137,7 @@ internal fun UnifiedDiffViewer(
                     onClick = onOpenCurrentFile,
                     size = AgclioDesign.sizes.topBarCircleButton,
                     containerColor = dsGroupedCardColor(),
-                    contentColor = ai.antigem.theme.AppColors.success,
+                    contentColor = ai.antigem.theme.AppColors.current.success,
                     border = pillBorder,
                     separatedSurface = true,
                 )
@@ -164,7 +154,7 @@ internal fun UnifiedDiffViewer(
                     fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
-                    color = ai.antigem.theme.AppColors.editorMuted,
+                    color = ai.antigem.theme.AppColors.current.editorMuted,
                     modifier = Modifier.weight(1f)
                 )
                 Box(
@@ -189,13 +179,13 @@ internal fun UnifiedDiffViewer(
                         text = "+$additionsCount",
                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
                         fontWeight = FontWeight.Bold,
-                        color = ai.antigem.theme.AppColors.success
+                        color = ai.antigem.theme.AppColors.current.success
                     )
                     DsRollingText(
                         text = "-$deletionsCount",
                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
                         fontWeight = FontWeight.Bold,
-                        color = ai.antigem.theme.AppColors.danger
+                        color = ai.antigem.theme.AppColors.current.danger
                     )
                 }
             }
@@ -214,7 +204,7 @@ internal fun UnifiedDiffViewer(
             ) {
                 Text(
                     text = stringResource(R.string.unified_diff_viewer_no_changes_detected_or_binary_file),
-                    color = AppColors.editorMuted,
+                    color = AppColors.current.editorMuted,
                     fontSize = 14.sp
                 )
             }
@@ -271,11 +261,11 @@ internal fun UnifiedDiffViewer(
 @Composable
 private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, onSelect: (() -> Unit)?, selected: Boolean) {
     val (bgColor, textColor, gutterSign) = when (line.type) {
-        DiffLineType.Addition -> Triple(ai.antigem.theme.AppColors.editorAddedBg, ai.antigem.theme.AppColors.editorAddedText, "+")
-        DiffLineType.Deletion -> Triple(ai.antigem.theme.AppColors.editorRemovedBg, ai.antigem.theme.AppColors.editorRemovedText, "-")
-        DiffLineType.HunkHeader -> Triple(ai.antigem.theme.AppColors.editorInfoBg, ai.antigem.theme.AppColors.editorInfoText, "@")
-        DiffLineType.Meta -> Triple(ai.antigem.theme.AppColors.editorPanel, ai.antigem.theme.AppColors.editorMuted, " ")
-        DiffLineType.Context -> Triple(Color.Transparent, ai.antigem.theme.AppColors.editorText, " ")
+        DiffLineType.Addition -> Triple(ai.antigem.theme.AppColors.current.editorAddedBg, ai.antigem.theme.AppColors.current.editorAddedText, "+")
+        DiffLineType.Deletion -> Triple(ai.antigem.theme.AppColors.current.editorRemovedBg, ai.antigem.theme.AppColors.current.editorRemovedText, "-")
+        DiffLineType.HunkHeader -> Triple(ai.antigem.theme.AppColors.current.editorInfoBg, ai.antigem.theme.AppColors.current.editorInfoText, "@")
+        DiffLineType.Meta -> Triple(ai.antigem.theme.AppColors.current.editorPanel, ai.antigem.theme.AppColors.current.editorMuted, " ")
+        DiffLineType.Context -> Triple(Color.Transparent, ai.antigem.theme.AppColors.current.editorText, " ")
     }
 
     Row(
@@ -290,7 +280,7 @@ private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, onSelect: (() -> Uni
         Row(
             modifier = Modifier
                 .width(68.dp)
-                .background(ai.antigem.theme.AppColors.editorBg)
+                .background(ai.antigem.theme.AppColors.current.editorBg)
                 .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -298,13 +288,13 @@ private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, onSelect: (() -> Uni
                 text = line.oldLineNum?.toString() ?: "",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
-                color = ai.antigem.theme.AppColors.editorMuted
+                color = ai.antigem.theme.AppColors.current.editorMuted
             )
             Text(
                 text = line.newLineNum?.toString() ?: "",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
-                color = ai.antigem.theme.AppColors.editorMuted
+                color = ai.antigem.theme.AppColors.current.editorMuted
             )
         }
 
