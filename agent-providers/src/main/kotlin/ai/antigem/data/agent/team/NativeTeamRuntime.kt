@@ -12,9 +12,13 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustLocalBridge
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.RoomRoutingPolicy
 import ai.antigem.data.local.TeamControlChannel
 import ai.antigem.data.local.TeamControlHealthState
 import ai.antigem.data.local.TeamControlNode
+import ai.antigem.data.local.TeamRoomMember
+import ai.antigem.data.local.TeamRoomMode
+import ai.antigem.data.local.TeamRoomRecord
 import ai.antigem.data.local.localTeamEvents
 import ai.antigem.data.local.localTeamHosts
 import ai.antigem.data.preferences.AuthPreferences
@@ -111,6 +115,28 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     val recoveredNodes: StateFlow<List<TeamControlNode>> = controlChannel.snapshot
         .map { snap -> snap.nodes.filter { it.parentSessionId != null && it.isInterrupted } }
         .stateIn(jobScope, SharingStarted.Eagerly, emptyList())
+
+    private val groupChatDriver = NativeGroupChatDriver(
+        bindingFactory = { workspace, cwd -> buildDirectRuntimeBinding(workspace, cwd) },
+        profileResolver = { binding, member -> resolveGroupChatProviderProfile(binding, member) },
+        controlClient = controlChannel.client,
+        scope = jobScope,
+    )
+
+    val groupChat: TeamGroupChatCoordinator = TeamGroupChatCoordinator(
+        store = RustGroupChatStore(controlChannel.client),
+        driver = groupChatDriver,
+        scope = jobScope,
+        roleInstructionsProvider = { memberId ->
+            runCatching {
+                AgentTeamRepository.forProfile(AgentPersistentStorage.activeProfile(app), app)
+                    .roles.value
+                    .firstOrNull { it.id == memberId }
+                    ?.markdownContent
+                    .orEmpty()
+            }.getOrDefault("")
+        },
+    )
     private val inFlightWakeRecipients = ConcurrentHashMap.newKeySet<String>()
     private val pendingWakeRecipients = ConcurrentHashMap.newKeySet<String>()
 
@@ -214,7 +240,8 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             }
         }
         jobScope.launch {
-            controlChannel.resyncEvents.collect {
+            controlChannel.resyncEvents.collect { snap ->
+                groupChat.hydrateFromSnapshot(snap.rooms, snap.roomMessages)
                 // After reconnect/resync, drain any wakeups that flushed while WS was disconnected.
                 val activeRecipients = (roots.keys + children.keys).distinct()
                 for (recipientId in activeRecipients) {
@@ -413,58 +440,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private fun TeamRuntimeBinding.live(): Boolean = isLive() && !AuthPreferences.isRemoteEndpoint() &&
         AgentPersistentStorage.activeProfile(app) == profile
 
-    fun supportsDotGroupMember(kind: AgentKind): Boolean =
-        !AuthPreferences.isRemoteEndpoint() && providers.any { it.capabilities.supportsReadOnly && kind in it.kinds }
-
-    /** A user-selected room member runs in its own native session, without team dispatch credentials. */
-    suspend fun runDotGroupMember(
-        roomId: String,
-        kind: AgentKind,
-        modelId: String,
-        displayName: String,
-        prompt: String,
-        onSession: (String) -> Unit,
-    ): String? = withContext(Dispatchers.IO) {
-        val runtime = RuntimeEnvironments.current(app)
-        val profileId = AgentPersistentStorage.activeProfile(app)
-        val binding = TeamRuntimeBinding(runtime, runtime.homePath, runtime.homePath, profileId) {
-            !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).id == runtime.id &&
-                AgentPersistentStorage.activeProfile(app) == profileId
-        }
-        if (!runtime.isInstalled || !binding.isLive()) return@withContext null
-        val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
-        val provider = providers.firstOrNull { it.capabilities.supportsReadOnly && it.supports(requested) }
-            ?: return@withContext null
-        val profile = provider.profiles(binding, kind).firstOrNull {
-            it.available && it.acpProviderId == null && it.modelId == modelId
-        } ?: return@withContext null
-        if (!binding.isLive()) return@withContext null
-        val child = provider.prepare(binding, TeamChildSpawnRequest(
-            parentSessionId = roomId,
-            rootSessionId = roomId,
-            depth = 1,
-            profile = profile,
-            title = displayName,
-            prompt = prompt,
-            readOnly = true,
-        ))
-        try {
-            onSession(child.id)
-            if (!binding.isLive()) return@withContext null
-            val result = child.run(prompt) { phase ->
-                if (phase == TeamSessionStatus.WAITING_APPROVAL || phase == TeamSessionStatus.WAITING_INPUT ||
-                    !binding.isLive()
-                ) throw TeamDispatchRefused("Dot member needs native interaction")
-            }
-            result.summary.takeIf { binding.isLive() && result.status == TeamSessionStatus.COMPLETED }
-        } finally {
-            withContext(NonCancellable) {
-                runCatching { withTimeoutOrNull(5_000L) { child.cancel() } }
-                runCatching { withTimeoutOrNull(5_000L) { child.close() } }
-            }
-        }
-    }
-
     // An App/runtime-bound caller is required to enumerate anything.
     override suspend fun listProfiles(providerFilter: AgentKind?): List<TeamMemberProfile> = emptyList()
     override suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> {
@@ -634,6 +609,157 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
 
     override suspend fun cancelSession(sessionId: String, reason: String?): Boolean =
         children[sessionId]?.native?.cancel() ?: false
+
+    private fun buildDirectRuntimeBinding(workspace: String, cwd: String): TeamRuntimeBinding? {
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        val runtime = RuntimeEnvironments.current(app)
+        val profile = AgentPersistentStorage.activeProfile(app)
+        val cleanWorkspace = workspace.trim().ifBlank { cwd.trim() }
+        val cleanCwd = cwd.trim().ifBlank { cleanWorkspace }
+        if (cleanWorkspace.isBlank()) return null
+        return TeamRuntimeBinding(
+            runtime = runtime,
+            workspace = cleanWorkspace,
+            cwd = cleanCwd,
+            profile = profile,
+            isLive = {
+                !AuthPreferences.isRemoteEndpoint() &&
+                    AgentPersistentStorage.activeProfile(app) == profile &&
+                    RuntimeEnvironments.current(app).id == runtime.id
+            },
+        )
+    }
+
+    private suspend fun discoverAllProfiles(
+        binding: TeamRuntimeBinding,
+        enabledKinds: Set<AgentKind>? = null,
+    ): List<Pair<NativeTeamProvider, TeamMemberProfile>> {
+        val livePairs = providers
+            .filter { p -> enabledKinds == null || p.kinds.any { it in enabledKinds } }
+            .flatMap { nativeProvider ->
+                runCatching {
+                    nativeProvider.profiles(binding, null)
+                        .filter { it.available && (enabledKinds == null || it.agentKind in enabledKinds) }
+                        .map { profile -> nativeProvider to profile.copy(capabilities = nativeProvider.capabilities) }
+                }.getOrDefault(emptyList())
+            }
+        if (livePairs.isEmpty() || !binding.live()) return emptyList()
+
+        val managed = runCatching {
+            AgentTeamRepository.forProfile(binding.profile, app).listProfiles(null)
+                .filter { it.available && (enabledKinds == null || it.agentKind in enabledKinds) }
+        }.getOrDefault(emptyList())
+
+        val liveProfiles = livePairs.map { it.second }
+        val rolePairs = managed.mapNotNull { role ->
+            if (liveProfiles.any { it.id == role.id }) return@mapNotNull null
+            val matching = livePairs.filter { (_, candidate) ->
+                if (!role.acpProviderId.isNullOrBlank()) {
+                    candidate.acpProviderId == role.acpProviderId
+                } else {
+                    candidate.agentKind == role.agentKind && candidate.acpProviderId.isNullOrBlank()
+                }
+            }
+            val match = matching.firstOrNull { role.modelId.isBlank() || it.second.modelId == role.modelId }
+                ?: matching.firstOrNull { it.second.modelId.isBlank() }
+                ?: matching.firstOrNull()
+            match?.let { (provider, candidate) ->
+                val resolvedModelId = if (role.agentKind == AgentKind.OPENCODE && role.modelId.isBlank()) {
+                    candidate.modelId
+                } else {
+                    role.modelId.ifBlank { candidate.modelId }
+                }
+                provider to role.copy(
+                    agentKind = candidate.agentKind,
+                    modelId = resolvedModelId,
+                    capabilities = candidate.capabilities,
+                )
+            }
+        }
+        return livePairs + rolePairs
+    }
+
+    private suspend fun resolveGroupChatProviderProfile(
+        binding: TeamRuntimeBinding,
+        member: TeamRoomMember,
+    ): Pair<NativeTeamProvider, TeamMemberProfile>? {
+        val all = discoverAllProfiles(binding, enabledKinds = null)
+        // 1. Exact profile/member ID match
+        all.firstOrNull { (_, p) ->
+            p.id == member.profileId || p.id == member.memberId
+        }?.let { return it }
+        // 2. Match by agentKind + modelId
+        val desiredKind = runCatching { AgentKind.valueOf(member.agentKind.trim().uppercase()) }.getOrNull()
+        if (desiredKind != null) {
+            all.firstOrNull { (_, p) ->
+                p.agentKind == desiredKind &&
+                    (member.modelId.isBlank() || p.modelId.equals(member.modelId, ignoreCase = true))
+            }?.let { return it }
+            all.firstOrNull { (_, p) -> p.agentKind == desiredKind }?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Discovers ready Group Chat members from the team's enabled models/roles without requiring an
+     * active single-agent Chat conversation.
+     *
+     * When [selectedMemberIds] is empty, returns all enabled team roles first (if any are configured
+     * & backed by a live provider) or all live native provider profiles matching [enabledKinds].
+     */
+    suspend fun discoverGroupChatMembers(
+        workspace: String,
+        cwd: String = workspace,
+        enabledKinds: Set<AgentKind>? = null,
+        selectedMemberIds: Set<String> = emptySet(),
+    ): List<TeamRoomMember> = withContext(Dispatchers.IO) {
+        val binding = buildDirectRuntimeBinding(workspace, cwd) ?: return@withContext emptyList()
+        val discovered = discoverAllProfiles(binding, enabledKinds).map { it.second }
+        if (discovered.isEmpty()) return@withContext emptyList()
+
+        val chosen = if (selectedMemberIds.isNotEmpty()) {
+            discovered.filter { it.id in selectedMemberIds || it.modelId in selectedMemberIds }
+        } else {
+            val enabledRoleIds = runCatching {
+                AgentTeamRepository.forProfile(binding.profile, app).roles.value
+                    .filter { it.config.enabled }
+                    .mapTo(HashSet()) { it.id }
+            }.getOrDefault(emptySet())
+            val enabledRoles = discovered.filter { it.id in enabledRoleIds }
+            enabledRoles.ifEmpty { discovered }
+        }
+        chosen.distinctBy { it.id }.map { it.toRoomMember() }
+    }
+
+    /**
+     * Convenience entry point for opening/configuring a multi-model Group Chat room backed by
+     * `team-control-v1`. If [selectedMemberIds] is empty, recruits all enabled team models.
+     */
+    suspend fun openGroupChatRoom(
+        roomId: String,
+        title: String,
+        workspace: String,
+        cwd: String = workspace,
+        selectedMemberIds: Set<String> = emptySet(),
+        enabledKinds: Set<AgentKind>? = null,
+        routingPolicy: RoomRoutingPolicy = RoomRoutingPolicy.ROUND_ROBIN,
+        maxAutoRounds: Int = 6,
+    ): TeamRoomRecord {
+        val members = discoverGroupChatMembers(
+            workspace = workspace,
+            cwd = cwd,
+            enabledKinds = enabledKinds,
+            selectedMemberIds = selectedMemberIds,
+        )
+        return groupChat.configureRoom(
+            roomId = roomId,
+            title = title,
+            members = members,
+            routingPolicy = routingPolicy,
+            maxAutoRounds = maxAutoRounds,
+            mode = TeamRoomMode.GROUP_CHAT,
+        )
+    }
 
     companion object {
         @Volatile private var instance: NativeTeamRuntime? = null

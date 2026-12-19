@@ -176,10 +176,24 @@ impl ControlStore {
             }
         }
 
+        // 4. Clear stale active_speaker_id in group chat rooms after bridge restart.
+        let mut cleared_speakers = false;
+        for room in state.rooms.values_mut() {
+            if room.active_speaker_id.is_some() {
+                room.active_speaker_id = None;
+                room.updated_at_ms = now_ms;
+                cleared_speakers = true;
+            }
+        }
+
         state.schema_version = SCHEMA_VERSION;
         state.updated_at_ms = now_ms;
 
-        if stats.recovered_nodes > 0 || stats.recovered_messages > 0 || stats.recovered_tasks > 0 {
+        if stats.recovered_nodes > 0
+            || stats.recovered_messages > 0
+            || stats.recovered_tasks > 0
+            || cleared_speakers
+        {
             self.write_atomic_locked(&state)?;
         }
 

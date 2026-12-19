@@ -9,8 +9,6 @@ pub mod events;
 pub mod graph;
 pub mod mailbox;
 pub mod model;
-mod nodes;
-mod rooms;
 pub mod store;
 
 use crate::services::ws_hub::WsHub;
@@ -23,9 +21,10 @@ use axum::{
 };
 use events::{EventLog, EventReplayResult};
 use model::{
-    ControlHealthSnapshot, DeliveryMode, MailboxStatus, PersistedControlState, RecoveryStats,
-    TaskDagNode, TaskStatus, TeamCheckpointRef, TeamNodeRecord, TeamNodeStatus,
-    TeamProviderCapabilities, WakeupNotice, clip_summary,
+    ControlHealthSnapshot, DEFAULT_ROOM_MAX_AUTO_ROUNDS, DeliveryMode, MAX_ROOM_MESSAGES_PER_ROOM,
+    MailboxStatus, PersistedControlState, RecoveryStats, RoomRoutingPolicy, TaskDagNode,
+    TaskStatus, TeamCheckpointRef, TeamNodeRecord, TeamNodeStatus, TeamProviderCapabilities,
+    TeamRoomMember, TeamRoomMessage, TeamRoomMode, TeamRoomRecord, WakeupNotice, clip_summary,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -306,7 +305,7 @@ impl TeamControlPlane {
             .route("/api/local/team/control/health", get(handle_health))
             .route("/api/local/team/control/snapshot", get(handle_snapshot))
             .route("/api/local/team/control/events", get(handle_events))
-            .route("/api/local/team/control/nodes", post(nodes::handle_nodes))
+            .route("/api/local/team/control/nodes", post(handle_nodes))
             .route("/api/local/team/control/mailbox", post(handle_mailbox))
             .route(
                 "/api/local/team/control/subscriptions",
@@ -317,7 +316,7 @@ impl TeamControlPlane {
                 "/api/local/team/control/checkpoints",
                 post(handle_checkpoints),
             )
-            .route("/api/local/team/control/rooms", post(rooms::handle_rooms))
+            .route("/api/local/team/control/rooms", post(handle_rooms))
             .with_state(self.clone())
     }
 }
@@ -409,6 +408,24 @@ async fn handle_snapshot(
         .values()
         .filter(|b| root_filter.is_none() || node_ids.contains(b.parent_session_id.as_str()))
         .collect();
+    let rooms: Vec<&TeamRoomRecord> = guard
+        .state
+        .rooms
+        .values()
+        .filter(|rm| match root_filter {
+            Some(r) => rm.room_id == r,
+            None => true,
+        })
+        .collect();
+    let room_messages: Vec<&TeamRoomMessage> = guard
+        .state
+        .room_messages
+        .iter()
+        .filter(|m| match root_filter {
+            Some(r) => m.room_id == r,
+            None => true,
+        })
+        .collect();
 
     ok_json(json!({
         "epoch": guard.events.epoch(),
@@ -418,6 +435,8 @@ async fn handle_snapshot(
         "pending_wakeups": pending_wakeups,
         "subscriptions": subscriptions,
         "tasks": tasks,
+        "rooms": rooms,
+        "room_messages": room_messages,
         "recovery": guard.recovery,
     }))
 }
@@ -444,6 +463,399 @@ async fn handle_events(
             .filter(|s| !s.is_empty()),
     );
     ok_json(serde_json::to_value(replay).unwrap_or_else(|_| json!({})))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+enum NodeAction {
+    Upsert {
+        session_id: String,
+        root_session_id: String,
+        parent_session_id: Option<String>,
+        #[serde(default)]
+        depth: u32,
+        #[serde(default)]
+        profile_id: String,
+        #[serde(default)]
+        agent_kind: String,
+        #[serde(default)]
+        model_id: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default = "default_running")]
+        status: TeamNodeStatus,
+        #[serde(default)]
+        read_only: bool,
+        worktree_path: Option<String>,
+        #[serde(default)]
+        binding_epoch: String,
+        #[serde(default)]
+        capabilities: TeamProviderCapabilities,
+    },
+    Phase {
+        session_id: String,
+        status: TeamNodeStatus,
+        summary: Option<String>,
+        triggered_by: Option<String>,
+    },
+    Heartbeat {
+        session_id: String,
+    },
+    TurnFinished {
+        session_id: String,
+        status: TeamNodeStatus,
+        #[serde(default)]
+        summary: String,
+        checkpoint_id: Option<String>,
+        #[serde(default)]
+        immediate_wake: bool,
+        #[serde(default)]
+        suppress_wakeup: bool,
+    },
+    CloseRoot {
+        root_session_id: String,
+    },
+    Dismiss {
+        session_id: String,
+    },
+}
+
+fn default_running() -> TeamNodeStatus {
+    TeamNodeStatus::Running
+}
+
+async fn handle_nodes(
+    State(plane): State<TeamControlPlane>,
+    Json(req): Json<NodeAction>,
+) -> Response {
+    let ts = now_ms();
+    let mut guard = plane.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let inner = &mut *guard;
+
+    match req {
+        NodeAction::Upsert {
+            session_id,
+            root_session_id,
+            parent_session_id,
+            depth,
+            profile_id,
+            agent_kind,
+            model_id,
+            title,
+            status,
+            read_only,
+            worktree_path,
+            binding_epoch,
+            capabilities,
+        } => {
+            if session_id.trim().is_empty() || root_session_id.trim().is_empty() {
+                return err_json(
+                    StatusCode::BAD_REQUEST,
+                    "session_id and root_session_id are required",
+                );
+            }
+            let existing = inner.state.nodes.get(&session_id).cloned();
+            let record = TeamNodeRecord {
+                session_id: session_id.clone(),
+                root_session_id: root_session_id.clone(),
+                parent_session_id: parent_session_id.or_else(|| existing.as_ref().and_then(|e| e.parent_session_id.clone())),
+                depth,
+                profile_id,
+                agent_kind,
+                model_id,
+                title,
+                status,
+                turn_count: existing.as_ref().map(|e| e.turn_count).unwrap_or(0),
+                read_only,
+                worktree_path: worktree_path.or_else(|| existing.as_ref().and_then(|n| n.worktree_path.clone())),
+                binding_epoch,
+                last_summary: existing.as_ref().map(|e| e.last_summary.clone()).unwrap_or_default(),
+                error: existing.as_ref().and_then(|e| e.error.clone()),
+                capabilities,
+                checkpoints: existing.as_ref().map(|e| e.checkpoints.clone()).unwrap_or_default(),
+                last_triggered_by: existing.as_ref().and_then(|e| e.last_triggered_by.clone()),
+                last_heartbeat_ms: ts,
+                created_at_ms: existing.as_ref().map(|e| e.created_at_ms).unwrap_or(ts),
+                updated_at_ms: ts,
+            };
+            inner.state.nodes.insert(session_id.clone(), record.clone());
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_upserted",
+                Some(root_session_id),
+                serde_json::to_value(&record).unwrap_or(Value::Null),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "node": record,
+            }))
+        }
+
+        NodeAction::Phase {
+            session_id,
+            status,
+            summary,
+            triggered_by,
+        } => {
+            let Some(node) = inner.state.nodes.get_mut(&session_id) else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+            node.status = status;
+            if let Some(s) = summary {
+                node.last_summary = clip_summary(&s);
+            }
+            if triggered_by.is_some() {
+                node.last_triggered_by = triggered_by;
+            }
+            node.last_heartbeat_ms = ts;
+            node.updated_at_ms = ts;
+            let updated = node.clone();
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_phase_changed",
+                Some(updated.root_session_id.clone()),
+                serde_json::to_value(&updated).unwrap_or(Value::Null),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "node": updated,
+            }))
+        }
+
+        NodeAction::Heartbeat { session_id } => {
+            let Some(node) = inner.state.nodes.get_mut(&session_id) else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+            node.last_heartbeat_ms = ts;
+            node.updated_at_ms = ts;
+            ok_json(json!({
+                "session_id": session_id,
+                "last_heartbeat_ms": ts,
+            }))
+        }
+
+        NodeAction::TurnFinished {
+            session_id,
+            status,
+            summary,
+            checkpoint_id,
+            immediate_wake,
+            suppress_wakeup,
+        } => {
+            let Some(existing) = inner.state.nodes.get(&session_id).cloned() else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+
+            let waiting_summary = graph::compute_waiting_on(
+                &session_id,
+                &inner.state.nodes,
+                &inner.state.subscriptions,
+                &inner.state.mailbox,
+            );
+
+            // If child reports COMPLETED while still waiting on active descendants/subscriptions,
+            // keep it IDLE rather than prematurely waking its parent.
+            let effective_status = if status == TeamNodeStatus::Completed && waiting_summary.total_waiting_on > 0 {
+                TeamNodeStatus::Idle
+            } else {
+                status
+            };
+
+            let clipped = clip_summary(&summary);
+            let updated = {
+                let node = inner.state.nodes.get_mut(&session_id).unwrap();
+                node.turn_count = node.turn_count.saturating_add(1);
+                node.status = effective_status;
+                if !clipped.is_empty() {
+                    node.last_summary = clipped.clone();
+                }
+                node.last_heartbeat_ms = ts;
+                node.updated_at_ms = ts;
+                node.clone()
+            };
+
+            // Determine wake targets: parent (if settled/terminal) + any explicit subscribers,
+            // applying Paseo-style loop suppression.
+            let mut wake_targets: Vec<String> = Vec::new();
+            if effective_status.is_terminal() && !suppress_wakeup {
+                if let Some(parent_id) = updated.parent_session_id.as_ref() {
+                    if !graph::should_suppress_completion_notice(&updated, parent_id) {
+                        wake_targets.push(parent_id.clone());
+                    }
+                }
+                for sub in &mut inner.state.subscriptions {
+                    if sub.target_session_id == session_id
+                        && sub.last_notified_turn < updated.turn_count
+                        && !wake_targets.contains(&sub.subscriber_session_id)
+                        && !graph::should_suppress_completion_notice(
+                            &updated,
+                            &sub.subscriber_session_id,
+                        )
+                    {
+                        sub.last_notified_turn = updated.turn_count;
+                        wake_targets.push(sub.subscriber_session_id.clone());
+                    }
+                }
+            }
+
+            let agent_label = if updated.model_id.trim().is_empty() {
+                updated.agent_kind.clone()
+            } else {
+                format!("{}/{}", updated.agent_kind, updated.model_id)
+            };
+
+            let mut buffered_for = Vec::new();
+            let mut flushed_messages = Vec::new();
+            for target_parent in wake_targets {
+                let notice = WakeupNotice {
+                    child_session_id: updated.session_id.clone(),
+                    child_title: if updated.title.trim().is_empty() {
+                        updated.profile_id.clone()
+                    } else {
+                        updated.title.clone()
+                    },
+                    agent_label: agent_label.clone(),
+                    status: effective_status,
+                    turns: updated.turn_count,
+                    read_only: updated.read_only,
+                    worktree_path: updated.worktree_path.clone(),
+                    checkpoint_id: checkpoint_id.clone(),
+                    summary: clipped.clone(),
+                    completed_at_ms: ts,
+                };
+                mailbox::buffer_wakeup_notice(
+                    &mut inner.state.pending_wakeups,
+                    target_parent.clone(),
+                    notice,
+                    ts,
+                );
+                buffered_for.push(target_parent);
+            }
+
+            if immediate_wake && !buffered_for.is_empty() {
+                let nodes_ref = &inner.state.nodes;
+                flushed_messages = mailbox::drain_wakeup_batches_filtered(
+                    &mut inner.state.pending_wakeups,
+                    &mut inner.state.mailbox,
+                    |pid| nodes_ref.get(pid).map(|n| n.capabilities.clone()),
+                    ts,
+                    true,
+                    Some(&buffered_for),
+                );
+                TeamControlPlane::emit_flushed_wakeups(inner, &flushed_messages, ts, &plane.ws_hub);
+            }
+
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_turn_finished",
+                Some(existing.root_session_id),
+                json!({
+                    "node": updated,
+                    "buffered_wake_targets": buffered_for,
+                    "flushed_messages": flushed_messages,
+                }),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "node": updated,
+                "buffered_wake_targets": buffered_for,
+                "flushed_messages": flushed_messages,
+            }))
+        }
+
+        NodeAction::CloseRoot { root_session_id } => {
+            let mut closed = 0usize;
+            let mut root_sessions = std::collections::HashSet::new();
+            root_sessions.insert(root_session_id.clone());
+            for node in inner.state.nodes.values_mut() {
+                if node.root_session_id == root_session_id {
+                    root_sessions.insert(node.session_id.clone());
+                    if node.status.is_active() {
+                        node.status = TeamNodeStatus::Cancelled;
+                        node.updated_at_ms = ts;
+                        closed += 1;
+                    }
+                }
+            }
+            // Purge subscriptions, buffered wakeups, and undelivered mail for the closed root so
+            // tick_supervisor never flushes stale wakes after a team closes.
+            inner.state.subscriptions.retain(|s| {
+                !root_sessions.contains(&s.subscriber_session_id)
+                    && !root_sessions.contains(&s.target_session_id)
+            });
+            inner.state.pending_wakeups.retain(|parent_id, batch| {
+                if root_sessions.contains(parent_id) {
+                    return false;
+                }
+                batch.notices.retain(|n| !root_sessions.contains(&n.child_session_id));
+                !batch.notices.is_empty()
+            });
+            for msg in &mut inner.state.mailbox {
+                if (root_sessions.contains(&msg.recipient_session_id)
+                    || root_sessions.contains(&msg.sender_session_id))
+                    && matches!(
+                        msg.status,
+                        MailboxStatus::Queued | MailboxStatus::Held | MailboxStatus::Dispatching
+                    )
+                {
+                    msg.status = MailboxStatus::Cancelled;
+                    msg.updated_at_ms = ts;
+                }
+            }
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "root_closed",
+                Some(root_session_id.clone()),
+                json!({ "root_session_id": root_session_id, "closed_nodes": closed }),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "closed_nodes": closed,
+            }))
+        }
+
+        NodeAction::Dismiss { session_id } => {
+            let Some(removed) = inner.state.nodes.remove(&session_id) else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+            inner.state.subscriptions.retain(|s| {
+                s.subscriber_session_id != session_id && s.target_session_id != session_id
+            });
+            inner.state.pending_wakeups.remove(&session_id);
+            for batch in inner.state.pending_wakeups.values_mut() {
+                batch.notices.retain(|n| n.child_session_id != session_id);
+            }
+            inner.state.pending_wakeups.retain(|_, batch| !batch.notices.is_empty());
+            inner.state.mailbox.retain(|m| {
+                m.recipient_session_id != session_id && m.sender_session_id != session_id
+            });
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_dismissed",
+                Some(removed.root_session_id),
+                json!({ "session_id": session_id }),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "dismissed": true,
+            }))
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -922,3 +1334,334 @@ async fn handle_checkpoints(
 
 #[cfg(test)]
 mod tests;
+
+// ---------------------------------------------------------------------------
+// Group Chat Rooms (/api/local/team/control/rooms)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+enum RoomAction {
+    Upsert {
+        room_id: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        mode: TeamRoomMode,
+        #[serde(default)]
+        routing_policy: RoomRoutingPolicy,
+        #[serde(default)]
+        max_auto_rounds: Option<u32>,
+        #[serde(default)]
+        members: Vec<TeamRoomMember>,
+    },
+    PostMessage {
+        room_id: String,
+        #[serde(default)]
+        message_id: Option<String>,
+        sender_id: String,
+        #[serde(default)]
+        sender_name: String,
+        #[serde(default)]
+        sender_kind: String,
+        content: String,
+        #[serde(default)]
+        mentions: Vec<String>,
+        #[serde(default)]
+        reply_to: Option<String>,
+        #[serde(default)]
+        round_index: u32,
+    },
+    SetSpeaker {
+        room_id: String,
+        #[serde(default)]
+        active_speaker_id: Option<String>,
+    },
+    UpdateMemberCursor {
+        room_id: String,
+        member_id: String,
+        #[serde(default)]
+        session_id: Option<String>,
+        #[serde(default)]
+        last_seen_seq: Option<u64>,
+        #[serde(default)]
+        muted: Option<bool>,
+    },
+    ClearMessages {
+        room_id: String,
+    },
+    Delete {
+        room_id: String,
+    },
+}
+
+async fn handle_rooms(
+    State(plane): State<TeamControlPlane>,
+    Json(req): Json<RoomAction>,
+) -> Response {
+    let now = now_ms();
+    let mut guard = plane.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let ws = Some(&plane.ws_hub);
+
+    match req {
+        RoomAction::Upsert {
+            room_id,
+            title,
+            mode,
+            routing_policy,
+            max_auto_rounds,
+            members,
+        } => {
+            let room_id = room_id.trim().to_owned();
+            if room_id.is_empty() {
+                return err_json(StatusCode::BAD_REQUEST, "room_id is required");
+            }
+            let clamped_rounds = max_auto_rounds
+                .unwrap_or(DEFAULT_ROOM_MAX_AUTO_ROUNDS)
+                .clamp(1, 20);
+
+            let prev = guard.state.rooms.get(&room_id).cloned();
+            let prev_members: std::collections::HashMap<String, TeamRoomMember> = prev
+                .as_ref()
+                .map(|r| {
+                    r.members
+                        .iter()
+                        .map(|m| (m.member_id.clone(), m.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let merged_members: Vec<TeamRoomMember> = members
+                .into_iter()
+                .filter(|m| !m.member_id.trim().is_empty())
+                .map(|mut m| {
+                    m.member_id = m.member_id.trim().to_owned();
+                    if let Some(old) = prev_members.get(&m.member_id) {
+                        if m.session_id.is_none() {
+                            m.session_id = old.session_id.clone();
+                        }
+                        if m.last_seen_seq == 0 {
+                            m.last_seen_seq = old.last_seen_seq;
+                        }
+                    }
+                    m
+                })
+                .collect();
+
+            let record = TeamRoomRecord {
+                room_id: room_id.clone(),
+                title: title.trim().to_owned(),
+                mode,
+                routing_policy,
+                max_auto_rounds: clamped_rounds,
+                members: merged_members,
+                active_speaker_id: prev.as_ref().and_then(|r| r.active_speaker_id.clone()),
+                next_message_seq: prev.as_ref().map(|r| r.next_message_seq).unwrap_or(0),
+                created_at_ms: prev.as_ref().map(|r| r.created_at_ms).unwrap_or(now),
+                updated_at_ms: now,
+            };
+
+            guard.state.rooms.insert(room_id.clone(), record.clone());
+            guard.mark_dirty();
+            guard.events.emit(
+                "room_updated",
+                Some(room_id),
+                json!({ "room": &record }),
+                now,
+                ws,
+            );
+            ok_json(json!({ "room": record }))
+        }
+        RoomAction::PostMessage {
+            room_id,
+            message_id,
+            sender_id,
+            sender_name,
+            sender_kind,
+            content,
+            mentions,
+            reply_to,
+            round_index,
+        } => {
+            let room_id = room_id.trim().to_owned();
+            let sender_id = sender_id.trim().to_owned();
+            let trimmed_content = content.trim().to_owned();
+            if room_id.is_empty() || sender_id.is_empty() || trimmed_content.is_empty() {
+                return err_json(
+                    StatusCode::BAD_REQUEST,
+                    "room_id, sender_id, and content are required",
+                );
+            }
+            let room = guard
+                .state
+                .rooms
+                .entry(room_id.clone())
+                .or_insert_with(|| TeamRoomRecord {
+                    room_id: room_id.clone(),
+                    title: String::new(),
+                    mode: TeamRoomMode::GroupChat,
+                    routing_policy: RoomRoutingPolicy::RoundRobin,
+                    max_auto_rounds: DEFAULT_ROOM_MAX_AUTO_ROUNDS,
+                    members: Vec::new(),
+                    active_speaker_id: None,
+                    next_message_seq: 0,
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                });
+            room.next_message_seq = room.next_message_seq.saturating_add(1);
+            let room_seq = room.next_message_seq;
+            room.updated_at_ms = now;
+
+            let msg_id = message_id
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| format!("rm-{}-{}-{}", room_id, room_seq, now));
+
+            let message = TeamRoomMessage {
+                message_id: msg_id,
+                room_id: room_id.clone(),
+                room_seq,
+                sender_id,
+                sender_name: sender_name.trim().to_owned(),
+                sender_kind: sender_kind.trim().to_owned(),
+                content: trimmed_content,
+                mentions,
+                reply_to: reply_to.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+                round_index,
+                created_at_ms: now,
+            };
+
+            guard.state.room_messages.push(message.clone());
+            // Cap persisted message history per room to MAX_ROOM_MESSAGES_PER_ROOM.
+            let room_msg_count = guard
+                .state
+                .room_messages
+                .iter()
+                .filter(|m| m.room_id == room_id)
+                .count();
+            if room_msg_count > MAX_ROOM_MESSAGES_PER_ROOM {
+                let mut to_drop = room_msg_count - MAX_ROOM_MESSAGES_PER_ROOM;
+                guard.state.room_messages.retain(|m| {
+                    if m.room_id == room_id && to_drop > 0 {
+                        to_drop -= 1;
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
+
+            guard.mark_dirty();
+            guard.events.emit(
+                "room_message_posted",
+                Some(room_id),
+                json!({ "message": &message }),
+                now,
+                ws,
+            );
+            ok_json(json!({ "message": message }))
+        }
+        RoomAction::SetSpeaker {
+            room_id,
+            active_speaker_id,
+        } => {
+            let room_id = room_id.trim().to_owned();
+            let Some(room) = guard.state.rooms.get_mut(&room_id) else {
+                return err_json(StatusCode::NOT_FOUND, "room not found");
+            };
+            room.active_speaker_id = active_speaker_id
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+            room.updated_at_ms = now;
+            let updated = room.clone();
+            guard.mark_dirty();
+            guard.events.emit(
+                "room_updated",
+                Some(room_id),
+                json!({ "room": &updated }),
+                now,
+                ws,
+            );
+            ok_json(json!({ "room": updated }))
+        }
+        RoomAction::UpdateMemberCursor {
+            room_id,
+            member_id,
+            session_id,
+            last_seen_seq,
+            muted,
+        } => {
+            let room_id = room_id.trim().to_owned();
+            let member_id = member_id.trim();
+            let Some(room) = guard.state.rooms.get_mut(&room_id) else {
+                return err_json(StatusCode::NOT_FOUND, "room not found");
+            };
+            let Some(member) = room.members.iter_mut().find(|m| m.member_id == member_id) else {
+                return err_json(StatusCode::NOT_FOUND, "member not found");
+            };
+            if let Some(sid) = session_id {
+                let trimmed = sid.trim();
+                member.session_id = if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_owned())
+                };
+            }
+            if let Some(seq) = last_seen_seq {
+                member.last_seen_seq = member.last_seen_seq.max(seq);
+            }
+            if let Some(m) = muted {
+                member.muted = m;
+            }
+            room.updated_at_ms = now;
+            let updated = room.clone();
+            guard.mark_dirty();
+            guard.events.emit(
+                "room_updated",
+                Some(room_id),
+                json!({ "room": &updated }),
+                now,
+                ws,
+            );
+            ok_json(json!({ "room": updated }))
+        }
+        RoomAction::ClearMessages { room_id } => {
+            let room_id = room_id.trim().to_owned();
+            guard.state.room_messages.retain(|m| m.room_id != room_id);
+            let updated = if let Some(room) = guard.state.rooms.get_mut(&room_id) {
+                for m in &mut room.members {
+                    m.last_seen_seq = 0;
+                    m.session_id = None;
+                }
+                room.active_speaker_id = None;
+                room.updated_at_ms = now;
+                Some(room.clone())
+            } else {
+                None
+            };
+            guard.mark_dirty();
+            guard.events.emit(
+                "room_updated",
+                Some(room_id.clone()),
+                json!({ "room_id": &room_id, "cleared": true }),
+                now,
+                ws,
+            );
+            ok_json(json!({ "room": updated }))
+        }
+        RoomAction::Delete { room_id } => {
+            let room_id = room_id.trim().to_owned();
+            let removed = guard.state.rooms.remove(&room_id).is_some();
+            guard.state.room_messages.retain(|m| m.room_id != room_id);
+            guard.mark_dirty();
+            guard.events.emit(
+                "room_deleted",
+                Some(room_id.clone()),
+                json!({ "room_id": &room_id }),
+                now,
+                ws,
+            );
+            ok_json(json!({ "deleted": removed }))
+        }
+    }
+}

@@ -2,9 +2,10 @@ use super::events::{EventLog, EventReplayResult};
 use super::graph;
 use super::mailbox;
 use super::model::{
-    DeliveryMode, MAX_MAILBOX_PER_RECIPIENT, MailboxMessage, MailboxStatus, PersistedControlState, TaskDagNode, TaskStatus,
-    TeamNodeRecord, TeamNodeStatus, TeamProviderCapabilities, WAKEUP_MAX_WAIT_MS,
-    WAKEUP_QUIET_WINDOW_MS, WakeupNotice,
+    DeliveryMode, MAX_MAILBOX_PER_RECIPIENT, MailboxMessage, MailboxStatus, PersistedControlState,
+    RoomRoutingPolicy, TaskDagNode, TaskStatus, TeamNodeRecord, TeamNodeStatus,
+    TeamProviderCapabilities, TeamRoomMember, TeamRoomMessage, TeamRoomMode, TeamRoomRecord,
+    WAKEUP_MAX_WAIT_MS, WAKEUP_QUIET_WINDOW_MS, WakeupNotice,
 };
 use super::store::ControlStore;
 use std::collections::BTreeMap;
@@ -361,4 +362,70 @@ fn recovery_sets_error_on_interrupted_nodes() {
     let node = recovered.nodes.get("child-1").unwrap();
     assert_eq!(node.status, TeamNodeStatus::Interrupted);
     assert_eq!(node.error.as_deref(), Some("Interrupted by bridge restart"));
+}
+
+#[test]
+fn persisted_state_backward_compatible_without_rooms_and_roundtrips_rooms() {
+    let legacy_json = r#"{
+        "schema_version": 1,
+        "updated_at_ms": 1000,
+        "nodes": {},
+        "mailbox": [],
+        "pending_wakeups": {},
+        "subscriptions": [],
+        "tasks": {}
+    }"#;
+    let parsed: PersistedControlState = serde_json::from_str(legacy_json).unwrap();
+    assert!(parsed.rooms.is_empty());
+    assert!(parsed.room_messages.is_empty());
+
+    let dir = TempDir::new().unwrap();
+    let store = ControlStore::new(dir.path());
+    let mut state = PersistedControlState::default();
+    state.rooms.insert(
+        "room-1".to_owned(),
+        TeamRoomRecord {
+            room_id: "room-1".to_owned(),
+            title: "Architecture War Room".to_owned(),
+            mode: TeamRoomMode::GroupChat,
+            routing_policy: RoomRoutingPolicy::RoundRobin,
+            max_auto_rounds: 6,
+            members: vec![TeamRoomMember {
+                member_id: "codex".to_owned(),
+                profile_id: "codex:gpt-5".to_owned(),
+                agent_kind: "CODEX".to_owned(),
+                model_id: "gpt-5".to_owned(),
+                display_name: "Codex".to_owned(),
+                session_id: Some("sess-1".to_owned()),
+                last_seen_seq: 1,
+                muted: false,
+            }],
+            active_speaker_id: None,
+            next_message_seq: 1,
+            created_at_ms: 1_000,
+            updated_at_ms: 1_500,
+        },
+    );
+    state.room_messages.push(TeamRoomMessage {
+        message_id: "rm-1".to_owned(),
+        room_id: "room-1".to_owned(),
+        room_seq: 1,
+        sender_id: "user".to_owned(),
+        sender_name: "User".to_owned(),
+        sender_kind: "USER".to_owned(),
+        content: "What do you all think?".to_owned(),
+        mentions: vec![],
+        reply_to: None,
+        round_index: 0,
+        created_at_ms: 1_500,
+    });
+    store.save(&state).unwrap();
+
+    let (reloaded, _) = store.load_and_recover(2_000).unwrap();
+    assert_eq!(reloaded.rooms.len(), 1);
+    assert_eq!(reloaded.room_messages.len(), 1);
+    let room = reloaded.rooms.get("room-1").unwrap();
+    assert_eq!(room.mode, TeamRoomMode::GroupChat);
+    assert_eq!(room.routing_policy, RoomRoutingPolicy::RoundRobin);
+    assert_eq!(room.members[0].last_seen_seq, 1);
 }
