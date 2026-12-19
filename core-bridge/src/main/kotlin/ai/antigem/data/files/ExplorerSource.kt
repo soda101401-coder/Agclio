@@ -120,6 +120,9 @@ object PhoneSource : ExplorerSource {
         })
     }
 
+    private fun entryMode(f: File, isDir: Boolean): String =
+        (if (isDir) "d" else "-") + (if (f.canRead()) "r" else "-") + (if (f.canWrite()) "w" else "-")
+
     private fun entryOf(f: File): ExplorerEntry {
         val isDir = f.isDirectory
         val symlink = runCatching { f.canonicalPath != f.absolutePath }.getOrDefault(false)
@@ -131,7 +134,7 @@ object PhoneSource : ExplorerSource {
             modTime = f.lastModified(),
             ext = if (isDir) "" else f.extension.lowercase(),
             symlink = symlink,
-            mode = (if (isDir) "d" else "-") + (if (f.canRead()) "r" else "-") + (if (f.canWrite()) "w" else "-"),
+            mode = entryMode(f, isDir),
             childCount = if (isDir) (f.list()?.size ?: 0).coerceAtMost(1001) else 0
         )
     }
@@ -193,7 +196,7 @@ object PhoneSource : ExplorerSource {
         Result.success(
             ExplorerStat(
                 name = f.name, path = f.absolutePath, isDir = f.isDirectory, size = size, modTime = f.lastModified(),
-                mode = entryOf(f).mode, modeOctal = "", symlinkTarget = runCatching { if (f.canonicalPath != f.absolutePath) f.canonicalPath else "" }.getOrDefault(""),
+                mode = entryMode(f, f.isDirectory), modeOctal = "", symlinkTarget = runCatching { if (f.canonicalPath != f.absolutePath) f.canonicalPath else "" }.getOrDefault(""),
                 mime = mime, readable = f.canRead(), writable = f.canWrite(), executable = f.canExecute(),
                 files = files, dirs = dirs, partial = partial
             )
