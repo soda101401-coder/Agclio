@@ -546,14 +546,16 @@ object ChatFeedCache {
                     addItem(item)
                 }
             } else {
-                val hasActiveRunningTool = msg.toolCalls.any {
-                    it.status == "RUNNING" || it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE"
-                }
                 val liveItems = parser?.getOrParse(msg) ?: parseMessageItems(msg, isStreaming = true)
                 if (liveItems.isNotEmpty()) {
                     for (item in liveItems) addItem(item)
-                } else if (!hasActiveRunningTool) {
-                    addItem(ChatFeedItem.AssistantTyping(msg.id, selectedModelId))
+                } else {
+                    val hasActiveRunningTool = msg.toolCalls.any {
+                        it.status == "RUNNING" || it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE"
+                    }
+                    if (!hasActiveRunningTool) {
+                        addItem(ChatFeedItem.AssistantTyping(msg.id, selectedModelId))
+                    }
                 }
             }
         }
