@@ -149,7 +149,7 @@ fun TurnFileDiffSummaryBar(
 }
 
 /**
- * Flat minimal file list for the execution capsule's DIFF tab and the expanded bottom summary bar.
+ * Flat minimal file list for the expanded execution capsule and the expanded bottom summary bar.
  * Avoids nested cards and auto-expanded diffs; tapping a file opens [FileDiffPreviewSheet].
  */
 @Composable

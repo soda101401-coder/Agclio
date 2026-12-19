@@ -272,7 +272,7 @@ fun RawEventFallbackCard(
 ) {
     var expanded by remember(block.id) { mutableStateOf(false) }
     val title = shortDiagnosticTitle("${block.provider} · ${block.eventType}")
-        ?: stringResource(R.string.agclio_execution_logs)
+        ?: executionStateLabel(block.status)
     AgentExecutionGroup(
         title = title,
         expanded = expanded,

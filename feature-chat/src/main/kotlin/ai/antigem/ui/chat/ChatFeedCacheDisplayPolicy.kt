@@ -63,12 +63,6 @@ internal fun applyDisplayPolicyAndFolding(
                 is ChatFeedItem.Structured -> {
                     val sb = item.block
                     when (sb) {
-                        is StructuredBlock.RawEventFallback -> {
-                            if (policy.mode == ChatDisplayMode.DETAILED ||
-                                sb.status == ExecutionState.FAILED ||
-                                sb.status == ExecutionState.WAITING_APPROVAL ||
-                                sb.status == ExecutionState.WAITING_INPUT) add(item)
-                        }
                         is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity,
                         is StructuredBlock.PlanProgress -> {
                             if (!item.isFoldableStep() || sb.status.isActive || sb.status == ExecutionState.FAILED || policy.showToolCalls) {
@@ -327,8 +321,8 @@ private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
 }
 
 /** Merges [StructuredBlock.FileDiff] blocks (and edit-file tool calls when no native diff covers them)
- * within the same user turn. Keeps a merged record at the turn's execution position (for the capsule's
- * DIFF tab, both during and after execution), and when [emitCompletedTurnSummary] is true and the turn
+ * within the same user turn. Keeps a merged record at the turn's execution position, and when
+ * [emitCompletedTurnSummary] is true and the turn
  * has finished with an [ChatFeedItem.AssistantFooter], also emits a [ChatFeedItem.TurnDiffSummary] right
  * before the trailing footer as the final turn total. */
 internal fun mergeTurnFileDiffsInFeed(
@@ -610,28 +604,4 @@ internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedIt
             else -> emptyList()
         }
     }
-}
-
-internal fun ChatFeedItem.isTechnicalLogOnly(): Boolean =
-    this is ChatFeedItem.Structured && (block is StructuredBlock.RawEventFallback ||
-        (block is StructuredBlock.FileDiff && block.id.startsWith("tool_diff_")))
-
-internal enum class ExecutionDetailTab { STEPS, DIFF, LOGS, AGENTS, PLAN }
-
-internal fun ChatFeedItem.executionDetailTabs(): Set<ExecutionDetailTab> = when (this) {
-    is ChatFeedItem.Structured -> when (block) {
-        is StructuredBlock.FileDiff -> setOf(ExecutionDetailTab.DIFF)
-        is StructuredBlock.SubagentActivity -> setOf(ExecutionDetailTab.AGENTS)
-        is StructuredBlock.RawEventFallback -> setOf(ExecutionDetailTab.LOGS)
-        else -> emptySet()
-    }
-    is ChatFeedItem.AssistantBlock -> {
-        val tool = (block as? MarkdownBlock.AgentTool)?.toolCall
-        if (block is MarkdownBlock.AgentError ||
-            (tool != null && tool.toolType != ToolType.SYSTEM_NOTIFICATION &&
-                tool.name != "system_notice" && tool.toolType != ToolType.ASK_CHOICE &&
-                (tool.output.isNotBlank() || tool.isFailedOperation() || tool.exitCode != null))) setOf(ExecutionDetailTab.LOGS)
-        else emptySet()
-    }
-    else -> emptySet()
 }

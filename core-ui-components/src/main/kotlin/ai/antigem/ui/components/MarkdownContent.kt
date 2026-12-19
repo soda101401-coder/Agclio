@@ -121,8 +121,7 @@ fun MarkdownBlockView(
     onRejectTool: ((ai.antigem.domain.model.ToolCall) -> Unit)? = null,
     onTerminateTool: ((ai.antigem.domain.model.ToolCall) -> Unit)? = null,
     onSubmitChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, String) -> Unit)? = null,
-    onSkipChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) -> Unit)? = null,
-    toolDetailMode: ToolCallDetailMode = ToolCallDetailMode.FULL
+    onSkipChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) -> Unit)? = null
 ) {
     val chatStyle = LocalChatVisualStyle.current.tokens()
     when (block) {
@@ -142,12 +141,11 @@ fun MarkdownBlockView(
                 onTerminate = onTerminateTool,
                 onSubmitChoices = onSubmitChoices,
                 onSkipChoices = onSkipChoices,
-                modifier = modifier,
-                detailMode = toolDetailMode
+                modifier = modifier
             )
         }
         is MarkdownBlock.AgentError -> {
-            AgentErrorCard(error = block, modifier = modifier, detailMode = toolDetailMode)
+            AgentErrorCard(error = block, modifier = modifier)
         }
         is MarkdownBlock.A2Ui -> {
             A2UiBlockView(json = block.json, complete = block.complete, modifier = modifier)
@@ -578,27 +576,12 @@ fun diagnosticOnlyFooterText(message: ai.antigem.domain.model.ChatMessage, diagn
 @Composable
 fun AgentErrorCard(
     error: MarkdownBlock.AgentError,
-    modifier: Modifier = Modifier,
-    detailMode: ToolCallDetailMode = ToolCallDetailMode.FULL
+    modifier: Modifier = Modifier
 ) {
-    var expanded by remember(error.errorId, error.title, detailMode) { mutableStateOf(false) }
+    var expanded by remember(error.errorId, error.title) { mutableStateOf(false) }
     val title = shortDiagnosticTitle(error.title) ?: stringResource(R.string.markdown_content_error)
     val details = remember(error) { error.diagnosticText() }
     val canRecover = error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS
-    val stepSummary = sequenceOf(error.userMessage, error.shortError)
-        .mapNotNull(::shortDiagnosticTitle).firstOrNull { it != title }
-    if (!detailMode.showOutput && stepSummary == null && !canRecover) {
-        Row(modifier = modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.sm)
-            .heightIn(min = AgclioDesign.sizes.agentExecutionCompactRow),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Icon(DsRoundedIcons.Warning, stringResource(R.string.markdown_content_error),
-                tint = chatContentColors().error, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
-            Text(title, style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        return
-    }
     // A failed operation does not by itself mean the entire Agent turn failed.
     AgentExecutionGroup(
         title = title, expanded = expanded, onToggle = { expanded = !expanded },
@@ -609,12 +592,7 @@ fun AgentErrorCard(
                 tint = chatContentColors().error, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
         }
     ) {
-        if (detailMode.showOutput) {
-            ExecutionDiagnosticDetails(details.ifBlank { title }, compactActions = detailMode == ToolCallDetailMode.LOGS)
-        } else if (stepSummary != null) {
-            Text(stepSummary, style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        ExecutionDiagnosticDetails(details.ifBlank { title })
         if (canRecover) {
             DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
                 onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },

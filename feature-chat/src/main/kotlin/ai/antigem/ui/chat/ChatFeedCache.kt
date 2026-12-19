@@ -365,13 +365,19 @@ object ChatFeedCache {
                         )
                     )
                 }
+                is StructuredBlock.RawEventFallback -> {
+                    if (sb.status == ExecutionState.FAILED || sb.status == ExecutionState.WAITING_APPROVAL ||
+                        sb.status == ExecutionState.WAITING_INPUT
+                    ) {
+                        out.add(ChatFeedItem.Structured(messageId = msg.id, block = sb))
+                    }
+                }
                 is StructuredBlock.PlanProgress,
                 is StructuredBlock.SubagentActivity,
                 is StructuredBlock.FileDiff,
                 is StructuredBlock.ArtifactDelivery,
                 is StructuredBlock.CompactionEvent,
-                is StructuredBlock.ModelSwitchEvent,
-                is StructuredBlock.RawEventFallback -> {
+                is StructuredBlock.ModelSwitchEvent -> {
                     out.add(ChatFeedItem.Structured(messageId = msg.id, block = sb))
                 }
             }

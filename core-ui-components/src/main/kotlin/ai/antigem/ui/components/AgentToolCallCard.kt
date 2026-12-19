@@ -43,20 +43,6 @@ import ai.antigem.theme.*
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
-/** Selects which parts of the same native tool call are presented. */
-enum class ToolCallDetailMode(val showInput: Boolean, val showOutput: Boolean) {
-    FULL(true, true), STEPS(true, false), LOGS(false, true)
-}
-
-/** Only explicit provider locations; never parse shell commands or stdout to infer files. */
-internal fun ToolCall.reportedLocationSummary(): String? {
-    val paths = filePaths.filter { it.isNotBlank() }.distinct()
-    val path = paths.firstOrNull() ?: return null
-    val name = path.substringAfterLast('/').ifBlank { path }
-    val target = fileLineNumbers[path]?.let { "$name:$it" } ?: name
-    return if (paths.size > 1) "$target +${paths.size - 1}" else target
-}
-
 private val IMAGE_FILE_REGEX = Regex(".*\\.(png|jpe?g|webp|gif)(\\?.*)?$", RegexOption.IGNORE_CASE)
 
 /**
@@ -72,8 +58,7 @@ fun AgentToolCallCard(
     onReject: ((ToolCall) -> Unit)? = null,
     onTerminate: ((ToolCall) -> Unit)? = null,
     onSubmitChoices: ((ToolCall, List<AskQuestionResponseItemDto>, String) -> Unit)? = null,
-    onSkipChoices: ((ToolCall, List<AskQuestionResponseItemDto>) -> Unit)? = null,
-    detailMode: ToolCallDetailMode = ToolCallDetailMode.FULL
+    onSkipChoices: ((ToolCall, List<AskQuestionResponseItemDto>) -> Unit)? = null
 ) {
     val isChoice = toolCall.toolType == ToolType.ASK_CHOICE
     if (isChoice) {
@@ -103,7 +88,6 @@ fun AgentToolCallCard(
     val isBash = toolCall.toolType == ToolType.BASH
     val isSystemNotice = toolCall.toolType == ToolType.SYSTEM_NOTIFICATION || toolCall.name == "system_notice"
 
-    val mode = if (isSystemNotice) ToolCallDetailMode.FULL else detailMode
     val isImageOutput = remember(toolCall.output, isGenImg) {
         isGenImg || toolCall.output.startsWith("data:image/") ||
         (toolCall.output.startsWith("file://") && toolCall.output.matches(IMAGE_FILE_REGEX))
@@ -121,10 +105,8 @@ fun AgentToolCallCard(
     val isRejected = state == ExecutionState.REJECTED
     val isFailed = state == ExecutionState.FAILED ||
         ((state == ExecutionState.SUCCESS || state == ExecutionState.UNKNOWN) && toolCall.exitCode?.let { it != 0 } == true)
-    val expansionScope = if (mode == ToolCallDetailMode.FULL) "" else mode.name
-    val defaultExpanded = mode == ToolCallDetailMode.LOGS ||
-        (mode == ToolCallDetailMode.FULL && !isFailed && LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED)
-    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = defaultExpanded, scope = expansionScope)
+    val defaultExpanded = !isFailed && LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = defaultExpanded)
     val isSuccess = !isFailed && (state == ExecutionState.SUCCESS ||
         (state == ExecutionState.UNKNOWN && toolCall.exitCode == 0))
 
@@ -183,9 +165,6 @@ fun AgentToolCallCard(
     val statusColor = contentColors.executionResultColor(visualState, behaviorColor, neutralColor)
 
     val attention = isPendingApproval || isWaitingInput || isTerminated || isRejected || isImageOutput
-    val reportedTitle = toolCall.actionTitle?.trim()?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
-    val locationSummary = toolCall.reportedLocationSummary()
-    val semanticTitle = actionPrefix
     val highlighted = isPendingApproval || isWaitingInput || isImageOutput
     val container = if (highlighted) modifier
         .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
@@ -195,7 +174,7 @@ fun AgentToolCallCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                    .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded, scope = expansionScope) }
+                    .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded) }
                     .heightIn(min = if (highlighted) AgclioDesign.sizes.touchTarget else AgclioDesign.sizes.agentExecutionCompactRow)
                     .padding(horizontal = AgclioDesign.spacing.sm, vertical = if (attention) AgclioDesign.spacing.xxs else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -221,7 +200,7 @@ fun AgentToolCallCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = semanticTitle,
+                            text = actionPrefix,
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .agentLabelShimmer(
@@ -233,7 +212,7 @@ fun AgentToolCallCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (mode.showOutput && isRunning && toolCall.output.isNotBlank() && !isImageOutput) {
+                        if (isRunning && toolCall.output.isNotBlank() && !isImageOutput) {
                             Spacer(Modifier.width(AgclioDesign.spacing.xs))
                             Text(stringResource(R.string.agclio_chat_tool_live_output), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -263,29 +242,18 @@ fun AgentToolCallCard(
                     val genericToolTitle = toolName.takeIf { it.isNotBlank() && it != "ACP" }
                     val summary = if (isFailed && !isSystemNotice) {
                         commandTitle ?: genericToolTitle.orEmpty()
-                    } else when (mode) {
-                        ToolCallDetailMode.LOGS -> toolName
-                        ToolCallDetailMode.STEPS -> when {
-                            isPendingApproval || isWaitingInput || isImageOutput -> commandTitle ?: toolName
-                            reportedTitle != null && semanticTitle == reportedTitle -> locationSummary.orEmpty()
-                            locationSummary != null && semanticTitle == actionPrefix -> locationSummary
-                            toolCall.interactionType == "acp" && reportedTitle == null && genericToolTitle != null -> genericToolTitle
-                            toolCall.toolType == ToolType.UNKNOWN && genericToolTitle != null -> genericToolTitle
-                            else -> ""
-                        }
-                        ToolCallDetailMode.FULL -> when {
-                            isSystemNotice -> shortDiagnosticTitle(toolCall.output) ?: commandTitle ?: toolName
-                            attention -> commandTitle ?: toolName
-                            else -> ""
-                        }
+                    } else when {
+                        isSystemNotice -> shortDiagnosticTitle(toolCall.output) ?: commandTitle ?: toolName
+                        attention -> commandTitle ?: toolName
+                        else -> ""
                     }
                     if (summary.isNotBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = summary,
-                            fontFamily = if (mode.showInput && !isSystemNotice && technicalCommand) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (!isSystemNotice && technicalCommand) FontFamily.Monospace else FontFamily.Default,
                             style = AgclioDesign.typography.rowSubtitle,
-                            color = if (mode.showInput && !isSystemNotice && technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (!isSystemNotice && technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -304,7 +272,7 @@ fun AgentToolCallCard(
             }
 
         // Always-visible Image Preview for Generate Image tool (once generated)
-        if (mode.showOutput && isImageOutput && !isRunning && (toolCall.output.isNotBlank() || isSuccess)) {
+        if (isImageOutput && !isRunning && (toolCall.output.isNotBlank() || isSuccess)) {
             var retryNonce by remember(toolCall.output) { mutableIntStateOf(0) }
             val imageRequest = remember(context, toolCall.output, retryNonce) {
                 buildAgclioImageRequest(
@@ -458,9 +426,8 @@ fun AgentToolCallCard(
             val exitCode = toolCall.exitCode
             val showNonZeroExit = exitCode != null && exitCode != 0 && !state.isActive && !isRejected && !isCanceled && !isTerminated
             val distinctFilePaths = toolCall.filePaths.distinct().filter { it.isNotBlank() }
-            val useUnifiedBashBlock = isBash && mode.showInput
-            val useCompactFileDetail = (isViewFile || isEditFile || isListDir) && mode.showInput && distinctFilePaths.isNotEmpty()
-            val showEmptyOutputNotice = state.isActive || isFailed || isPendingApproval || isWaitingInput || !mode.showInput
+            val useCompactFileDetail = (isViewFile || isEditFile || isListDir) && distinctFilePaths.isNotEmpty()
+            val showEmptyOutputNotice = state.isActive || isFailed || isPendingApproval || isWaitingInput
             val emptyMessage = when {
                 isQueued -> stringResource(R.string.agclio_execution_state_queued)
                 isPendingApproval -> stringResource(R.string.agclio_execution_state_waiting_approval)
@@ -473,7 +440,7 @@ fun AgentToolCallCard(
                 else -> stringResource(R.string.agclio_chat_tool_output_empty)
             }
 
-            if (useUnifiedBashBlock) {
+            if (isBash) {
                 ai.antigem.ui.designsystem.DsInsetBlock(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -527,7 +494,7 @@ fun AgentToolCallCard(
                             }
                             val copyPayload = buildString {
                                 append(toolCall.command.trim())
-                                if (mode.showOutput && toolCall.output.isNotBlank()) {
+                                if (toolCall.output.isNotBlank()) {
                                     append("\n\n")
                                     append(toolCall.output)
                                 }
@@ -541,7 +508,7 @@ fun AgentToolCallCard(
                                 )
                             }
                         }
-                        if (mode.showOutput && (toolCall.output.isNotEmpty() || showEmptyOutputNotice)) {
+                        if (toolCall.output.isNotEmpty() || showEmptyOutputNotice) {
                             Spacer(Modifier.height(AgclioDesign.spacing.xs))
                             if (toolCall.output.isEmpty()) {
                                 Text(
@@ -616,7 +583,7 @@ fun AgentToolCallCard(
                             )
                         }
                     }
-                    if (mode.showOutput && toolCall.output.isNotBlank()) {
+                    if (toolCall.output.isNotBlank()) {
                         ai.antigem.ui.designsystem.DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
                             androidx.compose.foundation.text.selection.SelectionContainer {
                                 Text(
@@ -660,10 +627,7 @@ fun AgentToolCallCard(
                             Spacer(Modifier.height(AgclioDesign.spacing.xs))
                         }
                         val commandHasCodeBlock = '\n' in toolCall.command || toolCall.command.length > 120
-                        val hideRedundantCodeHeader = mode.showInput && commandHasCodeBlock
                         val commandPrefix = when {
-                            !mode.showInput -> stringResource(R.string.agclio_execution_tool_output)
-                            commandHasCodeBlock -> stringResource(R.string.agclio_execution_tool_input)
                             isSystemNotice -> stringResource(R.string.agclio_chat_tool_input_notice, toolCall.command)
                             isSearch -> stringResource(R.string.agclio_chat_tool_input_query, toolCall.command)
                             isReader -> stringResource(R.string.agclio_chat_tool_input_url, toolCall.command)
@@ -676,66 +640,58 @@ fun AgentToolCallCard(
                             isMcp -> stringResource(R.string.agclio_chat_tool_input_mcp, toolCall.command)
                             else -> toolCall.command
                         }
-                        if (!hideRedundantCodeHeader) {
+                        if (!commandHasCodeBlock) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
-                                    fontFamily = if (mode.showInput && isMcp) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (isMcp) FontFamily.Monospace else FontFamily.Default,
                                     style = AgclioDesign.typography.sectionTitle,
-                                    color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
+                                    color = if (technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (mode.showInput && toolCall.command.isNotBlank() && !commandHasCodeBlock) {
+                                if (toolCall.command.isNotBlank()) {
                                     MessageContentActionBar(text = toolCall.command, copyLabel = R.string.code_block_copy_code, fillWidth = false)
-                                } else if (!mode.showInput && toolCall.output.isNotBlank()) {
-                                    MessageContentActionBar(text = toolCall.output,
-                                        quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
-                                        copyLabel = R.string.agent_tool_call_card_copy_output, fillWidth = false)
                                 }
                             }
                         }
 
-                        if (mode.showInput) {
-                            if (commandHasCodeBlock) {
-                                CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
-                            }
-                            val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
-                            if (input != null) {
-                                Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
-                                var showInput by remember(toolCall.id) { mutableStateOf(false) }
-                                ai.antigem.ui.designsystem.DsDisclosureHeader(
-                                    title = stringResource(R.string.agclio_execution_tool_input),
-                                    expanded = showInput, onToggle = { showInput = !showInput }, compact = true
-                                )
-                                ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
-                                    val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
-                                    CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
-                                }
-                            }
-                            distinctFilePaths.forEach { path ->
-                                ai.antigem.ui.designsystem.DsCompactRow(
-                                    title = path.substringAfterLast('/').ifBlank { path },
-                                    subtitle = toolCall.fileLineNumbers[path]?.let { "$path:$it" } ?: path,
-                                    titleColor = contentColors.linkMuted,
-                                    onClick = { links.onOpenFile(path) },
-                                    leading = { Icon(DsRoundedIcons.File, null, tint = contentColors.linkMuted, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
-                                    trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
-                                )
+                        if (commandHasCodeBlock) {
+                            CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
+                        }
+                        val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
+                        if (input != null) {
+                            Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
+                            var showInput by remember(toolCall.id) { mutableStateOf(false) }
+                            ai.antigem.ui.designsystem.DsDisclosureHeader(
+                                title = stringResource(R.string.agclio_execution_tool_input),
+                                expanded = showInput, onToggle = { showInput = !showInput }, compact = true
+                            )
+                            ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
+                                val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
+                                CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
                             }
                         }
-                        if (mode.showOutput && (toolCall.output.isNotEmpty() || showEmptyOutputNotice)) {
-                            if (mode.showInput) {
-                                Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                                ai.antigem.ui.designsystem.DsHairlineDivider()
-                                Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                    if (toolCall.output.isNotBlank()) {
-                                        MessageContentActionBar(text = toolCall.output,
-                                            quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
-                                            copyLabel = R.string.agent_tool_call_card_copy_output, fillWidth = false)
-                                    }
+                        distinctFilePaths.forEach { path ->
+                            ai.antigem.ui.designsystem.DsCompactRow(
+                                title = path.substringAfterLast('/').ifBlank { path },
+                                subtitle = toolCall.fileLineNumbers[path]?.let { "$path:$it" } ?: path,
+                                titleColor = contentColors.linkMuted,
+                                onClick = { links.onOpenFile(path) },
+                                leading = { Icon(DsRoundedIcons.File, null, tint = contentColors.linkMuted, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
+                                trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
+                            )
+                        }
+                        if (toolCall.output.isNotEmpty() || showEmptyOutputNotice) {
+                            Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                            ai.antigem.ui.designsystem.DsHairlineDivider()
+                            Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                if (toolCall.output.isNotBlank()) {
+                                    MessageContentActionBar(text = toolCall.output,
+                                        quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
+                                        copyLabel = R.string.agent_tool_call_card_copy_output, fillWidth = false)
                                 }
                             }
                             if (toolCall.output.isEmpty()) {

@@ -478,8 +478,7 @@ internal fun ChatTimeline(
                                                         ExecutionRecordDetails(
                                                             feedItem.records,
                                                             renderExecutionRecord,
-                                                            modifier = Modifier.heightIn(max = if (isLiveTrace) 220.dp else 420.dp),
-                                                            bounded = true
+                                                            modifier = Modifier.heightIn(max = if (isLiveTrace) 220.dp else 420.dp)
                                                         )
                                                     }
                                                 }
@@ -492,7 +491,7 @@ internal fun ChatTimeline(
                                                 ) {
                                                     val group = artifactGroups[feedItem.key]
                                                     if (group == null) {
-                                                        renderExecutionRecord(feedItem, null)
+                                                        renderExecutionRecord(feedItem)
                                                     } else {
                                                         ArtifactDeliveryGroupFrame(
                                                             count = group.size,
@@ -501,7 +500,7 @@ internal fun ChatTimeline(
                                                             group.forEachIndexed { index, record ->
                                                                 key(record.key) {
                                                                     if (index > 0) DsHairlineDivider()
-                                                                    renderExecutionRecord(record, null)
+                                                                    renderExecutionRecord(record)
                                                                 }
                                                             }
                                                         }

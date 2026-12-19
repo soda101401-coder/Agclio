@@ -9,8 +9,6 @@ import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.ui.components.MarkdownBlock
-import ai.antigem.ui.components.ToolCallDetailMode
-import ai.antigem.ui.components.ToolCallExpansionCache
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -290,34 +288,7 @@ class ChatDisplayPolicyTest {
         val records = listOf(tool(1, status = "FAILED"), tool(2, status = "RUNNING"))
         val feed = display(listOf(previous, tool(0), current) + records, ChatDisplayMode.STANDARD)
         assertEquals(records, currentExecutionRecords(feed))
-        assertTrue(ExecutionDetailTab.LOGS in records.first().executionDetailTabs())
-        assertFalse(ExecutionDetailTab.DIFF in records.first().executionDetailTabs())
         assertEquals(emptyList<ChatFeedItem>(), currentExecutionRecords(records))
-    }
-
-    @Test
-    fun stepsAndLogsHaveSeparateContentAndDisclosure() {
-        assertTrue(ToolCallDetailMode.STEPS.showInput)
-        assertFalse(ToolCallDetailMode.STEPS.showOutput)
-        assertFalse(ToolCallDetailMode.LOGS.showInput)
-        assertTrue(ToolCallDetailMode.LOGS.showOutput)
-        assertTrue(ToolCallDetailMode.FULL.showInput && ToolCallDetailMode.FULL.showOutput)
-        val call = (tool(0).block as MarkdownBlock.AgentTool).toolCall
-        ToolCallExpansionCache.clear()
-        try {
-            ToolCallExpansionCache.setExpanded(call, true, scope = ToolCallDetailMode.STEPS.name)
-            assertTrue(ToolCallExpansionCache.isExpanded(call, scope = ToolCallDetailMode.STEPS.name))
-            assertFalse(ToolCallExpansionCache.isExpanded(call, scope = ToolCallDetailMode.LOGS.name))
-            assertFalse(ToolCallExpansionCache.isExpanded(call))
-        } finally {
-            ToolCallExpansionCache.clear()
-        }
-        assertFalse(ExecutionDetailTab.LOGS in tool(1, ToolType.SYSTEM_NOTIFICATION).executionDetailTabs())
-        assertTrue(ExecutionDetailTab.LOGS in tool(2).executionDetailTabs())
-        val exitOnly = tool(3).let { item ->
-            item.copy(block = MarkdownBlock.AgentTool((item.block as MarkdownBlock.AgentTool).toolCall.copy(output = "", exitCode = 0)))
-        }
-        assertTrue(ExecutionDetailTab.LOGS in exitOnly.executionDetailTabs())
     }
 
     @Test
@@ -333,7 +304,9 @@ class ChatDisplayPolicyTest {
             sequence = 1, markdown = "Result", isFinal = true)))).diagnosticText)
         assertNull(footer(message.copy(structuredBlocks = listOf(error, error.copy(id = "other", sequence = 1)))).diagnosticText)
         val raw = StructuredBlock.RawEventFallback("raw", provider = "ACP", eventType = "event", rawPayload = payload)
-        assertEquals(payload, footer(message.copy(structuredBlocks = listOf(raw))).diagnosticText)
+        assertTrue(ChatFeedCache.getOrParse(message.copy(structuredBlocks = listOf(raw))).isEmpty())
+        val failedRaw = raw.copy(status = ExecutionState.FAILED)
+        assertEquals(payload, footer(message.copy(structuredBlocks = listOf(failedRaw))).diagnosticText)
         val legacy = message.copy(content = "<!-- error -->\nCodex 未接收消息\n$payload\n<!-- /error -->", structuredBlocks = emptyList())
         assertEquals(payload, footer(legacy).diagnosticText)
     }
@@ -568,7 +541,6 @@ class ChatDisplayPolicyTest {
             .mapNotNull { it.block as? StructuredBlock.FileDiff }
         assertEquals(1, capsuleDiffs.size)
         assertEquals(listOf("A.kt", "B.kt"), capsuleDiffs.single().entries.map { it.path })
-        assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
         val bottomSummary = result.filterIsInstance<ChatFeedItem.TurnDiffSummary>().single()
         assertEquals(listOf("A.kt", "B.kt"), bottomSummary.block.entries.map { it.path })
         val answerIdx = result.indexOf(answer)
@@ -589,7 +561,7 @@ class ChatDisplayPolicyTest {
         val result = display(listOf(prompt, diff, running), ChatDisplayMode.STANDARD)
         assertTrue(result.filterIsInstance<ChatFeedItem.TurnDiffSummary>().isEmpty())
         val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()
-        assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
+        assertTrue(group.records.any { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff })
     }
 
     @Test
@@ -641,7 +613,6 @@ class ChatDisplayPolicyTest {
         assertEquals(listOf("/repo/FileA.kt", "/repo/FileB.kt"), capsuleDiffs.single().entries.map { it.path })
         assertEquals(1, capsuleDiffs.single().entries.first().addedLines)
         assertEquals(1, capsuleDiffs.single().entries.first().removedLines)
-        assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
         val bottomSummary = result.filterIsInstance<ChatFeedItem.TurnDiffSummary>().single()
         assertEquals(listOf("/repo/FileA.kt", "/repo/FileB.kt"), bottomSummary.block.entries.map { it.path })
     }
