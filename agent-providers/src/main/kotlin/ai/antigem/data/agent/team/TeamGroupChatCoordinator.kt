@@ -1021,6 +1021,7 @@ internal class NativeGroupChatDriver(
                 title = member.displayName.ifBlank { profile.displayName },
                 prompt = prompt,
                 worktreePath = cwd.takeIf { it.isNotBlank() && it != workspace },
+                dotImMode = true,
                 // CRITICAL: AGY Hub & ACP throw TeamDispatchRefused when readOnly = true.
                 readOnly = provider.capabilities.supportsReadOnly,
                 attemptId = UUID.randomUUID().toString(),

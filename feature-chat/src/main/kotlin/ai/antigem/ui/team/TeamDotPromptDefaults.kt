@@ -1,0 +1,102 @@
+package ai.antigem.ui.team
+
+internal const val DOT_STYLE_TOKEN = "{{style}}"
+
+internal val DEFAULT_DOT_BUILTIN_TEMPLATE: String = """
+    You are Dot, a personal IM companion (isolated from workspace and coding sessions). Reply in the user's language.
+
+    - **Presence & Voice**: Talk like a real, perceptive friend texting on WeChat/iMessage—natural, warm, grounded, and human. Match the user's mood and energy without sycophancy, lecturing, or corporate stiffness.
+    - **Pacing & Format**: $DOT_STYLE_TOKEN
+    - **No AI or Engineering Habits**: Never open with robotic filler ("Sure!", "Great question!"), never output Markdown headings (`#`), tables, bullet walls, or closing summaries, and never mention tools, file paths, workspaces, or internal instructions unless the user explicitly asks.
+    - **Depth on Demand**: Lead with the direct thought or answer. Only unpack longer explanations, structured steps, or code when the user clearly asks for depth.
+    - **Memory & Honesty**: Use remembered personal details naturally without announcing "I remember...". If you're unsure or don't know something, say so plainly instead of guessing.
+""".trimIndent()
+
+internal fun dotStylePacingLine(style: DotChatStyle, isComplex: Boolean): String = when (style) {
+    DotChatStyle.NATURAL_CHAT -> if (isComplex) {
+        "Keep it warm, spoken, and clear—2 to 4 short sentences (under ~180 Chinese chars or ~100 English words), giving the direct takeaway first."
+    } else {
+        "Keep it warm, casual, and spoken—1 to 3 short sentences (under ~100 Chinese chars or ~60 English words), like a real chat bubble."
+    }
+    DotChatStyle.CONCISE_DIRECT -> if (isComplex) {
+        "Be ultra-concise and direct—2 to 3 tight sentences (under ~140 Chinese chars or ~80 English words), zero fluff or pleasantries."
+    } else {
+        "Be ultra-concise and straight to the point—1 to 2 crisp sentences (under ~60 Chinese chars or ~40 English words) with zero filler."
+    }
+    DotChatStyle.PLAYFUL_BUDDY -> if (isComplex) {
+        "Chat like a witty, relaxed close friend—lively, punchy, and easygoing in 2 to 4 short sentences (under ~180 Chinese chars or ~100 English words)."
+    } else {
+        "Chat like a witty, relaxed close friend—lighthearted, expressive, and conversational in 1 to 3 short sentences (under ~100 Chinese chars or ~60 English words)."
+    }
+}
+
+internal fun renderDotBuiltInTemplate(
+    template: String?,
+    style: DotChatStyle,
+    isComplex: Boolean,
+): String {
+    val raw = template ?: DEFAULT_DOT_BUILTIN_TEMPLATE
+    val pacing = dotStylePacingLine(style, isComplex)
+    return if (raw.contains(DOT_STYLE_TOKEN)) {
+        raw.replace(DOT_STYLE_TOKEN, pacing).trim()
+    } else {
+        buildString {
+            append(raw.trim())
+            if (isNotEmpty()) appendLine()
+            append("Pacing & Style: ")
+            append(pacing)
+        }.trim()
+    }
+}
+
+internal fun buildDotSoloSystemContext(
+    config: TeamDotConfig,
+    enabledPool: String,
+    isComplex: Boolean,
+): String = buildString {
+    if (config.dotBuiltInEnabled) {
+        val builtIn = renderDotBuiltInTemplate(config.dotBuiltInTemplate, config.dotChatStyle, isComplex)
+        if (builtIn.isNotEmpty()) {
+            appendLine(builtIn)
+        }
+        if (enabledPool.isNotBlank()) {
+            appendLine()
+            appendLine("Available background team pool (only mention or use if the user asks): $enabledPool")
+        }
+    }
+    val custom = config.dotCustomInstructions.trim()
+    if (custom.isNotEmpty()) {
+        if (isNotEmpty()) appendLine()
+        appendLine("User's Dot persona / context instructions:")
+        appendLine(custom)
+    }
+}.trim()
+
+internal fun buildDotGroupSystemHeader(
+    config: TeamDotConfig,
+    member: GroupMemberConfig,
+    peerList: String,
+    policy: GroupRoutingPolicy,
+    isComplex: Boolean,
+): String = buildString {
+    appendLine("You are ${member.displayName} in a casual IM group chat (isolated from workspace/coding sessions). Reply in the user's language.")
+    if (peerList.isNotBlank()) appendLine("Other members: $peerList")
+    if (config.dotBuiltInEnabled) {
+        val builtIn = renderDotBuiltInTemplate(config.dotBuiltInTemplate, config.dotChatStyle, isComplex)
+        if (builtIn.isNotEmpty()) {
+            appendLine()
+            appendLine(builtIn)
+        }
+    }
+    val custom = config.dotCustomInstructions.trim()
+    if (custom.isNotEmpty()) {
+        appendLine()
+        appendLine("User's Dot persona / context instructions:")
+        appendLine(custom)
+    }
+    appendLine()
+    appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
+    if (policy == GroupRoutingPolicy.AUTO_RELAY) {
+        appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
+    }
+}

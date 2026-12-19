@@ -319,9 +319,13 @@ object RustClaudeRuntime {
         val shared = listOf(guestPath(context, runtime, runtime.projectsPath), "$guestHome/.agclio/uploads", "$guestHome/.agclio/memory").distinct()
         shared.forEach { directDir(hostPath(context, runtime, it)) }
         plan.put("shared_dirs", JSONArray(shared))
-        for (key in listOf("model", "permission_mode", "effort", "thinking")) {
+        for (key in listOf("model", "permission_mode", "effort", "thinking", "system_prompt", "setting_sources")) {
             options.optString(key).takeIf { it.isNotBlank() && !(key in setOf("model", "effort") && it == "default") }
                 ?.let { plan.put(key, it) }
+        }
+        options.optJSONArray("disallowed_tools")?.takeIf { it.length() > 0 }?.let { plan.put("disallowed_tools", it) }
+        if (options.optBoolean("disable_slash_commands", false)) {
+            plan.put("disable_slash_commands", true)
         }
         if (!plan.has("permission_mode")) {
             val stored = host.call("/api/local/claude/control/settings/read", JSONObject().put("config_dir", config.absolutePath))

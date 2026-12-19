@@ -244,6 +244,17 @@ internal fun ChatViewModel.sendNow(
 ): SendMessageResult {
     checkSendOrigin(origin)?.let { return it }
     val isDotMode = contextMode == ChatContextMode.DOT_IM
+    origin.agent?.let { targetAgent ->
+        if (isDotMode) {
+            ai.antigem.data.context.DotSessionProfileRegistry.register(
+                origin.conversationId,
+                targetAgent,
+                ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotSystemContext),
+            )
+        } else {
+            ai.antigem.data.context.DotSessionProfileRegistry.clearPending(targetAgent)
+        }
+    }
     val memoryNamespace = if (isDotMode) {
         ai.antigem.data.memory.MemoryBridgeClient.DOT_NAMESPACE
     } else {

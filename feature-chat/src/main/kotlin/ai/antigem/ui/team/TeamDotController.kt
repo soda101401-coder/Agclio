@@ -178,6 +178,10 @@ internal class TeamDotController(
         }
     }
 
+    fun setDotBuiltInEnabled(enabled: Boolean) = prefs.setDotBuiltInEnabled(enabled)
+
+    fun setDotBuiltInTemplate(template: String?) = prefs.setDotBuiltInTemplate(template)
+
     fun setDotChatStyle(style: DotChatStyle) = prefs.setDotChatStyle(style)
 
     fun setDotCustomInstructions(instructions: String) = prefs.setDotCustomInstructions(instructions)
@@ -250,7 +254,7 @@ internal class TeamDotController(
         )
     }
 
-    fun sendMessage(rawText: String, fromVoice: Boolean = false, replyTo: TeamDotReplyRef? = null) {
+    fun sendMessage(rawText: String, fromVoice: Boolean = false) {
         val text = rawText.trim()
         if (text.isEmpty()) return
         if (activeMode() == TeamDotMode.GROUP_CHAT) {
@@ -260,12 +264,7 @@ internal class TeamDotController(
             }
             if (members.size < 2) return
             val roomId = convStore.activeThreadId.value
-            val user = TeamDotThreadItem.UserBubble(
-                id = "user-${UUID.randomUUID()}",
-                text = text,
-                timestampMs = System.currentTimeMillis(),
-                replyTo = replyTo,
-            )
+            val user = TeamDotThreadItem.UserBubble("user-${UUID.randomUUID()}", text, System.currentTimeMillis())
             convStore.appendMessage(roomId, user)
             group.submit(roomId, user, config, members)
             return
@@ -318,12 +317,6 @@ internal class TeamDotController(
             .lastOrNull { !it.isAck }
             ?.id
 
-        val outboundPrompt = if (replyTo != null) {
-            "[Replying to ${replyTo.senderName}: \"${replyTo.snippet}\"]\n$text"
-        } else {
-            text
-        }
-
         convStore.appendMessage(
             threadId,
             TeamDotThreadItem.UserBubble(
@@ -331,7 +324,6 @@ internal class TeamDotController(
                 text = text,
                 timestampMs = now,
                 fromVoice = fromVoice,
-                replyTo = replyTo,
             )
         )
 
@@ -370,17 +362,22 @@ internal class TeamDotController(
                 client.enqueueMailbox(
                     recipientSessionId = rootId,
                     senderSessionId = "user",
-                    bodyText = outboundPrompt,
+                    bodyText = text,
                     mode = TeamControlDeliveryMode.QUEUE,
                 )
 
                 val enabledPool = viewModel.enabledAgents.value
                     .ifEmpty { setOf(activeCoordinator) }
                     .joinToString(", ") { agentDisplayName(it) }
-                val dotContext = buildDotSystemContext(
+                val dotContext = buildDotSoloSystemContext(
                     config = prefs.config.value,
                     enabledPool = enabledPool,
                     isComplex = desiredEffort == TeamDotEffortPolicy.EFFORT_HIGH,
+                )
+                ai.antigem.data.context.DotSessionProfileRegistry.register(
+                    backendId,
+                    activeCoordinator,
+                    ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotContext),
                 )
                 withContext(Dispatchers.Main.immediate) {
                     if (dispatchThreadId != threadId ||
@@ -390,7 +387,7 @@ internal class TeamDotController(
                         return@withContext
                     }
                     val result = viewModel.sendMessage(
-                        content = outboundPrompt,
+                        content = text,
                         onUndelivered = { _, reason ->
                             clearPendingCoordinatorBubble()
                             convStore.appendMessage(
@@ -770,6 +767,8 @@ internal class TeamDotController(
             modelOptions = modelOptions,
             reasoningOption = extras.reasoningOption,
             isAutoReasoning = extras.config.dotReasoningChoiceId.isBlank(),
+            dotBuiltInEnabled = extras.config.dotBuiltInEnabled,
+            dotBuiltInTemplate = extras.config.dotBuiltInTemplate,
             dotChatStyle = extras.config.dotChatStyle,
             dotCustomInstructions = extras.config.dotCustomInstructions,
             fastVoiceTarget = TeamDotModelRouter.resolveFastVoiceTarget(
@@ -883,40 +882,7 @@ internal fun rememberTeamDotController(
     return controller
 }
 
-internal fun dotStylePromptDirective(style: DotChatStyle, isComplex: Boolean): String = when (style) {
-    DotChatStyle.NATURAL_CHAT -> if (isComplex) {
-        "STYLE (STRICT): Reply like a real friend/teammate texting on WeChat/iMessage, NOT an engineering report. Keep it natural, warm, spoken, and concise (2 to 4 short sentences, under ~180 Chinese chars or ~100 English words). No markdown headings (#), no bullet walls, no robotic filler. Give the direct takeaway first; only expand into code or long details if the user explicitly asks."
-    } else {
-        "STYLE (STRICT): Talk like a real person texting on WeChat/iMessage—natural, warm, casual, spoken tone. Hard limit: 1 to 3 short sentences (under ~100 Chinese chars or ~60 English words). NEVER write essays, markdown headings (#), bullet lists, or engineering jargon."
-    }
-    DotChatStyle.CONCISE_DIRECT -> if (isComplex) {
-        "STYLE (STRICT): Be ultra-concise, direct, and crisp—zero fluff or pleasantries. Give the core answer in 2 to 3 tight sentences (under ~140 Chinese chars or ~80 English words). No markdown headings (#) or long bullet walls unless explicitly requested."
-    } else {
-        "STYLE (STRICT): Be ultra-concise and straight to the point—1 to 2 crisp sentences (under ~60 Chinese chars or ~40 English words). Zero filler, zero markdown headings (#)."
-    }
-    DotChatStyle.PLAYFUL_BUDDY -> if (isComplex) {
-        "STYLE (STRICT): Chat like a witty, relaxed close friend texting on WeChat/iMessage—lively, expressive, and easygoing, never stiff or corporate. Keep it punchy (2 to 4 short sentences, under ~180 Chinese chars or ~100 English words) with no markdown headings (#) or dry reports."
-    } else {
-        "STYLE (STRICT): Chat like a witty, relaxed close friend texting on WeChat/iMessage—lighthearted, expressive, and conversational. Keep it short: 1 to 3 short sentences (under ~100 Chinese chars or ~60 English words), zero markdown headings (#) or robotic filler."
-    }
-}
 
-private fun buildDotSystemContext(
-    config: TeamDotConfig,
-    enabledPool: String,
-    isComplex: Boolean,
-): String = buildString {
-    appendLine("You are Dot in a dedicated 1-on-1 IM chat mode (isolated from workspace/coding sessions). Reply in the user's language.")
-    if (enabledPool.isNotBlank()) {
-        appendLine("Available background team pool (only mention or use if the user asks): $enabledPool")
-    }
-    appendLine(dotStylePromptDirective(config.dotChatStyle, isComplex))
-    val custom = config.dotCustomInstructions.trim()
-    if (custom.isNotEmpty()) {
-        appendLine("User's Dot persona / context instructions:")
-        appendLine(custom)
-    }
-}.trim()
 
 private val DOT_INTERNAL_HEADER_LINE = Regex("(?m)^\\[(?:Dot IM Chat \\||Team Child Update\\])[^\\n]*\\n?")
 private val DOT_TRAILING_CONTROL_MARKER = Regex("\\s*\\[(?:PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)

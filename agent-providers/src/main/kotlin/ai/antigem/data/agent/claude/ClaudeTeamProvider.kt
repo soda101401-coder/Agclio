@@ -131,7 +131,10 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             permission_mode = if (request.readOnly) "plan" else "acceptEdits",
             effort = request.reasoningEffort?.lowercase()?.takeIf { it in setOf("low", "medium", "high") } ?: "default",
             thinking = "on",
-            mcp_config = request.teamMcpEndpoint?.let { buildTeamMcpConfig(it) },
+            mcp_config = if (request.dotImMode) null else request.teamMcpEndpoint?.let { buildTeamMcpConfig(it) },
+            disallowed_tools = if (request.dotImMode) listOf("*") else null,
+            disable_slash_commands = if (request.dotImMode) true else null,
+            setting_sources = if (request.dotImMode) "user" else null,
         )
         return Child(childId, spawn, binding)
     }

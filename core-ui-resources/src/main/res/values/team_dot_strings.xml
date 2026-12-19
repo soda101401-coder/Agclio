@@ -104,11 +104,17 @@
     <string name="team_dot_style_playful_subtitle">Witty, relaxed, friend-like tone</string>
     <string name="team_dot_custom_context_label">Dot Custom Context</string>
     <string name="team_dot_custom_context_placeholder">Optional persona, nickname, or chat rules used only in Dot…</string>
-    <string name="team_dot_reply_action">Reply</string>
-    <string name="team_dot_copy_action">Copy</string>
-    <string name="team_dot_replying_to">Replying to %1$s</string>
-    <string name="team_dot_replied_to">You replied to %1$s</string>
-    <string name="team_dot_replied_self">You replied to yourself</string>
-    <string name="team_dot_reply_self">You</string>
-    <string name="team_dot_cancel_reply_cd">Cancel reply</string>
+    <string name="team_dot_builtin_prompt_title">Dot Built-in Prompt</string>
+    <string name="team_dot_builtin_prompt_default_badge">Default template · Isolated from workspace</string>
+    <string name="team_dot_builtin_prompt_custom_badge">Customized · Isolated from workspace</string>
+    <string name="team_dot_builtin_prompt_view_edit">View &amp; Edit Built-in Prompt</string>
+    <string name="team_dot_builtin_prompt_view_edit_subtitle">Preview rendered prompt or customize Dot defaults</string>
+    <string name="team_dot_builtin_prompt_sheet_subtitle">Shared by solo and group chats; reset anytime</string>
+    <string name="team_dot_builtin_prompt_preview">Preview</string>
+    <string name="team_dot_builtin_prompt_edit">Edit</string>
+    <string name="team_dot_builtin_prompt_empty">Prompt is empty.</string>
+    <string name="team_dot_builtin_prompt_token_hint">Keep {{style}} to dynamically follow the active Reply Style preset.</string>
+    <string name="team_dot_builtin_prompt_placeholder">Enter Dot built-in system prompt…</string>
+    <string name="team_dot_builtin_prompt_reset">Reset Default</string>
+    <string name="team_dot_builtin_prompt_save">Save</string>
 </resources>

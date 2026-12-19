@@ -104,11 +104,17 @@
     <string name="team_dot_style_playful_subtitle">更放松、带点幽默感的熟人语气</string>
     <string name="team_dot_custom_context_label">Dot 专属上下文</string>
     <string name="team_dot_custom_context_placeholder">可选：填写仅在 Dot 生效的称呼、人设或聊天规则…</string>
-    <string name="team_dot_reply_action">引用</string>
-    <string name="team_dot_copy_action">复制</string>
-    <string name="team_dot_replying_to">正在回复 %1$s</string>
-    <string name="team_dot_replied_to">你回复了 %1$s</string>
-    <string name="team_dot_replied_self">你回复了自己</string>
-    <string name="team_dot_reply_self">我</string>
-    <string name="team_dot_cancel_reply_cd">取消引用回复</string>
+    <string name="team_dot_builtin_prompt_title">Dot 内置提示词</string>
+    <string name="team_dot_builtin_prompt_default_badge">默认模板 · 隔离工作区开发指令</string>
+    <string name="team_dot_builtin_prompt_custom_badge">已自定义 · 隔离工作区开发指令</string>
+    <string name="team_dot_builtin_prompt_view_edit">查看与编辑内置提示词</string>
+    <string name="team_dot_builtin_prompt_view_edit_subtitle">预览实际注入内容，或自定义默认聊天提示词</string>
+    <string name="team_dot_builtin_prompt_sheet_subtitle">单聊与群聊共用，随时可恢复默认</string>
+    <string name="team_dot_builtin_prompt_preview">预览</string>
+    <string name="team_dot_builtin_prompt_edit">编辑</string>
+    <string name="team_dot_builtin_prompt_empty">当前提示词为空。</string>
+    <string name="team_dot_builtin_prompt_token_hint">保留 {{style}} 占位符即可自动随下方「聊天风格」动态切换语气与字数。</string>
+    <string name="team_dot_builtin_prompt_placeholder">输入 Dot 内置系统提示词…</string>
+    <string name="team_dot_builtin_prompt_reset">恢复默认</string>
+    <string name="team_dot_builtin_prompt_save">保存</string>
 </resources>

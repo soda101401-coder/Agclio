@@ -359,13 +359,25 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
                 abortCreation(changed, null, preparedTeam)
                 return@launch
             }
+            val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv.id, AgentKind.OPENCODE)
             val body = buildJsonObject {
                 put("id", conv.id)
                 draftControls.binding.workspaceId?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
                 modelRefJson(draftControls.binding.modelId, draftControls.variant)?.let { put("model", it) }
                 if (draftControls.agent.isNotBlank()) put("agent", draftControls.agent)
-                sessionRules?.let { put("permissions", it) }
+                if (dotProfile?.disableTools == true) {
+                    put("permissions", buildJsonArray {
+                        add(buildJsonObject {
+                            put("action", "*")
+                            put("resource", "*")
+                            put("effect", "deny")
+                        })
+                    })
+                } else {
+                    sessionRules?.let { put("permissions", it) }
+                }
             }
+            if (dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(conv.id, AgentKind.OPENCODE)
             val r = client.post("/session", body, creationLocation)
             if (r.isFailure) {
                 abortCreation("无法启动 OpenCode 聊天", r.exceptionOrNull(), preparedTeam)

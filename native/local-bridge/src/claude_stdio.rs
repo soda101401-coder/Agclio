@@ -84,6 +84,10 @@ struct Launch {
     host_execution_id: Option<String>,
     provider_config: Option<native_storage::ProviderMapping>,
     #[serde(default)] mcp_config: Option<Value>,
+    #[serde(default)] system_prompt: Option<String>,
+    #[serde(default)] disallowed_tools: Vec<String>,
+    #[serde(default)] disable_slash_commands: bool,
+    #[serde(default)] setting_sources: Option<String>,
 }
 
 impl Launch {
@@ -100,10 +104,32 @@ impl Launch {
             return Err(invalid("Invalid Claude launch plan"));
         }
         let mut argv = self.argv_prefix.clone();
+        let sources = match self.setting_sources.as_deref() {
+            None => "user,project,local",
+            Some("user") => "user",
+            Some("user,project,local") => "user,project,local",
+            Some(_) => return Err(invalid("Unsupported Claude setting_sources")),
+        };
         argv.extend(["-p", "--input-format", "stream-json", "--output-format", "stream-json",
             "--verbose", "--permission-prompt-tool", "stdio", "--include-partial-messages",
-            "--replay-user-messages", "--setting-sources=user,project,local","--thinking-display","summarized"]
+            "--replay-user-messages", "--thinking-display", "summarized"]
             .into_iter().map(str::to_owned));
+        argv.push(format!("--setting-sources={sources}"));
+        if self.disable_slash_commands {
+            argv.push("--disable-slash-commands".into());
+        }
+        for tool in &self.disallowed_tools {
+            if tool.is_empty() || tool.len() > 128 || tool.contains('\0') {
+                return Err(invalid("Invalid Claude disallowed tool"));
+            }
+            argv.extend(["--disallowedTools".into(), tool.clone()]);
+        }
+        if let Some(sp) = self.system_prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if sp.len() > 32768 || sp.contains('\0') {
+                return Err(invalid("Invalid Claude system prompt"));
+            }
+            argv.extend(["--system-prompt".into(), sp.to_owned()]);
+        }
         if let Some(source)=&self.fork_from {
             if self.resume || !valid_session(source) || source.eq_ignore_ascii_case(id) {
                 return Err(invalid("Invalid Claude fork source"));

@@ -74,15 +74,6 @@ internal class GroupChatRouter(
         members: List<GroupMemberConfig>,
     ) {
         val mentioned = parseMentions(user.text, members)
-        val quotedMember = user.replyTo?.groupMemberId?.let { qid ->
-            members.firstOrNull { it.memberId == qid }
-        }
-        val effectiveMentionIds = if (mentioned.isNotEmpty()) {
-            mentioned.map { it.memberId }
-        } else {
-            listOfNotNull(quotedMember?.memberId)
-        }
-        val wireContent = formatUserBubbleWithQuote(user)
 
         // Persist user message to Rust room immediately so seq advances even during an active relay.
         val postJob = scope.launch {
@@ -108,8 +99,8 @@ internal class GroupChatRouter(
                     senderName = "User",
                     agentKind = "",
                     modelId = "",
-                    mentions = effectiveMentionIds,
-                    content = wireContent,
+                    mentions = mentioned.map { it.memberId },
+                    content = user.text,
                     roundIndex = 0,
                     status = TeamControlRoomMessageStatus.COMPLETED,
                 )
@@ -176,19 +167,12 @@ internal class GroupChatRouter(
                 it.groupMemberId != null && !it.failed && it.groupStatus == GroupBubbleStatus.COMPLETED
             }?.groupMemberId
         val mentioned = parseMentions(user.text, members)
-        val quotedMember = user.replyTo?.groupMemberId?.let { qid ->
-            members.firstOrNull { it.memberId == qid }
-        }
         val ordered = rotateAfter(members, lastSpeaker)
         val policy = config.groupRoutingPolicy
 
         when (policy) {
             GroupRoutingPolicy.MENTION_ONLY -> {
-                val targets = when {
-                    mentioned.isNotEmpty() -> mentioned
-                    quotedMember != null -> listOf(quotedMember)
-                    else -> listOf(members.first())
-                }
+                val targets = mentioned.ifEmpty { listOf(members.first()) }
                 if (targets.size <= 1) {
                     targets.forEachIndexed { idx, member ->
                         runMember(roomId, member, members, config, policy, idx + 1)
@@ -204,10 +188,7 @@ internal class GroupChatRouter(
             }
 
             GroupRoutingPolicy.ROUND_ROBIN -> {
-                val roundOrder = if (quotedMember != null) {
-                    listOf(quotedMember) + ordered.filterNot { it == quotedMember }
-                } else ordered
-                for ((index, member) in roundOrder.withIndex()) {
+                for ((index, member) in ordered.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     runMember(roomId, member, members, config, policy, index + 1)
                     // If user interjected mid-round, yield immediately so outer loop handles the fresh wave.
@@ -217,7 +198,7 @@ internal class GroupChatRouter(
 
             GroupRoutingPolicy.AUTO_RELAY -> {
                 val maxRounds = config.maxRelayRounds.coerceIn(3, 5)
-                var speaker = mentioned.firstOrNull() ?: quotedMember ?: ordered.first()
+                var speaker = mentioned.firstOrNull() ?: ordered.first()
                 for (round in 1..maxRounds) {
                     currentCoroutineContext().ensureActive()
                     val reply = runMember(roomId, speaker, members, config, policy, round) ?: return
@@ -387,20 +368,13 @@ internal class GroupChatRouter(
         } else null
 
         val peerList = members.filter { it != member }.joinToString { "@${it.mentionHandle}" }
-        val header = buildString {
-            appendLine("You are ${member.displayName} in a casual IM group chat (isolated from workspace/coding sessions). Reply in the user's language.")
-            if (peerList.isNotBlank()) appendLine("Other members: $peerList")
-            appendLine(dotStylePromptDirective(config.dotChatStyle, isComplex = topicEffort == TeamDotEffortPolicy.EFFORT_HIGH))
-            val custom = config.dotCustomInstructions.trim()
-            if (custom.isNotEmpty()) {
-                appendLine("User's Dot persona / context instructions:")
-                appendLine(custom)
-            }
-            appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
-            if (policy == GroupRoutingPolicy.AUTO_RELAY) {
-                appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
-            }
-        }
+        val header = buildDotGroupSystemHeader(
+            config = config,
+            member = member,
+            peerList = peerList,
+            policy = policy,
+            isComplex = topicEffort == TeamDotEffortPolicy.EFFORT_HIGH,
+        )
 
         // Bounded cold-start bootstrap prompt (only post-divider messages, capped by count & total chars).
         val initialPrompt = buildString {
@@ -719,11 +693,6 @@ internal class GroupChatRouter(
         return resolved
     }
 
-    private fun formatUserBubbleWithQuote(user: TeamDotThreadItem.UserBubble): String {
-        val quote = user.replyTo ?: return user.text
-        return "[Replying to ${quote.senderName}: \"${quote.snippet}\"]\n${user.text}"
-    }
-
     private fun clipPeerText(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.length <= MAX_MSG_CHARS) return trimmed
@@ -740,7 +709,7 @@ internal class GroupChatRouter(
         items.forEach { item ->
             if (usedChars >= maxTotalChars) return@forEach
             val (sender, body) = when (item) {
-                is TeamDotThreadItem.UserBubble -> "User" to clipPeerText(formatUserBubbleWithQuote(item))
+                is TeamDotThreadItem.UserBubble -> "User" to clipPeerText(item.text)
                 is TeamDotThreadItem.DotBubble -> {
                     val label = item.senderName?.takeIf { it.isNotBlank() } ?: "Dot"
                     label to clipPeerText(item.text)

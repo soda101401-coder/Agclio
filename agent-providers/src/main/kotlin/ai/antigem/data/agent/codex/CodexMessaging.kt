@@ -535,14 +535,23 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
             }.first
+            val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv.id, ai.antigem.domain.model.AgentKind.CODEX)
             val r = startThreadWithPhoneRead(conv, binding, buildJsonObject {
                 cwd?.let { put("cwd", it) }
                 selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                 threadPermParams.forEach { (k, v) -> put(k, v) }
                 put("serviceName", "Agclio")
+                dotProfile?.systemPrompt?.takeIf { it.isNotBlank() }?.let { put("developerInstructions", it) }
+                if (dotProfile?.disableTools == true) {
+                    put("config", buildJsonObject {
+                        put("features.shell_tool", false)
+                        put("web_search", "disabled")
+                    })
+                }
             }) { permissionError(conv.id) }
             val started = r.getOrNull().obj()
             val tid = started.o("thread").str("id")
+            if (tid != null && dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(tid, ai.antigem.domain.model.AgentKind.CODEX)
             if (tid == null) {
                 onNotSent(conv.id)
                 fail(clientId, "无法启动 Codex 聊天", r.exceptionOrNull())

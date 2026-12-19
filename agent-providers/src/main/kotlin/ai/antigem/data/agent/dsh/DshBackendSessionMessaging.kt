@@ -311,9 +311,12 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
             "SESSION_CHANGED"
         }
     }
+    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(_currentConversation.value?.id, ai.antigem.domain.model.AgentKind.DSH)
+    val dotMinimalPreset = if (dotProfile?.disableTools == true && _agentPresets.value.any { it.id == "minimal" }) "minimal" else null
     val draftPermission = permission?.id
-    val staged = agent?.id
+    val staged = dotMinimalPreset ?: agent?.id
     val created = client.createSession(cwd = effectiveCwd, agentPreset = staged)
+    if (dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(created.sessionId, ai.antigem.domain.model.AgentKind.DSH)
     if (staged != null) check(created.agentPreset == staged) { "DSH did not confirm agent preset $staged." }
     val desiredModel = _selectedModelId.value
     if (desiredModel.contains(':')) {

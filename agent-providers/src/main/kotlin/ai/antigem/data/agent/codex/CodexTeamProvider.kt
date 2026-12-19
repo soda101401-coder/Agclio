@@ -134,15 +134,22 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 put("sandbox", "read-only")
                 put("approvalPolicy", "on-request")
             }
-            request.teamMcpEndpoint?.let { endpoint ->
+            if (request.dotImMode) {
                 put("config", buildJsonObject {
-                    put("mcp_servers.agclio_team", buildJsonObject {
-                        put("url", endpoint.url)
-                        put("http_headers", buildJsonObject {
-                            endpoint.headers.forEach { (name, value) -> put(name, value) }
+                    put("features.shell_tool", false)
+                    put("web_search", "disabled")
+                })
+            } else {
+                request.teamMcpEndpoint?.let { endpoint ->
+                    put("config", buildJsonObject {
+                        put("mcp_servers.agclio_team", buildJsonObject {
+                            put("url", endpoint.url)
+                            put("http_headers", buildJsonObject {
+                                endpoint.headers.forEach { (name, value) -> put(name, value) }
+                            })
                         })
                     })
-                })
+                }
             }
         }
         val response = client.rpc("thread/start", params, binding = codexBinding).getOrThrow()

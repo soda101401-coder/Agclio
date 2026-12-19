@@ -409,6 +409,10 @@ internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: 
 internal fun ClaudeChatBackend.spawnConfig(mcpConfig: JsonObject? = null): BridgeConfigFrame {
     val conv = store.currentConversation.value
     val cwd = conv?.workspaceUri?.removePrefix("file://")?.takeIf { it.isNotBlank() }
+    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv?.id, ai.antigem.domain.model.AgentKind.CLAUDE)
+    if (dotProfile != null && !conv?.id.isNullOrBlank()) {
+        ai.antigem.data.context.DotSessionProfileRegistry.bind(conv?.id, ai.antigem.domain.model.AgentKind.CLAUDE)
+    }
     return BridgeConfigFrame(
         cwd = cwd,
         // always explicit, so the process runs exactly what the controls show ("default" clears an older choice)
@@ -416,7 +420,11 @@ internal fun ClaudeChatBackend.spawnConfig(mcpConfig: JsonObject? = null): Bridg
         permission_mode = _permissionMode.value.takeIf { it.isNotBlank() && (modeTouched || userSelectedDefaultMode) },
         effort = _effort.value ?: "default",
         thinking = if (_thinkingEnabled.value) "on" else "off",
-        mcp_config = mcpConfig
+        mcp_config = if (dotProfile?.disableTools == true) null else mcpConfig,
+        system_prompt = dotProfile?.systemPrompt?.takeIf { it.isNotBlank() },
+        disallowed_tools = if (dotProfile?.disableTools == true) listOf("*") else null,
+        disable_slash_commands = if (dotProfile?.disableTools == true) true else null,
+        setting_sources = if (dotProfile?.disableTools == true) "user" else null,
     )
 }
 

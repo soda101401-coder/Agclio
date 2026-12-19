@@ -46,11 +46,19 @@ internal suspend fun CodexChatBackend.createThread(
     ensureMemoryMcpAttached(newSessionBinding).onFailure {
         Log.w("CodexChatBackend", "Unable to attach shared memory MCP", it)
     }
+    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv.id, ai.antigem.domain.model.AgentKind.CODEX)
     val r = startThreadWithPhoneRead(conv, newSessionBinding, buildJsonObject {
         executionDirectory(conv, newSessionBinding?.runtime)?.let { put("cwd", it) }
         _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
         threadPermParams.forEach { (k, v) -> put(k, v) }
         put("serviceName", "Agclio")
+        dotProfile?.systemPrompt?.takeIf { it.isNotBlank() }?.let { put("developerInstructions", it) }
+        if (dotProfile?.disableTools == true) {
+            put("config", buildJsonObject {
+                put("features.shell_tool", false)
+                put("web_search", "disabled")
+            })
+        }
     }) { permissionError() }
     val tid = r.getOrNull().obj().o("thread").str("id")
     if (tid == null) {
@@ -60,6 +68,7 @@ internal suspend fun CodexChatBackend.createThread(
     }
     conversationCatalog.localRows[conv.id] = conv
     client.rememberThreadBinding(tid, newSessionBinding)
+    if (dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(tid, ai.antigem.domain.model.AgentKind.CODEX)
     onCreated(tid)
     remap(conv.id, tid)
     val started = r.getOrNull().obj()

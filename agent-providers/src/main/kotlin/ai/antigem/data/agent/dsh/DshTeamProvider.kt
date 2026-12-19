@@ -121,9 +121,10 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
 
         val cwd = resolveValidatedTeamCwd(binding, request.worktreePath)
         val targetModel = request.profile.modelId.ifBlank { backend.selectedModelId.value }.takeIf { it.isNotBlank() }
-        val childId = rpc.createSession(cwd = cwd).sessionId
+        val dotMinimalPreset = if (request.dotImMode && backend.service.agentPresets.value.any { it.id == "minimal" }) "minimal" else null
+        val childId = rpc.createSession(cwd = cwd, agentPreset = dotMinimalPreset).sessionId
         check(childId.isNotBlank()) { "DSH did not return a child session ID." }
-        val permission = if (request.readOnly) "read-only" else "workspace-write"
+        val permission = if (request.readOnly || request.dotImMode) "read-only" else "workspace-write"
         try {
             confirmDshTeamSelections(targetModel, permission,
                 selectModel = { provider, model -> rpc.selectConfirmedModel(childId, provider, model) },

@@ -54,7 +54,11 @@ data class BridgeConfigFrame(
     val resume_session_at: String? = null,
     /** "on" | "off" */
     val thinking: String? = null,
-    val mcp_config: JsonObject? = null
+    val mcp_config: JsonObject? = null,
+    val system_prompt: String? = null,
+    val disallowed_tools: List<String>? = null,
+    val disable_slash_commands: Boolean? = null,
+    val setting_sources: String? = null,
 )
 
 // ---------------------------------------------------------------- outgoing (app → claude)

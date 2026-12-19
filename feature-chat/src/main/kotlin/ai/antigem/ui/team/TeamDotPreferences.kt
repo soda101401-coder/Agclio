@@ -25,6 +25,8 @@ internal data class TeamDotConfig(
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.MENTION_ONLY,
     val maxRelayRounds: Int = 3,
+    val dotBuiltInEnabled: Boolean = true,
+    val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
     val dotCustomInstructions: String = "",
 )
@@ -85,6 +87,15 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         update { prev -> prev.copy(maxRelayRounds = rounds.coerceIn(3, 5)) }
     }
 
+    fun setDotBuiltInEnabled(enabled: Boolean) {
+        update { prev -> prev.copy(dotBuiltInEnabled = enabled) }
+    }
+
+    fun setDotBuiltInTemplate(template: String?) {
+        val normalized = template?.take(4_000)?.takeUnless { it == DEFAULT_DOT_BUILTIN_TEMPLATE }
+        update { prev -> prev.copy(dotBuiltInTemplate = normalized) }
+    }
+
     fun setDotChatStyle(style: DotChatStyle) {
         update { prev -> prev.copy(dotChatStyle = style) }
     }
@@ -139,6 +150,11 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.MENTION_ONLY)
                 },
                 maxRelayRounds = obj.optInt("maxRelayRounds", 3).coerceIn(3, 5),
+                dotBuiltInEnabled = obj.optBoolean("dotBuiltInEnabled", true),
+                dotBuiltInTemplate = if (obj.has("dotBuiltInTemplate") && !obj.isNull("dotBuiltInTemplate")) {
+                    obj.optString("dotBuiltInTemplate", "").take(4_000)
+                        .takeUnless { it == DEFAULT_DOT_BUILTIN_TEMPLATE }
+                } else null,
                 dotChatStyle = obj.optString("dotChatStyle", "").let { raw ->
                     runCatching { DotChatStyle.valueOf(raw) }.getOrDefault(DotChatStyle.NATURAL_CHAT)
                 },
@@ -178,6 +194,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("voiceModelId", cfg.voiceModelId)
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
+                put("dotBuiltInEnabled", cfg.dotBuiltInEnabled)
+                if (cfg.dotBuiltInTemplate != null) put("dotBuiltInTemplate", cfg.dotBuiltInTemplate.take(4_000))
                 put("dotChatStyle", cfg.dotChatStyle.name)
                 put("dotCustomInstructions", cfg.dotCustomInstructions.take(1_200))
                 val membersArr = JSONArray()

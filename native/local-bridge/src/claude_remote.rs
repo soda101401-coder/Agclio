@@ -83,6 +83,10 @@ impl Config {
             transcript_dir:Some(transcript_dir), attachments:Some(attachments), shared_dirs:vec![self.uploads.clone()],
             execution_id:None,host_execution_id:None,provider_config:Some(provider_config),
             mcp_config:None,
+            system_prompt:options.system_prompt,
+            disallowed_tools:options.disallowed_tools,
+            disable_slash_commands:options.disable_slash_commands,
+            setting_sources:options.setting_sources,
         })
     }
 }
@@ -91,6 +95,10 @@ impl Config {
 struct Options {
     cwd: Option<PathBuf>, model: Option<String>, permission_mode:Option<String>,
     effort:Option<String>, thinking:Option<String>, fork_from:Option<String>, resume_session_at:Option<String>,
+    #[serde(default)] system_prompt: Option<String>,
+    #[serde(default)] disallowed_tools: Vec<String>,
+    #[serde(default)] disable_slash_commands: bool,
+    #[serde(default)] setting_sources: Option<String>,
 }
 
 async fn prepare(State(host):State<Host>, axum::Extension(config):axum::Extension<Config>,

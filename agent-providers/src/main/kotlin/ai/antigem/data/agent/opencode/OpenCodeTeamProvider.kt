@@ -155,6 +155,15 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
                 if (cwd.isNotBlank()) put("location", buildJsonObject { put("directory", cwd) })
                 backend.modelRefJson(modelId)?.let { put("model", it) }
                 if (request.readOnly) put("agent", "plan")
+                if (request.dotImMode) {
+                    put("permissions", kotlinx.serialization.json.buildJsonArray {
+                        add(buildJsonObject {
+                            put("action", "*")
+                            put("resource", "*")
+                            put("effect", "deny")
+                        })
+                    })
+                }
             }
             backend.client.post("/session", createBody, scope).getOrThrow()
             sessionCreated = true
