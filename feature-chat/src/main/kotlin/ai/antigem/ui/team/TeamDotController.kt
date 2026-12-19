@@ -36,8 +36,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.chat.SendMessageResult
-import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Pure-IM controller for the standalone Team Dot screen.
@@ -65,10 +65,15 @@ internal class TeamDotController(
     )
     private val reasoningOption = MutableStateFlow<TeamDotReasoningOption?>(null)
     private val sending = MutableStateFlow(false)
+    private val coordinatorTyping = MutableStateFlow(false)
     private val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
     private val seenWakeupMessageIds = LinkedHashSet<String>()
+    private val coordinatorTopicEffortByThread = ConcurrentHashMap<String, String>()
+    private val coordinatorTurnCountByThread = ConcurrentHashMap<String, Int>()
+    private val coordinatorLastActiveByThread = ConcurrentHashMap<String, Long>()
     private var dispatchThreadId: String? = null
     private var voiceThreadId: String? = null
+    private var lastAssistantBubbleIdBeforeSend: String? = null
 
     private val _uiState = MutableStateFlow(TeamDotUiState(coordinatorAgent = coordinatorAgent.value))
     val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
@@ -107,6 +112,10 @@ internal class TeamDotController(
         }
     }
 
+    fun selectAutoReasoningTier() {
+        prefs.setDotReasoningTier("", "")
+    }
+
     private fun activeMode(): TeamDotMode =
         convStore.threads.value.firstOrNull { it.id == convStore.activeThreadId.value }?.mode
             ?: TeamDotMode.COORDINATOR
@@ -138,6 +147,10 @@ internal class TeamDotController(
         }
         convStore.startNewTopic(threadId)
         dispatchThreadId = null
+        coordinatorTyping.value = false
+        coordinatorTopicEffortByThread.remove(threadId)
+        coordinatorTurnCountByThread.remove(threadId)
+        coordinatorLastActiveByThread.remove(threadId)
         if (activeMode() == TeamDotMode.COORDINATOR) {
             ensureActiveBackendConversation(forceFresh = true)
         }
@@ -158,6 +171,7 @@ internal class TeamDotController(
         if (!convStore.switchThread(threadId)) return
         if (previousMode == TeamDotMode.GROUP_CHAT) group.pause()
         dispatchThreadId = null
+        coordinatorTyping.value = false
         if (activeMode() == TeamDotMode.COORDINATOR) {
             ensureActiveBackendConversation(forceFresh = convStore.activeBoundBackendConversationId() == null)
         }
@@ -169,8 +183,12 @@ internal class TeamDotController(
             group.delete(threadId)
         }
         convStore.deleteThread(threadId)
+        coordinatorTopicEffortByThread.remove(threadId)
+        coordinatorTurnCountByThread.remove(threadId)
+        coordinatorLastActiveByThread.remove(threadId)
         if (!wasActive) return
         dispatchThreadId = null
+        coordinatorTyping.value = false
         if (activeMode() != TeamDotMode.COORDINATOR) return
         val nextBound = convStore.activeBoundBackendConversationId()
         if (nextBound != null && viewModel.conversationFor(nextBound) != null) {
@@ -223,11 +241,50 @@ internal class TeamDotController(
         if (sending.value) return
         val activeCoordinator = activeAgent()
         val threadId = convStore.activeThreadId.value.ifBlank { convStore.createThread().id }
-        val backendId = ensureActiveBackendConversation(forceFresh = false) ?: return
+        val now = System.currentTimeMillis()
+
+        // Silent idle / turn-cap session rotation for Coordinator (Solo) mode when no child tasks are active.
+        val lastActive = coordinatorLastActiveByThread[threadId] ?: 0L
+        val priorTurns = coordinatorTurnCountByThread[threadId] ?: 0
+        val shouldRotate = _uiState.value.activeNodes.isEmpty() && (
+            (lastActive > 0L && now - lastActive >= COORDINATOR_IDLE_ROTATE_MS) ||
+                priorTurns >= COORDINATOR_MAX_TURNS
+            )
+        if (shouldRotate) {
+            coordinatorTopicEffortByThread.remove(threadId)
+            coordinatorTurnCountByThread.remove(threadId)
+        }
+        val backendId = ensureActiveBackendConversation(forceFresh = shouldRotate) ?: return
         val rootId = backendId.ifBlank { threadId }
         val origin = viewModel.currentSendOrigin().snapshot()
         dispatchThreadId = threadId
-        val now = System.currentTimeMillis()
+        coordinatorLastActiveByThread[threadId] = now
+        coordinatorTurnCountByThread[threadId] = (coordinatorTurnCountByThread[threadId] ?: 0) + 1
+
+        // Session-aware monotonic effort escalation ("low" for casual chat -> sticky "high" on complex tasks).
+        val desiredEffort = if (
+            coordinatorTopicEffortByThread[threadId] == TeamDotEffortPolicy.EFFORT_HIGH ||
+            TeamDotEffortPolicy.isComplexTaskPrompt(text)
+        ) {
+            TeamDotEffortPolicy.EFFORT_HIGH
+        } else {
+            TeamDotEffortPolicy.EFFORT_LOW
+        }
+        coordinatorTopicEffortByThread[threadId] = desiredEffort
+        if (prefs.config.value.dotReasoningChoiceId.isBlank()) {
+            val opt = reasoningOption.value
+            val targetChoice = opt?.let { TeamDotEffortPolicy.resolveChoiceId(it, desiredEffort) }
+            if (opt != null && !targetChoice.isNullOrBlank()) {
+                val modelId = activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }
+                (viewModel.backendRegistry.backendOf(activeCoordinator) as? AgentChatOptionsBackend)
+                    ?.selectChatOption(backendId, modelId, opt.optionId, targetChoice)
+            }
+        }
+
+        lastAssistantBubbleIdBeforeSend = convStore.messagesOfThread(threadId)
+            .filterIsInstance<TeamDotThreadItem.DotBubble>()
+            .lastOrNull { !it.isAck }
+            ?.id
 
         convStore.appendMessage(
             threadId,
@@ -239,18 +296,8 @@ internal class TeamDotController(
             )
         )
 
-        // Immediate lightweight "收到" IM bubble so the chat feels responsive like Dots.
-        val ackText = if (isChineseLocale()) "收到，先帮你看下。" else "Got it, taking a look."
-        convStore.appendMessage(
-            threadId,
-            TeamDotThreadItem.DotBubble(
-                id = "ack-${UUID.randomUUID()}",
-                text = ackText,
-                timestampMs = now + 1L,
-                isAck = true,
-            )
-        )
-
+        // Show clean in-bubble 3-dot typing indicator instead of a robotic ack text bubble.
+        coordinatorTyping.value = true
         sending.value = true
         scope.launch(Dispatchers.IO) {
             try {
@@ -277,14 +324,19 @@ internal class TeamDotController(
                 val wrappedPrompt = buildDotChatPrompt(
                     userMessage = text,
                     enabledPool = enabledPool,
+                    isComplex = desiredEffort == TeamDotEffortPolicy.EFFORT_HIGH,
                 )
                 withContext(Dispatchers.Main.immediate) {
                     if (dispatchThreadId != threadId ||
                         !origin.matchesDestination(viewModel.currentSendOrigin().snapshot())
-                    ) return@withContext
+                    ) {
+                        coordinatorTyping.value = false
+                        return@withContext
+                    }
                     val result = viewModel.sendMessage(
                         content = wrappedPrompt,
                         onUndelivered = { _, reason ->
+                            coordinatorTyping.value = false
                             convStore.appendMessage(
                                 threadId,
                                 TeamDotThreadItem.DotBubble(
@@ -295,7 +347,10 @@ internal class TeamDotController(
                             )
                         },
                     )
-                    if (result == SendMessageResult.REJECTED) dispatchThreadId = null
+                    if (result == SendMessageResult.REJECTED) {
+                        dispatchThreadId = null
+                        coordinatorTyping.value = false
+                    }
                 }
             } finally {
                 sending.value = false
@@ -320,10 +375,20 @@ internal class TeamDotController(
         }
         val latestAssistant = messages.lastOrNull {
             it.conversationId == conversationId && it.role == MessageRole.ASSISTANT && it.content.isNotBlank()
-        } ?: return
+        }
+        if (latestAssistant == null) {
+            if (!isRunning && !sending.value) coordinatorTyping.value = false
+            return
+        }
         val cleaned = cleanDotReplyText(latestAssistant.content)
-        if (cleaned.isEmpty()) return
+        if (cleaned.isEmpty()) {
+            if (!isRunning && !sending.value) coordinatorTyping.value = false
+            return
+        }
         val itemId = "dot-${latestAssistant.id}"
+        if (itemId != lastAssistantBubbleIdBeforeSend || !isRunning) {
+            coordinatorTyping.value = false
+        }
         val bubble = TeamDotThreadItem.DotBubble(
             id = itemId,
             text = cleaned,
@@ -424,6 +489,10 @@ internal class TeamDotController(
             convStore.clearThreadMessages(threadId)
             return
         }
+        coordinatorTyping.value = false
+        coordinatorTopicEffortByThread.remove(threadId)
+        coordinatorTurnCountByThread.remove(threadId)
+        coordinatorLastActiveByThread.remove(threadId)
         scope.launch(Dispatchers.IO) {
             client.closeRoot(rootId)
             convStore.clearThreadMessages(threadId)
@@ -525,11 +594,11 @@ internal class TeamDotController(
             val extrasFlow = combine(
                 prefs.config,
                 reasoningOption,
-                sending,
+                combine(sending, coordinatorTyping) { s, t -> s to t },
                 cancelingIds,
                 catalogChanges,
-            ) { config, reasoning, isSending, canceling, _ ->
-                UiExtrasSlice(config, reasoning, isSending, canceling)
+            ) { config, reasoning, (isSending, isTyping), canceling, _ ->
+                UiExtrasSlice(config, reasoning, isSending, isTyping, canceling)
             }
             combine(controlFlow, convFlow, extrasFlow, group.running) { ctrl, conv, extras, groupRunning ->
                 projectUiState(ctrl, conv, extras, groupRunning)
@@ -619,6 +688,7 @@ internal class TeamDotController(
             coordinatorDisplayName = coordDisplay,
             modelOptions = modelOptions,
             reasoningOption = extras.reasoningOption,
+            isAutoReasoning = extras.config.dotReasoningChoiceId.isBlank(),
             fastVoiceTarget = TeamDotModelRouter.resolveFastVoiceTarget(
                 viewModel = viewModel,
                 config = extras.config,
@@ -636,6 +706,7 @@ internal class TeamDotController(
             recoveryStats = snap.recovery,
             controlPlaneConnected = ctrl.connected,
             isSending = extras.isSending,
+            coordinatorTyping = extras.coordinatorTyping,
             cancelingNodeIds = extras.cancelingIds,
         )
     }
@@ -692,8 +763,14 @@ internal class TeamDotController(
         val config: TeamDotConfig,
         val reasoningOption: TeamDotReasoningOption?,
         val isSending: Boolean,
+        val coordinatorTyping: Boolean,
         val cancelingIds: Set<String>,
     )
+
+    companion object {
+        private const val COORDINATOR_IDLE_ROTATE_MS = 45L * 60L * 1_000L
+        private const val COORDINATOR_MAX_TURNS = 24
+    }
 }
 
 @Composable
@@ -721,16 +798,18 @@ internal fun rememberTeamDotController(
     return controller
 }
 
-private fun isChineseLocale(): Boolean =
-    Locale.getDefault().language.startsWith("zh", ignoreCase = true)
-
 private fun buildDotChatPrompt(
     userMessage: String,
     enabledPool: String,
+    isComplex: Boolean,
 ): String = buildString {
-    append("[Dot Chat Mode | Available Team: ")
+    append("[Dot IM Chat | Team: ")
     append(enabledPool)
-    append(" — Reply like a real colleague texting in a chat app: 1 to 3 short, natural sentences, plain conversational tone, no long reports or markdown walls. If work runs in the background, just give a crisp conclusion once done.]\n")
+    if (isComplex) {
+        append(" — STRICT CHAT STYLE: Reply like a real friend/teammate texting on WeChat/iMessage, NOT an engineering report. Keep it natural, spoken, and concise (2 to 4 short sentences, under ~180 Chinese chars or ~100 English words). No markdown headings (#), no bullet walls, no robotic filler. Give the direct conclusion first; only show code or long details if the user explicitly asks.]\n")
+    } else {
+        append(" — STRICT CHAT STYLE: Talk like a real person texting 1-on-1 on WeChat/iMessage—natural, warm, casual, spoken tone. Hard limit: 1 to 3 short sentences (under ~100 Chinese chars or ~60 English words). NEVER write essays, markdown headings (#), bullet lists, or engineering jargon.]\n")
+    }
     append(userMessage)
 }
 

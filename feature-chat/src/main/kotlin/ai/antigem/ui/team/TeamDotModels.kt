@@ -100,6 +100,7 @@ internal data class TeamDotUiState(
     val coordinatorDisplayName: String = "Dot",
     val modelOptions: List<TeamDotModelOption> = emptyList(),
     val reasoningOption: TeamDotReasoningOption? = null,
+    val isAutoReasoning: Boolean = true,
     val fastVoiceTarget: TeamDotFastVoiceTarget? = null,
     val roster: List<TeamDotRosterMember> = emptyList(),
     val timeline: List<TeamDotThreadItem> = emptyList(),
@@ -113,6 +114,7 @@ internal data class TeamDotUiState(
     val recoveryStats: TeamControlRecoveryStats = TeamControlRecoveryStats(),
     val controlPlaneConnected: Boolean = false,
     val isSending: Boolean = false,
+    val coordinatorTyping: Boolean = false,
     val cancelingNodeIds: Set<String> = emptySet(),
 )
 

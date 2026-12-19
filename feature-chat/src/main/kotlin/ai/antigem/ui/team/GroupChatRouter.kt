@@ -349,8 +349,9 @@ internal class GroupChatRouter(
 
         val peerList = members.filter { it != member }.joinToString { "@${it.mentionHandle}" }
         val header = buildString {
-            appendLine("You are ${member.displayName} in a multi-model group chat. Reply concisely in the user's language.")
+            appendLine("You are ${member.displayName} in a casual IM group chat. Reply in the user's language.")
             if (peerList.isNotBlank()) appendLine("Other members: $peerList")
+            appendLine("STYLE (STRICT): Talk like a real person texting on WeChat/iMessage—natural, warm, spoken tone, zero engineering-report phrasing. Keep every reply short: 1 to 3 short sentences (under ~100 Chinese chars or ~60 English words). Never write long essays, markdown headings (#), bullet-point walls, or unrequested file-path dumps. For complex tasks, give the crisp takeaway in 2 to 3 short sentences and only expand into code/details if the user explicitly asks.")
             appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
             if (policy == GroupRoutingPolicy.AUTO_RELAY) {
                 appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
@@ -373,9 +374,9 @@ internal class GroupChatRouter(
         // Bounded incremental delta prompt (prevents a single verbose peer from blowing up peers' context).
         val deltaPrompt = buildString {
             if (policy == GroupRoutingPolicy.AUTO_RELAY) {
-                appendLine("New group messages since your last turn (end with [PASS] if no further peer reply is needed):")
+                appendLine("New group messages since your last turn (keep reply short like a real chat bubble, 1-3 sentences, no essays; end with [PASS] if no further peer reply is needed):")
             } else {
-                appendLine("New group messages since your last turn:")
+                appendLine("New group messages since your last turn (keep reply short like a real chat bubble, 1-3 sentences, no headings or long essays):")
             }
             if (remoteUnread.isNotEmpty()) {
                 val boundedRemote = if (remoteUnread.size > MAX_DELTA_MESSAGES) {
@@ -651,11 +652,11 @@ internal class GroupChatRouter(
      */
     private fun resolveTopicEffort(roomId: String, postDividerItems: List<TeamDotThreadItem>): String {
         val current = topicEffortByRoom[roomId]
-        if (current == EFFORT_HIGH) return EFFORT_HIGH
+        if (current == TeamDotEffortPolicy.EFFORT_HIGH) return TeamDotEffortPolicy.EFFORT_HIGH
         val needsHigh = postDividerItems.any { item ->
-            item is TeamDotThreadItem.UserBubble && isComplexTaskPrompt(item.text)
+            item is TeamDotThreadItem.UserBubble && TeamDotEffortPolicy.isComplexTaskPrompt(item.text)
         }
-        val resolved = if (needsHigh) EFFORT_HIGH else EFFORT_LOW
+        val resolved = if (needsHigh) TeamDotEffortPolicy.EFFORT_HIGH else TeamDotEffortPolicy.EFFORT_LOW
         topicEffortByRoom[roomId] = resolved
         return resolved
     }
@@ -746,19 +747,6 @@ internal class GroupChatRouter(
         private const val CLIP_HEAD_CHARS = 1_300
         private const val CLIP_TAIL_CHARS = 500
         private const val MEMBER_TURN_TIMEOUT_MS = 120_000L
-        private const val EFFORT_LOW = "low"
-        private const val EFFORT_HIGH = "high"
-
-        private val complexSignalPattern = Regex(
-            "(```|\.(kt|java|rs|ts|tsx|js|py|go|cpp|gradle|toml|yaml|yml|json)\b|\b(refactor|architect|architecture|debug|compile|build|crash|exception|stacktrace|migration|benchmark|optimize|implement|patch|diff)\b|重构|架构|排查|调试|编译|构建|报错|崩溃|异常|迁移|优化|实现|改代码|写代码|修\s*bug)",
-            RegexOption.IGNORE_CASE,
-        )
-
-        private fun isComplexTaskPrompt(text: String): Boolean {
-            val trimmed = text.trim()
-            if (trimmed.length >= 280) return true
-            return complexSignalPattern.containsMatchIn(trimmed)
-        }
 
         private val mentionPattern = Regex("(?<![\\p{L}\\p{N}_@])@([\\p{L}\\p{N}_-]+)")
         private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\]\\s*$", RegexOption.IGNORE_CASE)

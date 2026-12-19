@@ -53,6 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.sin
 
 internal fun dsNotificationHasExpandableDetail(message: String, detail: String? = null): Boolean {
     if (!detail.isNullOrBlank()) return true
@@ -642,6 +644,55 @@ fun DsActivityIndicator(
             drawArc(color = color, startAngle = start, sweepAngle = sweep, useCenter = false,
                 topLeft = Offset((size.width - arcDiameter) / 2f, (size.height - arcDiameter) / 2f),
                 size = Size(arcDiameter, arcDiameter), style = Stroke(width = line, cap = StrokeCap.Round))
+        }
+    }
+}
+
+/**
+ * Compact 3-dot animated typing indicator for IM-style chat bubbles.
+ * Draws staggered bouncing/pulsing dots inside the bubble using the shared [AppMotion.repeatingPhase] clock,
+ * degrading gracefully to static dots when [AgclioDesign.reducedMotion] is enabled.
+ */
+@Composable
+fun DsTypingDotsIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    dotSize: Dp = 6.dp,
+    dotSpacing: Dp = 5.dp,
+) {
+    val reduced = AgclioDesign.reducedMotion
+    val phase = AppMotion.repeatingPhase(!reduced, 1050, "ds_typing_dots")
+    val totalWidth = dotSize * 3 + dotSpacing * 2
+    val totalHeight = dotSize * 2.2f
+    Canvas(
+        modifier = modifier
+            .size(width = totalWidth, height = totalHeight)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate },
+    ) {
+        val radius = dotSize.toPx() / 2f
+        val spacingPx = dotSpacing.toPx()
+        val baseCenterY = size.height * 0.56f
+        val liftPx = dotSize.toPx() * 0.44f
+        val phaseValue = phase?.value ?: 0f
+        for (i in 0 until 3) {
+            val cx = radius + i * (dotSize.toPx() + spacingPx)
+            if (reduced) {
+                drawCircle(
+                    color = color.copy(alpha = 0.55f),
+                    radius = radius,
+                    center = Offset(cx, size.height / 2f),
+                )
+            } else {
+                val shifted = (phaseValue - i * 0.16f + 1f) % 1f
+                val wave = sin(shifted * 2f * PI.toFloat()).coerceAtLeast(0f)
+                val alpha = 0.34f + 0.66f * wave
+                val cy = baseCenterY - wave * liftPx
+                drawCircle(
+                    color = color.copy(alpha = alpha),
+                    radius = radius,
+                    center = Offset(cx, cy),
+                )
+            }
         }
     }
 }

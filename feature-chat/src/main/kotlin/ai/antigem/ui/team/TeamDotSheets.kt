@@ -52,6 +52,7 @@ internal fun TeamDotHubSheet(
     onSetMaxRelayRounds: (Int) -> Unit,
     onSelectModel: (TeamDotModelOption) -> Unit,
     onSelectReasoningTier: (String, String) -> Unit,
+    onSelectAutoReasoning: () -> Unit,
     onStartNewTopic: () -> Unit,
     onCancelNode: (TeamControlNode) -> Unit,
     onDismissNode: (TeamControlNode) -> Unit,
@@ -137,13 +138,22 @@ internal fun TeamDotHubSheet(
 
                         state.reasoningOption?.let { option ->
                             DsSectionHeader(title = stringResource(R.string.team_dot_reasoning_section))
-                            DsSettingsGroup(count = option.choices.size) { index ->
-                                val choice = option.choices[index]
-                                DsChoiceRow(
-                                    title = choice.label.ifBlank { choice.id },
-                                    selected = choice.id == option.selectedChoiceId,
-                                    onClick = { onSelectReasoningTier(option.optionId, choice.id) },
-                                )
+                            DsSettingsGroup(count = option.choices.size + 1) { index ->
+                                if (index == 0) {
+                                    DsChoiceRow(
+                                        title = stringResource(R.string.team_dot_reasoning_auto),
+                                        subtitle = stringResource(R.string.team_dot_reasoning_auto_subtitle),
+                                        selected = state.isAutoReasoning,
+                                        onClick = onSelectAutoReasoning,
+                                    )
+                                } else {
+                                    val choice = option.choices[index - 1]
+                                    DsChoiceRow(
+                                        title = choice.label.ifBlank { choice.id },
+                                        selected = !state.isAutoReasoning && choice.id == option.selectedChoiceId,
+                                        onClick = { onSelectReasoningTier(option.optionId, choice.id) },
+                                    )
+                                }
                             }
                         }
                         state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }?.let { target ->

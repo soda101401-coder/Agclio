@@ -63,6 +63,8 @@
     <string name="team_dot_dismiss_node_cd">Dismiss interrupted task</string>
     <string name="team_dot_voice_tag">Voice</string>
     <string name="team_dot_reasoning_section">Reasoning tier</string>
+    <string name="team_dot_reasoning_auto">Auto (Recommended)</string>
+    <string name="team_dot_reasoning_auto_subtitle">Low effort for casual chat, auto-escalates for complex tasks</string>
     <string name="team_dot_voice_fast_section">Voice call model</string>
     <string name="team_dot_voice_fast_subtitle">Prefers a lightweight model from the current agent for calls</string>
     <string name="team_dot_voice_fast_badge">Fast</string>

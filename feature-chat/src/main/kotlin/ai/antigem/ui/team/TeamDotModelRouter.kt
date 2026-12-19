@@ -24,6 +24,44 @@ internal data class TeamDotReasoningOption(
 )
 
 /**
+ * Shared zero-LLM-cost task complexity detector and reasoning-tier resolver used by both
+ * Coordinator (Solo) mode and Group Chat mode for session-aware monotonic ("low" -> sticky "high") tiering.
+ */
+internal object TeamDotEffortPolicy {
+    const val EFFORT_LOW = "low"
+    const val EFFORT_HIGH = "high"
+
+    private val complexSignalPattern = Regex(
+        """(```|\.(kt|java|rs|ts|tsx|js|py|go|cpp|gradle|toml|yaml|yml|json)\b|\b(refactor|architect|architecture|debug|compile|build|crash|exception|stacktrace|migration|benchmark|optimize|implement|patch|diff)\b|重构|架构|排查|调试|编译|构建|报错|崩溃|异常|迁移|优化|实现|改代码|写代码|修\s*bug)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isComplexTaskPrompt(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.length >= 280) return true
+        return complexSignalPattern.containsMatchIn(trimmed)
+    }
+
+    fun resolveChoiceId(option: TeamDotReasoningOption, targetEffort: String): String? {
+        if (option.choices.isEmpty()) return null
+        val wantHigh = targetEffort == EFFORT_HIGH
+        val keys = if (wantHigh) {
+            listOf("high", "max", "deep", "heavy", "xhigh")
+        } else {
+            listOf("low", "minimal", "fast", "light", "off", "none")
+        }
+        val matched = keys.firstNotNullOfOrNull { key ->
+            option.choices.firstOrNull { choice ->
+                val idNorm = choice.id.lowercase()
+                val labelNorm = choice.label.lowercase()
+                idNorm == key || idNorm.contains(key) || labelNorm.contains(key)
+            }
+        }
+        return matched?.id ?: if (wantHigh) option.choices.last().id else option.choices.first().id
+    }
+}
+
+/**
  * Resolved fast model target for voice calls (decoupled from Dot's user-chosen text model).
  */
 internal data class TeamDotFastVoiceTarget(

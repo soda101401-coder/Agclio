@@ -8,7 +8,7 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.MarkdownContent
-import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsTypingDotsIndicator
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -131,9 +131,11 @@ internal fun TeamDotScreen(
         state.timeline.mapTo(hashSetOf()) { it.id }
     }
 
-    LaunchedEffect(state.activeThreadId, state.timeline.size) {
-        if (state.timeline.isNotEmpty()) {
-            listState.animateScrollToItem(state.timeline.lastIndex)
+    val showCoordinatorTyping = !inGroup && state.coordinatorTyping
+    val visibleItemCount = state.timeline.size + if (showCoordinatorTyping) 1 else 0
+    LaunchedEffect(state.activeThreadId, visibleItemCount) {
+        if (visibleItemCount > 0) {
+            listState.animateScrollToItem(visibleItemCount - 1)
         }
     }
 
@@ -244,6 +246,13 @@ internal fun TeamDotScreen(
                         )
                     }
                 }
+                if (showCoordinatorTyping) {
+                    item(key = "coordinator-typing-bubble") {
+                        TeamDotTypingBubble(
+                            modifier = dsObjectItemMotion(),
+                        )
+                    }
+                }
             }
         }
     }
@@ -259,6 +268,7 @@ internal fun TeamDotScreen(
                 controller.selectModel(option)
             },
             onSelectReasoningTier = controller::selectReasoningTier,
+            onSelectAutoReasoning = controller::selectAutoReasoningTier,
             onStartNewTopic = controller::startNewTopic,
             onCancelNode = controller::cancelNode,
             onDismissNode = controller::dismissNode,
@@ -479,11 +489,13 @@ private fun TeamDotLeftBubble(
     val reducedMotion = AgclioDesign.reducedMotion
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     val isLiveStreaming = item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED
+    val isTypingOnly = isLiveStreaming && item.text.isBlank()
     val isFailed = item.failed || item.groupStatus == GroupBubbleStatus.FAILED
     val isPlaceholder = (isLiveStreaming || item.groupStatus == GroupBubbleStatus.ABORTED) && item.text.isBlank()
 
     val displayText = when {
-        isLiveStreaming -> item.text.ifBlank { stringResource(R.string.team_dot_group_member_replying) }
+        isTypingOnly -> ""
+        isLiveStreaming -> item.text
         isFailed -> item.errorReason?.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.team_dot_group_member_unavailable)
         item.groupStatus == GroupBubbleStatus.ABORTED ->
@@ -529,13 +541,6 @@ private fun TeamDotLeftBubble(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (isLiveStreaming) {
-                            DsActivityIndicator(
-                                diameter = 11.dp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                delayMillis = 0,
-                            )
-                        }
                     }
                 }
                 if (item.isCallSummary) {
@@ -557,28 +562,47 @@ private fun TeamDotLeftBubble(
                         )
                     }
                 }
-                if (renderMarkdown) {
+                if (isTypingOnly) {
+                    DsTypingDotsIndicator(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (renderMarkdown) {
                     MarkdownContent(content = displayText)
                 } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (isLiveStreaming && item.senderName == null) {
-                            DsActivityIndicator(
-                                diameter = 12.dp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                delayMillis = 0,
-                            )
-                        }
-                        Text(
-                            text = displayText,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
-                            color = textColor,
-                        )
-                    }
+                    Text(
+                        text = displayText,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
+                        color = textColor,
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TeamDotTypingBubble(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .dsAgentStatusEnter(
+                animate = true,
+                enterKey = "coordinator-typing",
+            ),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .background(dsGroupedCardColor())
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            DsTypingDotsIndicator(
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
