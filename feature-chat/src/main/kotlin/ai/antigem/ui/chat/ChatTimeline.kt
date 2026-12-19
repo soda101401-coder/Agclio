@@ -76,7 +76,7 @@ internal data class ChatTimelineUiState(
     val currentConv: Conversation?,
     val isExistingConversation: Boolean,
     val messages: List<ChatMessage>,
-    val canonicalMessages: List<ChatMessage>,
+    val canonicalMessageIds: Set<String>,
     val hasLocalAcpHistoryMessages: Boolean,
     val feedItems: List<ChatFeedItem>,
     val artifacts: List<ArtifactSnapshot>,
@@ -160,11 +160,7 @@ internal fun ChatTimeline(
     val currentConv = state.currentConv
     val messages = state.messages
     val lastMessageId = messages.lastOrNull()?.id
-    val canonicalMessages = state.canonicalMessages
-    val hasSubmissions = state.paseoSubmissions.isNotEmpty()
-    val canonicalMessageIds = remember(canonicalMessages, hasSubmissions) {
-        if (hasSubmissions) canonicalMessages.mapTo(HashSet()) { it.id } else emptySet()
-    }
+    val canonicalMessageIds = state.canonicalMessageIds
     val feedItems = state.feedItems
     val hiddenTailDiffSummaryKey = remember(feedItems, state.isActivelyRunning) {
         if (!state.isActivelyRunning) null else {

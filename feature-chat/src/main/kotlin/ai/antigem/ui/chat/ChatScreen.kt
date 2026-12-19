@@ -185,15 +185,18 @@ fun ChatScreen(
     val deliveryBackend = currentConv?.takeUnless { isReadOnlyChat }?.let(viewModel.backendRegistry::messageDeliveryBackend)
     val localDelivery = rememberLocalDeliveryMessages(deliveryBackend, currentConv?.id)
     val sendActions = rememberMessageSendActions(deliveryBackend, currentConv?.id)
+    val hasPaseoSubmissions = paseoSubmissions.isNotEmpty()
+    val paseoNativeMessageIds = remember(canonicalMessages, hasPaseoSubmissions) {
+        if (hasPaseoSubmissions) canonicalMessages.mapTo(HashSet()) { it.id } else emptySet()
+    }
     val messages = remember(canonicalMessages, paseoSubmissions, localDelivery, currentConv?.id) {
         if (paseoSubmissions.isEmpty()) mergeLocalDeliveryMessages(canonicalMessages, localDelivery) else {
-            val nativeIds = canonicalMessages.mapTo(HashSet()) { it.id }
             val echoedIds = canonicalMessages.mapNotNullTo(HashSet()) { it.renderClientId }
             val userTexts = if (paseoSubmissions.values.any { it.initial })
                 canonicalMessages.filter { it.role == MessageRole.USER }.mapTo(HashSet()) { it.content }
             else emptySet()
             canonicalMessages + paseoSubmissions.values
-                .filter { it.id !in nativeIds && it.id !in echoedIds && (!it.initial || it.text !in userTexts) }
+                .filter { it.id !in paseoNativeMessageIds && it.id !in echoedIds && (!it.initial || it.text !in userTexts) }
                 .map { pending ->
                     ChatMessage(
                         id = pending.id, conversationId = currentConv?.id ?: pending.conversationId,
@@ -367,7 +370,7 @@ fun ChatScreen(
         currentConv = currentConv,
         isExistingConversation = listedConversationId != null && currentConv?.title != "New Chat",
         messages = messages,
-        canonicalMessages = canonicalMessages,
+        canonicalMessageIds = paseoNativeMessageIds,
         hasLocalAcpHistoryMessages = acpHistoryMessages?.isNotEmpty() == true,
         feedItems = feedItems,
         artifacts = artifacts,
