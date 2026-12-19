@@ -295,7 +295,7 @@ internal fun PaseoChatBackend.sendMessageImpl(
                     check(client.connected && client.serverId == server) { "Paseo 服务已切换。" }
                     check(_providers.value.any { provider ->
                         provider.id == conv.paseoProvider && provider.available &&
-                            provider.models.any { it.id == conv.modelId }
+                            provider.models.any { it.id == conv.modelId && it.isSelectable }
                     }) { "所选 Paseo 主智能体或模型已不可用。" }
                 }
                 requireOrigin()
