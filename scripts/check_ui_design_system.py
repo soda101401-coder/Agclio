@@ -290,6 +290,85 @@ def _has_native_exemption(lines: list[str], start_line: int, end_line: int) -> b
     return False
 
 
+EXPANDABLE_SELECTOR_DEPRECATED = re.compile(r"\bChatExpandableSelectorRow\s*\(")
+EXPANDABLE_SETTINGS_ROW = re.compile(r"\bDsExpandableSettingsRow\s*\(")
+SINGLE_CHOICE_CONTROL = re.compile(
+    r"\b(?:DsAdaptiveSlidingSelector|DsSlidingSelector|SettingsSegments|AgentModeSetting|DsAnchoredChoiceRow|DsRadioButton)\s*\("
+)
+DS_RADIO_BUTTON = re.compile(r"\bDsRadioButton\s*\(")
+SLIDING_SELECTOR_CALL = re.compile(r"\b(?:DsAdaptiveSlidingSelector|DsSlidingSelector)\s*\(")
+SLIDER_SEPARATOR = re.compile(
+    r"\b(?:Text|DsSectionHeader|SettingsSection|DsHairlineDivider|DsInsetDivider|DsSettingsDivider|DsToggleRow|DsSwitch|DsTextField|DsAnchoredChoiceRow|DsSettingsRow)\s*\("
+)
+FLOW_ROW_START = re.compile(r"\bFlowRow\s*(?:\(|\{)")
+DS_PRESET_CHIP = re.compile(r"\bDsPresetChip\s*\(")
+
+
+def single_choice_findings(path: str, source: str) -> list[tuple[str, str, int]]:
+    """Enforce the two-control single-choice standard (2-4 slider, >=5 anchored choice)."""
+    if source_kind(path) != "ui" or path.startswith("core-designsystem/"):
+        return []
+    code_lines = kotlin_code(source).splitlines()
+    lines = source.splitlines()
+    hits: list[tuple[str, str, int]] = []
+    is_settings = path.startswith("feature-settings/") and "/ui/" in path
+
+    # 1. Deprecated folding single-choice wrapper & settings radio single-choice ban.
+    for idx, cline in enumerate(code_lines, 1):
+        if EXPANDABLE_SELECTOR_DEPRECATED.search(cline) and not _has_native_exemption(lines, idx, idx):
+            hits.append(("choice:accordion-selector", lines[idx - 1].strip(), idx))
+        if is_settings and DS_RADIO_BUTTON.search(cline) and not _has_native_exemption(lines, idx, idx):
+            hits.append(("choice:settings-radio", lines[idx - 1].strip(), idx))
+
+    # 2. Forbid DsExpandableSettingsRow wrapping a single-choice control, and flag FlowRow + DsPresetChip for review.
+    for start_pat, inner_pat, kind, max_span in (
+        (EXPANDABLE_SETTINGS_ROW, SINGLE_CHOICE_CONTROL, "choice:accordion-selector", 60),
+        (FLOW_ROW_START, DS_PRESET_CHIP, "review:choice-preset-chip", 40),
+    ):
+        i = 0
+        while i < len(code_lines):
+            if start_pat.search(code_lines[i]):
+                depth = 0
+                started = False
+                j = i
+                while j < len(code_lines) and j - i < max_span:
+                    for ch in code_lines[j]:
+                        if ch == "{":
+                            depth += 1
+                            started = True
+                        elif ch == "}":
+                            depth -= 1
+                    if j > i and inner_pat.search(code_lines[j]):
+                        if not _has_native_exemption(lines, i + 1, j + 1):
+                            hits.append((kind, lines[j].strip(), j + 1))
+                        break
+                    if started and depth <= 0:
+                        break
+                    j += 1
+                i = j + 1
+                continue
+            i += 1
+
+    # 3. Forbid stacking 2+ sliding selectors back-to-back in the same container without an intervening label/divider.
+    depth = 0
+    slider_at_depth: dict[int, int] = {}
+    for idx, cline in enumerate(code_lines, 1):
+        if SLIDING_SELECTOR_CALL.search(cline):
+            if depth in slider_at_depth and not _has_native_exemption(lines, idx, idx):
+                hits.append(("choice:stacked-sliders", lines[idx - 1].strip(), idx))
+            slider_at_depth[depth] = idx
+        elif SLIDER_SEPARATOR.search(cline):
+            slider_at_depth.pop(depth, None)
+        for ch in cline:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                slider_at_depth.pop(depth, None)
+                depth = max(0, depth - 1)
+
+    return hits
+
+
 def topbar_findings(path: str, source: str) -> list[tuple[str, str, int]]:
     """Diff-gated guardrails for Telegram-style progressive top bars and scrims."""
     if source_kind(path) != "ui" or path.startswith("core-designsystem/"):
@@ -366,6 +445,7 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
             if kind == "resource" or (kind in ("ui", "backend") and '"' in line):
                 result.append(("emoji:" + kind, stripped, number))
     result.extend(settings_layout_findings(path, source))
+    result.extend(single_choice_findings(path, source))
     result.extend(topbar_findings(path, source))
     result.extend(motion_findings(path, source))
     return result
@@ -607,6 +687,24 @@ def self_test() -> None:
     assert not findings(path, "DsPageFrame(overlayHeader = true) {}")
     assert not findings(path, "// ui-native: WebView/canvas\nDsPageFrame(overlayHeader = false) {}")
     assert not findings(ds_path, "DsPageFrame(overlayHeader = false) {}")
+    # Guardrails for the two-control single-choice iron rule.
+    settings_path = "feature-settings/src/main/kotlin/ai/antigem/ui/settings/SampleSettings.kt"
+    assert findings(path, "ChatExpandableSelectorRow(title = t) {}")[0][0] == "choice:accordion-selector"
+    assert not findings(path, "// ui-native: legacy compat\nChatExpandableSelectorRow(title = t) {}")
+    assert findings(settings_path, "DsExpandableSettingsRow(title = t) {\n    DsAdaptiveSlidingSelector(items = list)\n}")[0][0] == "choice:accordion-selector"
+    assert not findings(settings_path, "DsExpandableSettingsRow(title = t) {\n    DsToggleRow(title = a)\n}")
+    assert not findings(settings_path, "// ui-native: custom accordion\nDsExpandableSettingsRow(title = t) {\n    DsAdaptiveSlidingSelector(items = list)\n}")
+    assert findings(settings_path, "DsRadioButton(selected = true, onClick = onSelect)")[0][0] == "choice:settings-radio"
+    assert not findings(settings_path, "// ui-native: radio needed\nDsRadioButton(selected = true, onClick = onSelect)")
+    assert not findings(path, "DsRadioButton(selected = true, onClick = onSelect)")
+    assert not findings(ds_path, "DsRadioButton(selected = true, onClick = onSelect)")
+    stacked_src = "Column {\n    DsAdaptiveSlidingSelector(items = a)\n    DsAdaptiveSlidingSelector(items = b)\n}"
+    assert findings(settings_path, stacked_src)[0][0] == "choice:stacked-sliders"
+    separated_src = 'Column {\n    DsAdaptiveSlidingSelector(items = a)\n    Text("Second")\n    DsAdaptiveSlidingSelector(items = b)\n}'
+    assert not findings(settings_path, separated_src)
+    assert not findings(settings_path, "Column {\n    DsAdaptiveSlidingSelector(items = a)\n    // ui-native: independent rows\n    DsAdaptiveSlidingSelector(items = b)\n}")
+    assert findings(settings_path, "FlowRow {\n    DsPresetChip(label = a)\n}")[0][0] == "review:choice-preset-chip"
+    assert not findings(settings_path, "// ui-native: multi-tag filter\nFlowRow {\n    DsPresetChip(label = a)\n}")
     print("UI check self-tests passed")
 
 

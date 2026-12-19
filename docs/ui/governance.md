@@ -62,5 +62,5 @@
 
 提交前执行 `python3 scripts/check_ui_design_system.py --base <基线提交>`（另支持 `--catalog` 导出公共入口目录、`--motion` 动效专项、`--review` 附带复核提示、`--self-test` 校验脚本自身）。必要平台例外在调用处写 `// ui-native: 具体原因`。编译、构建及人工验收分工见[开发规范](../CONTRIBUTING.md)。
 
-- **自动硬拦截项（FAIL）**：业务层新增原生 M3 控件 / `Surface` / `Dialog` / `Popup`、已废弃的 `DsContentDialog`、设置页堆按钮（`settings:button-pile`）、底部 Sheet 多余关闭按钮（`sheet:close-button`）、不透明顶栏遮帘（`topbar:opaque-scrim`）、无例外标注的非叠层顶栏（`topbar:non-overlay-frame`）、局部硬编码动效（`motion:local-spec`）以及 UI/资源层 Emoji（`emoji:ui/resource`）。
-- **人工复核提示项（REVIEW）**：组合卡片重复包装（`review:composite:*`）、手写语义色（`review:semantic-color`）、自定义动效曲线（`review:motion`）与后端提示 Emoji（`emoji:backend`）。
+- **自动硬拦截项（FAIL）**：业务层新增原生 M3 控件 / `Surface` / `Dialog` / `Popup`、已废弃的 `DsContentDialog`、设置页堆按钮（`settings:button-pile`）、底部 Sheet 多余关闭按钮（`sheet:close-button`）、不透明顶栏遮帘（`topbar:opaque-scrim`）、无例外标注的非叠层顶栏（`topbar:non-overlay-frame`）、单选折叠套壳（`choice:accordion-selector`）、设置页新增手写 Radio 单选（`choice:settings-radio`）、同容器堆叠双滑块（`choice:stacked-sliders`）、局部硬编码动效（`motion:local-spec`）以及 UI/资源层 Emoji（`emoji:ui/resource`）。
+- **人工复核提示项（REVIEW）**：组合卡片重复包装（`review:composite:*`）、手写语义色（`review:semantic-color`）、`FlowRow + DsPresetChip` 单选复核（`review:choice-preset-chip`）、自定义动效曲线（`review:motion`）与后端提示 Emoji（`emoji:backend`）。
