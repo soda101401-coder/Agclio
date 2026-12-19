@@ -14,8 +14,6 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.checkpoint.DiffBlock
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -38,6 +36,9 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsReadableForeground
+import ai.antigem.ui.designsystem.dsStatusContentColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -454,7 +456,10 @@ internal fun GitChangesTabContent(
         )
         return
     }
-    DsGroupedCard {
+    val cardFill = dsGroupedCardColor()
+    val addedTextColor = dsReadableForeground(cardFill, dsStatusContentColor(DsStatusTone.SUCCESS))
+    val deletedTextColor = dsReadableForeground(cardFill, dsStatusContentColor(DsStatusTone.DANGER))
+    DsGroupedCard(containerColor = cardFill) {
         snap.changes.forEachIndexed { idx, change ->
             if (idx > 0) DsHairlineDivider()
             val isOpen = expandedPath == change.path
@@ -464,6 +469,7 @@ internal fun GitChangesTabContent(
                 "R" -> AppColors.info
                 else -> AppColors.warning
             }
+            val badgeTint = badgeColor.copy(alpha = 0.16f)
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -477,14 +483,14 @@ internal fun GitChangesTabContent(
                         modifier = Modifier
                             .size(22.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(badgeColor.copy(alpha = 0.16f)),
+                            .background(badgeTint),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = change.status,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = badgeColor,
+                            color = dsReadableForeground(badgeTint.compositeOver(cardFill), badgeColor),
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -508,10 +514,20 @@ internal fun GitChangesTabContent(
                     if (change.additions > 0 || change.deletions > 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (change.additions > 0) {
-                                Text("+${change.additions}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = QuotaGreen)
+                                Text(
+                                    "+${change.additions}",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = addedTextColor,
+                                )
                             }
                             if (change.deletions > 0) {
-                                Text("-${change.deletions}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = QuotaRed)
+                                Text(
+                                    "-${change.deletions}",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = deletedTextColor,
+                                )
                             }
                         }
                     }
@@ -592,7 +608,8 @@ private fun GitWorktreesTabContent(
     onCreateReview: (String) -> Unit,
 ) {
     if (snap.worktrees.isNotEmpty()) {
-        DsGroupedCard {
+        val cardFill = dsGroupedCardColor()
+        DsGroupedCard(containerColor = cardFill) {
             snap.worktrees.forEachIndexed { idx, wt ->
                 if (idx > 0) DsHairlineDivider()
                 Row(
@@ -623,13 +640,15 @@ private fun GitWorktreesTabContent(
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                             )
                             if (wt.isCurrent) {
+                                val currentColor = dsStatusContentColor(DsStatusTone.SUCCESS)
+                                val currentTint = currentColor.copy(alpha = 0.14f)
                                 Text(
                                     text = stringResource(R.string.agclio_git_workbench_current),
                                     style = AgclioDesign.typography.monoBadge,
-                                    color = QuotaGreen,
+                                    color = dsReadableForeground(currentTint.compositeOver(cardFill), currentColor),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(QuotaGreen.copy(alpha = 0.14f))
+                                        .background(currentTint)
                                         .padding(horizontal = 5.dp, vertical = 1.dp),
                                 )
                             }
