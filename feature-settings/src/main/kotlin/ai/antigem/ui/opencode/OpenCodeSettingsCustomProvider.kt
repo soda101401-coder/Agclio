@@ -90,6 +90,7 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
     var filter by remember { mutableStateOf(ModelFilter.ALL) }
     var fetching by remember { mutableStateOf(false) }
     var hasFetched by remember { mutableStateOf(false) }
+    var discoveryRevision by remember { mutableStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -115,34 +116,50 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
         }
     }
 
+    fun invalidateDiscovery() {
+        discoveryRevision++
+        fetched = emptyList()
+        hasFetched = false
+        error = null
+    }
+
     fun fetch() {
+        val revision = discoveryRevision
+        val requestedKind = kind
+        val requestedUrl = baseUrl.trim()
+        val requestedKey = apiKey.trim()
         fetching = true
         error = null
         scope.launch {
-            backend.client.fetchModels(kind, baseUrl.trim(), apiKey.trim(), initial.id)
-                .onSuccess { list ->
-                    fetched = list.distinctBy { it.id }
-                    when {
-                        list.isEmpty() -> error = context.getString(R.string.open_code_custom_provider_no_models_from_endpoint)
-                        // nothing chosen yet (a new provider): every model the endpoint lists is on; untick the unwanted ones
-                        isNew && models.isEmpty() && !hasFetched -> fetched.forEach { models[it.id] = it }
-                        // Saved and manually edited capabilities remain authoritative on refresh.
-                        else -> fetched.forEach { f ->
-                            models[f.id]?.let { o ->
-                                models[f.id] = o.copy(
-                                    context_length = o.context_length?.takeIf { it > 0 } ?: f.context_length,
-                                    max_output_tokens = o.max_output_tokens?.takeIf { it > 0 } ?: f.max_output_tokens,
-                                    detected = f.detected ?: o.detected
-                                )
+            try {
+                val result = backend.client.fetchModels(requestedKind, requestedUrl, requestedKey, initial.id)
+                if (revision != discoveryRevision) return@launch
+                result
+                    .onSuccess { list ->
+                        fetched = list.distinctBy { it.id }
+                        when {
+                            list.isEmpty() -> error = context.getString(R.string.open_code_custom_provider_no_models_from_endpoint)
+                            // nothing chosen yet (a new provider): every model the endpoint lists is on; untick the unwanted ones
+                            isNew && models.isEmpty() && !hasFetched -> fetched.forEach { models[it.id] = it }
+                            // Saved and manually edited capabilities remain authoritative on refresh.
+                            else -> fetched.forEach { f ->
+                                models[f.id]?.let { o ->
+                                    models[f.id] = o.copy(
+                                        context_length = o.context_length?.takeIf { it > 0 } ?: f.context_length,
+                                        max_output_tokens = o.max_output_tokens?.takeIf { it > 0 } ?: f.max_output_tokens,
+                                        detected = f.detected ?: o.detected
+                                    )
+                                }
                             }
                         }
+                        if (list.isNotEmpty()) hasFetched = true
                     }
-                    if (list.isNotEmpty()) hasFetched = true
-                }
-                .onFailure {
-                    error = it.message?.takeIf(String::isNotBlank) ?: context.getString(R.string.open_code_custom_provider_fetch_failed)
-                }
-            fetching = false
+                    .onFailure {
+                        error = it.message?.takeIf(String::isNotBlank) ?: context.getString(R.string.open_code_custom_provider_fetch_failed)
+                    }
+            } finally {
+                fetching = false
+            }
         }
     }
 
@@ -209,7 +226,12 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                     DsSegmentOption("anthropic", "Anthropic")
                                 ),
                                 selected = kind,
-                                onSelect = { kind = it },
+                                onSelect = {
+                                    if (kind != it) {
+                                        kind = it
+                                        invalidateDiscovery()
+                                    }
+                                },
                                 style = DsSlidingSelectorStyle.Surface,
                                 textStyle = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 12.sp,
@@ -218,7 +240,12 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                             )
                             DsTextField(
                                 value = baseUrl,
-                                onValueChange = { baseUrl = it },
+                                onValueChange = {
+                                    if (baseUrl != it) {
+                                        baseUrl = it
+                                        invalidateDiscovery()
+                                    }
+                                },
                                 label = stringResource(R.string.claude_providers_page_base_url),
                                 placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -226,7 +253,12 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                             )
                             DsPasswordField(
                                 value = apiKey,
-                                onValueChange = { apiKey = it },
+                                onValueChange = {
+                                    if (apiKey != it) {
+                                        apiKey = it
+                                        invalidateDiscovery()
+                                    }
+                                },
                                 label = stringResource(R.string.open_code_custom_provider_api_key),
                                 supportingText = if (!isNew && initial.has_api_key) {
                                     val hint = initial.api_key_hint ?: stringResource(R.string.open_code_custom_provider_saved_key)

@@ -201,6 +201,8 @@ If provider settings save but the API key does not, correct the key and save aga
   2. Verify if the provider expects a **Bearer token** or an **x-api-key** header.
   3. Ensure the API key contains no leading or trailing whitespace.
 
+Changing the protocol, address, or API key in an OpenCode custom provider clears the previous discovery list. Use **Fetch models** again for the updated connection. Saved and manually added models remain in your draft.
+
 ### ❌ Symptom: OpenCode fails to connect to local Ollama server.
 - **What to check**: Check whether you used `localhost` instead of the phone-accessible network IP.
 - **How to fix**:
