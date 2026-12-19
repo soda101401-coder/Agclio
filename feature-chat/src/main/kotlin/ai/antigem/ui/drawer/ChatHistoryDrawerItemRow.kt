@@ -97,6 +97,7 @@ internal fun ChatHistoryItemRow(
     showAgentLogo: Boolean = true,
     showHistoryTime: Boolean,
     subagentCount: Int,
+    isSubagent: Boolean = false,
     onOpenSubagents: () -> Unit,
     onSelectConversation: (String) -> Unit,
     onForkConversation: (String) -> Unit,

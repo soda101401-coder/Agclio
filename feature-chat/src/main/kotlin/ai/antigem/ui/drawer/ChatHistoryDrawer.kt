@@ -260,6 +260,7 @@ fun ChatHistoryDrawer(
             isScheduledOrBackground = isScheduledOrBackground,
             showHistoryTime = showArchived || searching || showProjectsTab,
             subagentCount = item.subagents.size,
+            isSubagent = item.depth > 0,
             onOpenSubagents = { dismissKeyboard(); subagentSheetParent = conv.id },
             onSelectConversation = {
                 dismissKeyboard()
