@@ -283,7 +283,7 @@ object ChatCompletionMonitor {
      * so every model/provider (including arbitrary ACP CLIs and future agents) gets Live Update feedback
      * without per-backend adapter code.
      */
-    private fun deriveFrontendSnapshot(
+    internal fun deriveFrontendSnapshot(
         conversation: Conversation,
         messages: List<ChatMessage>,
         isStreaming: Boolean,
@@ -296,7 +296,7 @@ object ChatCompletionMonitor {
         while (tail.hasPrevious()) {
             val message = tail.previous()
             if (message.conversationId != conversation.id) continue
-            if (message.role == MessageRole.USER) {
+            if (message.role == MessageRole.USER && !message.isSupplement) {
                 lastUserAt = message.createdAt
                 break
             }
