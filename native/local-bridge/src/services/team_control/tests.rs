@@ -377,7 +377,7 @@ fn persisted_state_backward_compatible_without_rooms_and_roundtrips_rooms() {
     }"#;
     let parsed: PersistedControlState = serde_json::from_str(legacy_json).unwrap();
     assert!(parsed.rooms.is_empty());
-    assert!(parsed.room_messages.is_empty());
+    assert!(parsed.group_chat_messages.is_empty());
 
     let dir = TempDir::new().unwrap();
     let store = ControlStore::new(dir.path());
@@ -406,7 +406,7 @@ fn persisted_state_backward_compatible_without_rooms_and_roundtrips_rooms() {
             updated_at_ms: 1_500,
         },
     );
-    state.room_messages.push(TeamRoomMessage {
+    state.group_chat_messages.push(TeamRoomMessage {
         message_id: "rm-1".to_owned(),
         room_id: "room-1".to_owned(),
         room_seq: 1,
@@ -423,7 +423,7 @@ fn persisted_state_backward_compatible_without_rooms_and_roundtrips_rooms() {
 
     let (reloaded, _) = store.load_and_recover(2_000).unwrap();
     assert_eq!(reloaded.rooms.len(), 1);
-    assert_eq!(reloaded.room_messages.len(), 1);
+    assert_eq!(reloaded.group_chat_messages.len(), 1);
     let room = reloaded.rooms.get("room-1").unwrap();
     assert_eq!(room.mode, TeamRoomMode::GroupChat);
     assert_eq!(room.routing_policy, RoomRoutingPolicy::RoundRobin);

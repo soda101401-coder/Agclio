@@ -62,29 +62,14 @@ internal class TeamRuntimeBinding(
 
 internal interface NativeTeamChild {
     val id: String
-    suspend fun run(
-        prompt: String,
-        update: suspend (TeamSessionStatus) -> Unit,
-        onText: suspend (String) -> Unit = {},
-    ): NativeTeamOutcome
+    suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome
     suspend fun message(text: String, mode: TeamDeliveryMode): Boolean
     suspend fun cancel(): Boolean
-    suspend fun awaitNextTurn(
-        update: suspend (TeamSessionStatus) -> Unit,
-        onText: suspend (String) -> Unit = {},
-    ): NativeTeamOutcome? = null
+    suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? = null
     suspend fun close() {}
 }
 
 internal data class NativeTeamOutcome(val status: TeamSessionStatus, val summary: String = "")
-
-sealed interface DotGroupTurnResult {
-    val sessionId: String?
-
-    data class Completed(override val sessionId: String, val text: String) : DotGroupTurnResult
-    data class Aborted(override val sessionId: String?, val partialText: String = "") : DotGroupTurnResult
-    data class Failed(override val sessionId: String?, val reason: String) : DotGroupTurnResult
-}
 
 internal interface NativeTeamProvider {
     val kinds: Set<AgentKind>
@@ -99,20 +84,6 @@ internal interface NativeTeamProvider {
 class NativeTeamRuntime private constructor(private val app: Application) : TeamProfileDirectory, TeamSessionDriver {
     private val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ready = MutableStateFlow<RustLocalBridge.Session?>(null)
-
-    private data class GroupMemberKey(val roomId: String, val memberId: String)
-
-    private data class PersistentGroupSession(
-        val child: NativeTeamChild,
-        val runtimeId: String,
-        val profileId: String,
-        val modelId: String,
-        val mutex: Mutex = Mutex(),
-        @Volatile var initialized: Boolean = false,
-        @Volatile var lastActiveMs: Long = System.currentTimeMillis(),
-    )
-
-    private val groupMembers = ConcurrentHashMap<GroupMemberKey, PersistentGroupSession>()
     private val aliases = ConcurrentHashMap<String, String>()
     private val roots = ConcurrentHashMap<String, Root>()
     private val rootLifecycleMutex = Mutex()
@@ -423,18 +394,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     }
 
     internal fun retireUnavailableBindings() {
-        val currentRuntimeId = RuntimeEnvironments.current(app).id
-        val currentProfileId = AgentPersistentStorage.activeProfile(app)
-        val remote = AuthPreferences.isRemoteEndpoint()
-        if (groupMembers.isNotEmpty()) {
-            groupMembers.entries.toList().forEach { (key, session) ->
-                if (remote || session.runtimeId != currentRuntimeId || session.profileId != currentProfileId) {
-                    if (groupMembers.remove(key, session)) {
-                        jobScope.launch { closeGroupSession(session) }
-                    }
-                }
-            }
-        }
         if (roots.isEmpty()) return
         jobScope.launch {
             for ((id, root) in roots.entries) {
@@ -482,262 +441,55 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         AgentPersistentStorage.activeProfile(app) == profile
 
     fun supportsDotGroupMember(kind: AgentKind): Boolean =
-        !AuthPreferences.isRemoteEndpoint() && providers.any { kind in it.kinds }
+        !AuthPreferences.isRemoteEndpoint() && providers.any { it.capabilities.supportsReadOnly && kind in it.kinds }
 
-    fun closeDotGroupRoom(roomId: String) {
-        val keys = groupMembers.keys.filter { it.roomId == roomId }
-        if (keys.isEmpty()) return
-        jobScope.launch {
-            keys.forEach { key ->
-                groupMembers.remove(key)?.let { closeGroupSession(it) }
-            }
-        }
-    }
-
-    fun closeDotGroupMember(roomId: String, memberId: String) {
-        val session = groupMembers.remove(GroupMemberKey(roomId, memberId)) ?: return
-        jobScope.launch { closeGroupSession(session) }
-    }
-
-    fun cancelDotGroupRoomActiveTurns(roomId: String) {
-        val active = groupMembers.entries.filter { it.key.roomId == roomId }.map { it.value }
-        if (active.isEmpty()) return
-        jobScope.launch {
-            active.forEach { session ->
-                runCatching { withTimeoutOrNull(3_000L) { session.child.cancel() } }
-            }
-        }
-    }
-
-    private fun evictStaleGroupSessions() {
-        val now = System.currentTimeMillis()
-        val currentRuntimeId = RuntimeEnvironments.current(app).id
-        val currentProfileId = AgentPersistentStorage.activeProfile(app)
-        val isRemote = AuthPreferences.isRemoteEndpoint()
-        val staleKeys = groupMembers.entries.filter { (_, session) ->
-            isRemote ||
-                session.runtimeId != currentRuntimeId ||
-                session.profileId != currentProfileId ||
-                (now - session.lastActiveMs) > GROUP_SESSION_IDLE_TTL_MS
-        }.map { it.key }
-        if (staleKeys.isEmpty()) return
-        jobScope.launch {
-            staleKeys.forEach { key ->
-                groupMembers.remove(key)?.let { closeGroupSession(it) }
-            }
-        }
-    }
-
-    private suspend fun closeGroupSession(session: PersistentGroupSession) {
-        withContext(NonCancellable) {
-            runCatching { withTimeoutOrNull(4_000L) { session.child.cancel() } }
-            runCatching { withTimeoutOrNull(4_000L) { session.child.close() } }
-        }
-    }
-
-    /**
-     * Runs a Dot group-chat member turn using a persistent `(roomId, memberId)` native session
-     * with full default permissions (`readOnly = false`).
-     * - First turn (or transparent respawn if process exited): `prepare` -> `run(initialPrompt)`.
-     * - Subsequent turns: `message(deltaPrompt, QUEUE)` -> `awaitNextTurn(...)` (zero cold-start).
-     * - Never silently returns null: always surfaces actionable failure reasons.
-     */
-    suspend fun runDotGroupMemberTurn(
+    /** A user-selected room member runs in its own native session, without team dispatch credentials. */
+    suspend fun runDotGroupMember(
         roomId: String,
-        memberId: String,
         kind: AgentKind,
         modelId: String,
         displayName: String,
-        initialPrompt: String,
-        deltaPrompt: String,
+        prompt: String,
         onSession: (String) -> Unit,
-        onPhase: suspend (TeamSessionStatus) -> Unit = {},
-        onText: suspend (String) -> Unit = {},
-    ): DotGroupTurnResult = withContext(Dispatchers.IO) {
-        evictStaleGroupSessions()
-        if (AuthPreferences.isRemoteEndpoint()) {
-            return@withContext DotGroupTurnResult.Failed(null, "Group chat requires local runtime mode")
-        }
+    ): String? = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
-        if (!runtime.isInstalled) {
-            return@withContext DotGroupTurnResult.Failed(null, "Local runtime is not installed")
-        }
         val profileId = AgentPersistentStorage.activeProfile(app)
         val binding = TeamRuntimeBinding(runtime, runtime.homePath, runtime.homePath, profileId) {
             !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).id == runtime.id &&
                 AgentPersistentStorage.activeProfile(app) == profileId
         }
-        if (!binding.isLive()) {
-            return@withContext DotGroupTurnResult.Failed(null, "Runtime environment is unavailable")
-        }
-
-        val key = GroupMemberKey(roomId, memberId)
-        val existing = groupMembers[key]?.takeIf {
-            it.initialized && it.runtimeId == runtime.id && it.profileId == profileId && it.modelId == modelId
-        }
-        if (existing != null) {
-            val reused = existing.mutex.withLock {
-                try {
-                    onSession(existing.child.id)
-                    onPhase(TeamSessionStatus.RUNNING)
-                    val delivered = existing.child.message(deltaPrompt, TeamDeliveryMode.QUEUE)
-                    if (!delivered) return@withLock null
-                    var streamedText = ""
-                    val outcome = existing.child.awaitNextTurn(
-                        update = { phase -> onPhase(phase) },
-                        onText = { partial ->
-                            if (partial.isNotBlank() && partial != streamedText) {
-                                streamedText = partial
-                                onText(partial)
-                            }
-                        },
-                    ) ?: return@withLock null
-                    existing.lastActiveMs = System.currentTimeMillis()
-                    mapDotOutcome(existing.child.id, outcome, binding.isLive(), streamedText)
-                } catch (e: CancellationException) {
-                    withContext(NonCancellable) {
-                        runCatching { withTimeoutOrNull(3_000L) { existing.child.cancel() } }
-                    }
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            if (reused != null) {
-                if (reused is DotGroupTurnResult.Failed) {
-                    groupMembers.remove(key, existing)
-                    closeGroupSession(existing)
-                }
-                return@withContext reused
-            }
-            // Existing persistent session exited or could not accept queued delta -> transparently respawn.
-            groupMembers.remove(key, existing)
-            closeGroupSession(existing)
-        }
-
+        if (!runtime.isInstalled || !binding.isLive()) return@withContext null
         val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
-        val provider = providers.firstOrNull { it.supports(requested) }
-            ?: providers.firstOrNull { kind in it.kinds }
-            ?: return@withContext DotGroupTurnResult.Failed(null, "${kind.name} provider is not available")
-
-        val availableProfiles = runCatching { provider.profiles(binding, kind) }.getOrDefault(emptyList())
-            .filter { it.available }
-        val resolvedProfile = resolveGroupProfile(availableProfiles, kind, modelId, displayName)
-            ?: return@withContext DotGroupTurnResult.Failed(
-                null,
-                "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}",
-            )
-
-        if (!binding.isLive()) {
-            return@withContext DotGroupTurnResult.Failed(null, "Runtime environment changed before launch")
-        }
-
-        val child = try {
-            provider.prepare(
-                binding,
-                TeamChildSpawnRequest(
-                    parentSessionId = roomId,
-                    rootSessionId = roomId,
-                    depth = 1,
-                    profile = resolvedProfile,
-                    title = displayName,
-                    prompt = initialPrompt,
-                    readOnly = false,
-                ),
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return@withContext DotGroupTurnResult.Failed(
-                null,
-                e.message?.takeIf { it.isNotBlank() } ?: "Failed to start ${displayName}",
-            )
-        }
-
-        val session = PersistentGroupSession(
-            child = child,
-            runtimeId = runtime.id,
-            profileId = profileId,
-            modelId = modelId,
-        )
-        groupMembers.put(key, session)?.let { previous ->
-            if (previous !== session) jobScope.launch { closeGroupSession(previous) }
-        }
-
-        session.mutex.withLock {
-            try {
-                onSession(child.id)
-                onPhase(TeamSessionStatus.RUNNING)
-                var streamedText = ""
-                val outcome = child.run(
-                    prompt = initialPrompt,
-                    update = { phase -> onPhase(phase) },
-                    onText = { partial ->
-                        if (partial.isNotBlank() && partial != streamedText) {
-                            streamedText = partial
-                            onText(partial)
-                        }
-                    },
-                )
-                session.initialized = outcome.status == TeamSessionStatus.COMPLETED
-                session.lastActiveMs = System.currentTimeMillis()
-                val mapped = mapDotOutcome(child.id, outcome, binding.isLive(), streamedText)
-                if (mapped !is DotGroupTurnResult.Completed) {
-                    groupMembers.remove(key, session)
-                    closeGroupSession(session)
-                }
-                mapped
-            } catch (e: CancellationException) {
-                groupMembers.remove(key, session)
-                closeGroupSession(session)
-                throw e
-            } catch (e: Exception) {
-                groupMembers.remove(key, session)
-                closeGroupSession(session)
-                DotGroupTurnResult.Failed(
-                    child.id,
-                    e.message?.takeIf { it.isNotBlank() } ?: "Failed while running ${displayName}",
-                )
+        val provider = providers.firstOrNull { it.capabilities.supportsReadOnly && it.supports(requested) }
+            ?: return@withContext null
+        val profile = provider.profiles(binding, kind).firstOrNull {
+            it.available && it.acpProviderId == null && it.modelId == modelId
+        } ?: return@withContext null
+        if (!binding.isLive()) return@withContext null
+        val child = provider.prepare(binding, TeamChildSpawnRequest(
+            parentSessionId = roomId,
+            rootSessionId = roomId,
+            depth = 1,
+            profile = profile,
+            title = displayName,
+            prompt = prompt,
+            readOnly = true,
+        ))
+        try {
+            onSession(child.id)
+            if (!binding.isLive()) return@withContext null
+            val result = child.run(prompt) { phase ->
+                if (phase == TeamSessionStatus.WAITING_APPROVAL || phase == TeamSessionStatus.WAITING_INPUT ||
+                    !binding.isLive()
+                ) throw TeamDispatchRefused("Dot member needs native interaction")
+            }
+            result.summary.takeIf { binding.isLive() && result.status == TeamSessionStatus.COMPLETED }
+        } finally {
+            withContext(NonCancellable) {
+                runCatching { withTimeoutOrNull(5_000L) { child.cancel() } }
+                runCatching { withTimeoutOrNull(5_000L) { child.close() } }
             }
         }
-    }
-
-    private fun resolveGroupProfile(
-        available: List<TeamMemberProfile>,
-        kind: AgentKind,
-        modelId: String,
-        displayName: String,
-    ): TeamMemberProfile? {
-        if (available.isEmpty()) return null
-        val target = modelId.trim()
-        if (target.isEmpty()) {
-            return available.firstOrNull { it.acpProviderId == null } ?: available.first()
-        }
-        return available.firstOrNull { it.acpProviderId == null && it.modelId.equals(target, ignoreCase = true) }
-            ?: available.firstOrNull { it.modelId.equals(target, ignoreCase = true) }
-            ?: (available.firstOrNull { it.acpProviderId == null } ?: available.first()).copy(
-                modelId = target,
-                displayName = displayName.ifBlank { target },
-            )
-    }
-
-    private fun mapDotOutcome(
-        sessionId: String,
-        outcome: NativeTeamOutcome,
-        stillLive: Boolean,
-        fallbackPartialText: String = "",
-    ): DotGroupTurnResult = when {
-        !stillLive -> DotGroupTurnResult.Aborted(sessionId, outcome.summary.ifBlank { fallbackPartialText })
-        outcome.status == TeamSessionStatus.COMPLETED ->
-            DotGroupTurnResult.Completed(sessionId, outcome.summary.ifBlank { fallbackPartialText })
-        outcome.status == TeamSessionStatus.CANCELLED ||
-            outcome.status == TeamSessionStatus.CANCEL_REQUESTED ||
-            outcome.status == TeamSessionStatus.INTERRUPTED ->
-            DotGroupTurnResult.Aborted(sessionId, outcome.summary.ifBlank { fallbackPartialText })
-        else -> DotGroupTurnResult.Failed(
-            sessionId,
-            outcome.summary.ifBlank { "Turn finished with status ${outcome.status.name}" },
-        )
     }
 
     // An App/runtime-bound caller is required to enumerate anything.
@@ -861,13 +613,13 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                             break
                         }
                         val nextOutcome = try {
-                            native.awaitNextTurn(update = { phase ->
+                            native.awaitNextTurn { phase ->
                                 if (phase == TeamSessionStatus.RUNNING) {
                                     orchestrator.markChildRunning(native.id, request.attemptId)
                                 } else {
                                     orchestrator.markChildPhase(native.id, phase, request.attemptId)
                                 }
-                            })
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -1062,7 +814,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     }
 
     companion object {
-        private const val DOT_GROUP_SESSION_IDLE_TTL_MS = 20L * 60L * 1000L
         @Volatile private var instance: NativeTeamRuntime? = null
         fun get(app: Application): NativeTeamRuntime = instance ?: synchronized(this) {
             instance ?: NativeTeamRuntime(app).also { instance = it }

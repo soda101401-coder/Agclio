@@ -958,7 +958,7 @@ class TeamControlClient(
         val membersArr = JSONArray()
         members.forEach { membersArr.put(it.toJson()) }
         val body = JSONObject()
-            .put("action", "upsert")
+            .put("action", "upsert_room")
             .put("room_id", roomId)
             .put("title", title)
             .put("mode", mode.name)
@@ -984,7 +984,7 @@ class TeamControlClient(
     ): TeamRoomMessage? {
         val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
-            .put("action", "post_message")
+            .put("action", "post_room_message")
             .put("room_id", roomId)
             .put("sender_id", senderId)
             .put("sender_name", senderName)
@@ -1006,7 +1006,7 @@ class TeamControlClient(
     ): TeamRoomRecord? {
         val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
-            .put("action", "set_speaker")
+            .put("action", "set_room_speaker")
             .put("room_id", roomId)
             .put("active_speaker_id", activeSpeakerId ?: JSONObject.NULL)
         val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return null
@@ -1024,7 +1024,7 @@ class TeamControlClient(
     ): TeamRoomRecord? {
         val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
-            .put("action", "update_member_cursor")
+            .put("action", "update_room_member_cursor")
             .put("room_id", roomId)
             .put("member_id", memberId)
         if (sessionId != null) body.put("session_id", sessionId)
@@ -1041,7 +1041,7 @@ class TeamControlClient(
     ): Boolean {
         val host = resolveHost(expectedHost) ?: return false
         val body = JSONObject()
-            .put("action", "clear_messages")
+            .put("action", "clear_room_messages")
             .put("room_id", roomId)
         val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return false
         return raw.optBoolean("ok", false)
@@ -1053,7 +1053,7 @@ class TeamControlClient(
     ): Boolean {
         val host = resolveHost(expectedHost) ?: return false
         val body = JSONObject()
-            .put("action", "delete")
+            .put("action", "delete_room")
             .put("room_id", roomId)
         val raw = RustPublicServices.teamControlRooms(appContext, body, host) ?: return false
         return raw.optBoolean("ok", false) && raw.optBoolean("deleted", false)
