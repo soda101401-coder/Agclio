@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -47,18 +49,32 @@ import kotlin.math.roundToInt
 internal class SlidingPillGeometry {
     var left by mutableFloatStateOf(0f)
     var top by mutableFloatStateOf(0f)
-    var width by mutableFloatStateOf(0f)
-    var height by mutableFloatStateOf(0f)
+    // Keep translated position and optics fractional, while measuring only on pixel-size changes.
+    var measuredSize by mutableStateOf(IntSize.Zero)
+        private set
     var cornerRadiusPx by mutableFloatStateOf(0f)
     var liftProgress by mutableFloatStateOf(0f)
 
     fun update(left: Float, top: Float, width: Float, height: Float, cornerRadiusPx: Float, liftProgress: Float) {
         this.left = left
         this.top = top
-        this.width = width
-        this.height = height
+        measuredSize = IntSize(width.roundToInt().coerceAtLeast(0), height.roundToInt().coerceAtLeast(0))
         this.cornerRadiusPx = cornerRadiusPx
         this.liftProgress = liftProgress
+    }
+}
+
+private class SlidingPillShadow {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private var blurRadius = Float.NaN
+
+    fun paintAt(radius: Float, color: Int): Paint {
+        if (radius != blurRadius) {
+            paint.maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
+            blurRadius = radius
+        }
+        paint.color = color
+        return paint
     }
 }
 
@@ -311,9 +327,9 @@ internal fun DsSlidingPillGlassOverlay(
     dispersionStrength: Float,
     highlightStrength: Float,
 ) {
-    val ambientPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
-    val contactPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
-    val causticPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
+    val ambientShadow = remember { SlidingPillShadow() }
+    val contactShadow = remember { SlidingPillShadow() }
+    val causticShadow = remember { SlidingPillShadow() }
     val pillClipPath = remember { Path() }
     val isDroplet = glassStyle == SlidingGlassStyle.DROPLET
     val refract = refractionStrength.coerceIn(0f, 1f)
@@ -323,9 +339,8 @@ internal fun DsSlidingPillGlassOverlay(
     Box(
         modifier = Modifier
             .layout { measurable, _ ->
-                val w = geometry.width.roundToInt().coerceAtLeast(0)
-                val h = geometry.height.roundToInt().coerceAtLeast(0)
-                val placeable = measurable.measure(Constraints.fixed(w, h))
+                val size = geometry.measuredSize
+                val placeable = measurable.measure(Constraints.fixed(size.width, size.height))
                 layout(0, 0) { placeable.place(0, 0) }
             }
             .graphicsLayer {
@@ -355,10 +370,9 @@ internal fun DsSlidingPillGlassOverlay(
                     // keeping the optical center crystal clear instead of muddying translucent tracks.
                     clipPath(pillClipPath, clipOp = ClipOp.Difference) {
                         drawIntoCanvas { canvas ->
-                            ambientPaint.color = Color.Black
+                            val ambientTint = Color.Black
                                 .copy(alpha = (if (isDark) (if (isDroplet) 0.48f else 0.42f) else (if (isDroplet) 0.16f else 0.14f)) * lift)
                                 .toArgb()
-                            ambientPaint.maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
                             canvas.nativeCanvas.drawRoundRect(
                                 0f,
                                 ambientDy,
@@ -366,12 +380,11 @@ internal fun DsSlidingPillGlassOverlay(
                                 size.height + ambientDy,
                                 r,
                                 r,
-                                ambientPaint,
+                                ambientShadow.paintAt(ambientBlur, ambientTint),
                             )
-                            contactPaint.color = Color.Black
+                            val contactTint = Color.Black
                                 .copy(alpha = (if (isDark) 0.26f else 0.09f) * lift)
                                 .toArgb()
-                            contactPaint.maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
                             canvas.nativeCanvas.drawRoundRect(
                                 0f,
                                 contactDy,
@@ -379,7 +392,7 @@ internal fun DsSlidingPillGlassOverlay(
                                 size.height + contactDy,
                                 r,
                                 r,
-                                contactPaint,
+                                contactShadow.paintAt(contactBlur, contactTint),
                             )
                             // Droplet-only subtle caustic ground glow right below the bead
                             if (isDroplet && highlight > 0.05f) {
@@ -387,10 +400,9 @@ internal fun DsSlidingPillGlassOverlay(
                                 val causticDy = 2.2.dp.toPx() * lift
                                 val causticInset = (size.width * 0.14f).coerceAtLeast(4.dp.toPx())
                                 val causticColor = if (isDark) Color(0xFF93D2FF) else Color.White
-                                causticPaint.color = causticColor
+                                val causticTint = causticColor
                                     .copy(alpha = (if (isDark) 0.20f else 0.45f) * highlight * lift)
                                     .toArgb()
-                                causticPaint.maskFilter = BlurMaskFilter(causticBlur, BlurMaskFilter.Blur.NORMAL)
                                 canvas.nativeCanvas.drawRoundRect(
                                     causticInset,
                                     size.height - 2.dp.toPx() + causticDy,
@@ -398,7 +410,7 @@ internal fun DsSlidingPillGlassOverlay(
                                     size.height + 2.dp.toPx() + causticDy,
                                     r * 0.5f,
                                     r * 0.5f,
-                                    causticPaint,
+                                    causticShadow.paintAt(causticBlur, causticTint),
                                 )
                             }
                         }

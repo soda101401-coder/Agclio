@@ -351,9 +351,9 @@ fun <T> DsSlidingSelector(
     val currentGlassIsDroplet by rememberUpdatedState(glassIsDroplet)
     val currentSlidingGlassJelly by rememberUpdatedState(slidingGlassJelly)
     val slidingGlassHighlight = ThemeManager.slidingGlassHighlight / 100f
-    val pillGeometry = remember { SlidingPillGeometry() }
-    val isGlassLifted by remember(useGlassLift) {
-        derivedStateOf { useGlassLift && pillGeometry.liftProgress > 0.25f }
+    val pillGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
+    val isGlassLifted by remember(pillGeometry) {
+        derivedStateOf { (pillGeometry?.liftProgress ?: 0f) > 0.25f }
     }
     val selectorBackdrop = if (useGlassLift) rememberLayerBackdrop() else null
     val outerInteraction = rememberDsGlassInteraction()
@@ -627,7 +627,7 @@ fun <T> DsSlidingSelector(
                     val drawWidth = scaledW
                     val drawHeight = scaledH
                     val radiusPx = indicatorCornerRadius.toPx().coerceAtMost(drawHeight / 2f)
-                    pillGeometry.update(rawLeft, drawTop, drawWidth, drawHeight, radiusPx, liftProgress)
+                    pillGeometry?.update(rawLeft, drawTop, drawWidth, drawHeight, radiusPx, liftProgress)
                     drawSlidingPillSurface(
                         left = rawLeft,
                         top = drawTop,
@@ -746,7 +746,7 @@ fun <T> DsSlidingSelector(
         }
         }
         }
-        if (selectorBackdrop != null) {
+        if (selectorBackdrop != null && pillGeometry != null) {
             DsSlidingPillGlassOverlay(
                 backdrop = selectorBackdrop,
                 geometry = pillGeometry,
