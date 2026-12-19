@@ -664,6 +664,33 @@ private fun Modifier.dsSoftPopoverShadow(
 }
 
 /**
+ * 100% 不透明纯底悬浮容器（胶囊 / 悬浮操作条 / 底部状态面板共用材质）。
+ * 统一使用 [dsElevatedFloatingSurfaceColor] 实底、[dsFloatingControlBorder] 细边与
+ * [dsFloatingControlElevation] 柔和阴影，不采样背板玻璃，确保任何内容上方都具备高对比可读性。
+ */
+@Composable
+fun DsSolidFloatingSurface(
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape,
+    border: BorderStroke? = null,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    content: @Composable () -> Unit
+) {
+    val isDark = isAppInDarkTheme()
+    val resolvedBorder = border ?: dsFloatingControlBorder()
+    Surface(
+        modifier = modifier.dsFloatingControlElevation(shape = shape, isDark = isDark),
+        shape = shape,
+        color = dsElevatedFloatingSurfaceColor().copy(alpha = 1f),
+        contentColor = contentColor,
+        shadowElevation = AgclioDesign.elevation.flat,
+        tonalElevation = 0.dp,
+        border = resolvedBorder,
+        content = content
+    )
+}
+
+/**
  * 锚定悬浮菜单容器（24dp 圆角 + 独立表面 + 轻量阴影）。
  * [opaque] 保证实底；[backdrop] 只控制镜面高光，不采样背板。
  */

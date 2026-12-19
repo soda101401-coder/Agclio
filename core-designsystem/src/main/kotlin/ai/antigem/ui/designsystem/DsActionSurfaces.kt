@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import kotlin.math.roundToInt
@@ -811,6 +813,242 @@ fun <T> DsAnchoredChoiceRow(
                                 expanded = false
                             }
                         })
+                }
+            }
+        }
+    }
+}
+
+/** Action descriptor for [DsFloatingActionPopup]. */
+@Immutable
+data class DsFloatingAction(
+    val label: String,
+    val icon: ImageVector,
+    val fullLabel: String = label,
+    val onClick: () -> Unit
+)
+
+/**
+ * Pure-solid floating action popup anchored below (or above when near the bottom safe area) its host Box.
+ * Renders a compact horizontal CircleShape capsule for 1..[maxPillActions] actions, and automatically
+ * switches to a 22dp pure-solid floating sheet when more actions are present.
+ */
+@Composable
+fun DsFloatingActionPopup(
+    expanded: Boolean,
+    actions: List<DsFloatingAction>,
+    onDismissRequest: () -> Unit,
+    alignment: Alignment.Horizontal = Alignment.End,
+    verticalGap: Dp = 6.dp,
+    maxPillActions: Int = 3
+) {
+    if (actions.isEmpty()) return
+    val reduced = AgclioDesign.reducedMotion
+    val motionStyle = ThemeManager.popupMotionStyle
+    val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
+    var mounted by remember { mutableStateOf(false) }
+    var positionReady by remember { mutableStateOf(false) }
+    val origin = remember { mutableStateOf<TransformOrigin?>(null) }
+    val scaleXAnim = remember { Animatable(closedScale) }
+    val scaleYAnim = remember { Animatable(closedScale) }
+    val alphaAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(expanded) {
+        if (expanded && !mounted) {
+            positionReady = false
+            origin.value = null
+            val startScale = if (reduced) 1f else AppMotion.Transitions.popoverClosedScale(ThemeManager.popupMotionStyle)
+            scaleXAnim.snapTo(startScale)
+            scaleYAnim.snapTo(startScale)
+            alphaAnim.snapTo(0f)
+            mounted = true
+        }
+    }
+
+    LaunchedEffect(expanded, positionReady, reduced, motionStyle) {
+        if (expanded) {
+            if (!positionReady) return@LaunchedEffect
+            if (reduced) {
+                scaleXAnim.snapTo(1f)
+                scaleYAnim.snapTo(1f)
+                alphaAnim.snapTo(1f)
+            } else {
+                coroutineScope {
+                    launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.popoverScaleX(true, motionStyle)) }
+                    launch { scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle)) }
+                    launch { alphaAnim.animateTo(1f, AppMotion.Transitions.popoverAlpha(true, motionStyle)) }
+                }
+            }
+        } else if (mounted) {
+            if (!positionReady || reduced) {
+                scaleXAnim.snapTo(closedScale)
+                scaleYAnim.snapTo(closedScale)
+                alphaAnim.snapTo(0f)
+            } else {
+                coroutineScope {
+                    launch { scaleXAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleX(false, motionStyle)) }
+                    launch { scaleYAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleY(false, motionStyle)) }
+                    launch { alphaAnim.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
+                }
+            }
+            mounted = false
+            positionReady = false
+        }
+    }
+
+    val density = LocalDensity.current
+    val shadowInset = 18.dp
+    val edge = with(density) { shadowInset.roundToPx() }
+    val gapPx = with(density) { verticalGap.roundToPx() }
+    val statusBarsInsets = WindowInsets.statusBars
+    val bottomSafeInsets = WindowInsets.navigationBars.union(WindowInsets.ime)
+    val currentDensity by rememberUpdatedState(density)
+    val currentEdge by rememberUpdatedState(edge)
+    val currentGap by rememberUpdatedState(gapPx)
+    val currentAlignment by rememberUpdatedState(alignment)
+    val currentStatusBars by rememberUpdatedState(statusBarsInsets)
+    val currentBottomSafe by rememberUpdatedState(bottomSafeInsets)
+
+    val provider = remember {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val activeDensity = currentDensity
+                val activeEdge = currentEdge
+                val activeGap = currentGap
+                val topInset = currentStatusBars.getTop(activeDensity)
+                val bottomInset = currentBottomSafe.getBottom(activeDensity)
+                val width = popupContentSize.width
+                val height = popupContentSize.height
+                val cardWidth = (width - 2 * activeEdge).coerceAtLeast(0)
+                val cardHeight = (height - 2 * activeEdge).coerceAtLeast(0)
+                val x = (anchorBounds.left +
+                    currentAlignment.align(cardWidth, anchorBounds.width, layoutDirection) - activeEdge)
+                    .coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
+
+                val belowY = anchorBounds.bottom + activeGap - activeEdge
+                val aboveY = anchorBounds.top - activeGap - cardHeight - activeEdge
+                val minY = (topInset - activeEdge).coerceAtLeast(0)
+                val maxY = (windowSize.height - bottomInset - height + activeEdge)
+                    .coerceAtMost(windowSize.height - height)
+                    .coerceAtLeast(minY)
+                val fitsBelow = (anchorBounds.bottom + activeGap + cardHeight) <= (windowSize.height - bottomInset)
+                val y = (if (fitsBelow) belowY else aboveY).coerceIn(minY, maxY)
+
+                val offset = IntOffset(x, y)
+                val pivotX = if (currentAlignment == Alignment.Start) 0.12f else 0.88f
+                val pivotY = if (fitsBelow) 0f else 1f
+                origin.value = TransformOrigin(pivotX, pivotY)
+                if (!positionReady) positionReady = true
+                return offset
+            }
+        }
+    }
+
+    if (mounted) {
+        Popup(
+            popupPositionProvider = provider,
+            onDismissRequest = { if (expanded) onDismissRequest() },
+            properties = PopupProperties(focusable = true)
+        ) {
+            DsClearMaterialBackdrop {
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val pivot = origin.value
+                            if (pivot != null) transformOrigin = pivot
+                            scaleX = scaleXAnim.value
+                            scaleY = scaleYAnim.value
+                            alpha = if (pivot == null) 0f else alphaAnim.value
+                        }
+                        .padding(shadowInset)
+                ) {
+                    val usePill = actions.size <= maxPillActions
+                    val surfaceShape = if (usePill) CircleShape else RoundedCornerShape(AgclioDesign.radii.cardGroup)
+                    DsSolidFloatingSurface(shape = surfaceShape) {
+                        if (usePill) {
+                            Row(
+                                modifier = Modifier.padding(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                actions.forEach { action ->
+                                    Row(
+                                        modifier = Modifier
+                                            .heightIn(min = 36.dp)
+                                            .clip(CircleShape)
+                                            .clickable(enabled = expanded, role = Role.Button) {
+                                                onDismissRequest()
+                                                action.onClick()
+                                            }
+                                            .padding(horizontal = 13.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = action.icon,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = action.label,
+                                            fontSize = 14.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            val rowShape = RoundedCornerShape(14.dp)
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(min = 188.dp, max = 280.dp)
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                actions.forEach { action ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 40.dp)
+                                            .clip(rowShape)
+                                            .clickable(enabled = expanded, role = Role.Button) {
+                                                onDismissRequest()
+                                                action.onClick()
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = action.icon,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = action.fullLabel,
+                                            fontSize = 14.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

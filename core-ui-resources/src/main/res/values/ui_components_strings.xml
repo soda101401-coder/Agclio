@@ -230,6 +230,7 @@
     <string name="message_bubble_view_full_prompt">"View full prompt"</string>
     <string name="message_bubble_undo_and_edit_prompt">"Undo and edit prompt"</string>
     <string name="message_bubble_restore_to_before_this_message">"Restore to before this message"</string>
+    <string name="message_bubble_action_restore">"Restore"</string>
     <string name="message_bubble_select_text">"Select text"</string>
     <string name="message_bubble_regenerate_response_2">"Regenerate response?"</string>
     <string name="message_bubble_the_same_message_is_sent_again_and">"The same message is sent again and this reply is replaced by a new one."</string>

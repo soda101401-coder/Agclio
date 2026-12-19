@@ -20,9 +20,7 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
-import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
@@ -433,24 +431,15 @@ private fun ExecutionPlanCapsule(
         active -> if (runningSubCount > 0 && runningStep == null) contentColors.collaboration else contentColors.activity
         else -> ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     }
-    val isDark = ai.antigem.theme.isAppInDarkTheme()
     val interactionSource = remember { MutableInteractionSource() }
-    val pillShape = CircleShape
-    val pillColor = dsElevatedFloatingSurfaceColor().copy(alpha = 1f)
     val pillBorder = if (waitingCount > 0) {
         BorderStroke(AgclioDesign.borders.hairline, ai.antigem.theme.AppColors.warning.copy(alpha = 0.44f))
-    } else {
-        dsFloatingControlBorder()
-    }
-    Surface(
-        shape = pillShape,
-        color = pillColor,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = AgclioDesign.elevation.flat,
+    } else null
+    DsSolidFloatingSurface(
+        shape = CircleShape,
         border = pillBorder,
         modifier = modifier
             .widthIn(max = 204.dp)
-            .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
             .pressScaleFeedback(interactionSource)
     ) {
         Row(

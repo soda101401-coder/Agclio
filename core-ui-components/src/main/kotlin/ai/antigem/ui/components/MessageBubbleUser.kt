@@ -6,8 +6,8 @@ import ai.antigem.domain.model.MessageDeliveryFeedback
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.chatContentColors
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsFloatingAction
+import ai.antigem.ui.designsystem.DsFloatingActionPopup
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsMessageSendEnter
@@ -138,11 +138,85 @@ fun UserMessageBubble(
                 Spacer(modifier = Modifier.height(6.dp))
             }
         }
-        if (!supplement && docAtts.isNotEmpty()) {
-            UserMessageDocumentsCard(
-                attachments = docAtts,
-                onLongClick = { showUserActions = !showUserActions }
+        val copyLabel = stringResource(R.string.copy_text)
+        val editShortLabel = stringResource(R.string.chat_screen_edit)
+        val editFullLabel = stringResource(R.string.message_bubble_undo_and_edit_prompt)
+        val restoreShortLabel = stringResource(R.string.message_bubble_action_restore)
+        val restoreFullLabel = stringResource(R.string.message_bubble_restore_to_before_this_message)
+        val fullPromptLabel = stringResource(R.string.message_bubble_view_full_prompt)
+        val rawPayloadLabel = stringResource(R.string.message_bubble_view_raw_request_payload)
+        val canUndoAndEdit = canEdit &&
+            (message.deliveryFeedback as? MessageDeliveryFeedback.NotSent)?.canRetry != true
+        val payloadToShow = message.rawContent ?: message.rawPayload
+        val userActions = buildList {
+            add(
+                DsFloatingAction(
+                    label = copyLabel,
+                    icon = DsIconKind.Copy.vector,
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = ClipData.newPlainText("Copied Prompt", message.content)
+                        clipboard.setPrimaryClip(clip)
+                        AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
+                    }
+                )
             )
+            if (canUndoAndEdit) {
+                add(
+                    DsFloatingAction(
+                        label = editShortLabel,
+                        fullLabel = editFullLabel,
+                        icon = DsIconKind.Edit.vector,
+                        onClick = { onEdit(message) }
+                    )
+                )
+            }
+            if (checkpoint != null && onRestoreCheckpoint != null) {
+                add(
+                    DsFloatingAction(
+                        label = restoreShortLabel,
+                        fullLabel = restoreFullLabel,
+                        icon = DsRoundedIcons.History,
+                        onClick = { onRestoreCheckpoint(message) }
+                    )
+                )
+            }
+            if (isDevModeEnabled) {
+                add(
+                    DsFloatingAction(
+                        label = fullPromptLabel,
+                        icon = DsRoundedIcons.Eye,
+                        onClick = { showFullPrompt = true }
+                    )
+                )
+            }
+            if (isDevModeEnabled && !payloadToShow.isNullOrBlank()) {
+                add(
+                    DsFloatingAction(
+                        label = rawPayloadLabel,
+                        icon = DsRoundedIcons.Code,
+                        onClick = { onViewRawPayload?.invoke(payloadToShow) }
+                    )
+                )
+            }
+        }
+        val popupAlignment = if (supplement) Alignment.Start else Alignment.End
+
+        if (!supplement && docAtts.isNotEmpty()) {
+            Box {
+                UserMessageDocumentsCard(
+                    attachments = docAtts,
+                    onLongClick = { showUserActions = !showUserActions }
+                )
+                if (!hasBubbleBody) {
+                    DsFloatingActionPopup(
+                        expanded = showUserActions,
+                        actions = userActions,
+                        onDismissRequest = { showUserActions = false },
+                        alignment = popupAlignment
+                    )
+                }
+            }
             if (hasBubbleBody) {
                 Spacer(modifier = Modifier.height(6.dp))
             }
@@ -151,6 +225,7 @@ fun UserMessageBubble(
         val userBubbleShape = if (supplement) RoundedCornerShape(AgclioDesign.radii.md) else
             RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
         if (hasBubbleBody) {
+        Box {
         Box(
             modifier = Modifier
                 .then(if (supplement) Modifier.fillMaxWidth() else Modifier.widthIn(max = 330.dp))
@@ -319,6 +394,13 @@ fun UserMessageBubble(
                 }
             }
         }
+        DsFloatingActionPopup(
+            expanded = showUserActions,
+            actions = userActions,
+            onDismissRequest = { showUserActions = false },
+            alignment = popupAlignment
+        )
+        }
         }
         }
 
@@ -351,96 +433,6 @@ fun UserMessageBubble(
             }
         }
 
-        // Action icons shown on tap/press below sent user message
-        DsExpandableContent(
-            expanded = showUserActions
-        ) {
-            Row(
-                modifier = Modifier.padding(top = 4.dp, end = 2.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Copy Prompt
-                DsIconButton(
-                    icon = DsIconKind.Copy.vector,
-                    label = stringResource(R.string.copy_text),
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText("Copied Prompt", message.content)
-                        clipboard.setPrimaryClip(clip)
-                        AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
-                        showUserActions = false
-                    },
-                    tint = DsRoundedIcons.foreground(),
-                    iconSize = DsRoundedIcons.messageSize,
-                    modifier = Modifier.size(32.dp)
-                )
-
-                // The full prompt as sent, hidden parts included (developer mode only)
-                if (isDevModeEnabled) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    DsIconButton(
-                        icon = DsRoundedIcons.Eye,
-                        label = stringResource(R.string.message_bubble_view_full_prompt),
-                        onClick = {
-                            showFullPrompt = true
-                            showUserActions = false
-                        },
-                        tint = DsRoundedIcons.foreground(),
-                        iconSize = DsRoundedIcons.messageSize,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-
-                // Edit Prompt
-                val canUndoAndEdit = canEdit &&
-                    (message.deliveryFeedback as? MessageDeliveryFeedback.NotSent)?.canRetry != true
-                if (canUndoAndEdit) Spacer(modifier = Modifier.width(4.dp))
-                if (canUndoAndEdit) DsIconButton(
-                    icon = DsIconKind.Edit.vector,
-                    label = stringResource(R.string.message_bubble_undo_and_edit_prompt),
-                    onClick = {
-                        onEdit(message)
-                        showUserActions = false
-                    },
-                    tint = DsRoundedIcons.foreground(),
-                    iconSize = DsRoundedIcons.messageSize,
-                    modifier = Modifier.size(32.dp)
-                )
-
-                // Go back to the project checkpoint saved before this message
-                if (checkpoint != null && onRestoreCheckpoint != null) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    DsIconButton(
-                        icon = DsRoundedIcons.History,
-                        label = stringResource(R.string.message_bubble_restore_to_before_this_message),
-                        onClick = {
-                            onRestoreCheckpoint(message)
-                            showUserActions = false
-                        },
-                        tint = DsRoundedIcons.foreground(),
-                        iconSize = DsRoundedIcons.messageSize,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-
-                val payloadToShow = message.rawContent ?: message.rawPayload
-                if (isDevModeEnabled && !payloadToShow.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    DsIconButton(
-                        icon = DsRoundedIcons.Code,
-                        label = stringResource(R.string.message_bubble_view_raw_request_payload),
-                        onClick = {
-                            onViewRawPayload?.invoke(payloadToShow)
-                            showUserActions = false
-                        },
-                        tint = DsRoundedIcons.foreground(),
-                        iconSize = DsRoundedIcons.messageSize,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-            }
-        }
     }
 }
 

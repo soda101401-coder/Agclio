@@ -28,9 +28,7 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
-import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -539,12 +537,9 @@ internal fun ChatComposerAttachedStatusCard(
             else -> "${stringResource(R.string.agclio_subagent_tab)} ${subagents.size}"
         }
 
-        val cardColor = dsElevatedFloatingSurfaceColor().copy(alpha = 1f)
         val cardBorder = if (badgeState == UnifiedStatusBadge.WAITING) {
             BorderStroke(AgclioDesign.borders.hairline, AppColors.warning.copy(alpha = 0.44f))
-        } else {
-            dsFloatingControlBorder()
-        }
+        } else null
 
         AnimatedContent(
             targetState = expanded,
@@ -564,13 +559,8 @@ internal fun ChatComposerAttachedStatusCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        modifier = Modifier
-                            .dsFloatingControlElevation(shape = pillShape, isDark = isDark),
+                    DsSolidFloatingSurface(
                         shape = pillShape,
-                        color = cardColor,
-                        contentColor = scheme.onSurface,
-                        shadowElevation = AgclioDesign.elevation.flat,
                         border = cardBorder,
                     ) {
                         Row(
@@ -651,14 +641,9 @@ internal fun ChatComposerAttachedStatusCard(
                 }
             } else {
                 val sheetShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .dsFloatingControlElevation(shape = sheetShape, isDark = isDark),
+                DsSolidFloatingSurface(
+                    modifier = Modifier.fillMaxWidth(),
                     shape = sheetShape,
-                    color = cardColor,
-                    contentColor = scheme.onSurface,
-                    shadowElevation = AgclioDesign.elevation.flat,
                     border = cardBorder,
                 ) {
                     Column(
