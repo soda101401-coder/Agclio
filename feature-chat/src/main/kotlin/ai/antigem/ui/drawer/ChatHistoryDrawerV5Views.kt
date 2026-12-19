@@ -438,8 +438,6 @@ private enum class ChatHistoryDrawerModeTab {
 internal fun ChatHistoryV5ModeBar(
     showProjects: Boolean,
     showArchived: Boolean,
-    card: Color,
-    colors: ColorScheme,
     onSelectProjects: (Boolean) -> Unit,
     onToggleArchived: () -> Unit,
     modifier: Modifier = Modifier,
@@ -483,10 +481,6 @@ internal fun ChatHistoryV5ModeBar(
             .padding(bottom = 12.dp),
         equalWidth = true,
         size = DsSlidingSelectorSize.Compact,
-        containerColor = colors.surfaceContainerHigh,
-        indicatorColor = card,
-        selectedContentColor = colors.onSurface,
-        unselectedContentColor = colors.onSurfaceVariant,
         textStyle = MaterialTheme.typography.labelLarge,
         dragToSelect = true,
     )

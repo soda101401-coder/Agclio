@@ -539,8 +539,6 @@ fun ChatHistoryDrawer(
                                                 ChatHistoryV5ModeBar(
                                                     showProjects = showProjectsTab,
                                                     showArchived = showArchived,
-                                                    card = card,
-                                                    colors = colors,
                                                     onSelectProjects = { isProj ->
                                                         showProjectsTab = isProj
                                                     },
