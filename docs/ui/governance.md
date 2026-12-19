@@ -22,6 +22,14 @@
 - **全胶囊悬浮顶/底栏（聊天主舞台，对齐 Telegram 聊天页）**：当顶部/底部所有控件均已由悬浮毛玻璃胶囊承载时，背景仅铺轻透渐变面纱（`dsFloatingChromeEdgeScrim`，顶部/底部柔和衰减），不对整条区域叠全宽模糊，让消息内容在胶囊周围保持清晰通透。
 - **原生画布例外（`// ui-native:`）**：仅当全屏页面内容为 WebView、画布、PTY 终端或 IDE 编辑器等交互表面、叠层顶栏会遮挡首行交互区域时，允许使用 `DsPageFrame(overlayHeader = false)` 配合 `DsTopBar`，且必须在调用处显式标注 `// ui-native: 具体原因`。
 
+## 单选控件二元收口规则（全端铁律）
+
+除对话内 Agent 问答与带多列复杂元数据的多选/对象列表外，全端单选交互只允许两种形态，严禁在业务页自创第三套交互：
+
+- **2–4 个固定选项 → 滑块分段选择器**：统一使用 `DsAdaptiveSlidingSelector` / `SettingsSegments` / `AgentModeSetting`，说明文案放在下方以 `DsMorphingContent` 随选项平滑切换。
+- **≥5 个选项或动态长列表 → 锚点弹出选择行**：统一使用 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`；超长且需搜索时改用 `DsBottomSheet` + `DsSearchField`。
+- **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏单选、禁止整页手写 `DsRadioButton` / `DsSelectionCheck` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 替代常规单选、禁止把多选项拆成两排堆叠滑块。
+
 ## 分组说明与提示文案下沉规则（Telegram 式卡片外 Footer）
 
 参考 Telegram 分组设置页的视觉层级，将卡片内空间留给操作与状态，说明性文案统一放在卡片外下方：
@@ -44,7 +52,7 @@
 
 ## 公共组件管理与预览
 
-改公共行为去 `core-designsystem` 组件或令牌单点收口；业务只传内容、真实状态和回调，不在业务模块复制局部卡片包装或私自覆盖底层边框、阴影与动效曲线。测量、绘制共用规格。查入口用 `python3 scripts/check_ui_design_system.py --catalog`，预览复用现有实现。
+改公共行为去 `core-designsystem` 组件或令牌单点收口，**并在同一轮提交中同步更新 `docs/ui/*` 对应规范**；业务只传内容、真实状态和回调，不在业务模块复制局部卡片包装或私自覆盖底层边框、阴影与动效曲线。测量、绘制共用规格。查入口用 `python3 scripts/check_ui_design_system.py --catalog`，预览复用现有实现。
 
 ## 适用边界
 
