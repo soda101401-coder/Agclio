@@ -23,7 +23,6 @@ import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
@@ -32,10 +31,8 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -74,7 +71,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -101,15 +97,40 @@ private fun StructuredBlock.SubagentActivity.isFailed(): Boolean =
         status == ExecutionState.TERMINATED ||
         status == ExecutionState.CANCELED
 
-private fun StructuredBlock.SubagentActivity.displayRole(fallback: String): String =
-    role.trim().ifBlank { agentType.trim() }.ifBlank { fallback }
+private val SUBAGENT_PLACEHOLDER_LABELS = setOf(
+    "conversation",
+    "subagent",
+    "sub-agent",
+    "sub agent",
+    "agent",
+    "child",
+    "child conversation",
+    "子智能体",
+    "子智能体任务",
+    "子任务",
+    "子会话",
+)
 
-/** Action-first primary label: show what the subagent is actually doing rather than durations or status boilerplate. */
+private fun String.cleanSubagentLabel(): String {
+    val trimmed = trim()
+    return if (trimmed.isBlank() || trimmed.lowercase() in SUBAGENT_PLACEHOLDER_LABELS) "" else trimmed
+}
+
+private fun StructuredBlock.SubagentActivity.displayRole(fallback: String): String =
+    role.cleanSubagentLabel()
+        .ifBlank { agentType.cleanSubagentLabel() }
+        .ifBlank { fallback }
+
+/** Action-first primary label: show what the subagent is actually doing rather than durations or placeholder boilerplate. */
 private fun StructuredBlock.SubagentActivity.displayAction(fallback: String): String =
     if (status.isActive || isWaiting()) {
-        taskPrompt.trim().ifBlank { resultSummary.trim() }.ifBlank { displayRole(fallback) }
+        taskPrompt.cleanSubagentLabel()
+            .ifBlank { resultSummary.cleanSubagentLabel() }
+            .ifBlank { displayRole(fallback) }
     } else {
-        resultSummary.trim().ifBlank { taskPrompt.trim() }.ifBlank { displayRole(fallback) }
+        resultSummary.cleanSubagentLabel()
+            .ifBlank { taskPrompt.cleanSubagentLabel() }
+            .ifBlank { displayRole(fallback) }
     }
 
 /**
@@ -146,7 +167,7 @@ internal fun UnifiedExecutionStatusBody(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (hasBoth) {
             InlineStatusTabBar(
@@ -256,10 +277,10 @@ private fun InlineStatusTabPill(
     val scheme = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
     val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
-    val bgColor = if (selected) {
-        scheme.onSurface.copy(alpha = if (isDark) 0.13f else 0.07f)
-    } else {
-        Color.Transparent
+    val bgColor = when {
+        selected && warning -> AppColors.warning.copy(alpha = if (isDark) 0.16f else 0.11f)
+        selected -> scheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.075f)
+        else -> Color.Transparent
     }
     val labelColor = when {
         warning -> AppColors.warning
@@ -311,9 +332,12 @@ private fun CompactSubagentStatusList(
     onOpenChild: ((String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isDark = isAppInDarkTheme()
     val contentColors = chatContentColors()
     val fallbackRole = stringResource(R.string.agclio_subagent_sheet_title)
     val waitingLabel = stringResource(R.string.agclio_subagent_waiting)
+    val activeRowBg = scheme.onSurface.copy(alpha = if (isDark) 0.065f else 0.045f)
+    val rowShape = RoundedCornerShape(12.dp)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -339,21 +363,26 @@ private fun CompactSubagentStatusList(
             }
             val trailingColor = if (isWaiting) AppColors.warning else scheme.onSurfaceVariant.copy(alpha = 0.72f)
             val childId = block.childConversationId?.takeIf { it.isNotBlank() }
-            val clickableModifier = if (childId != null && onOpenChild != null) {
+            val highlightModifier = if (isRunning || isWaiting) {
+                Modifier.background(activeRowBg)
+            } else {
                 Modifier
-                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                    .clickable { onOpenChild(childId) }
+            }
+            val clickableModifier = if (childId != null && onOpenChild != null) {
+                Modifier.clickable { onOpenChild(childId) }
             } else {
                 Modifier
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(rowShape)
+                    .then(highlightModifier)
                     .then(clickableModifier)
                     .semantics(mergeDescendants = true) { stateDescription = stateLabel }
-                    .padding(horizontal = 2.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Box(
                     modifier = Modifier.size(14.dp),
@@ -421,33 +450,9 @@ private fun CompactSubagentStatusList(
     }
 }
 
-@Composable
-private fun StatusCardProgressHairline(
-    fraction: Float,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(1.5.dp)
-            .background(scheme.onSurface.copy(alpha = 0.06f))
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .height(1.5.dp)
-                .background(color)
-        )
-    }
-}
-
 /**
- * Top-Workspace mode: detached floating liquid-glass execution status card anchored directly
- * above the composer. Expands UPWARD from the grounded ~40dp bottom bar; when both Plan and
- * Subagents exist, the bottom bar itself hosts lightweight inline tabs so there is zero
- * extra segmented-control row or duplicated header.
+ * Top-Workspace mode: pure-solid floating execution status capsule -> borderless floating sheet
+ * anchored directly above the composer. Zero horizontal dividers or progress hairlines.
  */
 @Composable
 internal fun ChatComposerAttachedStatusCard(
@@ -506,11 +511,6 @@ internal fun ChatComposerAttachedStatusCard(
             runningSubagents.isNotEmpty() -> contentColors.collaboration
             else -> contentColors.activity
         }
-        val chevronRotation by animateFloatAsState(
-            targetValue = if (expanded) 180f else 0f,
-            animationSpec = AppMotion.Springs.snappy(reducedMotion),
-            label = "floating_status_chevron"
-        )
 
         val fallbackRole = stringResource(R.string.agclio_subagent_sheet_title)
         val doneLabel = stringResource(R.string.agclio_subagent_done)
@@ -539,7 +539,6 @@ internal fun ChatComposerAttachedStatusCard(
             else -> "${stringResource(R.string.agclio_subagent_tab)} ${subagents.size}"
         }
 
-        val cardShape = RoundedCornerShape(AgclioDesign.radii.lg)
         val cardColor = dsElevatedFloatingSurfaceColor().copy(alpha = 1f)
         val cardBorder = if (badgeState == UnifiedStatusBadge.WAITING) {
             BorderStroke(AgclioDesign.borders.hairline, AppColors.warning.copy(alpha = 0.44f))
@@ -547,173 +546,189 @@ internal fun ChatComposerAttachedStatusCard(
             dsFloatingControlBorder()
         }
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dsFloatingControlElevation(shape = cardShape, isDark = isDark)
-                .dsSubtleSpecularHighlight(cardShape),
-            shape = cardShape,
-            color = cardColor,
-            contentColor = scheme.onSurface,
-            shadowElevation = AgclioDesign.elevation.flat,
-            border = cardBorder,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // 1. Expandable list sits ABOVE the anchored bottom bar so it grows naturally upward.
-                DsExpandableContent(expanded = expanded) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Box(
+        AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                    scaleIn(initialScale = 0.96f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) togetherWith
+                    (fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
+                        scaleOut(targetScale = 0.96f, animationSpec = AppMotion.Springs.snappy(reducedMotion)))
+            },
+            contentAlignment = Alignment.BottomCenter,
+            modifier = Modifier.fillMaxWidth(),
+            label = "attached_status_pill_to_sheet"
+        ) { isExpanded ->
+            if (!isExpanded) {
+                val pillShape = CircleShape
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .dsFloatingControlElevation(shape = pillShape, isDark = isDark),
+                        shape = pillShape,
+                        color = cardColor,
+                        contentColor = scheme.onSurface,
+                        shadowElevation = AgclioDesign.elevation.flat,
+                        border = cardBorder,
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .heightIn(min = 34.dp)
+                                .clickable { expanded = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            if (hasBoth) {
-                                DsSegmentedContent(
-                                    selected = selectedTab,
-                                    indexOf = { if (it == UnifiedStatusTab.PLAN) 0 else 1 },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = "attached_status_card_tab"
-                                ) { tab ->
-                                    UnifiedStatusScrollBody(
-                                        tab = tab,
-                                        latestPlan = latestPlan,
-                                        subagents = subagents,
-                                        onOpenChild = onOpenChild
+                            AnimatedContent(
+                                targetState = badgeState,
+                                transitionSpec = {
+                                    (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                                        scaleIn(initialScale = 0.78f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) togetherWith
+                                        (fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
+                                            scaleOut(targetScale = 0.78f, animationSpec = AppMotion.Springs.snappy(reducedMotion)))
+                                },
+                                contentAlignment = Alignment.Center,
+                                label = "floating_status_badge"
+                            ) { badge ->
+                                when (badge) {
+                                    UnifiedStatusBadge.WAITING -> Icon(
+                                        imageVector = DsRoundedIcons.Warning,
+                                        contentDescription = null,
+                                        tint = AppColors.warning,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    UnifiedStatusBadge.RUNNING -> DsActivityIndicator(
+                                        color = activeTint,
+                                        diameter = 13.dp,
+                                        delayMillis = 0
+                                    )
+                                    UnifiedStatusBadge.DONE -> Icon(
+                                        imageVector = DsRoundedIcons.Check,
+                                        contentDescription = null,
+                                        tint = AppColors.success,
+                                        modifier = Modifier.size(13.dp)
                                     )
                                 }
+                            }
+
+                            val titleColor = if (badgeState == UnifiedStatusBadge.WAITING) AppColors.warning else scheme.onSurface
+                            Text(
+                                text = liveActionTitle,
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = titleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .agentLabelShimmer(
+                                        active = badgeState == UnifiedStatusBadge.RUNNING,
+                                        color = titleColor
+                                    )
+                            )
+
+                            if (collapsedMeta.isNotBlank()) {
+                                Text(
+                                    text = collapsedMeta,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (badgeState == UnifiedStatusBadge.WAITING) AppColors.warning else scheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Icon(
+                                imageVector = DsRoundedIcons.Up,
+                                contentDescription = stringResource(R.string.agclio_status_expand),
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                val sheetShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .dsFloatingControlElevation(shape = sheetShape, isDark = isDark),
+                    shape = sheetShape,
+                    color = cardColor,
+                    contentColor = scheme.onSurface,
+                    shadowElevation = AgclioDesign.elevation.flat,
+                    border = cardBorder,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // Top header bar: inline tab pills or quiet single title + collapse chevron (zero dividers).
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 28.dp)
+                                .clickable { expanded = false }
+                                .padding(horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (hasBoth) {
+                                InlineStatusTabBar(
+                                    selectedTab = selectedTab,
+                                    onSelectTab = { selectedTab = it },
+                                    planCountLabel = if (planTotal > 0) "$planDone/$planTotal" else "",
+                                    subagentCount = subagents.size,
+                                    hasWaiting = waitingCount > 0,
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
                             } else {
+                                Text(
+                                    text = singleExpandedLabel,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (waitingCount > 0) AppColors.warning else scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Icon(
+                                imageVector = DsRoundedIcons.Down,
+                                contentDescription = stringResource(R.string.agclio_status_collapse),
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+
+                        if (hasBoth) {
+                            DsSegmentedContent(
+                                selected = selectedTab,
+                                indexOf = { if (it == UnifiedStatusTab.PLAN) 0 else 1 },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = "attached_status_card_tab"
+                            ) { tab ->
                                 UnifiedStatusScrollBody(
-                                    tab = if (hasPlan) UnifiedStatusTab.PLAN else UnifiedStatusTab.AGENTS,
+                                    tab = tab,
                                     latestPlan = latestPlan,
                                     subagents = subagents,
                                     onOpenChild = onOpenChild
                                 )
                             }
-                        }
-
-                        if (latestPlan != null && planTotal > 0) {
-                            StatusCardProgressHairline(
-                                fraction = planDone.toFloat() / planTotal.toFloat(),
-                                color = if (badgeState == UnifiedStatusBadge.DONE) AppColors.success else activeTint
-                            )
                         } else {
-                            DsHairlineDivider()
-                        }
-                    }
-                }
-
-                // 2. Grounded ~40dp bottom bar:
-                //    - Collapsed: current action (shimmering when running) + quiet count + expand chevron
-                //    - Expanded (both): inline Plan/Subagents tabs + collapse chevron
-                //    - Expanded (single): quiet aggregate label + collapse chevron
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 40.dp)
-                        .clickable { expanded = !expanded }
-                        .padding(horizontal = 13.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (expanded && hasBoth) {
-                        InlineStatusTabBar(
-                            selectedTab = selectedTab,
-                            onSelectTab = { selectedTab = it },
-                            planCountLabel = if (planTotal > 0) "$planDone/$planTotal" else "",
-                            subagentCount = subagents.size,
-                            hasWaiting = waitingCount > 0,
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                    } else if (expanded) {
-                        Text(
-                            text = singleExpandedLabel,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (waitingCount > 0) AppColors.warning else scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        AnimatedContent(
-                            targetState = badgeState,
-                            transitionSpec = {
-                                (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                                    scaleIn(initialScale = 0.78f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) togetherWith
-                                    (fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
-                                        scaleOut(targetScale = 0.78f, animationSpec = AppMotion.Springs.snappy(reducedMotion)))
-                            },
-                            contentAlignment = Alignment.Center,
-                            label = "floating_status_badge"
-                        ) { badge ->
-                            when (badge) {
-                                UnifiedStatusBadge.WAITING -> Icon(
-                                    imageVector = DsRoundedIcons.Warning,
-                                    contentDescription = null,
-                                    tint = AppColors.warning,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                UnifiedStatusBadge.RUNNING -> DsActivityIndicator(
-                                    color = activeTint,
-                                    diameter = 13.dp,
-                                    delayMillis = 0
-                                )
-                                UnifiedStatusBadge.DONE -> Icon(
-                                    imageVector = DsRoundedIcons.Check,
-                                    contentDescription = null,
-                                    tint = AppColors.success,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
-
-                        val titleColor = if (badgeState == UnifiedStatusBadge.WAITING) AppColors.warning else scheme.onSurface
-                        Text(
-                            text = liveActionTitle,
-                            fontSize = 12.5.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = titleColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .agentLabelShimmer(
-                                    active = badgeState == UnifiedStatusBadge.RUNNING,
-                                    color = titleColor
-                                )
-                        )
-
-                        if (collapsedMeta.isNotBlank()) {
-                            Text(
-                                text = collapsedMeta,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = if (badgeState == UnifiedStatusBadge.WAITING) AppColors.warning else scheme.onSurfaceVariant,
-                                maxLines = 1
+                            UnifiedStatusScrollBody(
+                                tab = if (hasPlan) UnifiedStatusTab.PLAN else UnifiedStatusTab.AGENTS,
+                                latestPlan = latestPlan,
+                                subagents = subagents,
+                                onOpenChild = onOpenChild
                             )
                         }
                     }
-
-                    Icon(
-                        imageVector = DsRoundedIcons.Up,
-                        contentDescription = stringResource(
-                            if (expanded) R.string.agclio_status_collapse else R.string.agclio_status_expand
-                        ),
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(14.dp)
-                            .graphicsLayer { rotationZ = chevronRotation }
-                    )
-                }
-
-                // 3. Whisper-thin progress hairline on bottom edge when collapsed & plan is active.
-                if (!expanded && latestPlan != null && planTotal > 0 && badgeState != UnifiedStatusBadge.DONE) {
-                    StatusCardProgressHairline(
-                        fraction = planDone.toFloat() / planTotal.toFloat(),
-                        color = activeTint
-                    )
                 }
             }
         }

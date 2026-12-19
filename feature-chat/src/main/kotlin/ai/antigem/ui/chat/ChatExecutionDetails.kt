@@ -140,15 +140,7 @@ internal fun executionRecordRenderer(
                         )
                     }
                     is ai.antigem.domain.model.StructuredBlock.FileDiff ->
-                        if (tab == ExecutionDetailTab.DIFF) {
-                            ai.antigem.ui.components.CompactFileDiffList(sb)
-                        } else {
-                            ai.antigem.ui.components.FileDiffCard(
-                                sb,
-                                initiallyExpanded = false,
-                                showDiffPreview = tab != ExecutionDetailTab.STEPS
-                            )
-                        }
+                        ai.antigem.ui.components.CompactFileDiffList(sb)
                     is ai.antigem.domain.model.StructuredBlock.ArtifactDelivery ->
                         ai.antigem.ui.components.ArtifactDeliveryCard(
                             block = sb,
@@ -185,8 +177,8 @@ internal fun ExecutionRecordDetails(
             if (hasPlan) add(ExecutionDetailTab.PLAN)
             if (records.isNotEmpty() || !hasPlan) {
                 add(ExecutionDetailTab.STEPS)
-                for (tab in listOf(ExecutionDetailTab.DIFF, ExecutionDetailTab.AGENTS)) {
-                    if (records.any { tab in it.executionDetailTabs() }) add(tab)
+                if (records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() }) {
+                    add(ExecutionDetailTab.DIFF)
                 }
             }
         }

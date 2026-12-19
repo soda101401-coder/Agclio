@@ -26,10 +26,11 @@
     <string name="agclio_workspace_layout_top_card">Top workspace + Floating card</string>
     <string name="agclio_subagent_waiting">Needs approval</string>
     <string name="agclio_subagent_done">Done</string>
-    <string name="agclio_subagent_sheet_title">Subagents</string>
+    <string name="agclio_subagent_sheet_title">Subtask</string>
     <string name="agclio_subagent_waiting_title">Subagent approval needed</string>
-    <string name="agclio_subagent_count_fmt">%1$d subagents</string>
-    <string name="agclio_subagent_tab">Subagents</string>
+    <string name="agclio_subagent_count_fmt">%1$d subtasks</string>
+    <string name="agclio_subagent_tab">Subtasks</string>
+    <string name="agclio_subagent_open_child">Open sub-session</string>
     <string name="agclio_plan_tab">Plan</string>
     <string name="agclio_status_expand">Expand</string>
     <string name="agclio_status_collapse">Collapse</string>

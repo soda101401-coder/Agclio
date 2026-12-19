@@ -26,10 +26,11 @@
     <string name="agclio_workspace_layout_top_card">右上工作区 + 悬浮状态卡</string>
     <string name="agclio_subagent_waiting">待确认</string>
     <string name="agclio_subagent_done">已完成</string>
-    <string name="agclio_subagent_sheet_title">子智能体</string>
+    <string name="agclio_subagent_sheet_title">子任务</string>
     <string name="agclio_subagent_waiting_title">子任务待确认</string>
     <string name="agclio_subagent_count_fmt">%1$d 个子任务</string>
-    <string name="agclio_subagent_tab">子智能体</string>
+    <string name="agclio_subagent_tab">子任务</string>
+    <string name="agclio_subagent_open_child">查看子会话</string>
     <string name="agclio_plan_tab">任务清单</string>
     <string name="agclio_status_expand">展开</string>
     <string name="agclio_status_collapse">收起</string>

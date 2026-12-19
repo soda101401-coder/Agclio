@@ -20,6 +20,7 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.DsSegmentedContent
@@ -119,9 +120,9 @@ internal fun ChatComposerExecutionPlanSlot(
                         modifier = Modifier
                             .widthIn(min = 280.dp, max = 356.dp)
                             .heightIn(max = 360.dp),
-                        contentPadding = PaddingValues(12.dp),
-                        cornerRadius = AgclioDesign.radii.popover,
-                        backdrop = true,
+                        contentPadding = PaddingValues(10.dp),
+                        cornerRadius = AgclioDesign.radii.cardGroup,
+                        backdrop = false,
                         opaque = true
                     ) {
                         UnifiedExecutionStatusBody(
@@ -435,32 +436,34 @@ private fun ExecutionPlanCapsule(
     val isDark = ai.antigem.theme.isAppInDarkTheme()
     val interactionSource = remember { MutableInteractionSource() }
     val pillShape = CircleShape
-    val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
-        else MaterialTheme.colorScheme.surfaceVariant
-    val pillGlass = dsMaterialHasBackdrop()
+    val pillColor = dsElevatedFloatingSurfaceColor().copy(alpha = 1f)
+    val pillBorder = if (waitingCount > 0) {
+        BorderStroke(AgclioDesign.borders.hairline, ai.antigem.theme.AppColors.warning.copy(alpha = 0.44f))
+    } else {
+        dsFloatingControlBorder()
+    }
     Surface(
         shape = pillShape,
-        color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
-        border = dsFloatingControlBorder(),
+        color = pillColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = AgclioDesign.elevation.flat,
+        border = pillBorder,
         modifier = modifier
             .widthIn(max = 204.dp)
             .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
-            .then(
-                if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase, pressedScale = 1.05f)
-                else Modifier.pressScaleFeedback(interactionSource).dsSubtleSpecularHighlight(pillShape)
-            )
+            .pressScaleFeedback(interactionSource)
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 32.dp)
+                .heightIn(min = 34.dp)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.foundation.LocalIndication.current,
                     onClick = onClick
                 )
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
         ) {
             when {
                 waitingCount > 0 -> Icon(
