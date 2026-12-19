@@ -104,7 +104,8 @@ internal fun ClaudeChatBackend.observeDefaultChatOptionsImpl(config: ClaudeConfi
 internal fun ClaudeChatBackend.defaultChatOptions(settings: JsonObject?, models: List<ClaudeModelInfo>, styles: List<String>): List<AgentControl> {
     settings ?: return emptyList()
     fun str(key: String) = (settings[key] as? JsonPrimitive)?.contentOrNull
-    val model = str("model") ?: "default"
+    val model = (settings["model"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?.takeIf { it.isNotBlank() } ?: "default"
     val defaultLabel = effortLabel(null)
     val selectableModels = models.filterNot { it.disabled }
     val modelInfo = selectableModels.firstOrNull { it.value == model }
@@ -114,9 +115,7 @@ internal fun ClaudeChatBackend.defaultChatOptions(settings: JsonObject?, models:
     val thinking = (settings["alwaysThinkingEnabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull?.toBooleanStrictOrNull()
     return buildList {
         add(AgentControl("model", application.getString(R.string.claude_settings_screen_default_model), model,
-            (selectableModels.map {
-                AgentControlChoice(it.value, it.presentationName(), it.description)
-            } + AgentControlChoice("default", defaultLabel)).distinctBy { it.id },
+            claudeDefaultModelChoices(selectableModels, model, defaultLabel),
             category = "model", scope = AgentControlScope.GLOBAL))
         if (levels.isNotEmpty()) add(AgentControl("effortLevel", application.getString(R.string.claude_settings_screen_default_effort), effort,
             (listOf(AgentControlChoice("default", defaultLabel)) + levels.map { AgentControlChoice(it, effortLabel(it)) }).distinctBy { it.id },
@@ -131,10 +130,20 @@ internal fun ClaudeChatBackend.defaultChatOptions(settings: JsonObject?, models:
     }
 }
 
+/** A pinned native ID remains distinct from a selectable alias or the floating default. */
+internal fun claudeDefaultModelChoices(
+    selectable: List<ClaudeModelInfo>, configured: String, defaultLabel: String,
+): List<AgentControlChoice> {
+    val choices = (selectable.map { AgentControlChoice(it.value, it.presentationName(), it.description) } +
+        AgentControlChoice("default", defaultLabel)).distinctBy { it.id }
+    return if (choices.any { it.id == configured }) choices
+    else choices + AgentControlChoice(configured, configured)
+}
+
 internal fun ClaudeChatBackend.selectDefaultChatOptionImpl(config: ClaudeConfigManager, id: String, choice: String) {
     val control = defaultChatOptions(config.settings.value, modelInfos.value, outputStyles.value)
         .firstOrNull { it.id == id } ?: return
-    if (control.choices.none { it.id == choice }) return
+    if ((id == "model" && choice == control.selectedId) || control.choices.none { it.id == choice }) return
     val value = when {
         control.type == AgentControlType.TOGGLE -> JsonPrimitive(choice.toBooleanStrict())
         choice == "default" -> null
