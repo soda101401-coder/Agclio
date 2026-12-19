@@ -5,6 +5,8 @@ import ai.antigem.data.ide.RunConfigManager
 import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** A ready-made command the Run panel suggests for a folder ("Suggested"); saved to the project only when added. */
@@ -37,9 +39,11 @@ object RunTemplates {
         if (folder.isBlank()) return emptyList()
         val remote = AuthPreferences.remoteShell
         val runtime = RuntimeEnvironments.current(context)
-        val adevReady = remote || runCatching { runtime.resolveExecutable("adev", runtime.homePath) }.isSuccess
         val adev = if (remote) "" else "adev "
         suspend fun read(rel: String) = RunConfigManager.readText("$folder/$rel")
+        suspend fun needsAndroidSetup(): Boolean = !remote && withContext(Dispatchers.IO) {
+            runCatching { runtime.resolveExecutable("adev", runtime.homePath) }.isFailure
+        }
 
         val groups = mutableListOf<RunTemplateGroup>()
         val pubspec = read("pubspec.yaml")
@@ -62,7 +66,7 @@ object RunTemplates {
                         RunTemplate("Get packages", "${adev}flutter pub get"),
                         RunTemplate("Clean", "${adev}flutter clean")
                     ),
-                    needsAndroidSetup = !adevReady
+                    needsAndroidSetup = needsAndroidSetup()
                 )
             }
             isReactNative -> {
@@ -81,7 +85,7 @@ object RunTemplates {
                         RunTemplate("Install npm packages", "${adev}npm install"),
                         RunTemplate("Clean", "${adev}./gradlew clean", cwd = "android")
                     ),
-                    needsAndroidSetup = !adevReady
+                    needsAndroidSetup = needsAndroidSetup()
                 )
             }
             (read("settings.gradle.kts") ?: read("settings.gradle")) != null -> {
@@ -94,7 +98,7 @@ object RunTemplates {
                             build = "${adev}./gradlew assembleDebug --console=plain",
                             apk = "app/build/outputs/apk/debug/app-debug.apk", appId = appIdOf(appGradle), remote = remote
                         ) + listOf(RunTemplate("Clean", "${adev}./gradlew clean --console=plain")),
-                        needsAndroidSetup = !adevReady
+                        needsAndroidSetup = needsAndroidSetup()
                     )
                 } else {
                     groups += RunTemplateGroup(
