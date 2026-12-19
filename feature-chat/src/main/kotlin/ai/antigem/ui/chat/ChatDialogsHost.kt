@@ -479,8 +479,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                         enter = AppMotion.Transitions.modalEnter(LocalReducedMotion.current),
                         exit = AppMotion.Transitions.modalExit(LocalReducedMotion.current)
                     )
-                    .fillMaxWidth()
                     .widthIn(max = 460.dp)
+                    .fillMaxWidth()
                     .heightIn(max = 580.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
