@@ -360,7 +360,7 @@ fun ChatScreen(
         { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
     } else openAgyBackgroundTerminals
 
-    val voice = key(viewModel, currentConv?.id, currentConv?.agent ?: newChatAgent) {
+    val voice = key(viewModel, currentConv?.agent ?: newChatAgent) {
         rememberChatVoiceBinding(
             viewModel, currentConv?.id, draftState,
             visible = isVisible && dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&

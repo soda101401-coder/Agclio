@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +31,9 @@ class VoiceModeSessionController(
     private val resolveAgyVoiceTarget: () -> AgyVoiceTarget? = { null },
     private val prepareAgyVoiceTarget: (suspend () -> Result<AgyVoiceTarget>)? = null,
     private val onAgyConversationBound: (String) -> Unit = {},
-    private val resolveCodexTransport: () -> CodexRealtimeTransport? = { null },
+    private val prepareCodexTransport: suspend () -> Result<CodexRealtimeTransport> = {
+        Result.failure(IllegalStateException("Codex native realtime requires an active Codex thread."))
+    },
     private val onExecuteAgentTask: (suspend (String) -> String)? = null,
     resolveClaudeAccessToken: suspend () -> Result<String> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
@@ -55,9 +58,8 @@ class VoiceModeSessionController(
     private val geminiLiveClient = GeminiLiveClient()
     private val agyVoiceClient = AgyVoiceClient()
     private var agyPrepareJob: Job? = null
-    private var codexTransport: CodexRealtimeTransport? = null
-    private var codexAudioChannel: Channel<ByteArray>? = null
-    private var codexAudioJob: Job? = null
+    private var codexJob: Job? = null
+    private var codexPlaybackJob: Job? = null
 
     private val _state = MutableStateFlow(VoiceSessionState())
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
@@ -195,13 +197,9 @@ class VoiceModeSessionController(
         agyPrepareJob?.cancel()
         agyPrepareJob = null
         agyVoiceClient.disconnect()
-        codexAudioJob?.cancel()
-        codexAudioJob = null
-        codexAudioChannel?.close()
-        codexAudioChannel = null
-        val prevCodex = codexTransport
-        codexTransport = null
-        if (prevCodex != null) scope.launch(Dispatchers.IO) { runCatching { prevCodex.stop() } }
+        codexJob?.cancel()
+        codexPlaybackJob?.cancel()
+        codexPlaybackJob = null
         engineToStop?.stop()
 
         _state.value = VoiceSessionState(
@@ -951,69 +949,39 @@ class VoiceModeSessionController(
         }
     }
 
-    private fun cleanupCodexTransportResources() {
-        codexAudioJob?.cancel()
-        codexAudioJob = null
-        codexAudioChannel?.close()
-        codexAudioChannel = null
-        val transport = codexTransport
-        codexTransport = null
-        if (transport != null) {
-            scope.launch(Dispatchers.IO) { runCatching { transport.stop() } }
-        }
-        val engine = synchronized(engineLock) { duplexEngine.also { duplexEngine = null } }
-        engine?.stop()
-    }
-
     private fun startCodexNativeSession(settings: VoiceSettings) {
         val ticket = generation
-        val transport = resolveCodexTransport()
-        if (transport == null) {
-            if (fallbackToCascadedIfAllowed(settings, ticket, "Codex 已自动切换为级联语音")) return
-            failSession("Codex native realtime requires an active Codex thread.")
-            return
-        }
-        codexTransport = transport
-        scope.launch(Dispatchers.IO) {
-            val res = transport.start { ev -> if (generation == ticket) handleCodexRealtimeEvent(ev, settings, ticket) }
-            if (!sessionActive || generation != ticket) {
-                runCatching { transport.stop() }
-                return@launch
-            }
-            if (res.isFailure) {
-                cleanupCodexTransportResources()
-                if (fallbackToCascadedIfAllowed(settings, ticket, "Codex 原生实时语音暂不可用，已自动切换为级联语音")) {
-                    return@launch
-                }
-                failSession(res.exceptionOrNull()?.message ?: "Failed to start Codex realtime.")
-                return@launch
-            }
-            val audioChannel = Channel<ByteArray>(Channel.UNLIMITED)
-            codexAudioChannel = audioChannel
-            val engine = startDuplexAudio(ticket = ticket, captureRate = 24_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
-                audioChannel.trySend(pcm)
-            } ?: return@launch
-            if (!sessionActive || generation != ticket) {
-                engine.stop()
-                return@launch
-            }
-            codexAudioJob = scope.launch(Dispatchers.IO) {
-                val batch = java.io.ByteArrayOutputStream(CODEX_AUDIO_BATCH_BYTES * 2)
-                for (frame in audioChannel) {
-                    if (!isActive || generation != ticket) break
-                    batch.write(frame)
-                    if (batch.size() >= CODEX_AUDIO_BATCH_BYTES) {
-                        val chunk = batch.toByteArray()
-                        batch.reset()
-                        transport.appendAudio(chunk)
+        val previous = codexJob
+        codexJob = scope.launch {
+            previous?.join()
+            try {
+                val transport = prepareCodexTransport().getOrThrow()
+                runCodexVoiceSession(
+                    transport = transport,
+                    startAudio = { capture ->
+                        startDuplexAudio(ticket, 24_000, settings.hardwareAecEnabled) { pcm, _ -> capture(pcm) } != null
+                    },
+                    onEvent = { if (generation == ticket) handleCodexRealtimeEvent(it, ticket) },
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (sessionActive && generation == ticket) {
+                    if (!liveReady) {
+                        val engine = synchronized(engineLock) { duplexEngine.also { duplexEngine = null } }
+                        engine?.stop()
+                        val detail = if (zh()) "Codex 原生实时语音暂不可用，已自动切换为级联语音"
+                        else "Codex realtime unavailable. Switching to cascaded voice…"
+                        if (fallbackToCascadedIfAllowed(settings, ticket, detail)) return@launch
                     }
+                    failSession(failure.message ?: "Failed to start Codex realtime.")
                 }
             }
         }
     }
 
-    private fun handleCodexRealtimeEvent(event: CodexRealtimeEvent, settings: VoiceSettings, ticket: Long) {
-        if (!sessionActive || generation != ticket) return
+    private fun handleCodexRealtimeEvent(event: CodexRealtimeEvent, ticket: Long) {
+        if (!sessionActive) return
         when (event) {
             CodexRealtimeEvent.Started -> {
                 liveReady = true
@@ -1026,12 +994,24 @@ class VoiceModeSessionController(
                 )
             }
             is CodexRealtimeEvent.OutputAudioDelta -> {
+                liveReady = true
                 val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
                     statusDetail = if (zh()) "正在说话" else "Speaking"
                 )
+                codexPlaybackJob?.cancel()
+                codexPlaybackJob = scope.launch {
+                    delay(700L)
+                    if (sessionActive && generation == ticket && _state.value.phase == VoiceSessionPhase.SPEAKING) {
+                        _state.value = _state.value.copy(
+                            phase = VoiceSessionPhase.LISTENING,
+                            outputAmplitude = 0f,
+                            statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
+                        )
+                    }
+                }
             }
             is CodexRealtimeEvent.TranscriptDelta -> {
                 if (event.role.equals("user", ignoreCase = true)) {
@@ -1040,25 +1020,12 @@ class VoiceModeSessionController(
                     _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.delta)
                 }
             }
-            is CodexRealtimeEvent.Error -> {
-                if (!liveReady) {
-                    cleanupCodexTransportResources()
-                    if (fallbackToCascadedIfAllowed(settings, ticket, "Codex 原生实时语音暂不可用，已自动切换为级联语音")) {
-                        return
-                    }
-                }
-                failSession(event.message)
+            is CodexRealtimeEvent.TranscriptDone -> {
+                _state.value = if (event.role.equals("user", ignoreCase = true)) {
+                    _state.value.copy(userTranscript = event.text)
+                } else _state.value.copy(assistantTranscript = event.text)
             }
-            is CodexRealtimeEvent.Closed -> scope.launch {
-                if (!sessionActive || generation != ticket) return@launch
-                if (!liveReady) {
-                    cleanupCodexTransportResources()
-                    if (fallbackToCascadedIfAllowed(settings, ticket, "Codex 原生实时语音连接中断，已自动切换为级联语音")) {
-                        return@launch
-                    }
-                }
-                failSession(event.reason ?: "Codex realtime closed.")
-            }
+            is CodexRealtimeEvent.Error, is CodexRealtimeEvent.Closed -> Unit
         }
     }
 
@@ -1203,8 +1170,6 @@ class VoiceModeSessionController(
     }
 
     private companion object {
-        // 100 ms of 24 kHz mono PCM16 (4800 bytes) to avoid flooding bridge /rpc with 20 ms frames.
-        const val CODEX_AUDIO_BATCH_BYTES = 4_800
         const val MAX_TOOL_RESULT_CHARS = 2_000
         const val MAX_RECONNECT_ATTEMPTS = 3
         val RECONNECT_DELAYS_MS = longArrayOf(1_200L, 2_500L, 5_000L)

@@ -531,7 +531,7 @@ impl Codex {
             .any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
         local_permission_default(method, &mut params, android_local);
         // An active goal can immediately start a native turn; reads, pause and clear must not load a thread.
-        let subscribe = needs_subscription(method)
+        let subscribe = needs_subscription(method) || method == "thread/realtime/start"
             || (method == "thread/goal/set" && params["status"].as_str() == Some("active"));
         if changes_subscription(method) || subscribe {
             let per_thread_gate = thread_id(&params).map(|id| self.thread_gate(id));

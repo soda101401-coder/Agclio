@@ -2,10 +2,12 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.core.voice.CodexRealtimeEvent
 import ai.antigem.core.voice.CodexRealtimeTransport
+import ai.antigem.data.local.RustCodexRuntime
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -21,27 +23,38 @@ import java.util.Base64
 class CodexRealtimeBridge(
     private val client: CodexBridgeClient,
     private val threadId: String,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val binding: RustCodexRuntime.Binding
 ) : CodexRealtimeTransport {
 
     private var eventJob: Job? = null
+    private var startDispatched = false
     @Volatile
     private var active = false
 
     override suspend fun start(onEvent: (CodexRealtimeEvent) -> Unit): Result<Unit> {
         stop()
         active = true
-        eventJob = scope.launch(Dispatchers.IO) {
-            client.events(since = -1L).collect { ev ->
-                if (!active) return@collect
-                when (ev) {
-                    is CodexSocketEvent.Frame -> handleFrame(ev.frame, onEvent)
-                    is CodexSocketEvent.Closed -> if (active) {
-                        onEvent(CodexRealtimeEvent.Closed(ev.error))
+        val opened = CompletableDeferred<Boolean>()
+        eventJob = scope.launch {
+            try {
+                client.eventsOnBinding(since = -1L, binding = binding).collect { ev ->
+                    if (!active) return@collect
+                    when (ev) {
+                        is CodexSocketEvent.Frame -> handleFrame(ev.frame, onEvent)
+                        is CodexSocketEvent.Closed -> if (active) {
+                            onEvent(CodexRealtimeEvent.Closed(ev.error))
+                        }
+                        CodexSocketEvent.Opened -> opened.complete(true)
                     }
-                    CodexSocketEvent.Opened -> Unit
                 }
+            } finally {
+                opened.complete(false)
+                if (active && opened.await()) onEvent(CodexRealtimeEvent.Closed(null))
             }
+        }
+        if (withTimeoutOrNull(5_000L) { opened.await() } != true) {
+            return Result.failure(IllegalStateException("Codex realtime event connection timed out."))
         }
         val params = buildJsonObject {
             put("threadId", threadId)
@@ -50,9 +63,9 @@ class CodexRealtimeBridge(
                 put("type", "websocket")
             }
         }
-        val res = client.rpc("thread/realtime/start", params)
+        startDispatched = true
+        val res = client.rpc("thread/realtime/start", params, timeoutMs = 15_000L, binding = binding)
         if (res.isFailure) {
-            stop()
             return Result.failure(res.exceptionOrNull() ?: IllegalStateException("Failed to start Codex realtime."))
         }
         return Result.success(Unit)
@@ -70,17 +83,19 @@ class CodexRealtimeBridge(
                 put("samplesPerChannel", pcm24k.size / 2)
             }
         }
-        client.rpc("thread/realtime/appendAudio", params)
+        client.rpc("thread/realtime/appendAudio", params, timeoutMs = 5_000L, binding = binding)
     }
 
     override suspend fun stop() {
-        val wasActive = active
+        val shouldStop = startDispatched
+        startDispatched = false
         active = false
         eventJob?.cancel()
         eventJob = null
-        if (wasActive) {
+        if (shouldStop) {
             runCatching {
-                client.rpc("thread/realtime/stop", buildJsonObject { put("threadId", threadId) })
+                client.rpc("thread/realtime/stop", buildJsonObject { put("threadId", threadId) },
+                    timeoutMs = 4_000L, binding = binding)
             }
         }
     }
@@ -108,6 +123,11 @@ class CodexRealtimeBridge(
                 val role = params.str("role").orEmpty()
                 val delta = params.str("delta").orEmpty()
                 if (delta.isNotEmpty()) onEvent(CodexRealtimeEvent.TranscriptDelta(role, delta))
+            }
+            "thread/realtime/transcript/done" -> {
+                val role = params.str("role").orEmpty()
+                val text = params.str("text").orEmpty()
+                if (text.isNotEmpty()) onEvent(CodexRealtimeEvent.TranscriptDone(role, text))
             }
             "thread/realtime/error" -> {
                 val msg = params.str("message") ?: "Codex realtime error."

@@ -5,6 +5,7 @@ import ai.antigem.core.voice.*
 import ai.antigem.data.agent.VoiceLiveSessionBridge
 import ai.antigem.data.agent.claude.readClaudeOAuthAccessToken
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
+import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalVoiceServerManager
 import ai.antigem.data.local.LocalVoiceServerPhase
@@ -25,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -303,6 +305,7 @@ internal fun rememberChatVoiceBinding(
     val reader = remember(context, viewModel) { VoiceReadAloudController(context, scope, ::resolveAutoTtsConfig) }
     val dictationState by dictation.state.collectAsStateWithLifecycle()
     val readState by reader.state.collectAsStateWithLifecycle()
+    var codexVoiceThreadId by remember { mutableStateOf<String?>(null) }
     var beforeTurn by remember { mutableStateOf<Set<String>?>(null) }
     var dispatchedPrompt by remember { mutableStateOf<String?>(null) }
     var pendingTaskResult by remember { mutableStateOf<CompletableDeferred<String>?>(null) }
@@ -325,10 +328,11 @@ internal fun rememberChatVoiceBinding(
         if (snap.paseo || snap.acpProvider != null) return VoiceModeEngine.AGENT_CASCADED
         val conv = viewModel.currentConversation.value
         val agent = conv?.agent ?: viewModel.newChatAgent.value
-        val tid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
         return when (agent) {
             AgentKind.AGY -> if (conv?.isCloud == true) VoiceModeEngine.AGENT_CASCADED else VoiceModeEngine.AGY_NATIVE
-            AgentKind.CODEX -> if (tid.isNotBlank() && conv?.isCloud != true) VoiceModeEngine.CODEX_NATIVE else VoiceModeEngine.AGENT_CASCADED
+            AgentKind.CODEX -> if (conv == null || conv.isCloud || AuthPreferences.isRemoteEndpoint()) {
+                VoiceModeEngine.AGENT_CASCADED
+            } else VoiceModeEngine.CODEX_NATIVE
             else -> VoiceModeEngine.AGENT_CASCADED
         }
     }
@@ -385,13 +389,22 @@ internal fun rememberChatVoiceBinding(
                     viewModel.agyBackend.startPersistentStream(cascadeId)
                 }
             },
-            resolveCodexTransport = {
-                val snap = origin ?: viewModel.currentSendOrigin().snapshot()
-                val conv = viewModel.currentConversation.value
-                val agent = conv?.agent ?: viewModel.newChatAgent.value
-                val tid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
-                if (snap.paseo || snap.acpProvider != null || agent != AgentKind.CODEX || tid.isBlank()) null
-                else CodexRealtimeBridge(viewModel.codexBackend.client, tid, scope)
+            prepareCodexTransport = {
+                val snap = origin
+                val id = snap?.conversationId
+                if (id == null || !atOrigin() || !canSendVoice()) {
+                    Result.failure(IllegalStateException("The original Codex conversation is not ready for voice."))
+                } else {
+                    viewModel.codexBackend.ensureThreadReadyForVoice(id) { threadId ->
+                        if (origin == snap) {
+                            val input = draft.inputState
+                            viewModel.setDraft(threadId, TextFieldValue(input.text.toString(), input.selection))
+                            codexVoiceThreadId = threadId
+                        }
+                    }.map { target ->
+                        CodexRealtimeBridge(target.client, target.threadId, scope, target.binding)
+                    }
+                }
             },
             onExecuteAgentTask = { instruction ->
                 val deferred = withContext(Dispatchers.Main.immediate) {
@@ -430,6 +443,7 @@ internal fun rememberChatVoiceBinding(
 
     fun stopAll() {
         origin = null
+        codexVoiceThreadId = null
         beforeTurn = null
         dispatchedPrompt = null
         pendingTaskResult?.cancel()
@@ -473,7 +487,10 @@ internal fun rememberChatVoiceBinding(
     LaunchedEffect(visible, readOnly, conversationId) {
         val conversationChanged = conversationId != lastObservedConversationId
         lastObservedConversationId = conversationId
-        if (readOnly || conversationChanged) {
+        val promoted = conversationChanged && conversationId != null && conversationId == codexVoiceThreadId &&
+            origin?.copy(conversationId = conversationId)?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
+        if (promoted) origin = origin?.copy(conversationId = conversationId)
+        if (readOnly || (conversationChanged && !promoted)) {
             pending = null
             grantedBeforeResume = false
             stopAll()

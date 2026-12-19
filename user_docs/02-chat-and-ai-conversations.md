@@ -104,6 +104,8 @@ In **Settings → Voice & Speech**, set dictation or Agent voice recognition to 
 
 Dictation works across writable chats because it adds ordinary text, not an audio attachment. For spoken interaction with the selected agent, choose **Agent** mode and connect the chat first. OpenAI Realtime and Gemini Live are separate voice sessions. With an API provider, dictation sends audio and speech synthesis sends readable text to your configured endpoint. In cascaded mode the transcript goes to this chat’s agent after a pause, or after confirmation if auto-send is off. Realtime and Live send microphone audio to the selected provider while connected and unmuted.
 
+In a local Codex chat, **Auto** tries Codex native realtime voice when you start a call. You can call from a new draft before sending a message. If native realtime fails to start, Auto switches to cascaded voice. Cloud Codex chats use cascaded voice in Auto mode.
+
 ---
 
 ## 💬 4. Message Bubble Actions & Controls

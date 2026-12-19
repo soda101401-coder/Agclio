@@ -8,6 +8,7 @@ sealed interface CodexRealtimeEvent {
     data object Started : CodexRealtimeEvent
     data class OutputAudioDelta(val pcm24k: ByteArray) : CodexRealtimeEvent
     data class TranscriptDelta(val role: String, val delta: String) : CodexRealtimeEvent
+    data class TranscriptDone(val role: String, val text: String) : CodexRealtimeEvent
     data class Error(val message: String) : CodexRealtimeEvent
     data class Closed(val reason: String?) : CodexRealtimeEvent
 }
