@@ -79,13 +79,17 @@ internal fun RecentConversationPopup(
     onSelect: (String) -> Unit,
     trigger: @Composable (open: () -> Unit) -> Unit
 ) {
-    val recent = remember(conversations, visitedIds) {
-        val available = conversations.filterNot { it.archived }
-        val byId = available.associateBy { it.id }
-        (visitedIds.mapNotNull(byId::get) + available.sortedByDescending { it.updatedAt })
-            .distinctBy { it.id }.take(20)
+    val latestConversations by rememberUpdatedState(conversations)
+    val latestVisitedIds by rememberUpdatedState(visitedIds)
+    // Only opening the menu or confirming a pick needs the ranked list.
+    val latestRecent by remember {
+        derivedStateOf {
+            val available = latestConversations.filterNot { it.archived }
+            val byId = available.associateBy { it.id }
+            (latestVisitedIds.mapNotNull(byId::get) + available.sortedByDescending { it.updatedAt })
+                .distinctBy { it.id }.take(20)
+        }
     }
-    val latestRecent by rememberUpdatedState(recent)
     val latestSelect by rememberUpdatedState(onSelect)
     var displayed by remember { mutableStateOf(emptyList<Conversation>()) }
     var expanded by remember { mutableStateOf(false) }
