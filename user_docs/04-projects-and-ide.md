@@ -105,6 +105,8 @@ Tap the Git branch icon in the top toolbar to open visual source control:
 - **CHANGED FILES (N)**: Displays the list and count of files affected in a selected commit.
 - **COMMIT HISTORY**: Chronological log of past commits with commit message, author name, short hash, and timestamp.
 
+In the workspace Git workbench, preview a staged file even before the first commit. The diff shows the current file against the empty repository, including any edits made after staging.
+
 ### Branch Management:
 - The top header displays the active Git branch.
 - Tapping the branch pill opens the **Create & Checkout Branch** dialog:

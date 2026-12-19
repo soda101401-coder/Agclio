@@ -168,8 +168,30 @@ object WorkspaceGitRepository {
             "@@ -0,0 +1,$lineCount @@ (${context.getString(R.string.agclio_git_workbench_untracked_file)})\n$body"
         } else {
             val headDiff = runtime.executeArgv(listOf("git", "diff", "HEAD", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
-            val text = if (headDiff.exitCode == 0 && headDiff.output.isNotBlank()) headDiff.output
-            else runtime.executeArgv(listOf("git", "diff", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot).output
+            val text = when {
+                headDiff.exitCode == 0 && headDiff.output.isNotBlank() -> headDiff.output
+                headDiff.exitCode != 0 && change.staged && runtime.executeArgv(
+                    listOf("git", "rev-parse", "--verify", "--quiet", "HEAD"),
+                    timeoutSeconds = 15, workingDir = repoRoot,
+                ).exitCode == 1 -> {
+                    val emptyTree = runtime.executeArgv(
+                        listOf("git", "hash-object", "-t", "tree", "--no-filters", "/dev/null"),
+                        timeoutSeconds = 15, workingDir = repoRoot,
+                    )
+                    check(emptyTree.exitCode == 0 && emptyTree.output.isNotBlank()) {
+                        context.getString(R.string.agclio_git_workbench_diff_failed)
+                    }
+                    val diff = runtime.executeArgv(
+                        listOf("git", "diff", "--no-ext-diff", "--no-textconv", emptyTree.output.trim(), "--", change.path),
+                        timeoutSeconds = 15, workingDir = repoRoot,
+                    )
+                    check(diff.exitCode == 0) { context.getString(R.string.agclio_git_workbench_diff_failed) }
+                    diff.output
+                }
+                else -> runtime.executeArgv(
+                    listOf("git", "diff", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot,
+                ).output
+            }
             text.ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
         }
     }.onFailure { if (it is CancellationException) throw it }
