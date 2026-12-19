@@ -38,6 +38,28 @@ class OfflineSpeechPackTest {
         assertEquals(false, requestWithoutListener(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED))
     }
 
+    @Test fun earlyStopWaitsForAndroidAndIsDispatchedOnce() {
+        val gate = OfflineSpeechStopGate()
+        assertEquals(false, gate.requestStop())
+        assertEquals(false, gate.requestStop())
+        assertEquals(true, gate.ready())
+        assertEquals(false, gate.ready())
+        assertEquals(false, gate.requestStop())
+    }
+
+    @Test fun aReadyRecognizerStopsOnceButANaturallyFinishedTurnDoesNotStopAgain() {
+        val ready = OfflineSpeechStopGate()
+        assertEquals(false, ready.ready())
+        assertEquals(true, ready.requestStop())
+        assertEquals(false, ready.requestStop())
+
+        val ended = OfflineSpeechStopGate()
+        ended.ready()
+        ended.ended()
+        assertEquals(false, ended.requestStop())
+        assertEquals(false, ended.ready())
+    }
+
     @Test fun legacyArtifactsAreNeverActiveAndOnlyExplicitlySelectedFilesCanBeRemoved() {
         val root = java.nio.file.Files.createTempDirectory("voice-legacy").toFile()
         try {

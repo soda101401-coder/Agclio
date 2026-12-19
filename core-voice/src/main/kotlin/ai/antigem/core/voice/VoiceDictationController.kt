@@ -1,10 +1,14 @@
 package ai.antigem.core.voice
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +57,8 @@ class VoiceDictationController(
     val state: StateFlow<DictationState> = _state.asStateFlow()
 
     private var speechRecognizer: SpeechRecognizer? = null
+    private var stopSystemListening: (() -> Unit)? = null
+    private var speechPreparationTimeout: Runnable? = null
     private var audioEngine: DuplexAudioEngine? = null
     private var pcmBuffer: ByteArrayOutputStream? = null
     @Volatile private var activeConfig: DictationRequestConfig? = null
@@ -149,7 +155,7 @@ class VoiceDictationController(
             SttProviderKind.SYSTEM_OFFLINE -> {
                 mainHandler.post {
                     if (activeConfig !== config) return@post
-                    runCatching { speechRecognizer?.stopListening() }
+                    stopSystemListening?.invoke()
                 }
             }
 
@@ -174,11 +180,7 @@ class VoiceDictationController(
         claudeCommittedText = ""
         claudeStopping = false
 
-        val previous = speechRecognizer
-        speechRecognizer = null
-        if (previous != null) {
-            destroyRecognizerOnMain(previous)
-        }
+        releaseSystemRecognizer()
         _state.value = DictationState(isRecording = false)
     }
 
@@ -188,7 +190,7 @@ class VoiceDictationController(
 
     private fun destroyRecognizerOnMain(recognizer: SpeechRecognizer) {
         val action = {
-            runCatching { recognizer.cancel() }
+            // Android destroy already cancels the service session.
             runCatching { recognizer.destroy() }
             Unit
         }
@@ -213,23 +215,49 @@ class VoiceDictationController(
             if (activeConfig !== config) return@post
             val language = offlineSpeechLanguage(config.language)
             if (language == null) {
-                reportError("Invalid offline speech language. Use a language tag such as zh-CN or en-US.")
+                finishSystemError("Invalid offline speech language. Use a language tag such as zh-CN or en-US.")
                 return@post
             }
-            val useOnDevice = SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
-            if (!useOnDevice && !SpeechRecognizer.isRecognitionAvailable(appContext)) {
-                reportError("System speech recognition is unavailable on this device.")
+            if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                finishSystemError("Microphone permission is required.")
                 return@post
             }
-            val recognizer = runCatching {
-                if (useOnDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
-                else SpeechRecognizer.createSpeechRecognizer(appContext)
-            }.getOrElse { reportError("System speech recognition unavailable."); return@post }
+            val recognizer = runCatching { createOfflineSpeechRecognizer(appContext) }.getOrElse {
+                finishSystemError("This device has no available Android offline speech service.")
+                return@post
+            }
             speechRecognizer = recognizer
+            val intent = offlineSpeechIntent(language)
+            val stopGate = OfflineSpeechStopGate()
+            var preparing = true
+            fun isCurrent() = activeConfig === config && speechRecognizer === recognizer
+            fun stopReadyRecognizer() {
+                runCatching { recognizer.stopListening() }.onFailure {
+                    finishSystemError(it.message ?: "Unable to stop speech recognition.")
+                }
+            }
+            stopSystemListening = {
+                if (isCurrent() && stopGate.requestStop()) stopReadyRecognizer()
+            }
+            fun onReady() {
+                if (isCurrent() && stopGate.ready()) stopReadyRecognizer()
+            }
+            fun beginListening() {
+                if (!preparing || !isCurrent()) return
+                preparing = false
+                clearSpeechPreparationTimeout()
+                if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    finishSystemError("Microphone permission is required.")
+                    return
+                }
+                runCatching { recognizer.startListening(intent) }.onFailure {
+                    finishSystemError(it.message ?: "Unable to start Android offline speech recognition.")
+                }
+            }
 
             recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = Unit
-                override fun onBeginningOfSpeech() = Unit
+                override fun onReadyForSpeech(params: Bundle?) = onReady()
+                override fun onBeginningOfSpeech() = onReady()
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
@@ -240,12 +268,15 @@ class VoiceDictationController(
                 }
 
                 override fun onEndOfSpeech() {
-                    if (activeConfig !== config || speechRecognizer !== recognizer) return
+                    if (!isCurrent()) return
+                    stopGate.ended()
                     _state.value = _state.value.copy(amplitude = 0f)
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
-                    if (activeConfig !== config || speechRecognizer !== recognizer) return
+                    if (!isCurrent()) return
+                    onReady()
+                    if (!isCurrent()) return
                     val text = partialResults
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
@@ -275,7 +306,11 @@ class VoiceDictationController(
                 }
 
                 override fun onError(error: Int) {
-                    if (activeConfig !== config || speechRecognizer !== recognizer) return
+                    if (!isCurrent()) return
+                    if (preparing) {
+                        finishSystemError(mapRecognizerError(error))
+                        return
+                    }
                     val fallbackText = _state.value.partialText.trim()
                     val finalCallback = onFinalCallback
                     cleanupRecognizer()
@@ -288,14 +323,34 @@ class VoiceDictationController(
                 }
             })
 
-            val intent = offlineSpeechIntent(language).apply {
-                if (!useOnDevice) removeExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE)
+            val timeout = Runnable {
+                if (preparing && isCurrent()) finishSystemError("Android's offline speech service did not respond.")
             }
-            runCatching { recognizer.startListening(intent) }
-                .onFailure { err ->
-                    cleanupRecognizer()
-                    reportError(err.message ?: "Unable to start speech recognition.")
-                }
+            speechPreparationTimeout = timeout
+            mainHandler.postDelayed(timeout, OFFLINE_SPEECH_SUPPORT_TIMEOUT_MS)
+            runCatching {
+                recognizer.checkRecognitionSupport(intent, appContext.mainExecutor, object : RecognitionSupportCallback {
+                    override fun onSupportResult(result: RecognitionSupport) {
+                        if (!preparing || !isCurrent()) return
+                        when (offlineSpeechStatus(language, result)) {
+                            SpeechPackPhase.AVAILABLE, SpeechPackPhase.SCHEDULED ->
+                                finishSystemError(mapRecognizerError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE))
+                            SpeechPackPhase.UNSUPPORTED ->
+                                finishSystemError(mapRecognizerError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED))
+                            else -> beginListening()
+                        }
+                    }
+
+                    override fun onError(error: Int) {
+                        if (!preparing || !isCurrent()) return
+                        // Older offline engines may not expose an inventory, but the service is bound.
+                        if (error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT) beginListening()
+                        else finishSystemError(mapRecognizerError(error))
+                    }
+                })
+            }.onFailure {
+                finishSystemError(it.message ?: "Unable to check Android offline speech support.")
+            }
         }
     }
 
@@ -630,11 +685,27 @@ class VoiceDictationController(
         audioEngine = null
     }
 
+    private fun clearSpeechPreparationTimeout() {
+        speechPreparationTimeout?.let(mainHandler::removeCallbacks)
+        speechPreparationTimeout = null
+    }
+
+    private fun releaseSystemRecognizer() {
+        clearSpeechPreparationTimeout()
+        stopSystemListening = null
+        val owner = speechRecognizer
+        speechRecognizer = null
+        owner?.let(::destroyRecognizerOnMain)
+    }
+
     private fun cleanupRecognizer() {
         activeConfig = null
-        val prev = speechRecognizer
-        speechRecognizer = null
-        if (prev != null) destroyRecognizerOnMain(prev)
+        releaseSystemRecognizer()
+    }
+
+    private fun finishSystemError(message: String) {
+        cleanupRecognizer()
+        reportError(message)
     }
 
     private fun reportError(message: String) {
@@ -651,6 +722,8 @@ class VoiceDictationController(
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during speech recognition."
         SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected."
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer is busy."
+        SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+            "Android's offline speech service is not responding. Check Voice & Speech and try again."
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out."
         else -> "Speech recognition error ($code)."
     }

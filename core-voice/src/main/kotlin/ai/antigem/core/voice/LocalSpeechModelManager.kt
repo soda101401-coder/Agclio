@@ -2,7 +2,11 @@ package ai.antigem.core.voice
 
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.ModelDownloadListener
+import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
@@ -50,6 +54,15 @@ internal fun offlineSpeechStatus(
     }
 }
 
+internal const val OFFLINE_SPEECH_SUPPORT_TIMEOUT_MS = 8_000L
+
+internal fun createOfflineSpeechRecognizer(context: Context): SpeechRecognizer =
+    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+
+internal fun offlineSpeechStatus(tag: String, result: RecognitionSupport): SpeechPackPhase =
+    offlineSpeechStatus(tag, result.installedOnDeviceLanguages,
+        result.pendingOnDeviceLanguages, result.supportedOnDeviceLanguages)
+
 internal fun requestWithoutListener(error: Int): Boolean =
     error == SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS
 
@@ -67,6 +80,8 @@ object LocalSpeechModelManager {
     private val current = MutableStateFlow(OfflineSpeechPack("", SpeechPackPhase.CHECKING))
     val status = current.asStateFlow()
     private var recognizer: SpeechRecognizer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var supportTimeout: Runnable? = null
 
     @MainThread
     fun check(context: Context, language: String) {
@@ -95,6 +110,8 @@ object LocalSpeechModelManager {
     }
 
     private fun close() {
+        supportTimeout?.let(handler::removeCallbacks)
+        supportTimeout = null
         val owner = recognizer
         recognizer = null
         owner?.destroy()
@@ -102,12 +119,8 @@ object LocalSpeechModelManager {
 
     private fun request(app: Context, tag: String, download: Boolean) {
         current.value = OfflineSpeechPack(tag, if (download) SpeechPackPhase.DOWNLOADING else SpeechPackPhase.CHECKING)
-        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(app)) {
-            current.value = OfflineSpeechPack(tag, SpeechPackPhase.NO_SERVICE)
-            return
-        }
         try {
-            val owner = SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
+            val owner = createOfflineSpeechRecognizer(app)
             recognizer = owner
             fun finish(phase: SpeechPackPhase, code: Int? = null) {
                 if (recognizer !== owner) return
@@ -115,6 +128,24 @@ object LocalSpeechModelManager {
                 current.value = OfflineSpeechPack(tag, phase, errorCode = code)
             }
             val intent = offlineSpeechIntent(tag)
+            // Binding failures reach RecognitionListener even when the caller only queries support.
+            owner.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onResults(results: Bundle?) = Unit
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                override fun onError(error: Int) = finish(
+                    when (error) {
+                        SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> SpeechPackPhase.NO_SERVICE
+                        else -> SpeechPackPhase.FAILED
+                    },
+                    error,
+                )
+            })
             if (download) {
                 owner.triggerModelDownload(intent, app.mainExecutor, object : ModelDownloadListener {
                     override fun onProgress(completedPercent: Int) {
@@ -142,16 +173,19 @@ object LocalSpeechModelManager {
                     }
                 })
             } else {
+                val timeout = Runnable { finish(SpeechPackPhase.FAILED) }
+                supportTimeout = timeout
+                handler.postDelayed(timeout, OFFLINE_SPEECH_SUPPORT_TIMEOUT_MS)
                 owner.checkRecognitionSupport(intent, app.mainExecutor, object : RecognitionSupportCallback {
                     override fun onSupportResult(result: RecognitionSupport) {
-                        finish(offlineSpeechStatus(tag, result.installedOnDeviceLanguages,
-                            result.pendingOnDeviceLanguages, result.supportedOnDeviceLanguages))
+                        finish(offlineSpeechStatus(tag, result))
                     }
 
                     override fun onError(error: Int) = finish(
                         when (error) {
                             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> SpeechPackPhase.UNSUPPORTED
                             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> SpeechPackPhase.AVAILABLE
+                            SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> SpeechPackPhase.NO_SERVICE
                             else -> SpeechPackPhase.UNKNOWN
                         }, error
                     )
