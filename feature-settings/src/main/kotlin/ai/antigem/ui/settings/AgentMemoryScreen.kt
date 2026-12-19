@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
@@ -108,6 +109,7 @@ private fun AgentMemoryScopedScreen(
     }
 
     val publishing = publishProject
+    BackHandler(enabled = publishing != null && (loading || loadError != null)) { publishProject = null }
     if (publishing != null) {
         if (loading || loadError != null) {
             DsSettingsSubPage {

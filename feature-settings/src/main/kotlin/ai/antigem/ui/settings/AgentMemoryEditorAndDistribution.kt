@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
@@ -287,6 +288,7 @@ internal fun ProjectMemoryIndexPanel(
         mutableStateOf<List<ai.antigem.data.memory.ProjectMemoryIndexObservation>?>(null)
     }
     var inventoryError by remember(project, storageScope, memories, revision) { mutableStateOf<String?>(null) }
+    BackHandler(enabled = !confirm) { if (!busy) onClose() }
     LaunchedEffect(project, storageScope, memories, revision, busy) {
         if (!busy && inventory == null && inventoryError == null) {
             try {
