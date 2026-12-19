@@ -65,7 +65,7 @@
     <string name="chat_history_drawer_unarchive_short">Unarchive</string>
     <string name="chat_history_drawer_workspace_archived">Archived "%1$s"</string>
     <string name="chat_history_drawer_workspace_unarchived">Unarchived "%1$s"</string>
-    <string name="chat_history_drawer_pull_workbench_hint">Pull down for workbench</string>
+    <string name="chat_history_drawer_pull_workbench_hint">Tap to open workbench</string>
     <string name="chat_history_drawer_collapse_workbench_hint">Tap to collapse</string>
     <string name="chat_history_drawer_pull_workbench_armed">Release for workbench</string>
     <string name="chat_history_drawer_quick_chats">Quick chats</string>

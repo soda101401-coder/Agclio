@@ -105,6 +105,10 @@ internal fun ChatHistoryV5TopBar(
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     val buttonSize = AgclioDesign.sizes.topBarCircleButton
+    val workbenchActionLabel = stringResource(
+        if (workbenchOpen) R.string.chat_history_drawer_collapse_workbench_hint
+        else R.string.chat_history_drawer_pull_workbench_hint,
+    )
     val collapsedRow: @Composable () -> Unit = {
         Box(
             modifier = Modifier
@@ -138,6 +142,7 @@ internal fun ChatHistoryV5TopBar(
                                     interactionSource = titleInteraction,
                                     indication = null,
                                     role = Role.Button,
+                                    onClickLabel = workbenchActionLabel,
                                     onClick = onToggleWorkbench,
                                 )
                         } else {
@@ -161,10 +166,7 @@ internal fun ChatHistoryV5TopBar(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = stringResource(
-                                if (workbenchOpen) R.string.chat_history_drawer_collapse_workbench_hint
-                                else R.string.chat_history_drawer_pull_workbench_hint
-                            ),
+                            text = workbenchActionLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant.copy(alpha = 0.78f),
                             maxLines = 1,
@@ -572,7 +574,7 @@ internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
             isOpen = drawerVisible,
             title = topTitle,
             workbenchOpen = workbenchOpen,
-            showWorkbenchHint = false,
+            showWorkbenchHint = !teamsOnly && !searchActive,
             showBackLeading = teamsOnly || showArchived,
             searchActive = searchActive,
             searchQuery = searchQuery,

@@ -65,7 +65,7 @@
     <string name="chat_history_drawer_unarchive_short">取消归档</string>
     <string name="chat_history_drawer_workspace_archived">已归档“%1$s”</string>
     <string name="chat_history_drawer_workspace_unarchived">已取消归档“%1$s”</string>
-    <string name="chat_history_drawer_pull_workbench_hint">下拉展开工作台</string>
+    <string name="chat_history_drawer_pull_workbench_hint">轻点展开工作台</string>
     <string name="chat_history_drawer_collapse_workbench_hint">轻点收起工作台</string>
     <string name="chat_history_drawer_pull_workbench_armed">松手展开工作台</string>
     <string name="chat_history_drawer_quick_chats">随手聊</string>
