@@ -57,11 +57,14 @@ internal class ChatUserEnterTracker {
         lastFeedRef = feedItems
 
         val currentUsers = ArrayList<ChatFeedItem.User>()
+        val trackAllThinking = lastConversationKey != conversationKey || !initialized || waitingForInitialHistory
         val currentThinking = ArrayList<ChatFeedItem.AssistantThinking>()
         for (item in feedItems) {
             when (item) {
                 is ChatFeedItem.User -> currentUsers.add(item)
-                is ChatFeedItem.AssistantThinking -> currentThinking.add(item)
+                is ChatFeedItem.AssistantThinking -> if (trackAllThinking || item.key !in seenThinkingKeys) {
+                    currentThinking.add(item)
+                }
                 else -> Unit
             }
         }
@@ -146,7 +149,7 @@ internal class ChatUserEnterTracker {
         // Thinking rows still need to be processed below on every new feed.
         if (currentUsers != lastUsers) updateUserRows(currentUsers, nowMs)
 
-        val addedThinking = currentThinking.filter { it.key !in seenThinkingKeys }
+        val addedThinking = if (trackAllThinking) currentThinking.filter { it.key !in seenThinkingKeys } else currentThinking
         if (addedThinking.isNotEmpty()) {
             if (addedThinking.size > MAX_LIVE_SEND_BATCH) {
                 recordAllThinkingAsSeen(currentThinking)
