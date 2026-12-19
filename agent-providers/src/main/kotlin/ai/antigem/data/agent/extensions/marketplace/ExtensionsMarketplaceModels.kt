@@ -35,7 +35,10 @@ data class McpRegistryRemote(
     val type: String,
     val url: String,
     val requiredHeaders: List<McpHeaderSpec> = emptyList()
-)
+) {
+    val supportsSharedDefinition: Boolean
+        get() = type.equals("streamable-http", ignoreCase = true) || type.equals("http", ignoreCase = true)
+}
 
 data class McpRegistryEntry(
     val id: String,
@@ -47,7 +50,13 @@ data class McpRegistryEntry(
     val remotes: List<McpRegistryRemote> = emptyList(),
     val docsUrl: String = "",
     val isHostedPersonal: Boolean = false
-)
+) {
+    val preferredRemote: McpRegistryRemote?
+        get() = remotes.firstOrNull { it.supportsSharedDefinition } ?: remotes.firstOrNull()
+
+    // Entries without a published endpoint can still accept a user-provided URL.
+    fun canConfigureOrInstall(installed: Boolean): Boolean = installed || preferredRemote?.supportsSharedDefinition != false
+}
 
 data class McpRegistryPage(
     val entries: List<McpRegistryEntry>,

@@ -480,7 +480,7 @@ object McpPlazaCatalog {
         remote: McpRegistryRemote,
         headerValues: Map<String, String> = emptyMap()
     ): SharedMcpDefinition {
-        require(remote.type.lowercase() in setOf("http", "streamable-http")) { "Streamable HTTP required" }
+        require(remote.supportsSharedDefinition) { "Streamable HTTP required" }
         require(remote.requiredHeaders.none { it.isRequired && headerValues[it.name].isNullOrBlank() }) {
             "Required MCP header missing"
         }

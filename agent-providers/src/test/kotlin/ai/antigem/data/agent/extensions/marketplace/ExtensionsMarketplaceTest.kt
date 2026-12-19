@@ -13,6 +13,21 @@ class ExtensionsMarketplaceTest {
     private val slugRegex = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
     @Test
+    fun registryActionsUseTheSameTransportAsSharedDefinitions() {
+        val sse = McpRegistryRemote("sse", "https://example.org/sse")
+        val http = McpRegistryRemote("HTTP", "https://example.org/mcp")
+        val entry = McpRegistryEntry("x", "x", "x", "", source = "registry", remotes = listOf(sse))
+        assertFalse(entry.canConfigureOrInstall(false))
+        assertTrue(entry.canConfigureOrInstall(true))
+        assertTrue(runCatching { McpPlazaCatalog.buildDefinitionFromRemote("x", sse) }.isFailure)
+        val mixed = entry.copy(remotes = listOf(sse, http))
+        assertEquals(http, mixed.preferredRemote)
+        assertTrue(mixed.canConfigureOrInstall(false))
+        assertEquals(http.url, McpPlazaCatalog.buildDefinitionFromRemote("x", mixed.preferredRemote!!).url)
+        assertTrue(entry.copy(remotes = emptyList(), isHostedPersonal = true).canConfigureOrInstall(false))
+    }
+
+    @Test
     fun communityMcpPicksNeedNoCredentialsAndAreNotAssignedByDefault() {
         val presets = McpPlazaCatalog.allPresets.associateBy { it.id }
         val endpoints = mapOf(

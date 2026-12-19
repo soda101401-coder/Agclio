@@ -36,6 +36,7 @@ internal data class PlazaItemDetailSpec(
     val docsUrl: String? = null,
     val primaryLabel: String,
     val primaryBusy: Boolean = false,
+    val primaryEnabled: Boolean = true,
     val onPrimaryClick: () -> Unit,
 )
 
@@ -138,7 +139,7 @@ internal fun PlazaItemDetailBottomSheet(
                         onClick = spec.onPrimaryClick,
                         kind = DsButtonKind.PRIMARY,
                         loading = spec.primaryBusy,
-                        enabled = !spec.primaryBusy
+                        enabled = spec.primaryEnabled && !spec.primaryBusy
                     )
                 )
             }

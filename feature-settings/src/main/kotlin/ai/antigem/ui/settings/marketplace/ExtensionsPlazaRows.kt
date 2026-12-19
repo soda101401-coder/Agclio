@@ -224,7 +224,7 @@ internal fun OnlineRegistryRow(
     onConfigure: () -> Unit,
     onOpenDetail: (() -> Unit)? = null
 ) {
-    val firstRemote = entry.remotes.firstOrNull { it.type.lowercase() in setOf("streamable-http", "http") } ?: entry.remotes.firstOrNull()
+    val firstRemote = entry.preferredRemote
     val requiredHeaders = firstRemote?.requiredHeaders.orEmpty()
     val needsDrawer = entry.isHostedPersonal || firstRemote == null || requiredHeaders.any { it.isRequired }
     var customUrl by remember(entry.id) { mutableStateOf(firstRemote?.url.orEmpty()) }
@@ -247,7 +247,7 @@ internal fun OnlineRegistryRow(
             )
         },
         trailing = {
-            if (!installed && firstRemote != null && firstRemote.type.lowercase() !in setOf("http", "streamable-http")) {
+            if (!entry.canConfigureOrInstall(installed)) {
                 DsStatusPill(stringResource(R.string.ext_plaza_transport), DsStatusTone.NEUTRAL)
             } else {
                 PlazaItemAction(installed, onConfigure, if (needsDrawer) onToggleDrawer else onInstallDirect, busy)

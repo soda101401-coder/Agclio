@@ -358,7 +358,7 @@ internal fun UnifiedExtensionsPlaza(
         busyKeys[opKey] = true
         scope.launch {
             try {
-                val baseRemote = entry.remotes.firstOrNull { it.type.lowercase() in setOf("streamable-http", "http") } ?: entry.remotes.firstOrNull()
+                val baseRemote = entry.preferredRemote
                 val finalUrl = (urlOverride ?: baseRemote?.url).orEmpty().trim()
                 val remote = baseRemote?.copy(url = finalUrl) ?: McpRegistryRemote("streamable-http", finalUrl)
                 val def = McpPlazaCatalog.buildDefinitionFromRemote(entry.name, remote, headerValues)
@@ -783,9 +783,10 @@ internal fun UnifiedExtensionsPlaza(
                         DsGroupedCard(Modifier.fillMaxWidth()) {
                             registryEntries.forEachIndexed { i, entry ->
                                 if (i > 0) DsHairlineDivider()
-                                val firstRemote = entry.remotes.firstOrNull { it.type.lowercase() in setOf("streamable-http", "http") } ?: entry.remotes.firstOrNull()
+                                val firstRemote = entry.preferredRemote
                                 val rUrl = firstRemote?.url?.trim()?.trimEnd('/')
                                 val installed = rUrl != null && rUrl in existingUrls
+                                val primaryEnabled = entry.canConfigureOrInstall(installed)
                                 val busy = busyKeys["reg:${entry.id}"] == true
                                 OnlineRegistryRow(
                                     entry = entry,
@@ -811,7 +812,12 @@ internal fun UnifiedExtensionsPlaza(
                                                 }
                                             },
                                             docsUrl = entry.docsUrl.takeIf { it.isNotBlank() },
-                                            primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
+                                            primaryLabel = context.getString(when {
+                                                installed -> R.string.ext_plaza_installed_configure
+                                                primaryEnabled -> R.string.ext_plaza_skills_install_action
+                                                else -> R.string.ext_plaza_transport
+                                            }),
+                                            primaryEnabled = primaryEnabled,
                                             primaryBusy = busy,
                                             onPrimaryClick = {
                                                 activeDetail = null
@@ -853,6 +859,7 @@ internal fun UnifiedExtensionsPlaza(
                             modelScopeEntries.forEachIndexed { i, entry ->
                                 if (i > 0) DsHairlineDivider()
                                 val installed = McpPlazaCatalog.sanitizeSlug(entry.name).lowercase() in existingNames
+                                val primaryEnabled = entry.canConfigureOrInstall(installed)
                                 val busy = busyKeys["reg:${entry.id}"] == true
                                 OnlineRegistryRow(
                                     entry = entry,
@@ -875,7 +882,12 @@ internal fun UnifiedExtensionsPlaza(
                                                 DsKeyValueItem(context.getString(R.string.ext_plaza_detail_auth), context.getString(R.string.ext_plaza_badge_hosted_personal))
                                             ),
                                             docsUrl = entry.docsUrl.takeIf { it.isNotBlank() },
-                                            primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
+                                            primaryLabel = context.getString(when {
+                                                installed -> R.string.ext_plaza_installed_configure
+                                                primaryEnabled -> R.string.ext_plaza_skills_install_action
+                                                else -> R.string.ext_plaza_transport
+                                            }),
+                                            primaryEnabled = primaryEnabled,
                                             primaryBusy = busy,
                                             onPrimaryClick = {
                                                 activeDetail = null
