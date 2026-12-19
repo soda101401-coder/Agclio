@@ -114,7 +114,7 @@ internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation
 internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
     if (store.currentConversation.value == null) startNewChat()
     val conversation = store.currentConversation.value
-    if (conversation?.acpProvider != null && project == null) {
+    if (conversation?.acpProvider != null && project == null && !acpBackend.canUpdateWorkspace(conversation.id)) {
         agentUiHooks.onErrorMessage("当前 ACP 会话的工作区已绑定，无法切换。")
         return false
     }
