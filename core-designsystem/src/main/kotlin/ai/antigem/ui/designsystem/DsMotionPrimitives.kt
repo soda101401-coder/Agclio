@@ -53,6 +53,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text as semanticText
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,7 +118,7 @@ fun DsRollingText(
     val suffix = if (suffixLen > 0) text.substring(text.length - suffixLen) else ""
 
     Row(
-        modifier = modifier,
+        modifier = modifier.clearAndSetSemantics { semanticText = AnnotatedString(text) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (prefix.isNotEmpty()) {
