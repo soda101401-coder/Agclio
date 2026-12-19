@@ -266,7 +266,6 @@ internal fun ConfirmFolderBar(
 ) {
     val subtitle = if (!storageHint.isNullOrBlank()) "$path · $storageHint" else path
     DsCard(
-        containerColor = dsMaterialCardColor(dsGroupedCardColor()),
         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         cornerRadius = AgclioDesign.radii.cardGroup,
         contentPadding = PaddingValues(0.dp),
