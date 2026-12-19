@@ -521,7 +521,9 @@ internal fun activeSessionPlan(messages: List<ChatMessage>): StructuredBlock.Pla
             return currentTurnLatest.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
         }
     }
-    val sessionLatest = messages.asReversed().firstNotNullOfOrNull { message ->
+    // The tail was already checked above. Include the boundary message in the historical fallback.
+    val history = if (start < 0) messages else messages.subList(0, start + 1)
+    val sessionLatest = history.asReversed().firstNotNullOfOrNull { message ->
         message.structuredBlocks.lastOrNull { it is StructuredBlock.PlanProgress } as? StructuredBlock.PlanProgress
     } ?: return null
     if (sessionLatest.steps.isEmpty()) return null
