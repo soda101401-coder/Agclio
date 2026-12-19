@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -83,13 +84,21 @@ fun dsFormGroupColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val base = if (isDark) colors.surfaceContainerHigh else colors.surfaceContainerLowest
-    return lerp(base, colors.primary, if (isDark) 0.045f else 0.025f)
+    return dsOpaqueInputSurface(lerp(base, colors.primary, if (isDark) 0.045f else 0.025f))
+}
+
+@Composable
+internal fun dsOpaqueInputSurface(fill: Color): Color {
+    if (fill.alpha == 1f) return fill
+    val colors = MaterialTheme.colorScheme
+    val dark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    val surface = colors.surface.compositeOver(if (dark) Color.Black else Color.White)
+    return fill.compositeOver(dsTonalActionFill(surface, colors.onSurface, lightweight = true))
 }
 
 /**
- * 标准无框横线表单行（左标签 + 右输入 + 融合主题色与语义的缩进细横线）：
- * 适用于名称、地址、端口、超时、数量、密钥等紧凑单行字段。
- * 聚焦时不画四边方框或外发光，仅由行内缩进分割线平滑点亮为主题强调色，配合主题色光标、标签提亮与轻柔语义底色反馈。
+ * 标准无框横线表单行（左标签 + 右输入）：适用于端口、超时、数量等分组内的短字段。
+ * 单行或末行保留短输入线，聚焦和校验仍由原有缩进强调线、主题光标和标签反馈。
  */
 @Composable
 fun DsFormFieldRow(
@@ -245,6 +254,14 @@ fun DsFormFieldRow(
                     onValueChange = onValueChange,
                     modifier = Modifier
                         .weight(1f)
+                        .then(if (showDivider) Modifier else Modifier.drawBehind {
+                            val alpha = baseDividerColor.alpha * (1f - activeLineProgress).coerceIn(0f, 1f)
+                            if (alpha > 0.001f) {
+                                val width = hairlineDp.toPx()
+                                val y = size.height - width / 2f
+                                drawLine(baseDividerColor.copy(alpha = alpha), Offset(0f, y), Offset(size.width, y), width)
+                            }
+                        })
                         .semantics { contentDescription = label },
                     enabled = enabled,
                     readOnly = readOnly,

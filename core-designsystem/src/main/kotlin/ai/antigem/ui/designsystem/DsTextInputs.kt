@@ -40,6 +40,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.InputMode
@@ -72,7 +73,7 @@ fun dsFieldContainerColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val base = if (isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
-    return lerp(base, colors.primary, if (isDark) 0.04f else 0.022f)
+    return dsOpaqueInputSurface(lerp(base, colors.primary, if (isDark) 0.04f else 0.022f))
 }
 
 /** 统一无框凹槽输入框色板（iOS / Prism 风格）：平静圆角底槽，无聚焦白框、无底部发光横线，仅在错误态显示语义描边与底色。 */
@@ -82,15 +83,17 @@ fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFiel
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val card = dsGroupedCardColor()
     val resolvedBase = if (containerColor == card) dsFieldContainerColor() else containerColor
-    val focusedFill = lerp(resolvedBase, colors.primary, if (isDark) 0.07f else 0.038f)
-    val errorFill = lerp(resolvedBase, colors.errorContainer, if (isDark) 0.22f else 0.18f)
+    fun overBase(fill: Color): Color =
+        if (resolvedBase.alpha == 1f && fill.alpha < 1f) fill.compositeOver(resolvedBase) else fill
+    val focusedFill = overBase(lerp(resolvedBase, colors.primary, if (isDark) 0.07f else 0.038f))
+    val errorFill = overBase(lerp(resolvedBase, colors.errorContainer, if (isDark) 0.22f else 0.18f))
     val text = dsReadableForeground(resolvedBase, colors.onSurface)
     val hint = dsReadableForeground(resolvedBase, colors.onSurfaceVariant)
-    val disabledFill = if (isDark) {
+    val disabledFill = overBase(if (isDark) {
         dsDisabledActionFill(resolvedBase, colors.surface, AgclioDesign.alpha.secondaryText)
     } else {
         lerp(resolvedBase, colors.onSurface, 0.04f)
-    }
+    })
     val disabledText = dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), 3f)
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = focusedFill,
