@@ -44,6 +44,15 @@
     <string name="agclio_agy_account_terminal_title">AGY sign-in</string>
     <string name="agclio_agy_account_enterprise">Gemini Enterprise sign-in</string>
     <string name="agclio_agy_account_unconfirmed">The CLI has not confirmed sign-in.</string>
+    <string name="agclio_agy_hub_sign_in_error_title">Could not sign in to Antigravity</string>
+    <string name="agclio_agy_hub_starting">Starting the native AGY service…</string>
+    <string name="agclio_agy_hub_runtime_unavailable">AGY is disabled in this environment, or the Rust host is unavailable.</string>
+    <string name="agclio_agy_hub_not_ready">The native AGY service is not ready. Check the runtime and service status.</string>
+    <string name="agclio_agy_hub_runtime_changed">The AGY sign-in environment changed.</string>
+    <string name="agclio_agy_hub_verification_detail">Verify your account before signing in.</string>
+    <string name="agclio_agy_hub_local_sign_in_unconfirmed">AGY has not confirmed sign-in. Check the status reported by Hub.</string>
+    <string name="agclio_agy_hub_legacy_sign_in_unconfirmed">Sign-in has not been confirmed. Sign in again or check the Hub status.</string>
+    <string name="agclio_agy_hub_sign_in_unconfirmed">Hub did not confirm sign-in.</string>
     <string name="agclio_agy_account_switch_browser">Use browser instead</string>
     <string name="agclio_agy_account_switch_terminal">Use a terminal code</string>
     <string name="agclio_agy_account_sync">Sync CLI history</string>

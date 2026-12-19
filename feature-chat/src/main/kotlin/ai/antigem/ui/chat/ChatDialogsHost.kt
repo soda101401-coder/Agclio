@@ -184,8 +184,8 @@ internal fun PendingAgyLoginDialogsHost(
         agyLoginIssue?.let { issue ->
             val verifyUrl = issue.verificationUrl
             DsConfirmDialog(
-                title = if (verifyUrl != null) stringResource(R.string.chat_screen_account_verification_required) else "无法登录 Antigravity",
-                confirmLabel = if (verifyUrl != null) stringResource(R.string.chat_screen_verify_account) else "确定",
+                title = if (verifyUrl != null) stringResource(R.string.chat_screen_account_verification_required) else stringResource(R.string.agclio_agy_hub_sign_in_error_title),
+                confirmLabel = if (verifyUrl != null) stringResource(R.string.chat_screen_verify_account) else stringResource(android.R.string.ok),
                 dismissLabel = if (verifyUrl != null) stringResource(R.string.accounts_ui_cancel) else stringResource(R.string.accounts_ui_close),
                 onConfirm = {
                     if (verifyUrl != null) {

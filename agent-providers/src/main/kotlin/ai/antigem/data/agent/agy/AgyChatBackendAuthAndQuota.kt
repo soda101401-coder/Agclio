@@ -373,10 +373,10 @@ internal fun AgyChatBackend.loginToAgyHubImpl() {
                     ai.antigem.data.local.LocalAgentLifecycleSignal.userStart(
                         application, ai.antigem.domain.model.AgentKind.AGY, requestedRuntime,
                     )
-                    _authFeedbackMessage.tryEmit("正在启动 AGY 原生服务…")
+                    _authFeedbackMessage.tryEmit(application.getString(R.string.agclio_agy_hub_starting))
                     val ready = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
                         val startup = LocalServerManager.ensureAgyHubStarted(application, requestedRuntime)
-                            ?: error("当前环境未启用 AGY 或 Rust 宿主不可用。")
+                            ?: error(application.getString(R.string.agclio_agy_hub_runtime_unavailable))
                         startup.join()
                         if (LocalServerManager.currentAgyHubRpcBinding(requestedRuntime) == null && current()) {
                             LocalServerManager.agyHubPreviewStatus.first { status ->
@@ -392,11 +392,11 @@ internal fun AgyChatBackend.loginToAgyHubImpl() {
                     if (!current()) return@launch
                     check(ready) {
                         LocalServerManager.agyHubStatusForRuntime(requestedRuntime).error
-                            ?: "AGY 原生服务尚未就绪，请检查运行环境及服务状态。"
+                            ?: application.getString(R.string.agclio_agy_hub_not_ready)
                     }
                 }
                 origin = loginOrigin()
-                check(origin.runtimeId == requestedRuntime) { "AGY 登录环境已切换。" }
+                check(origin.runtimeId == requestedRuntime) { application.getString(R.string.agclio_agy_hub_runtime_changed) }
                 bound = true
             }
             if (!current()) return@launch
@@ -416,14 +416,14 @@ internal fun AgyChatBackend.loginToAgyHubImpl() {
             val verificationUrl = result?.verificationUrl
             val reason = result?.message
             if (verificationUrl != null || reason != null) {
-                _agyLoginIssue.value = AgyLoginIssue(reason ?: "需要验证账号后才能登录。", verificationUrl)
+                _agyLoginIssue.value = AgyLoginIssue(reason ?: application.getString(R.string.agclio_agy_hub_verification_detail), verificationUrl)
                 return@launch
             }
             // A local Login response is not a second authentication state machine.
             // Report an unconfirmed result rather than silently clearing the UI;
             // the normal CLI status observation owns any later change.
             if (managedLocal) {
-                _agyLoginIssue.value = AgyLoginIssue("AGY 原生登录尚未确认，请检查 Hub 返回的登录状态。")
+                _agyLoginIssue.value = AgyLoginIssue(application.getString(R.string.agclio_agy_hub_local_sign_in_unconfirmed))
                 return@launch
             }
             val confirmed = when {
@@ -433,11 +433,11 @@ internal fun AgyChatBackend.loginToAgyHubImpl() {
             }
             if (!current()) return@launch
             if (confirmed) finishHubLogin(origin.hub, ::current)
-            else _agyLoginIssue.value = AgyLoginIssue("登录尚未获得原生确认，请重新登录或检查 Hub 状态。")
+            else _agyLoginIssue.value = AgyLoginIssue(application.getString(R.string.agclio_agy_hub_legacy_sign_in_unconfirmed))
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (current()) _agyLoginIssue.value = AgyLoginIssue(failure.message ?: "Hub 登录未获确认。")
+            if (current()) _agyLoginIssue.value = AgyLoginIssue(failure.message ?: application.getString(R.string.agclio_agy_hub_sign_in_unconfirmed))
         } finally {
             val refresh = current() && _isAuthBusy.value && LocalServerManager.ownsAgyHub()
             clearLoginPresentation(revision)

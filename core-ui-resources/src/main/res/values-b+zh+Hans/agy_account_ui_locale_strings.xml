@@ -44,6 +44,15 @@
     <string name="agclio_agy_account_terminal_title">AGY 登录</string>
     <string name="agclio_agy_account_enterprise">Gemini Enterprise 登录</string>
     <string name="agclio_agy_account_unconfirmed">CLI 还没有确认登录。</string>
+    <string name="agclio_agy_hub_sign_in_error_title">无法登录 Antigravity</string>
+    <string name="agclio_agy_hub_starting">正在启动 AGY 原生服务…</string>
+    <string name="agclio_agy_hub_runtime_unavailable">当前环境未启用 AGY 或 Rust 宿主不可用。</string>
+    <string name="agclio_agy_hub_not_ready">AGY 原生服务尚未就绪，请检查运行环境及服务状态。</string>
+    <string name="agclio_agy_hub_runtime_changed">AGY 登录环境已切换。</string>
+    <string name="agclio_agy_hub_verification_detail">需要验证账号后才能登录。</string>
+    <string name="agclio_agy_hub_local_sign_in_unconfirmed">AGY 原生登录尚未确认，请检查 Hub 返回的登录状态。</string>
+    <string name="agclio_agy_hub_legacy_sign_in_unconfirmed">登录尚未获得原生确认，请重新登录或检查 Hub 状态。</string>
+    <string name="agclio_agy_hub_sign_in_unconfirmed">Hub 登录未获确认。</string>
     <string name="agclio_agy_account_switch_browser">改用浏览器</string>
     <string name="agclio_agy_account_switch_terminal">改用终端验证码</string>
     <string name="agclio_agy_account_sync">同步 CLI 历史</string>
