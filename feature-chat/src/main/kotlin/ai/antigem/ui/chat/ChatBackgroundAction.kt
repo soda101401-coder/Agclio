@@ -47,6 +47,11 @@ internal fun backgroundReceiptVisible(receipt: BackgroundTurnReceipt?, dismissed
 internal fun backgroundReceiptCanStop(receipt: BackgroundTurnReceipt?): Boolean =
     receipt?.phase == BackgroundTurnPhase.RETAINING
 
+/** A failed read can invalidate an observation of ongoing work, but not a verified outcome. */
+internal fun backgroundReceiptDisplayPhase(phase: BackgroundTurnPhase, readbackUnavailable: Boolean): BackgroundTurnPhase =
+    if (readbackUnavailable && (phase == BackgroundTurnPhase.NATIVE_RUNNING || phase == BackgroundTurnPhase.NATIVE_WAITING))
+        BackgroundTurnPhase.CHECK_STATUS else phase
+
 internal fun backgroundRetentionOffered(turn: LiveBackgroundTurn?, receipt: BackgroundTurnReceipt?): Boolean =
     turn != null && receipt?.allowsMenuProposal(turn) != false
 
@@ -182,29 +187,30 @@ internal fun ChatBackgroundAction(
         LaunchedEffect(chat.id, receipt.leaseId, generation, terminalAt) { checkOriginal() }
     }
     val running = backgroundReceiptCanStop(receipt)
+    val phase = backgroundReceiptDisplayPhase(receipt.phase, readbackUnavailable)
 
     val message = when {
         checking -> R.string.chat_background_checking
         running && snapshot.conversationId == chat.id && snapshot.phase.needsAttention ->
             R.string.chat_background_waiting
         running -> R.string.chat_background_active
-        receipt.phase == BackgroundTurnPhase.COMPLETED -> R.string.chat_background_completed
-        receipt.phase == BackgroundTurnPhase.INTERRUPTED -> R.string.chat_background_interrupted
-        receipt.phase == BackgroundTurnPhase.FAILED -> R.string.chat_background_failed
-        receipt.phase == BackgroundTurnPhase.NATIVE_RUNNING -> R.string.chat_background_native_running
-        receipt.phase == BackgroundTurnPhase.NATIVE_WAITING -> R.string.chat_background_native_waiting
-        receipt.phase == BackgroundTurnPhase.STOP_UNCONFIRMED -> R.string.chat_background_stop_unknown
-        receipt.phase == BackgroundTurnPhase.STOP_REQUESTED -> R.string.chat_background_stopping
-        receipt.phase == BackgroundTurnPhase.REVOKED -> R.string.chat_background_revoked
-        receipt.phase == BackgroundTurnPhase.CHECK_STATUS && chat.acpProvider != null -> R.string.chat_background_acp_check
-        receipt.phase == BackgroundTurnPhase.CHECK_STATUS && (!canCheck || readbackUnavailable) -> R.string.chat_background_check_unavailable
-        receipt.phase == BackgroundTurnPhase.CHECK_STATUS -> R.string.chat_background_check
-        receipt.phase == BackgroundTurnPhase.WINDOW_ELAPSED -> R.string.chat_background_expired
+        phase == BackgroundTurnPhase.COMPLETED -> R.string.chat_background_completed
+        phase == BackgroundTurnPhase.INTERRUPTED -> R.string.chat_background_interrupted
+        phase == BackgroundTurnPhase.FAILED -> R.string.chat_background_failed
+        phase == BackgroundTurnPhase.NATIVE_RUNNING -> R.string.chat_background_native_running
+        phase == BackgroundTurnPhase.NATIVE_WAITING -> R.string.chat_background_native_waiting
+        phase == BackgroundTurnPhase.STOP_UNCONFIRMED -> R.string.chat_background_stop_unknown
+        phase == BackgroundTurnPhase.STOP_REQUESTED -> R.string.chat_background_stopping
+        phase == BackgroundTurnPhase.REVOKED -> R.string.chat_background_revoked
+        phase == BackgroundTurnPhase.CHECK_STATUS && chat.acpProvider != null -> R.string.chat_background_acp_check
+        phase == BackgroundTurnPhase.CHECK_STATUS && (!canCheck || readbackUnavailable) -> R.string.chat_background_check_unavailable
+        phase == BackgroundTurnPhase.CHECK_STATUS -> R.string.chat_background_check
+        phase == BackgroundTurnPhase.WINDOW_ELAPSED -> R.string.chat_background_expired
         else -> R.string.chat_background_ended
     }
     DsHintBanner(
         text = stringResource(message, BackgroundChatTurn.WINDOW_MINUTES),
-        tone = if (receipt.phase == BackgroundTurnPhase.CHECK_STATUS) DsStatusTone.WARNING else DsStatusTone.NEUTRAL,
+        tone = if (phase == BackgroundTurnPhase.CHECK_STATUS) DsStatusTone.WARNING else DsStatusTone.NEUTRAL,
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
         actionLabel = when {
             running -> stringResource(R.string.chat_background_stop)

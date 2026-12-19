@@ -30,6 +30,17 @@ class ChatBackgroundActionTest {
         assertFalse(backgroundReceiptVisible(ended, dismissed = true))
     }
 
+    @Test fun missingReadbackInvalidatesOnlyAnOngoingNativeObservation() {
+        for (phase in BackgroundTurnPhase.entries) {
+            val expected = when (phase) {
+                BackgroundTurnPhase.NATIVE_RUNNING, BackgroundTurnPhase.NATIVE_WAITING -> BackgroundTurnPhase.CHECK_STATUS
+                else -> phase
+            }
+            assertEquals(expected, backgroundReceiptDisplayPhase(phase, readbackUnavailable = true))
+            assertEquals(phase, backgroundReceiptDisplayPhase(phase, readbackUnavailable = false))
+        }
+    }
+
     @Test fun lateClickNeverClaimsUnknownOrReplacementTurn() = runBlocking {
         val original = turn("original")
         var retained = 0
