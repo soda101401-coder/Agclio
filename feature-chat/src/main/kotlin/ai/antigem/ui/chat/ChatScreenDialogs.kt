@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DrawerState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -541,6 +542,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onNavigateToIde = onNavigateToIde
     )
     if (dialogs.showDshSessionRefDialog && !isReadOnlyChat) {
+        val context = LocalContext.current
         UnifiedThreadReferenceDialog(
             dshBackend = if (mode.isDsh) viewModel.dshBackend else null,
             currentConversationId = currentConv?.id,
@@ -559,9 +561,16 @@ internal fun BoxScope.ChatScreenDialogsHost(
                         title = thread.title,
                         sourceAgent = thread.primaryAgent,
                     ).onSuccess {
-                        AppToastHelper.showToast("已附加历史对话引用：${thread.title.ifBlank { "历史对话" }}", ChatToastType.SUCCESS)
+                        val title = thread.title.ifBlank { context.getString(R.string.thread_history_fallback) }
+                        AppToastHelper.showToast(
+                            context.getString(R.string.thread_history_reference_attached, title),
+                            ChatToastType.SUCCESS,
+                        )
                     }.onFailure { err ->
-                        AppToastHelper.showToast(err.message ?: "无法引用该历史对话。", ChatToastType.ERROR)
+                        AppToastHelper.showToast(
+                            err.message ?: context.getString(R.string.thread_history_reference_failed),
+                            ChatToastType.ERROR,
+                        )
                     }
                 }
             },
