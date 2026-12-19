@@ -691,6 +691,7 @@ pub async fn file_search(State(state): State<FsState>, Query(q): Query<SearchQue
         return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response();
     }
     let needle=q.query.trim().to_lowercase();
+    let path_query=needle.contains('/');
     let max_results=q.limit.clamp(1,2000);
     let include_hidden=q.hidden==Some(1);
     let files_only=q.files==Some(1);
@@ -720,15 +721,17 @@ pub async fn file_search(State(state): State<FsState>, Query(q): Query<SearchQue
                     if !include_hidden && label.starts_with('.') {continue}
                     let entry_path=base.join(&name);
                     let Ok(meta)=fs::symlink_metadata(&entry_path) else {continue};
-                    let display=dir.join(&name);
                     let is_dir=meta.is_dir() && !meta.file_type().is_symlink();
-                    if is_dir && !matches!(label,".git"|".gradle"|"node_modules"|"target"|"build") {
-                        stack.push(display.clone());
-                    }
-                    let matched=if needle.contains('/') {
-                        display.strip_prefix(&root).map(|p|p.to_string_lossy().to_lowercase().contains(&needle)).unwrap_or(false)
-                    } else {label.to_lowercase().contains(&needle)};
-                    if matched && (!files_only || !is_dir) {
+                    let descend=is_dir && !matches!(label,".git"|".gradle"|"node_modules"|"target"|"build");
+                    let eligible=!files_only || !is_dir;
+                    let match_relative=eligible && path_query;
+                    let match_name=eligible && !path_query && label.to_lowercase().contains(&needle);
+                    if !descend && !match_name && !match_relative {continue}
+                    let display=dir.join(&name);
+                    if descend {stack.push(display.clone());}
+                    let matched=match_name || (match_relative &&
+                        display.strip_prefix(&root).map(|p|p.to_string_lossy().to_lowercase().contains(&needle)).unwrap_or(false));
+                    if matched {
                         let mut node = node_from_metadata(&entry_path, &meta);
                         node.path = display.to_string_lossy().into_owned();
                         results.push(node);
