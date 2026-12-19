@@ -53,7 +53,7 @@ Open the **Chat History Drawer** to find and resume conversations. Workspace gro
     - *"A live Antigravity CLI process is running in the background for this chat:"*
     - Details displayed: **PID: <pid>**, **Model: <model>**, **Uptime: <n>s**, and state **"RUNNING"**.
     - Buttons: **Terminate & Free RAM** (shows confirmation *"Terminate this instance to immediately free RAM?"*) and **Keep Running**.
-- **Conversation List**: With **Group by Workspace** enabled, each workspace is a card showing its conversation count and the most recent three root conversations (plus the selected conversation if needed).
+- **Conversation List**: In **By Project**, each workspace header shows its conversation count. Expanded conversations use the same flat rows as **Recent Chats**.
   - Tap a workspace header to expand or collapse its preview. Use **Expand all / Collapse all** beside **Workspaces** to control all previews.
   - Tap **View all conversations** to open the full workspace history without expanding the entire main list. Return with the back button.
   - Use **Archive** beside the conversation title to browse archived chats. The Agent selector filters both normal and archived conversations.

@@ -198,7 +198,7 @@ internal fun LazyListScope.projectsTabContent(
             } else {
                 "${activeAgent.label} · ${stringResource(R.string.chat_history_drawer_workspaces)}"
             }
-            ChatHistoryV5WorkspaceCard(
+            ChatHistoryV5WorkspaceSection(
                 workspaces = formalWorkspaces,
                 acpProviders = acpProviders,
                 groupLabels = page.groupLabels,
@@ -218,7 +218,7 @@ internal fun LazyListScope.projectsTabContent(
     }
     if (systemWorkspaces.isNotEmpty()) {
         item("v6-system-workspaces-card") {
-            ChatHistoryV5WorkspaceCard(
+            ChatHistoryV5WorkspaceSection(
                 workspaces = systemWorkspaces,
                 acpProviders = acpProviders,
                 groupLabels = page.groupLabels,

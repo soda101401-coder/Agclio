@@ -20,7 +20,6 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFolderIcon
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -286,13 +285,11 @@ internal fun ChatHistoryV5StatusTier(
 }
 
 /**
- * Tier 2 — Primary Elevated Container Card (`DsGroupedCard`, 22dp borderless).
- * Every row is a flat workspace entry with squircle folder icon + count + `›` chevron.
- * Tapping pushes into Level-2 Workspace detail; long-pressing opens workspace details.
+ * Workspace headers and their expanded conversation rows sit directly on the drawer background.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ChatHistoryV5WorkspaceCard(
+internal fun ChatHistoryV5WorkspaceSection(
     workspaces: List<Pair<String, List<Conversation>>>,
     acpProviders: List<AcpProvider>,
     groupLabels: Map<String, String>,
@@ -356,7 +353,7 @@ internal fun ChatHistoryV5WorkspaceCard(
             expanded = !sectionCollapsible || sectionExpanded,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            DsGroupedCard(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 16.dp),
@@ -455,11 +452,7 @@ internal fun ChatHistoryV5WorkspaceCard(
                                     .fillMaxWidth()
                                     .padding(bottom = 4.dp),
                             ) {
-                                DsInsetDivider(startIndent = 14.dp)
-                                tree.forEachIndexed { rowIdx, item ->
-                                    if (rowIdx > 0 && item.depth == 0) {
-                                        DsInsetDivider(startIndent = 51.dp)
-                                    }
+                                tree.forEach { item ->
                                     Box(modifier = Modifier.fillMaxWidth()) {
                                         historyRow(item, showAgentContext)
                                     }
