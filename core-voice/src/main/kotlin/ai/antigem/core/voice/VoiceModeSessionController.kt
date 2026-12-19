@@ -52,6 +52,7 @@ class VoiceModeSessionController(
     private val realtimeClient = OpenAiRealtimeClient()
     private val geminiLiveClient = GeminiLiveClient()
     private val agyVoiceClient = AgyVoiceClient()
+    private var agyPrepareJob: Job? = null
     private var codexTransport: CodexRealtimeTransport? = null
     private var codexAudioChannel: Channel<ByteArray>? = null
     private var codexAudioJob: Job? = null
@@ -142,6 +143,8 @@ class VoiceModeSessionController(
         readAloudController.stop()
         realtimeClient.disconnect()
         geminiLiveClient.disconnect()
+        agyPrepareJob?.cancel()
+        agyPrepareJob = null
         agyVoiceClient.disconnect()
         codexAudioJob?.cancel()
         codexAudioJob = null
@@ -568,7 +571,7 @@ class VoiceModeSessionController(
         val ticket = generation
         val preparer = prepareAgyVoiceTarget
         if (preparer != null) {
-            scope.launch(Dispatchers.IO) {
+            agyPrepareJob = scope.launch(Dispatchers.IO) {
                 val target = preparer().getOrElse { err ->
                     if (sessionActive && generation == ticket) {
                         val kind = AgyVoiceClient.classifyFailure(
@@ -629,7 +632,17 @@ class VoiceModeSessionController(
             phase = VoiceSessionPhase.CONNECTING,
             statusDetail = "Checking AGY Hub voice service…"
         )
-        when (val health = agyVoiceClient.checkHealth(normalizedTarget)) {
+        if (!normalizedTarget.isCurrent()) {
+            failSession("The original AGY voice connection is no longer active.")
+            return
+        }
+        val health = agyVoiceClient.checkHealth(normalizedTarget)
+        if (!sessionActive || generation != ticket) return
+        if (!normalizedTarget.isCurrent()) {
+            failSession("The original AGY voice connection is no longer active.")
+            return
+        }
+        when (health) {
             AgyVoiceHealth.Ready -> Unit
             AgyVoiceHealth.Missing -> {
                 if (!sessionActive || generation != ticket) return
@@ -668,6 +681,11 @@ class VoiceModeSessionController(
             agyVoiceClient.sendAudioPcm(pcm)
         } ?: return
 
+        if (!sessionActive || generation != ticket) return
+        if (!normalizedTarget.isCurrent()) {
+            failSession("The original AGY voice connection is no longer active.")
+            return
+        }
         agyVoiceClient.connect(
             target = normalizedTarget,
             sampleRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,

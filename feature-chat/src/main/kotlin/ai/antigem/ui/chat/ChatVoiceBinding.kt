@@ -91,48 +91,36 @@ internal fun rememberChatVoiceBinding(
         )
     }
 
-    fun buildAgyVoiceTargetSync(cid: String, modelId: String): AgyVoiceTarget {
+    suspend fun buildAgyVoiceTarget(
+        cid: String,
+        modelId: String,
+        hubUrl: String,
+        localBinding: LocalServerManager.AgyHubRpcBinding?,
+        isCurrent: () -> Boolean,
+    ): AgyVoiceTarget {
         val headers = linkedMapOf<String, String>()
-        val hubUrl = if (LocalServerManager.ownsAgyHub()) {
-            val binding = (if (cid.isNotBlank()) LocalServerManager.agyHubRpcBindingForCascade(cid) else null)
-                ?: LocalServerManager.currentAgyHubRpcBinding()
-            if (binding != null && binding.csrf.isNotBlank()) {
-                val framed = binding.framedHeader.ifBlank { AuthPreferences.currentFramedHeader }
-                headers[framed] = binding.csrf
-            }
-            if (binding != null && binding.port > 0) "http://127.0.0.1:${binding.port}"
-            else viewModel.agyBackend.activeHubUrl(cid)
+        if (localBinding != null) {
+            val framed = localBinding.framedHeader.ifBlank { AuthPreferences.currentFramedHeader }
+            headers[framed] = localBinding.csrf
         } else {
             val framed = AuthPreferences.currentFramedHeader
-            val cachedCsrf = AgyHubClient.cachedCsrfToken().takeIf { it.isNotBlank() }
-            if (cachedCsrf != null) headers[framed] = cachedCsrf
+            val csrf = AgyHubClient.cachedCsrfToken().takeIf { it.isNotBlank() } ?: runCatching {
+                AgyBridgeService.instance.fetchServerStatus(AuthPreferences.currentBridgeHttpUrl)?.csrfToken
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (csrf != null) headers[framed] = csrf
             AuthPreferences.edgeHeader()?.let { (name, value) -> headers[name] = value }
-            viewModel.agyBackend.activeHubUrl(cid)
         }
         val currentSettings = VoicePreferences.settings.value
         val acceptLang = AgyVoiceClient.buildAcceptLanguage(currentSettings.dictationLanguage)
-        if (acceptLang.isNotBlank()) {
-            headers["Accept-Language"] = acceptLang
-        }
+        if (acceptLang.isNotBlank()) headers["Accept-Language"] = acceptLang
         return AgyVoiceTarget(
             hubUrl = hubUrl,
             conversationId = cid,
             planModelNumber = AgyHubClient.resolveModelNumber(modelId),
             voiceName = AgyVoiceClient.sanitizeVoiceName(currentSettings.agyVoiceName),
-            headers = headers
+            headers = headers,
+            isCurrent = isCurrent,
         )
-    }
-
-    suspend fun buildAgyVoiceTarget(cid: String, modelId: String): AgyVoiceTarget {
-        val base = buildAgyVoiceTargetSync(cid, modelId)
-        if (LocalServerManager.ownsAgyHub()) return base
-        val framed = AuthPreferences.currentFramedHeader
-        if (base.headers.containsKey(framed)) return base
-        val refreshedCsrf = runCatching {
-            AgyBridgeService.instance.fetchServerStatus(AuthPreferences.currentBridgeHttpUrl)?.csrfToken
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return base
-        val updatedHeaders = LinkedHashMap(base.headers).apply { put(framed, refreshedCsrf) }
-        return base.copy(headers = updatedHeaders)
     }
 
     val transcribeViaAgyHub: suspend (ByteArray, String) -> Result<String> = remember(viewModel) {
@@ -344,19 +332,12 @@ internal fun rememberChatVoiceBinding(
             },
             onInterruptAgent = { if (atOrigin() && beforeTurn != null) viewModel.stopStreaming() },
             resolveAutoEngine = { resolveEffectiveVoiceEngine(VoiceModeEngine.AUTO) },
-            resolveAgyVoiceTarget = {
-                val snap = origin ?: viewModel.currentSendOrigin().snapshot()
-                val conv = viewModel.currentConversation.value
-                val agent = conv?.agent ?: viewModel.newChatAgent.value
-                if (snap.paseo || snap.acpProvider != null || agent != AgentKind.AGY) null
-                else {
-                    val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
-                    val modelId = if (cid.isNotBlank()) viewModel.agyBackend.modelOfChat(cid)
-                    else viewModel.agyBackend.selectedModelId.value
-                    buildAgyVoiceTargetSync(cid, modelId)
-                }
-            },
             prepareAgyVoiceTarget = {
+                if (!atOrigin()) {
+                    return@VoiceModeSessionController Result.failure(
+                        IllegalStateException("The original voice conversation is no longer active.")
+                    )
+                }
                 val snap = origin ?: viewModel.currentSendOrigin().snapshot()
                 val conv = viewModel.currentConversation.value
                 val agent = conv?.agent ?: viewModel.newChatAgent.value
@@ -364,10 +345,20 @@ internal fun rememberChatVoiceBinding(
                     Result.failure(IllegalStateException("AGY native voice requires an active AGY Hub chat."))
                 } else {
                     val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
-                    val startedCid = viewModel.agyBackend.ensureCascadeStartedForVoice(cid)
+                    val started = viewModel.agyBackend.ensureCascadeStartedForVoice(cid)
                         .getOrElse { return@VoiceModeSessionController Result.failure(it) }
-                    val modelId = viewModel.agyBackend.modelOfChat(startedCid)
-                    Result.success(buildAgyVoiceTarget(startedCid, modelId))
+                    if (!atOrigin() || !started.isCurrent()) {
+                        return@VoiceModeSessionController Result.failure(
+                            IllegalStateException("The original AGY voice connection is no longer active.")
+                        )
+                    }
+                    val modelId = viewModel.agyBackend.modelOfChat(started.conversationId)
+                    val target = buildAgyVoiceTarget(
+                        started.conversationId, modelId, started.hubUrl, started.localBinding,
+                        isCurrent = { atOrigin() && started.isCurrent() },
+                    )
+                    if (target.isCurrent()) Result.success(target)
+                    else Result.failure(IllegalStateException("The original AGY voice connection is no longer active."))
                 }
             },
             onAgyConversationBound = { cascadeId ->

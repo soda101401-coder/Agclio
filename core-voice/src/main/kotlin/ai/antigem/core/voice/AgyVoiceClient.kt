@@ -27,7 +27,8 @@ data class AgyVoiceTarget(
     val planModelNumber: Int = 0,
     val voiceName: String = VoiceSettings.DEFAULT_AGY_VOICE,
     val acceptLanguage: String = "",
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val isCurrent: () -> Boolean = { true },
 )
 
 enum class AgyVoiceState(val wireValue: Int) {
