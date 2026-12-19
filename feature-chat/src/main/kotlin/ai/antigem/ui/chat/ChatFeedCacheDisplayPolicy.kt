@@ -250,12 +250,10 @@ private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummar
 }
 
 private fun ToolCall.hasInlineMediaOrPrompt(): Boolean {
-    val result = output.trimStart()
-    return questionnaire != null ||
-        toolType == ToolType.ASK_CHOICE ||
-        toolType == ToolType.GENERATE_IMAGE ||
-        result.startsWith("data:image/", ignoreCase = true) ||
-        result.startsWith("file://", ignoreCase = true)
+    if (questionnaire != null || toolType == ToolType.ASK_CHOICE || toolType == ToolType.GENERATE_IMAGE) return true
+    val start = output.indexOfFirst { !it.isWhitespace() }
+    return start >= 0 && (output.startsWith("data:image/", start, ignoreCase = true) ||
+        output.startsWith("file://", start, ignoreCase = true))
 }
 
 private fun ToolCall.isRoutineProcess(): Boolean {
