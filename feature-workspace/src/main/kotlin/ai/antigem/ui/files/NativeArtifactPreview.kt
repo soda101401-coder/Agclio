@@ -111,19 +111,21 @@ private fun PdfArtifactContent(file: File, topPadding: Dp, bottomPadding: Dp) {
     var previousPage by remember(file) { mutableIntStateOf(0) }
     val pageDirection = if (page >= previousPage) 1 else -1
     SideEffect { previousPage = page }
-    val result by produceState<Result<PdfPage>?>(null, file, page) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                val renderer = try { PdfRenderer(descriptor) } catch (e: Exception) { descriptor.close(); throw e }
-                renderer.use { pdf ->
-                    pdf.openPage(page).use { p ->
-                        val scale = minOf(1600f / p.width.coerceAtLeast(1), 2200f / p.height.coerceAtLeast(1), 2f)
-                        val bitmap = Bitmap.createBitmap((p.width * scale).toInt().coerceAtLeast(1), (p.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                        bitmap.eraseColor(android.graphics.Color.WHITE)
-                        p.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        PdfPage(bitmap, pdf.pageCount)
+    val requestedPage = page
+    val result by key(file, requestedPage) {
+        produceState<Result<PdfPage>?>(null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    val renderer = try { PdfRenderer(descriptor) } catch (e: Exception) { descriptor.close(); throw e }
+                    renderer.use { pdf ->
+                        pdf.openPage(requestedPage).use { p ->
+                            val scale = minOf(1600f / p.width.coerceAtLeast(1), 2200f / p.height.coerceAtLeast(1), 2f)
+                            val bitmap = Bitmap.createBitmap((p.width * scale).toInt().coerceAtLeast(1), (p.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            p.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            PdfPage(bitmap, pdf.pageCount)
+                        }
                     }
                 }
             }
@@ -140,11 +142,6 @@ private fun PdfArtifactContent(file: File, topPadding: Dp, bottomPadding: Dp) {
             .padding(bottom = bottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val pdfState = when {
-            shown != null -> 0 to page
-            result == null -> 1 to page
-            else -> 2 to page
-        }
         Box(
             Modifier
                 .weight(1f)
@@ -154,17 +151,20 @@ private fun PdfArtifactContent(file: File, topPadding: Dp, bottomPadding: Dp) {
             contentAlignment = Alignment.Center
         ) {
             DsMorphingContent(
-                targetState = pdfState,
-                direction = { from, to -> if (from.second != to.second) to.second.compareTo(from.second) else 0 },
+                targetState = requestedPage to result,
+                direction = { from, to -> to.first.compareTo(from.first) },
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxWidth(),
                 label = "pdf_artifact_page"
-            ) { (kind, _) ->
-                when (kind) {
-                    0 -> shown?.let {
-                        Image(it.bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth())
-                    }
-                    1 -> DsActivityIndicator()
+            ) { (_, response) ->
+                val rendered = response?.getOrNull()
+                when {
+                    rendered != null -> Image(
+                        rendered.bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    response == null -> DsActivityIndicator()
                     else -> Text(stringResource(R.string.agclio_artifact_invalid_pdf))
                 }
             }
