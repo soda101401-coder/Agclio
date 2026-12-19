@@ -106,10 +106,22 @@ internal object LinuxImageSources {
     }
 
     /** Directory listings supply dates, not arbitrary download URLs. */
-    fun snapshots(html: String): List<String> =
-        Regex("""(?i)href\s*=\s*["'](?:\./)?(\d{8}_\d{2}(?::|%3a)\d{2})/?["']""")
-            .findAll(html).map { it.groupValues[1].replace(Regex("(?i)%3a"), ":") }
-            .distinct().sortedDescending().take(2).toList()
+    fun snapshots(html: String): List<String> {
+        val href = Regex("""(?i)href\s*=\s*["'](?:\./)?(\d{8}_\d{2}(?::|%3a)\d{2})/?["']""")
+        val encodedColon = Regex("(?i)%3a")
+        var newest: String? = null
+        var previous: String? = null
+        for (match in href.findAll(html)) {
+            val snapshot = match.groupValues[1].replace(encodedColon, ":")
+            if (newest == null || snapshot > newest) {
+                previous = newest
+                newest = snapshot
+            } else if (snapshot != newest && (previous == null || snapshot > previous)) {
+                previous = snapshot
+            }
+        }
+        return listOfNotNull(newest, previous)
+    }
 
     /** Accept GNU sha256sum and BSD/Fedora/Rocky SHA256 (filename) = digest. */
     fun checksum(text: String, filename: String): String? {
