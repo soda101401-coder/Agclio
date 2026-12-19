@@ -335,10 +335,13 @@ class MainActivity : ComponentActivity() {
             val updateManager = remember { ai.antigem.data.updater.AppUpdateManager(this@MainActivity) }
 
             LaunchedEffect(Unit) {
-                if (ai.antigem.data.updater.UpdateCheckWorker.intervalHours(this@MainActivity) > 0) {
-                    updateManager.checkForUpdates().onSuccess { info ->
-                        pendingUpdateInfo = info
-                    }
+                val update = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    if (ai.antigem.data.updater.UpdateCheckWorker.intervalHours(this@MainActivity) > 0) {
+                        updateManager.checkForUpdates()
+                    } else null
+                }
+                update?.onSuccess { info ->
+                    pendingUpdateInfo = info
                 }
             }
 

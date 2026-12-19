@@ -81,9 +81,15 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
     }
 
     companion object {
-        fun intervalHours(context: Context): Int =
-            (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all[KEY_INTERVAL_HOURS] as? Int)
-                ?.takeIf { it == 0 || it in 6..72 } ?: 12
+        fun intervalHours(context: Context): Int {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val hours = try {
+                prefs.getInt(KEY_INTERVAL_HOURS, 12)
+            } catch (_: ClassCastException) {
+                12
+            }
+            return hours.takeIf { it == 0 || it in 6..72 } ?: 12
+        }
 
         fun setIntervalHours(context: Context, hours: Int) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
