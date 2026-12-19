@@ -48,6 +48,15 @@ data class TeamDotRosterMember(
  * cluttering the chat stream.
  */
 @Immutable
+internal data class TeamDotReplyRef(
+    val messageId: String,
+    val senderName: String,
+    val snippet: String,
+    val groupMemberId: String? = null,
+    val senderAgent: AgentKind? = null,
+)
+
+@Immutable
 sealed interface TeamDotThreadItem {
     val id: String
     val timestampMs: Long
@@ -59,6 +68,7 @@ sealed interface TeamDotThreadItem {
         override val timestampMs: Long,
         val fromVoice: Boolean = false,
         val seq: Long = 0L,
+        val replyTo: TeamDotReplyRef? = null,
     ) : TeamDotThreadItem
 
     @Immutable

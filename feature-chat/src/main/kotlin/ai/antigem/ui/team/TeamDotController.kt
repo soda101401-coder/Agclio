@@ -250,7 +250,7 @@ internal class TeamDotController(
         )
     }
 
-    fun sendMessage(rawText: String, fromVoice: Boolean = false) {
+    fun sendMessage(rawText: String, fromVoice: Boolean = false, replyTo: TeamDotReplyRef? = null) {
         val text = rawText.trim()
         if (text.isEmpty()) return
         if (activeMode() == TeamDotMode.GROUP_CHAT) {
@@ -260,7 +260,12 @@ internal class TeamDotController(
             }
             if (members.size < 2) return
             val roomId = convStore.activeThreadId.value
-            val user = TeamDotThreadItem.UserBubble("user-${UUID.randomUUID()}", text, System.currentTimeMillis())
+            val user = TeamDotThreadItem.UserBubble(
+                id = "user-${UUID.randomUUID()}",
+                text = text,
+                timestampMs = System.currentTimeMillis(),
+                replyTo = replyTo,
+            )
             convStore.appendMessage(roomId, user)
             group.submit(roomId, user, config, members)
             return
@@ -313,6 +318,12 @@ internal class TeamDotController(
             .lastOrNull { !it.isAck }
             ?.id
 
+        val outboundPrompt = if (replyTo != null) {
+            "[Replying to ${replyTo.senderName}: \"${replyTo.snippet}\"]\n$text"
+        } else {
+            text
+        }
+
         convStore.appendMessage(
             threadId,
             TeamDotThreadItem.UserBubble(
@@ -320,6 +331,7 @@ internal class TeamDotController(
                 text = text,
                 timestampMs = now,
                 fromVoice = fromVoice,
+                replyTo = replyTo,
             )
         )
 
@@ -358,7 +370,7 @@ internal class TeamDotController(
                 client.enqueueMailbox(
                     recipientSessionId = rootId,
                     senderSessionId = "user",
-                    bodyText = text,
+                    bodyText = outboundPrompt,
                     mode = TeamControlDeliveryMode.QUEUE,
                 )
 
@@ -378,7 +390,7 @@ internal class TeamDotController(
                         return@withContext
                     }
                     val result = viewModel.sendMessage(
-                        content = text,
+                        content = outboundPrompt,
                         onUndelivered = { _, reason ->
                             clearPendingCoordinatorBubble()
                             convStore.appendMessage(

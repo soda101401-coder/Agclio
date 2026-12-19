@@ -104,4 +104,11 @@
     <string name="team_dot_style_playful_subtitle">更放松、带点幽默感的熟人语气</string>
     <string name="team_dot_custom_context_label">Dot 专属上下文</string>
     <string name="team_dot_custom_context_placeholder">可选：填写仅在 Dot 生效的称呼、人设或聊天规则…</string>
+    <string name="team_dot_reply_action">引用</string>
+    <string name="team_dot_copy_action">复制</string>
+    <string name="team_dot_replying_to">正在回复 %1$s</string>
+    <string name="team_dot_replied_to">你回复了 %1$s</string>
+    <string name="team_dot_replied_self">你回复了自己</string>
+    <string name="team_dot_reply_self">我</string>
+    <string name="team_dot_cancel_reply_cd">取消引用回复</string>
 </resources>

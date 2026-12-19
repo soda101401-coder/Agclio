@@ -104,4 +104,11 @@
     <string name="team_dot_style_playful_subtitle">Witty, relaxed, friend-like tone</string>
     <string name="team_dot_custom_context_label">Dot Custom Context</string>
     <string name="team_dot_custom_context_placeholder">Optional persona, nickname, or chat rules used only in Dot…</string>
+    <string name="team_dot_reply_action">Reply</string>
+    <string name="team_dot_copy_action">Copy</string>
+    <string name="team_dot_replying_to">Replying to %1$s</string>
+    <string name="team_dot_replied_to">You replied to %1$s</string>
+    <string name="team_dot_replied_self">You replied to yourself</string>
+    <string name="team_dot_reply_self">You</string>
+    <string name="team_dot_cancel_reply_cd">Cancel reply</string>
 </resources>

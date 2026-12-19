@@ -525,13 +525,30 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                 val text = obj.optString("text", "")
                 val ts = obj.optLong("ts", 0L)
                 when (obj.optString("type")) {
-                    "user" -> out += TeamDotThreadItem.UserBubble(
-                        id = id,
-                        text = text,
-                        timestampMs = ts,
-                        fromVoice = obj.optBoolean("fromVoice", false),
-                        seq = obj.optLong("seq", 0L),
-                    )
+                    "user" -> {
+                        val replyObj = obj.optJSONObject("replyTo")
+                        val replyRef = replyObj?.let { r ->
+                            val refId = r.optString("messageId", "").ifBlank { return@let null }
+                            val refSnippet = r.optString("snippet", "").ifBlank { return@let null }
+                            TeamDotReplyRef(
+                                messageId = refId,
+                                senderName = r.optString("senderName", "").ifBlank { "Dot" },
+                                snippet = refSnippet,
+                                groupMemberId = r.optString("groupMemberId").takeIf { it.isNotBlank() },
+                                senderAgent = r.optString("senderAgent").takeIf { it.isNotBlank() }?.let {
+                                    runCatching { ai.antigem.domain.model.AgentKind.valueOf(it) }.getOrNull()
+                                },
+                            )
+                        }
+                        out += TeamDotThreadItem.UserBubble(
+                            id = id,
+                            text = text,
+                            timestampMs = ts,
+                            fromVoice = obj.optBoolean("fromVoice", false),
+                            seq = obj.optLong("seq", 0L),
+                            replyTo = replyRef,
+                        )
+                    }
                     "dot" -> {
                         val failed = obj.optBoolean("failed")
                         val rawStatus = obj.optString("groupStatus", "")
@@ -584,6 +601,15 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         obj.put("ts", item.timestampMs)
                         obj.put("fromVoice", item.fromVoice)
                         if (item.seq > 0L) obj.put("seq", item.seq)
+                        item.replyTo?.let { r ->
+                            obj.put("replyTo", JSONObject().apply {
+                                put("messageId", r.messageId)
+                                put("senderName", r.senderName)
+                                put("snippet", r.snippet)
+                                r.groupMemberId?.let { put("groupMemberId", it) }
+                                r.senderAgent?.let { put("senderAgent", it.name) }
+                            })
+                        }
                     }
                     is TeamDotThreadItem.DotBubble -> {
                         obj.put("type", "dot")
