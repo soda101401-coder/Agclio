@@ -253,6 +253,7 @@ internal fun DefaultPermissionPresetCard(
                     selected = isSelected
                 },
                 subtitle = stringResource(description),
+                subtitleMaxLines = Int.MAX_VALUE,
                 enabled = !saving,
                 trailing = {
                     Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {

@@ -403,6 +403,7 @@ fun DsSettingsRow(
     destructive: Boolean = false,
     enabled: Boolean = true,
     expanded: Boolean? = null,
+    subtitleMaxLines: Int = 2,
     onClick: (() -> Unit)? = null
 ) {
     val contentColor = when {
@@ -468,7 +469,7 @@ fun DsSettingsRow(
                     text = subtitle,
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
             }
