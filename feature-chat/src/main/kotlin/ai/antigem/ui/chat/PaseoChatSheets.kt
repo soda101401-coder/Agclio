@@ -161,10 +161,12 @@ fun PaseoModelSelectorSheet(
 internal fun PaseoSubmissionStatus(submission: PaseoSubmission, canRestore: Boolean, onRestore: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.End) {
         if (submission.failed) {
-            DsButton(text = "未确认送达 · 恢复到输入框", onClick = onRestore, enabled = canRestore, kind = DsButtonKind.TEXT)
+            DsButton(text = stringResource(R.string.paseo_submission_not_confirmed_restore), onClick = onRestore, enabled = canRestore, kind = DsButtonKind.TEXT)
         } else {
             Text(
-                if (submission.accepted) "已提交 · 正在同步" else "发送中…",
+                stringResource(
+                    if (submission.accepted) R.string.paseo_submission_syncing else R.string.paseo_submission_sending
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

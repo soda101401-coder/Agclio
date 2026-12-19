@@ -95,6 +95,9 @@
     <string name="agclio_team_connect">连接 Paseo</string>
     <string name="agclio_team_connect_hint">连接 Paseo 服务后读取已保存的 Agent 和团队。</string>
     <string name="agclio_team_open_settings">前往 Paseo 设置</string>
+    <string name="paseo_submission_not_confirmed_restore">未确认送达 · 恢复到输入框</string>
+    <string name="paseo_submission_syncing">已提交 · 正在同步</string>
+    <string name="paseo_submission_sending">发送中…</string>
     <string name="agclio_team_member_count">%1$d 个成员</string>
     <string name="agclio_team_running">运行中</string>
     <string name="agclio_team_idle">未运行</string>
