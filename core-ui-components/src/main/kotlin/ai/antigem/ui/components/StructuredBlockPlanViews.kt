@@ -165,7 +165,6 @@ private fun EmbeddedPlanChecklist(
                 isWaiting -> contentColors.warning
                 isFailed -> contentColors.error
                 isRunning -> scheme.onSurface
-                isDone -> scheme.onSurfaceVariant.copy(alpha = 0.72f)
                 else -> scheme.onSurfaceVariant
             }
             Row(
