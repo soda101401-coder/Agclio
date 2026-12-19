@@ -359,6 +359,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
                 )
             },
             onOpenPaseoSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
+            onOpenAcpSessionSettings = onOpenAcpSessionSettings,
             onDismissModelSelector = { dialogs.showModelSelector = false }
         )
     }
@@ -421,15 +422,8 @@ internal fun BoxScope.ChatScreenDialogsHost(
             runCatching { scrollState.chatInputFocusRequester.requestFocus() }
         },
     )
-    val acpSettings = if (dialogs.showAttachmentSelector && !isReadOnlyChat && !mode.isPaseo &&
-        backendControls?.conversationId == currentConv?.id && backendControls?.options.orEmpty().any {
-            it.placement == ai.antigem.data.agent.AgentControlPlacement.MORE && it.choices.isNotEmpty()
-        }
-    ) currentConv?.let { chat ->
-        val provider = chat.acpProvider ?: return@let null
-        val session = viewModel.acpBackend.sessions.value[chat.id]?.transcript?.conversation?.sessionId
-            ?.takeIf { it.isNotBlank() } ?: return@let null
-        AcpSessionSettingsTarget(chat.id, provider, session)
+    val acpSettings = if (dialogs.showAttachmentSelector && !isReadOnlyChat && !mode.isPaseo) {
+        resolveAcpSessionSettingsTarget(currentConv, backendControls, advancedOnly = true)
     } else null
     ChatUtilityDialogsHost(
         viewModel = viewModel,

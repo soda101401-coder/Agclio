@@ -301,6 +301,7 @@ internal fun ChatComposerModelControls(
     val shortcutActions = callbacks.onRetainBackgroundTurn?.let {
         listOf(stringResource(R.string.chat_background_start) to it)
     }.orEmpty()
+    val acpSettings = resolveAcpSessionSettingsTarget(currentConv, activeControls)
     key(state.activeConversationKey, source, nativeOptionsBackend) {
         ComposerModelCardPopover(
             currentModel = currentModel,
@@ -315,6 +316,7 @@ internal fun ChatComposerModelControls(
             controlGroups = unifiedControlGroups,
             extraActions = shortcutActions,
             onOpenFullPicker = { callbacks.onOpenModelSelector() },
+            onOpenAcpSessionSettings = acpSettings?.let { target -> { callbacks.onOpenAcpSessionSettings(target) } },
             onDismiss = { callbacks.onSetModelPopoverOpen(false) },
         )
     }

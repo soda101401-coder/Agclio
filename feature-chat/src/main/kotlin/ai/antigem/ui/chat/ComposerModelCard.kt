@@ -86,7 +86,7 @@ import ai.antigem.ui.models.localizedQuotaWindowLabel
 import ai.antigem.domain.model.quotaPercentText
 import ai.antigem.ui.models.quotaLeftColor
 
-private enum class PopoverExit { DISMISS, OPEN_PICKER }
+private enum class PopoverExit { DISMISS, OPEN_PICKER, OPEN_ACP_SETTINGS }
 
 @Composable
 internal fun ComposerModelCardPopover(
@@ -102,6 +102,7 @@ internal fun ComposerModelCardPopover(
     controlGroups: List<ComposerOptionGroup>,
     extraActions: List<Pair<String, () -> Unit>> = emptyList(),
     onOpenFullPicker: () -> Unit,
+    onOpenAcpSessionSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
@@ -158,6 +159,7 @@ internal fun ComposerModelCardPopover(
                 onDismiss()
                 when (action) {
                     PopoverExit.OPEN_PICKER -> onOpenFullPicker()
+                    PopoverExit.OPEN_ACP_SETTINGS -> onOpenAcpSessionSettings?.invoke()
                     else -> Unit
                 }
             },
@@ -302,11 +304,15 @@ internal fun ComposerModelCardPopover(
                         }
                     }
 
-                    if (extraActions.isNotEmpty()) {
+                    val acpSettingsLabel = stringResource(R.string.acp_composer_session_settings)
+                    val actions = listOfNotNull(onOpenAcpSessionSettings?.let {
+                        acpSettingsLabel to { exit = PopoverExit.OPEN_ACP_SETTINGS }
+                    }) + extraActions
+                    if (actions.isNotEmpty()) {
                         DsHairlineDivider(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
-                        extraActions.forEach { (actionLabel, onAction) ->
+                        actions.forEach { (actionLabel, onAction) ->
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md))
                                     .clickable(enabled = exit == null, role = Role.Button) {

@@ -159,8 +159,21 @@ fun AdvertisedModelSheet(
     modelExtra: (@Composable () -> Unit)? = null,
     refreshLabel: String? = null,
     emptyMessage: String? = null,
+    onOpenSessionSettings: (() -> Unit)? = null,
 ) {
-    ModelChoiceSheet(onDismiss, refreshing, onRefresh, models.size) { query, noMatches, choose ->
+    val actions: (@Composable RowScope.() -> Unit)? = onOpenSessionSettings?.let { open ->
+        {
+            DsButton(
+                text = stringResource(R.string.acp_composer_session_settings),
+                kind = DsButtonKind.SECONDARY,
+                onClick = {
+                    onDismiss()
+                    open()
+                },
+            )
+        }
+    }
+    ModelChoiceSheet(onDismiss, refreshing, onRefresh, models.size, actions = actions) { query, noMatches, choose ->
         if (query.isBlank() && modelExtra != null) item("model-extra") { modelExtra() }
         val shown = models.filter { modelMatches(query, it.id, it.displayName, it.description) }
         if (shown.isEmpty()) item("empty") {

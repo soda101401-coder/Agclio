@@ -169,6 +169,10 @@ If you type and send a message while the agent is busy working:
 
 ---
 
+### ACP session settings
+
+When an ACP session is connected and reports options, choose **Session settings** from the model shortcut card or full model list. Both open the same page for native controls such as mode, reasoning level, and provider-specific permission settings. Advanced options are also accessible from the input bar's **+** menu. Drafts without an active session and agents that do not report options do not show the entry.
+
 ## ⚡ 6. Slash Commands (`/`)
 
 Whenever you type a forward slash (`/`) into the chat input bar, an auto-complete popup list appears:

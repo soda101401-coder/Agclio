@@ -14,6 +14,7 @@ import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.data.agent.codex.CodexState
 import ai.antigem.data.agent.opencode.OpenCodeState
 import ai.antigem.ui.components.AgentControlText
+import ai.antigem.domain.model.Conversation
 import android.content.Context
 
 /**
@@ -220,5 +221,22 @@ internal data class AcpSessionSettingsTarget(
         this.conversationId == conversationId && this.providerId == providerId && this.sessionId == sessionId
 }
 
-internal fun List<ComposerOptionGroup>.acpAdvancedSessionGroups(): List<ComposerOptionGroup> =
-    filter { it.acp && it.advanced && it.options.isNotEmpty() }
+internal fun resolveAcpSessionSettingsTarget(
+    conversation: Conversation?,
+    controls: AgentChatControls?,
+    advancedOnly: Boolean = false,
+): AcpSessionSettingsTarget? {
+    val chat = conversation?.takeUnless { it.readOnly || it.paseo } ?: return null
+    val provider = chat.acpProvider ?: return null
+    val session = chat.sessionId.takeIf(String::isNotBlank) ?: return null
+    val live = controls?.takeIf { it.conversationId == chat.id && it.connection == AgentConnection.READY }
+        ?: return null
+    if (live.options.none {
+            it.isChatControl && (!advancedOnly || it.placement == AgentControlPlacement.MORE)
+        }
+    ) return null
+    return AcpSessionSettingsTarget(chat.id, provider, session)
+}
+
+internal fun List<ComposerOptionGroup>.acpSessionGroups(): List<ComposerOptionGroup> =
+    filter { it.acp && it.options.isNotEmpty() }

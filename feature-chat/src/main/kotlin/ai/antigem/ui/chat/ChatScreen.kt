@@ -508,6 +508,13 @@ fun ChatScreen(
         visible = isVisible && !isReadOnlyChat && dialogs.settingsRequest == null && drawerState.isClosed,
         menuOpen = showModelPopover,
     )
+    fun openAcpSessionSettings(target: AcpSessionSettingsTarget) {
+        val chat = viewModel.currentConversation.value ?: return
+        if (!isVisible || isReadOnlyChat || chat.id != target.conversationId || chat.acpProvider != target.providerId) return
+        if (resolveAcpSessionSettingsTarget(chat, viewModel.acpBackend.controls(chat.id)) == target) {
+            acpSessionSettingsTarget = target
+        }
+    }
     val composerCallbacks = ChatComposerCallbacks(
         openClaudeSetup = statuses.openClaudeSetup,
         handleClaudeCommand = commands.handleClaudeCommand,
@@ -520,6 +527,7 @@ fun ChatScreen(
         onOpenModelSelector = { dialogs.showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
         onRetainBackgroundTurn = retainBackgroundTurn,
+        onOpenAcpSessionSettings = ::openAcpSessionSettings,
         onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
         onOpenAttachmentSelector = {
             showModelPopover = false
@@ -727,7 +735,7 @@ fun ChatScreen(
                 isReadOnlyChat = isReadOnlyChat,
                 isActivelyRunning = isActivelyRunning,
                 paseoConnected = paseoConnected,
-                onOpenAcpSessionSettings = { acpSessionSettingsTarget = it },
+                onOpenAcpSessionSettings = ::openAcpSessionSettings,
                 canOpenCodexSessionActions = canOpenCodexSessionActions,
                 onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
                 onOpenBackgroundTerminals = openBackgroundTerminals,

@@ -173,7 +173,7 @@ internal fun AcpSessionSettingsPage(
         projectAcpSessionControlGroups(
             context, viewModel, it, target.providerId, target.sessionId,
             localize = { control -> acpSessionSettingsControlText(context, control) },
-        ).acpAdvancedSessionGroups()
+        ).acpSessionGroups()
     }.orEmpty()
     val enabled = liveControls?.connection == AgentConnection.READY
     SettingsSubPage(title = stringResource(R.string.acp_composer_session_settings), onBack = onBack) {

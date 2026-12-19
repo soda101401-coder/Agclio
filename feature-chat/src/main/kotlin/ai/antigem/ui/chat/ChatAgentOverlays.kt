@@ -235,6 +235,7 @@ internal fun ChatModelSheetsHost(
     onOpenOpenCodeProviders: () -> Unit,
     onOpenDshSettings: () -> Unit = {},
     onOpenPaseoSettings: () -> Unit,
+    onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
     onDismissModelSelector: () -> Unit
 ) {
     if (isClaudeChat) ai.antigem.ui.claude.ClaudeProviderSwitchDialog(claudeBackend)
@@ -254,6 +255,7 @@ internal fun ChatModelSheetsHost(
             if (draft == null && action == AcpModelPickerAction.LOAD_DRAFT) acpDraftModels.load(id)
         }
         val ready = !connected && draft?.phase == AcpDraftModelsPhase.READY
+        val acpSettings = resolveAcpSessionSettingsTarget(currentConv, controls)
         val footer: (@Composable () -> Unit)? = if (ready) {
             { DsSectionFooter(text = stringResource(R.string.acp_start_model_pending)) }
         } else agyAcpQuotaGroupPicker
@@ -271,6 +273,7 @@ internal fun ChatModelSheetsHost(
                 onDismiss = onDismissModelSelector,
                 enabled = connected || ready,
                 modelExtra = footer,
+                onOpenSessionSettings = acpSettings?.let { target -> { onOpenAcpSessionSettings(target) } },
                 refreshLabel = if (action == AcpModelPickerAction.LOAD_DRAFT) stringResource(R.string.acp_start_model_load) else null,
                 emptyMessage = when (draft?.phase) {
                     AcpDraftModelsPhase.FAILED -> stringResource(R.string.acp_start_model_load_failed)
