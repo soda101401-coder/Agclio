@@ -8,6 +8,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.ui.unit.em
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.ThemeManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable

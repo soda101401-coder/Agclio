@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -124,6 +125,7 @@ fun A2UiBlockView(
     }
 
     val devDebugEnabled = AppBuildConfig.isDebug
+    val context = LocalContext.current
     val actionHandler = LocalA2UiActionHandler.current
     var showRaw by remember(json) { mutableStateOf(false) }
     val formValues = remember(json) { mutableStateMapOf<String, Any>() }

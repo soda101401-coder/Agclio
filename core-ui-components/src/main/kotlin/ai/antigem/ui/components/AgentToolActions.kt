@@ -51,6 +51,7 @@ fun toolActionLabelResource(toolCall: ToolCall): Int {
         ToolType.READ_URL -> R.string.agclio_chat_tool_action_page_read
         ToolType.GENERATE_IMAGE -> R.string.agclio_chat_tool_action_image_generation
         ToolType.MATH -> R.string.agclio_chat_tool_action_calculation
+        ToolType.ASK_CHOICE -> R.string.choice_questionnaire_card_questionnaire
         ToolType.SYSTEM_NOTIFICATION -> R.string.agclio_chat_tool_action_system_event
         ToolType.UNKNOWN -> R.string.agclio_chat_tool_action_tool
     }
