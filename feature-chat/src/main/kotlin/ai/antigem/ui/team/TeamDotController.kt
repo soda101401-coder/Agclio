@@ -1,6 +1,7 @@
 package ai.antigem.ui.team
 
 import ai.antigem.core.voice.CascadedCallSummarySnapshot
+import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.TeamControlCapabilities
@@ -14,6 +15,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.chat.ChatViewModel
+import ai.antigem.ui.chat.currentSendOrigin
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,70 +29,127 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
+import kotlinx.coroutines.withContext
+import ai.antigem.ui.chat.SendMessageResult
 import java.util.Locale
 import java.util.UUID
 
 /**
  * Pure-IM controller for the standalone Team Dot screen.
- * - Persists chat bubbles locally (`team_dot_history.json`) across app restarts.
- * - Emits an immediate lightweight "收到" ack bubble on send, followed by concise colleague-style replies.
+ * - Stores isolated Dot threads/messages in [TeamDotConversationStore] (migrating legacy history).
+ * - Keeps Dot model + reasoning tier preferences in [TeamDotPreferences], separate from fast voice routing.
+ * - Emits an immediate lightweight ack bubble on send, followed by concise colleague-style replies.
  * - Keeps background `team-control-v1` nodes/tasks accessible in the top-avatar sheet without cluttering the IM thread.
  * - Syncs voice-call user turns live (`recordVoiceUserTurn`) and call summaries on hangup without double-announcing.
  */
 @Stable
 internal class TeamDotController(
-    private val appContext: Context,
+    appContext: Context,
     private val viewModel: ChatViewModel,
     private val scope: CoroutineScope,
 ) {
-    private val historyFile = File(appContext.filesDir, "team_dot_history.json")
+    private val prefs = TeamDotPreferences.get(appContext)
+    private val convStore = TeamDotConversationStore.get(appContext)
     private val channel = viewModel.teamRuntime.controlChannel
     private val client = channel.client
-    private val localEntries = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
     private val coordinatorAgent = MutableStateFlow(
-        viewModel.enabledAgents.value.firstOrNull() ?: viewModel.newChatAgent.value
+        prefs.config.value.dotAgent?.takeIf { it in viewModel.enabledAgents.value }
+            ?: viewModel.enabledAgents.value.firstOrNull()
+            ?: viewModel.newChatAgent.value
     )
-    private val selectedModelId = MutableStateFlow("")
+    private val reasoningOption = MutableStateFlow<TeamDotReasoningOption?>(null)
     private val sending = MutableStateFlow(false)
     private val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
     private val seenWakeupMessageIds = LinkedHashSet<String>()
-    private val seenMirroredAssistantIds = LinkedHashSet<String>()
-    private var lastDispatchedPrompt: String? = null
-    private var lastMirroredConversationId: String? = null
+    private var dispatchThreadId: String? = null
+    private var voiceThreadId: String? = null
 
     private val _uiState = MutableStateFlow(TeamDotUiState(coordinatorAgent = coordinatorAgent.value))
     val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
 
     init {
-        loadPersistedHistory()
         scope.launch {
             channel.events.collect(::onControlEvent)
         }
+        observeReasoningControl()
         observeUnifiedState()
     }
 
     fun selectModel(option: TeamDotModelOption) {
+        prefs.setDotModel(option.agentKind, option.modelId)
         coordinatorAgent.value = option.agentKind
-        selectedModelId.value = option.modelId
-        viewModel.setNewChatAgent(option.agentKind)
+        val threadId = convStore.activeThreadId.value
+        val convId = viewModel.currentConversation.value?.id
+        val isDotConversation = convId != null && convId in convStore.boundBackendConversationIds(threadId)
+        if (isDotConversation) {
+            TeamDotModelRouter.applyDotProfile(viewModel, prefs.config.value, option.agentKind, convId)
+            viewModel.currentConversation.value?.id?.let { convStore.bindBackendConversation(threadId, it) }
+        }
+    }
+
+    fun selectReasoningTier(optionId: String, choiceId: String) {
+        if (optionId.isBlank() || choiceId.isBlank()) return
+        prefs.setDotReasoningTier(optionId, choiceId)
+        val agent = activeAgent()
+        val modelId = activeModelId(agent).ifBlank { _uiState.value.coordinatorModelId }
+        val threadId = convStore.activeThreadId.value
+        val convId = viewModel.currentConversation.value?.id
+        val isDotConversation = convId != null && convId in convStore.boundBackendConversationIds(threadId)
+        if (isDotConversation && modelId.isNotBlank()) {
+            (viewModel.backendRegistry.backendOf(agent) as? AgentChatOptionsBackend)
+                ?.selectChatOption(convId, modelId, optionId, choiceId)
+        }
+    }
+
+    fun createNewThread() {
+        convStore.createThread()
+        dispatchThreadId = null
+        ensureActiveBackendConversation(forceFresh = true)
+    }
+
+    fun switchThread(threadId: String) {
+        if (!convStore.switchThread(threadId)) return
+        dispatchThreadId = null
+        val bound = convStore.activeBoundBackendConversationId()
+        ensureActiveBackendConversation(forceFresh = bound == null)
+    }
+
+    fun deleteThread(threadId: String) {
+        val wasActive = convStore.activeThreadId.value == threadId
+        convStore.deleteThread(threadId)
+        if (!wasActive) return
+        dispatchThreadId = null
+        val nextBound = convStore.activeBoundBackendConversationId()
+        if (nextBound != null && viewModel.conversationFor(nextBound) != null) {
+            viewModel.selectConversation(nextBound)
+        } else {
+            ensureActiveBackendConversation(forceFresh = true)
+        }
+    }
+
+    /** Ensures a voice call started from Dot runs inside the active isolated Dot conversation. */
+    fun prepareVoiceCall(): String? {
+        val id = ensureActiveBackendConversation(forceFresh = false) ?: return null
+        voiceThreadId = convStore.activeThreadId.value
+        return id
     }
 
     fun recordVoiceUserTurn(rawText: String) {
+        val threadId = voiceThreadId ?: return
+        val id = viewModel.currentConversation.value?.id ?: return
+        if (id.isNotBlank() && id !in convStore.boundBackendConversationIds(threadId)) return
         val text = rawText.trim()
         if (text.isEmpty()) return
-        val now = System.currentTimeMillis()
-        lastDispatchedPrompt = text
-        lastMirroredConversationId = viewModel.currentConversation.value?.id
-        appendLocalItem(
+        convStore.appendMessage(
+            threadId,
             TeamDotThreadItem.UserBubble(
                 id = "voice-user-${UUID.randomUUID()}",
                 text = text,
-                timestampMs = now,
+                timestampMs = System.currentTimeMillis(),
                 fromVoice = true,
             )
         )
@@ -98,15 +157,17 @@ internal class TeamDotController(
 
     fun sendMessage(rawText: String, fromVoice: Boolean = false) {
         val text = rawText.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || sending.value) return
+        val activeCoordinator = activeAgent()
+        val threadId = convStore.activeThreadId.value.ifBlank { convStore.createThread().id }
+        val backendId = ensureActiveBackendConversation(forceFresh = false) ?: return
+        val rootId = backendId.ifBlank { threadId }
+        val origin = viewModel.currentSendOrigin().snapshot()
+        dispatchThreadId = threadId
         val now = System.currentTimeMillis()
-        val activeCoordinator = coordinatorAgent.value
-        val activeConvId = viewModel.currentConversation.value?.id
-        val rootId = activeConvId?.takeIf { it.isNotBlank() } ?: DEFAULT_TEAM_DOT_ROOT_ID
-        lastDispatchedPrompt = text
-        lastMirroredConversationId = activeConvId
 
-        appendLocalItem(
+        convStore.appendMessage(
+            threadId,
             TeamDotThreadItem.UserBubble(
                 id = "user-${UUID.randomUUID()}",
                 text = text,
@@ -117,7 +178,8 @@ internal class TeamDotController(
 
         // Immediate lightweight "收到" IM bubble so the chat feels responsive like Dots.
         val ackText = if (isChineseLocale()) "收到，先帮你看下。" else "Got it, taking a look."
-        appendLocalItem(
+        convStore.appendMessage(
+            threadId,
             TeamDotThreadItem.DotBubble(
                 id = "ack-${UUID.randomUUID()}",
                 text = ackText,
@@ -135,7 +197,7 @@ internal class TeamDotController(
                     depth = 0,
                     profileId = "dot-coordinator",
                     agentKind = activeCoordinator.name,
-                    modelId = selectedModelId.value.ifBlank { agentDisplayName(activeCoordinator) },
+                    modelId = activeModelId(activeCoordinator).ifBlank { agentDisplayName(activeCoordinator) },
                     title = "Dot",
                     status = TeamControlNodeStatus.RUNNING,
                 )
@@ -153,19 +215,25 @@ internal class TeamDotController(
                     userMessage = text,
                     enabledPool = enabledPool,
                 )
-                viewModel.setNewChatAgent(activeCoordinator)
-                viewModel.sendMessage(
-                    content = wrappedPrompt,
-                    onUndelivered = { _, reason ->
-                        appendLocalItem(
-                            TeamDotThreadItem.DotBubble(
-                                id = "err-${UUID.randomUUID()}",
-                                text = reason,
-                                timestampMs = System.currentTimeMillis(),
+                withContext(Dispatchers.Main.immediate) {
+                    if (dispatchThreadId != threadId ||
+                        !origin.matchesDestination(viewModel.currentSendOrigin().snapshot())
+                    ) return@withContext
+                    val result = viewModel.sendMessage(
+                        content = wrappedPrompt,
+                        onUndelivered = { _, reason ->
+                            convStore.appendMessage(
+                                threadId,
+                                TeamDotThreadItem.DotBubble(
+                                    id = "err-${UUID.randomUUID()}",
+                                    text = reason,
+                                    timestampMs = System.currentTimeMillis(),
+                                )
                             )
-                        )
-                    },
-                )
+                        },
+                    )
+                    if (result == SendMessageResult.REJECTED) dispatchThreadId = null
+                }
             } finally {
                 sending.value = false
             }
@@ -173,36 +241,33 @@ internal class TeamDotController(
     }
 
     fun mirrorConversationMessages(conversationId: String?, messages: List<ChatMessage>, isRunning: Boolean) {
-        if (lastDispatchedPrompt == null) return
         if (conversationId == null) return
-        if (lastMirroredConversationId != null && lastMirroredConversationId != conversationId) {
-            if (messages.none { it.role == MessageRole.USER }) return
-            lastMirroredConversationId = conversationId
+        val threadId = convStore.activeThreadId.value.ifBlank { return }
+        val boundIds = convStore.boundBackendConversationIds(threadId)
+        if (conversationId !in boundIds) {
+            val handoff = viewModel.currentConversation.value?.firstPromptHandoff ?: return
+            if ((dispatchThreadId != threadId && voiceThreadId != threadId) ||
+                handoff.conversationId != conversationId ||
+                (handoff.draftId !in boundIds && handoff.draftId.isNotEmpty()) ||
+                messages.none { it.conversationId == conversationId && it.role == MessageRole.USER &&
+                    it.renderClientId == handoff.clientId }
+            ) return
+            convStore.bindBackendConversation(threadId, conversationId)
         }
         val latestAssistant = messages.lastOrNull {
-            it.role == MessageRole.ASSISTANT && it.content.isNotBlank()
+            it.conversationId == conversationId && it.role == MessageRole.ASSISTANT && it.content.isNotBlank()
         } ?: return
-        // Wait for clean text chunks or completion; keep IM bubble concise & readable.
         val cleaned = cleanDotReplyText(latestAssistant.content)
         if (cleaned.isEmpty()) return
         val itemId = "dot-${latestAssistant.id}"
-        val existingIdx = localEntries.value.indexOfFirst { it.id == itemId }
         val bubble = TeamDotThreadItem.DotBubble(
             id = itemId,
             text = cleaned,
             timestampMs = latestAssistant.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
             isAck = false,
         )
-        if (existingIdx >= 0) {
-            localEntries.update { list ->
-                list.toMutableList().also { it[existingIdx] = bubble }
-            }
-            if (!latestAssistant.isStreaming && !isRunning) {
-                persistHistoryAsync()
-            }
-        } else if (seenMirroredAssistantIds.add(latestAssistant.id)) {
-            appendLocalItem(bubble)
-        }
+        val persist = !latestAssistant.isStreaming && !isRunning
+        convStore.upsertMessage(threadId, bubble, persist)
     }
 
     fun cancelNode(node: TeamControlNode) {
@@ -268,10 +333,12 @@ internal class TeamDotController(
         scope.launch(Dispatchers.IO) {
             val flushed = client.flushWakeups(forceAll = true)
             flushed.forEach { msg ->
+                val threadId = convStore.threadIdForBackend(msg.recipientSessionId) ?: return@forEach
                 if (seenWakeupMessageIds.add(msg.messageId)) {
                     val human = formatCoalescedForChat(msg.body)
                     if (human.isNotBlank()) {
-                        appendLocalItem(
+                        convStore.appendMessage(
+                            threadId,
                             TeamDotThreadItem.DotBubble(
                                 id = "wake-${msg.messageId}",
                                 text = human,
@@ -287,13 +354,17 @@ internal class TeamDotController(
 
     fun resetRootState() {
         val rootId = _uiState.value.rootSessionId
+        val threadId = convStore.activeThreadId.value
         scope.launch(Dispatchers.IO) {
             client.closeRoot(rootId)
+            convStore.clearThreadMessages(threadId)
             channel.refreshNow()
         }
     }
 
     fun recordCallSummary(snapshot: CascadedCallSummarySnapshot) {
+        val threadId = voiceThreadId ?: return
+        voiceThreadId = null
         val durationSec = ((snapshot.durationMs + 500L) / 1_000L).toInt().coerceAtLeast(1)
         val summary = buildString {
             val assistantPart = cleanDotReplyText(snapshot.lastAssistantTranscript)
@@ -304,7 +375,8 @@ internal class TeamDotController(
                 append(userPart)
             }
         }
-        appendLocalItem(
+        convStore.appendMessage(
+            threadId,
             TeamDotThreadItem.DotBubble(
                 id = "call-${UUID.randomUUID()}",
                 text = summary,
@@ -317,12 +389,15 @@ internal class TeamDotController(
 
     private fun onControlEvent(event: TeamControlEvent) {
         if (event.kind == "wakeup_batch_flushed") {
+            val rootId = event.rootSessionId ?: return
+            val threadId = convStore.threadIdForBackend(rootId) ?: return
             val body = event.payload.optString("body")
             val messageId = event.payload.optString("message_id").ifBlank { "${event.epoch}-${event.seq}" }
             if (body.isNotBlank() && seenWakeupMessageIds.add(messageId)) {
                 val human = formatCoalescedForChat(body)
                 if (human.isNotBlank()) {
-                    appendLocalItem(
+                    convStore.appendMessage(
+                        threadId,
                         TeamDotThreadItem.DotBubble(
                             id = "wake-$messageId",
                             text = human,
@@ -331,6 +406,25 @@ internal class TeamDotController(
                     )
                 }
             }
+        }
+    }
+
+    private fun observeReasoningControl() {
+        scope.launch {
+            combine(
+                prefs.config,
+                viewModel.enabledAgents,
+                coordinatorAgent,
+            ) { cfg, enabled, coord ->
+                val pool = enabled.ifEmpty { setOf(coord) }
+                val agent = cfg.dotAgent?.takeIf { it in pool }
+                    ?: coord.takeIf { it in pool }
+                    ?: pool.first()
+                val modelId = if (cfg.dotAgent == agent) cfg.dotModelId else ""
+                agent to modelId
+            }.distinctUntilChanged().flatMapLatest { (agent, modelId) ->
+                TeamDotModelRouter.observeReasoningControl(viewModel, agent, modelId)
+            }.collect { reasoningOption.value = it }
         }
     }
 
@@ -345,29 +439,43 @@ internal class TeamDotController(
             ) { snap, connected, runtimeSessions, enabled, coord ->
                 ControlSlice(snap, connected, runtimeSessions, enabled, coord)
             }
-            val uiExtrasFlow = combine(
-                localEntries,
-                selectedModelId,
+            val convFlow = combine(
+                convStore.activeMessages,
+                convStore.threads,
+                convStore.activeThreadId,
+            ) { messages, threads, activeThreadId ->
+                ConvSlice(messages, threads, activeThreadId)
+            }
+            val extrasFlow = combine(
+                prefs.config,
+                reasoningOption,
                 sending,
                 cancelingIds,
-            ) { local, modelId, isSending, canceling ->
-                UiExtrasSlice(local, modelId, isSending, canceling)
+            ) { config, reasoning, isSending, canceling ->
+                UiExtrasSlice(config, reasoning, isSending, canceling)
             }
-            combine(controlFlow, uiExtrasFlow) { ctrl, extras ->
-                projectUiState(ctrl, extras)
+            combine(controlFlow, convFlow, extrasFlow) { ctrl, conv, extras ->
+                projectUiState(ctrl, conv, extras)
             }.collect { projected ->
                 _uiState.value = projected
             }
         }
     }
 
-    private fun projectUiState(ctrl: ControlSlice, extras: UiExtrasSlice): TeamDotUiState {
+    private fun projectUiState(
+        ctrl: ControlSlice,
+        conv: ConvSlice,
+        extras: UiExtrasSlice,
+    ): TeamDotUiState {
         val snap = ctrl.snapshot
         val runtimeAsNodes = ctrl.runtimeSessions.map { it.toControlNode() }
         val mergedNodesById = LinkedHashMap<String, TeamControlNode>()
         snap.nodes.forEach { mergedNodesById[it.sessionId] = it }
         runtimeAsNodes.forEach { rt -> mergedNodesById.putIfAbsent(rt.sessionId, rt) }
-        val allNodes = mergedNodesById.values.toList()
+        val boundRoots = conv.threads.firstOrNull { it.id == conv.activeThreadId }?.boundBackendConversationIds.orEmpty()
+        val activeRootId = boundRoots.lastOrNull() ?: conv.activeThreadId
+        val dotRoots = boundRoots + conv.activeThreadId
+        val allNodes = mergedNodesById.values.filter { it.rootSessionId in dotRoots }
         val childNodes = allNodes.filter { it.depth > 0 || it.parentSessionId != null }
 
         val activeNodes = childNodes.filter {
@@ -388,8 +496,15 @@ internal class TeamDotController(
         val interrupted = childNodes.filter { it.status == TeamControlNodeStatus.INTERRUPTED }
 
         val enabledSet = ctrl.enabledAgents.ifEmpty { setOf(ctrl.coordinator) }
-        val activeCoord = if (ctrl.coordinator in enabledSet) ctrl.coordinator else enabledSet.first()
-        val modelOptions = collectModelOptions(enabledSet, activeCoord, extras.selectedModelId)
+        val activeCoord = extras.config.dotAgent?.takeIf { it in enabledSet }
+            ?: ctrl.coordinator.takeIf { it in enabledSet }
+            ?: enabledSet.first()
+        val selectedModelId = if (extras.config.dotAgent == activeCoord) extras.config.dotModelId else ""
+        val modelOptions = TeamDotModelRouter.collectAvailableModels(
+            viewModel = viewModel,
+            selectedAgent = activeCoord,
+            selectedModelId = selectedModelId,
+        )
         val activeModelOption = modelOptions.firstOrNull { it.selected }
             ?: modelOptions.firstOrNull { it.agentKind == activeCoord }
         val coordDisplay = activeModelOption?.displayName ?: agentDisplayName(activeCoord)
@@ -404,28 +519,32 @@ internal class TeamDotController(
             )
         }
 
-        // Pure IM timeline: only user bubbles and clean Dot bubbles (no dispatch cards or engineering chrome).
-        val timeline = extras.localEntries.sortedBy { it.timestampMs }
-        val heldCount = snap.mailbox.count { it.status == TeamControlMailboxStatus.HELD }
-        val activeRootId = viewModel.currentConversation.value?.id?.takeIf { it.isNotBlank() }
-            ?: allNodes.firstOrNull { it.depth == 0 }?.rootSessionId
-            ?: DEFAULT_TEAM_DOT_ROOT_ID
+        val timeline = conv.messages.sortedBy { it.timestampMs }
+        val heldCount = snap.mailbox.count { it.recipientSessionId in dotRoots && it.status == TeamControlMailboxStatus.HELD }
 
         return TeamDotUiState(
             rootSessionId = activeRootId,
+            activeThreadId = conv.activeThreadId,
+            threads = conv.threads,
             coordinatorAgent = activeCoord,
             coordinatorModelId = activeModelOption?.modelId.orEmpty(),
             coordinatorDisplayName = coordDisplay,
             modelOptions = modelOptions,
+            reasoningOption = extras.reasoningOption,
+            fastVoiceTarget = TeamDotModelRouter.resolveFastVoiceTarget(
+                viewModel = viewModel,
+                config = extras.config,
+                fallbackAgent = activeCoord,
+            ),
             roster = roster,
             timeline = timeline,
             activeNodes = activeNodes,
             waitingApprovalNodes = waitingApproval,
             completedNodes = completed,
             interruptedNodes = interrupted,
-            tasks = snap.tasks,
+            tasks = snap.tasks.filter { it.rootSessionId in dotRoots },
             heldMailboxCount = heldCount,
-            pendingWakeupBatchCount = snap.pendingWakeups.size,
+            pendingWakeupBatchCount = snap.pendingWakeups.count { it.parentSessionId in dotRoots },
             recoveryStats = snap.recovery,
             controlPlaneConnected = ctrl.connected,
             isSending = extras.isSending,
@@ -433,123 +552,38 @@ internal class TeamDotController(
         )
     }
 
-    private fun collectModelOptions(
-        enabledSet: Set<AgentKind>,
-        activeCoord: AgentKind,
-        selectedId: String,
-    ): List<TeamDotModelOption> {
-        val raw = buildList {
-            enabledSet.forEach { kind ->
-                val models = when (kind) {
-                    AgentKind.AGY -> viewModel.agyBackend.availableModels.value
-                    AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
-                    AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
-                    AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
-                    AgentKind.DSH -> viewModel.dshBackend.availableModels.value
-                }
-                if (models.isEmpty()) {
-                    add(
-                        TeamDotModelOption(
-                            agentKind = kind,
-                            modelId = "",
-                            displayName = agentDisplayName(kind),
-                            selected = kind == activeCoord && selectedId.isBlank(),
-                        )
-                    )
-                } else {
-                    models.distinctBy { it.id }.take(8).forEach { model ->
-                        val label = model.displayName.ifBlank { model.id }
-                        add(
-                            TeamDotModelOption(
-                                agentKind = kind,
-                                modelId = model.id,
-                                displayName = label,
-                                selected = kind == activeCoord && (selectedId == model.id || (selectedId.isBlank() && model == models.first())),
-                            )
-                        )
-                    }
-                }
-            }
-        }
-        return if (raw.any { it.selected } || raw.isEmpty()) raw
-        else raw.mapIndexed { idx, opt -> if (idx == 0) opt.copy(selected = true) else opt }
+    private fun activeAgent(): AgentKind {
+        val cfg = prefs.config.value
+        val pool = viewModel.enabledAgents.value.ifEmpty { setOf(coordinatorAgent.value) }
+        return cfg.dotAgent?.takeIf { it in pool }
+            ?: coordinatorAgent.value.takeIf { it in pool }
+            ?: pool.first()
     }
 
-    private fun appendLocalItem(item: TeamDotThreadItem) {
-        localEntries.update { list -> (list + item).takeLast(MAX_PERSISTED_BUBBLES) }
-        persistHistoryAsync()
+    private fun activeModelId(agent: AgentKind): String {
+        val cfg = prefs.config.value
+        return if (cfg.dotAgent == null || cfg.dotAgent == agent) cfg.dotModelId else ""
     }
 
-    private fun loadPersistedHistory() {
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                if (!historyFile.exists()) return@runCatching
-                val arr = JSONArray(historyFile.readText(Charsets.UTF_8))
-                val restored = buildList {
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val id = obj.optString("id").ifBlank { continue }
-                        val text = obj.optString("text")
-                        val ts = obj.optLong("ts", 0L)
-                        when (obj.optString("kind")) {
-                            "user" -> add(
-                                TeamDotThreadItem.UserBubble(
-                                    id = id,
-                                    text = text,
-                                    timestampMs = ts,
-                                    fromVoice = obj.optBoolean("fromVoice", false),
-                                )
-                            )
-                            "dot" -> add(
-                                TeamDotThreadItem.DotBubble(
-                                    id = id,
-                                    text = text,
-                                    timestampMs = ts,
-                                    isAck = obj.optBoolean("isAck", false),
-                                    isCallSummary = obj.optBoolean("isCallSummary", false),
-                                    callDurationSec = obj.optInt("callDurationSec", 0),
-                                )
-                            )
-                        }
-                    }
-                }
-                if (restored.isNotEmpty() && localEntries.value.isEmpty()) {
-                    localEntries.value = restored.takeLast(MAX_PERSISTED_BUBBLES)
-                }
-            }
+    private fun ensureActiveBackendConversation(forceFresh: Boolean): String? {
+        val agent = activeAgent()
+        coordinatorAgent.value = agent
+        val threadId = convStore.activeThreadId.value.ifBlank { convStore.createThread().id }
+        val owns = convStore.boundBackendConversationIds(threadId)
+        val current = viewModel.currentConversation.value
+        val bound = owns.lastOrNull { id -> viewModel.conversationFor(id)?.let { it.agent == agent && !it.readOnly } == true }
+        when {
+            !forceFresh && current != null && current.id in owns && current.agent == agent && !current.readOnly -> Unit
+            !forceFresh && bound != null -> viewModel.selectConversation(bound)
+            else -> viewModel.startNewChat(agent)
         }
-    }
-
-    private fun persistHistoryAsync() {
-        val snapshot = localEntries.value.takeLast(MAX_PERSISTED_BUBBLES)
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                val arr = JSONArray()
-                snapshot.forEach { item ->
-                    val obj = JSONObject()
-                        .put("id", item.id)
-                        .put("ts", item.timestampMs)
-                    when (item) {
-                        is TeamDotThreadItem.UserBubble -> {
-                            obj.put("kind", "user")
-                                .put("text", item.text)
-                                .put("fromVoice", item.fromVoice)
-                        }
-                        is TeamDotThreadItem.DotBubble -> {
-                            obj.put("kind", "dot")
-                                .put("text", item.text)
-                                .put("isAck", item.isAck)
-                                .put("isCallSummary", item.isCallSummary)
-                                .put("callDurationSec", item.callDurationSec)
-                        }
-                    }
-                    arr.put(obj)
-                }
-                val tmp = File(historyFile.parentFile, "${historyFile.name}.tmp")
-                tmp.writeText(arr.toString(), Charsets.UTF_8)
-                tmp.renameTo(historyFile)
-            }
-        }
+        val target = viewModel.currentConversation.value?.takeIf {
+            it.agent == agent && !it.readOnly &&
+                (it.id in owns || it.id != current?.id || (it.id.isEmpty() && it !== current))
+        } ?: return null
+        convStore.bindBackendConversation(threadId, target.id)
+        TeamDotModelRouter.applyDotProfile(viewModel, prefs.config.value, agent, target.id)
+        return target.id
     }
 
     private data class ControlSlice(
@@ -560,16 +594,18 @@ internal class TeamDotController(
         val coordinator: AgentKind,
     )
 
+    private data class ConvSlice(
+        val messages: List<TeamDotThreadItem>,
+        val threads: List<TeamDotThreadMeta>,
+        val activeThreadId: String,
+    )
+
     private data class UiExtrasSlice(
-        val localEntries: List<TeamDotThreadItem>,
-        val selectedModelId: String,
+        val config: TeamDotConfig,
+        val reasoningOption: TeamDotReasoningOption?,
         val isSending: Boolean,
         val cancelingIds: Set<String>,
     )
-
-    companion object {
-        private const val MAX_PERSISTED_BUBBLES = 200
-    }
 }
 
 @Composable

@@ -159,8 +159,10 @@ internal fun TeamDotScreen(
             state = state,
             onSelectModel = { option ->
                 controller.selectModel(option)
-                showHubSheet = false
             },
+            onSelectReasoningTier = controller::selectReasoningTier,
+            onCreateNewThread = controller::createNewThread,
+            onSwitchThread = controller::switchThread,
             onCancelNode = controller::cancelNode,
             onDismissNode = controller::dismissNode,
             onResolveApproval = controller::resolveApproval,

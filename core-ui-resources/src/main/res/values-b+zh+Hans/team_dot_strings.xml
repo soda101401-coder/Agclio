@@ -62,4 +62,10 @@
     <string name="team_dot_node_status_interrupted">已中断</string>
     <string name="team_dot_dismiss_node_cd">清除已中断任务</string>
     <string name="team_dot_voice_tag">语音</string>
+    <string name="team_dot_reasoning_section">推理档位</string>
+    <string name="team_dot_voice_fast_section">语音通话模型</string>
+    <string name="team_dot_voice_fast_subtitle">通话优先使用当前智能体提供的轻量模型</string>
+    <string name="team_dot_voice_fast_badge">快速</string>
+    <string name="team_dot_threads_section">Dot 独立会话</string>
+    <string name="team_dot_new_thread">新建 Dot 对话</string>
 </resources>

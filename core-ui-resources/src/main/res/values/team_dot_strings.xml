@@ -62,4 +62,10 @@
     <string name="team_dot_node_status_interrupted">Interrupted</string>
     <string name="team_dot_dismiss_node_cd">Dismiss interrupted task</string>
     <string name="team_dot_voice_tag">Voice</string>
+    <string name="team_dot_reasoning_section">Reasoning tier</string>
+    <string name="team_dot_voice_fast_section">Voice call model</string>
+    <string name="team_dot_voice_fast_subtitle">Prefers a lightweight model from the current agent for calls</string>
+    <string name="team_dot_voice_fast_badge">Fast</string>
+    <string name="team_dot_threads_section">Dot conversations</string>
+    <string name="team_dot_new_thread">New Dot chat</string>
 </resources>

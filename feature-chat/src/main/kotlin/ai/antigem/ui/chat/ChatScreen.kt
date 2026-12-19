@@ -364,8 +364,14 @@ fun ChatScreen(
     } else openAgyBackgroundTerminals
 
     val teamDotPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
-    var pendingCallSummaryHandler by remember { mutableStateOf<((ai.antigem.core.voice.CascadedCallSummarySnapshot) -> Unit)?>(null) }
-    var pendingVoiceUserTurnHandler by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    val teamDotController = ai.antigem.ui.team.rememberTeamDotController(
+        viewModel = viewModel,
+        conversationId = currentConv?.id,
+        messages = messages,
+        isRunning = isActivelyRunning,
+    )
+    val teamDotState by teamDotController.uiState.collectAsStateWithLifecycle()
+    var pendingDotCallId by remember { mutableStateOf<String?>(null) }
     val voice = key(viewModel, currentConv?.agent ?: newChatAgent) {
         rememberChatVoiceBinding(
             viewModel, currentConv?.id, draftState,
@@ -374,27 +380,18 @@ fun ChatScreen(
             readOnly = isReadOnlyChat, messages = canonicalMessages,
             running = isActivelyRunning,
             onSubmitted = scrollState.onUserSentMessage,
-            onCascadedCallEnded = { snap ->
-                if (teamDotPagerState.currentPage == 1) {
-                    pendingCallSummaryHandler?.invoke(snap)
-                }
-            },
+            onCascadedCallEnded = teamDotController::recordCallSummary,
             onVoiceUserTranscript = { text ->
-                if (teamDotPagerState.currentPage == 1) {
-                    pendingVoiceUserTurnHandler?.invoke(text)
-                }
+                if (teamDotPagerState.currentPage == 1) teamDotController.recordVoiceUserTurn(text)
             },
         )
     }
-    val teamDotController = ai.antigem.ui.team.rememberTeamDotController(
-        viewModel = viewModel,
-        conversationId = currentConv?.id,
-        messages = messages,
-        isRunning = isActivelyRunning,
-    )
-    val teamDotState by teamDotController.uiState.collectAsStateWithLifecycle()
-    pendingCallSummaryHandler = teamDotController::recordCallSummary
-    pendingVoiceUserTurnHandler = teamDotController::recordVoiceUserTurn
+    LaunchedEffect(pendingDotCallId, currentConv?.id) {
+        if (pendingDotCallId != null && currentConv?.id == pendingDotCallId) {
+            pendingDotCallId = null
+            voice.startCascadedSession?.invoke()
+        }
+    }
     BackHandler(
         enabled = isVisible && teamDotPagerState.currentPage == 1 &&
             dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&
@@ -753,7 +750,9 @@ fun ChatScreen(
                         ai.antigem.ui.team.TeamDotScreen(
                             controller = teamDotController,
                             onBackToChat = { scope.launch { teamDotPagerState.animateScrollToPage(0) } },
-                            onStartVoiceCall = if (voice.voiceEnabled) voice.startCascadedSession else null,
+                            onStartVoiceCall = if (voice.voiceEnabled && voice.session.phase == VoiceSessionPhase.IDLE) {
+                                { pendingDotCallId = teamDotController.prepareVoiceCall() }
+                            } else null,
                         )
                     }
                 }

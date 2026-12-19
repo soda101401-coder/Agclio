@@ -52,12 +52,16 @@ sealed interface TeamDotThreadItem {
 }
 
 @Immutable
-data class TeamDotUiState(
+internal data class TeamDotUiState(
     val rootSessionId: String = DEFAULT_TEAM_DOT_ROOT_ID,
+    val activeThreadId: String = "",
+    val threads: List<TeamDotThreadMeta> = emptyList(),
     val coordinatorAgent: AgentKind = AgentKind.AGY,
     val coordinatorModelId: String = "",
     val coordinatorDisplayName: String = "Dot",
     val modelOptions: List<TeamDotModelOption> = emptyList(),
+    val reasoningOption: TeamDotReasoningOption? = null,
+    val fastVoiceTarget: TeamDotFastVoiceTarget? = null,
     val roster: List<TeamDotRosterMember> = emptyList(),
     val timeline: List<TeamDotThreadItem> = emptyList(),
     val activeNodes: List<TeamControlNode> = emptyList(),

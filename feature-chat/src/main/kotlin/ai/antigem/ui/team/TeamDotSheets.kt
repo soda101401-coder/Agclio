@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.dp
 internal fun TeamDotHubSheet(
     state: TeamDotUiState,
     onSelectModel: (TeamDotModelOption) -> Unit,
+    onSelectReasoningTier: (String, String) -> Unit,
+    onCreateNewThread: () -> Unit,
+    onSwitchThread: (String) -> Unit,
     onCancelNode: (TeamControlNode) -> Unit,
     onDismissNode: (TeamControlNode) -> Unit,
     onResolveApproval: (String, Boolean) -> Unit,
@@ -108,6 +111,48 @@ internal fun TeamDotHubSheet(
                         badge = if (option.selected) {
                             stringResource(R.string.team_dot_roster_coordinator_badge)
                         } else null,
+                    )
+                }
+            }
+
+            state.reasoningOption?.let { option ->
+                DsSectionHeader(title = stringResource(R.string.team_dot_reasoning_section))
+                DsSettingsGroup(count = option.choices.size) { index ->
+                    val choice = option.choices[index]
+                    DsChoiceRow(
+                        title = choice.label.ifBlank { choice.id },
+                        selected = choice.id == option.selectedChoiceId,
+                        onClick = { onSelectReasoningTier(option.optionId, choice.id) },
+                    )
+                }
+            }
+            state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }?.let { target ->
+                DsSectionHeader(title = stringResource(R.string.team_dot_voice_fast_section))
+                DsSettingsGroup(count = 1) {
+                    DsSettingsRow(
+                        title = target.displayName,
+                        subtitle = stringResource(R.string.team_dot_voice_fast_subtitle),
+                        trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
+                    )
+                }
+            }
+            DsSectionHeader(title = stringResource(R.string.team_dot_threads_section))
+            DsSettingsGroup(count = state.threads.size + 1) { index ->
+                if (index == 0) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.team_dot_new_thread),
+                        icon = DsRoundedIcons.Add,
+                        onClick = { onCreateNewThread()
+                            onDismiss() },
+                    )
+                } else {
+                    val thread = state.threads[index - 1]
+                    DsChoiceRow(
+                        title = thread.title,
+                        subtitle = thread.lastPreview.takeIf { it.isNotBlank() },
+                        selected = thread.id == state.activeThreadId,
+                        onClick = { onSwitchThread(thread.id)
+                            onDismiss() },
                     )
                 }
             }

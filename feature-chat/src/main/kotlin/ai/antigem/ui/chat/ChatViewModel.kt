@@ -641,7 +641,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }.distinctBy { it.id }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val conversations: StateFlow<List<Conversation>> = allConversations
+    private val dotHiddenConversationIds =
+        ai.antigem.ui.team.TeamDotConversationStore.get(application).hiddenBackendConversationIds
+    val conversations: StateFlow<List<Conversation>> = combine(allConversations, dotHiddenConversationIds) { all, hidden ->
+        if (hidden.isEmpty()) all else all.filterNot { it.id in hidden }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, allConversations.value)
 
     override val currentConversation: StateFlow<Conversation?> = store.currentConversation.asStateFlow()
 

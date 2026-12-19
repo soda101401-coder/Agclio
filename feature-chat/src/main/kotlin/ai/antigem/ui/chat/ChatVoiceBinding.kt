@@ -330,6 +330,7 @@ internal fun rememberChatVoiceBinding(
         if (configured == VoiceModeEngine.AUTO) VoiceModeEngine.AGENT_CASCADED else configured
 
     val reasoning = remember(viewModel) { PhoneCallReasoning(viewModel) }
+    val voiceModelSwap = remember(viewModel) { ai.antigem.ui.team.PhoneCallModelSwap(viewModel) }
     val controller = remember(viewModel, lifecycle) {
         VoiceModeSessionController(
             context.applicationContext, scope,
@@ -438,9 +439,16 @@ internal fun rememberChatVoiceBinding(
         )
     }
     val session by controller.state.collectAsStateWithLifecycle()
+    LaunchedEffect(session.phase) {
+        if (session.phase == VoiceSessionPhase.IDLE || session.phase == VoiceSessionPhase.ERROR) {
+            reasoning.restore()
+            voiceModelSwap.restore()
+        }
+    }
 
     fun stopAll() {
         reasoning.restore()
+        voiceModelSwap.restore()
         origin = null
         codexVoiceThreadId = null
         beforeTurn = null
@@ -705,6 +713,13 @@ internal fun rememberChatVoiceBinding(
             if (!canSendVoice()) {
                 AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
             } else {
+                val dotPrefs = ai.antigem.ui.team.TeamDotPreferences.get(context).config.value
+                val fastTarget = ai.antigem.ui.team.TeamDotModelRouter.resolveFastVoiceTarget(
+                    viewModel = viewModel,
+                    config = dotPrefs,
+                    fallbackAgent = viewModel.currentConversation.value?.agent ?: viewModel.newChatAgent.value,
+                )
+                voiceModelSwap.applyFastVoiceModel(fastTarget, viewModel.currentConversation.value?.id)
                 pauseChatMediaForVoice()
                 dictation.cancel()
                 reader.stop()

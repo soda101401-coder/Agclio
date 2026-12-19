@@ -1,0 +1,444 @@
+package ai.antigem.ui.team
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+/**
+ * Metadata for an isolated Team Dot conversation thread.
+ * Completely independent from the left-side single-agent developer history drawer
+ * and cleanly namespaced away from group-chat modules.
+ */
+internal data class TeamDotThreadMeta(
+    val id: String,
+    val title: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val lastPreview: String = "",
+    val boundBackendConversationIds: Set<String> = emptySet(),
+)
+
+/**
+ * Dedicated local conversation & message manager for Team Dot.
+ * - Stores Dot threads under `filesDir/team_dot/threads/`.
+ * - Exposes [hiddenBackendConversationIds] so [ai.antigem.ui.chat.ChatViewModel.conversations]
+ *   automatically filters out Dot/Voice backend sessions from the left-side dev history drawer.
+ * - Migrates legacy `team_dot_history.json` into the default thread on first load.
+ */
+internal class TeamDotConversationStore private constructor(appContext: Context) {
+    private val baseDir = File(appContext.filesDir, "team_dot")
+    private val threadsDir = File(baseDir, "threads")
+    private val indexFile = File(baseDir, "threads_index.json")
+    private val legacyHistoryFile = File(appContext.filesDir, "team_dot_history.json")
+    private val lock = Any()
+    private val retiredHiddenIds = LinkedHashSet<String>()
+
+    private val _threads = MutableStateFlow<List<TeamDotThreadMeta>>(emptyList())
+    val threads: StateFlow<List<TeamDotThreadMeta>> = _threads.asStateFlow()
+
+    private val _activeThreadId = MutableStateFlow("")
+    val activeThreadId: StateFlow<String> = _activeThreadId.asStateFlow()
+
+    private val _activeMessages = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
+    val activeMessages: StateFlow<List<TeamDotThreadItem>> = _activeMessages.asStateFlow()
+
+    private val _hiddenBackendConversationIds = MutableStateFlow<Set<String>>(emptySet())
+    val hiddenBackendConversationIds: StateFlow<Set<String>> = _hiddenBackendConversationIds.asStateFlow()
+
+    init {
+        loadIndexAndActiveLocked()
+    }
+
+    fun createThread(title: String = DEFAULT_THREAD_TITLE): TeamDotThreadMeta = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val meta = TeamDotThreadMeta(
+            id = "dot-thread-${UUID.randomUUID()}",
+            title = title,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        _threads.update { listOf(meta) + it }
+        _activeThreadId.value = meta.id
+        _activeMessages.value = emptyList()
+        saveIndexLocked()
+        saveMessagesLocked(meta.id, emptyList())
+        meta
+    }
+
+    fun switchThread(threadId: String): Boolean = synchronized(lock) {
+        if (_threads.value.none { it.id == threadId }) return false
+        if (_activeThreadId.value == threadId) return true
+        _activeThreadId.value = threadId
+        _activeMessages.value = loadMessagesLocked(threadId)
+        saveIndexLocked()
+        true
+    }
+
+    fun deleteThread(threadId: String) = synchronized(lock) {
+        _threads.value.firstOrNull { it.id == threadId }?.let { removed ->
+            retiredHiddenIds.addAll(removed.boundBackendConversationIds)
+        }
+        val remaining = _threads.value.filterNot { it.id == threadId }
+        threadFile(threadId).delete()
+        if (remaining.isEmpty()) {
+            _threads.value = emptyList()
+            createThread()
+            recomputeHiddenIdsLocked()
+            saveIndexLocked()
+        } else {
+            _threads.value = remaining
+            if (_activeThreadId.value == threadId) {
+                val next = remaining.first()
+                _activeThreadId.value = next.id
+                _activeMessages.value = loadMessagesLocked(next.id)
+            }
+            recomputeHiddenIdsLocked()
+            saveIndexLocked()
+        }
+    }
+
+    fun clearThreadMessages(id: String) = synchronized(lock) {
+        if (_threads.value.none { it.id == id }) return@synchronized
+        if (_activeThreadId.value == id) _activeMessages.value = emptyList()
+        _threads.update { list ->
+            list.map { if (it.id == id) it.copy(lastPreview = "", updatedAtMs = System.currentTimeMillis()) else it }
+        }
+        saveMessagesLocked(id, emptyList())
+        saveIndexLocked()
+    }
+
+    fun appendMessage(item: TeamDotThreadItem) = synchronized(lock) {
+        appendMessageToThreadLocked(ensureActiveThreadIdLocked(), item)
+    }
+
+    fun appendMessage(threadId: String, item: TeamDotThreadItem) = synchronized(lock) {
+        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
+        appendMessageToThreadLocked(id, item)
+    }
+
+    private fun appendMessageToThreadLocked(threadId: String, item: TeamDotThreadItem) {
+        val isActive = threadId == _activeThreadId.value
+        val updated = if (isActive) {
+            (_activeMessages.value + item).takeLast(MAX_PERSISTED_MESSAGES)
+        } else {
+            (loadMessagesLocked(threadId) + item).takeLast(MAX_PERSISTED_MESSAGES)
+        }
+        if (isActive) _activeMessages.value = updated
+        updateThreadSummaryLocked(threadId, item)
+        saveMessagesLocked(threadId, updated)
+        saveIndexLocked()
+    }
+
+    fun upsertMessage(item: TeamDotThreadItem, persist: Boolean = true) = synchronized(lock) {
+        upsertMessageInThreadLocked(ensureActiveThreadIdLocked(), item, persist)
+    }
+
+    fun upsertMessage(threadId: String, item: TeamDotThreadItem, persist: Boolean = true) = synchronized(lock) {
+        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
+        upsertMessageInThreadLocked(id, item, persist)
+    }
+
+    private fun upsertMessageInThreadLocked(threadId: String, item: TeamDotThreadItem, persist: Boolean) {
+        val isActive = threadId == _activeThreadId.value
+        val current = if (isActive) _activeMessages.value else loadMessagesLocked(threadId)
+        val idx = current.indexOfFirst { it.id == item.id }
+        val updated = if (idx >= 0) {
+            current.toMutableList().also { it[idx] = item }
+        } else {
+            (current + item).takeLast(MAX_PERSISTED_MESSAGES)
+        }
+        if (isActive) _activeMessages.value = updated
+        if (persist) {
+            updateThreadSummaryLocked(threadId, item)
+            saveMessagesLocked(threadId, updated)
+            saveIndexLocked()
+        }
+    }
+
+    /**
+     * Marks a backend conversation ID as owned by Team Dot (or Team Dot Voice Call)
+     * so the left-side single-agent developer history drawer hides it immediately.
+     */
+    fun bindBackendConversation(backendConversationId: String?) = synchronized(lock) {
+        bindBackendConversationToThreadLocked(ensureActiveThreadIdLocked(), backendConversationId)
+    }
+
+    fun bindBackendConversation(threadId: String, backendConversationId: String?) = synchronized(lock) {
+        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
+        bindBackendConversationToThreadLocked(id, backendConversationId)
+    }
+
+    private fun bindBackendConversationToThreadLocked(threadId: String, backendConversationId: String?) {
+        val cid = backendConversationId?.trim().orEmpty()
+        if (cid.isEmpty()) return
+        var changed = false
+        _threads.update { list ->
+            list.map { meta ->
+                if (meta.id == threadId && cid !in meta.boundBackendConversationIds) {
+                    changed = true
+                    meta.copy(boundBackendConversationIds = meta.boundBackendConversationIds + cid)
+                } else {
+                    meta
+                }
+            }
+        }
+        if (cid !in _hiddenBackendConversationIds.value) {
+            _hiddenBackendConversationIds.update { it + cid }
+            changed = true
+        }
+        if (changed) saveIndexLocked()
+    }
+
+    fun activeBoundBackendConversationId(): String? = synchronized(lock) {
+        val activeId = _activeThreadId.value
+        _threads.value.firstOrNull { it.id == activeId }?.boundBackendConversationIds?.lastOrNull()
+    }
+
+    fun threadIdForBackend(id: String): String? = synchronized(lock) {
+        _threads.value.firstOrNull { it.id == id || id in it.boundBackendConversationIds }?.id
+    }
+
+    fun boundBackendConversationIds(threadId: String): Set<String> = synchronized(lock) {
+        _threads.value.firstOrNull { it.id == threadId }?.boundBackendConversationIds.orEmpty()
+    }
+
+    private fun updateThreadSummaryLocked(threadId: String, item: TeamDotThreadItem) {
+        val preview = when (item) {
+            is TeamDotThreadItem.UserBubble -> item.text
+            is TeamDotThreadItem.DotBubble -> item.text
+        }.replace('\n', ' ').trim().take(60)
+        val now = System.currentTimeMillis()
+        _threads.update { list ->
+            list.map { meta ->
+                if (meta.id != threadId) meta
+                else {
+                    val nextTitle = if (meta.title == DEFAULT_THREAD_TITLE && item is TeamDotThreadItem.UserBubble && preview.isNotBlank()) {
+                        preview.take(20)
+                    } else {
+                        meta.title
+                    }
+                    meta.copy(
+                        title = nextTitle,
+                        updatedAtMs = now,
+                        lastPreview = preview.ifBlank { meta.lastPreview },
+                    )
+                }
+            }.sortedByDescending { it.updatedAtMs }
+        }
+    }
+
+    private fun ensureActiveThreadIdLocked(): String {
+        val current = _activeThreadId.value
+        if (current.isNotBlank() && _threads.value.any { it.id == current }) return current
+        return createThread().id
+    }
+
+    private fun loadIndexAndActiveLocked() = synchronized(lock) {
+        var loadedThreads = emptyList<TeamDotThreadMeta>()
+        var savedActiveId = ""
+        if (indexFile.exists()) {
+            runCatching {
+                val root = JSONObject(indexFile.readText(Charsets.UTF_8))
+                savedActiveId = root.optString("activeThreadId", "")
+                val hiddenArr = root.optJSONArray("hiddenBackendConversationIds")
+                if (hiddenArr != null) {
+                    for (i in 0 until hiddenArr.length()) {
+                        hiddenArr.optString(i, "").takeIf { it.isNotBlank() }?.let(retiredHiddenIds::add)
+                    }
+                }
+                val arr = root.optJSONArray("threads") ?: JSONArray()
+                val parsed = ArrayList<TeamDotThreadMeta>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "").ifBlank { continue }
+                    val boundArr = obj.optJSONArray("boundBackendConversationIds")
+                    val bound = LinkedHashSet<String>()
+                    if (boundArr != null) {
+                        for (j in 0 until boundArr.length()) {
+                            boundArr.optString(j, "").takeIf { it.isNotBlank() }?.let(bound::add)
+                        }
+                    }
+                    parsed += TeamDotThreadMeta(
+                        id = id,
+                        title = obj.optString("title", DEFAULT_THREAD_TITLE).ifBlank { DEFAULT_THREAD_TITLE },
+                        createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
+                        updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
+                        lastPreview = obj.optString("lastPreview", ""),
+                        boundBackendConversationIds = bound,
+                    )
+                }
+                loadedThreads = parsed.sortedByDescending { it.updatedAtMs }
+            }
+        }
+
+        if (loadedThreads.isEmpty()) {
+            val now = System.currentTimeMillis()
+            val defaultId = "dot-thread-default"
+            val legacyItems = readLegacyMessagesLocked()
+            val preview = legacyItems.lastOrNull()?.let {
+                when (it) {
+                    is TeamDotThreadItem.UserBubble -> it.text
+                    is TeamDotThreadItem.DotBubble -> it.text
+                }
+            }.orEmpty().replace('\n', ' ').trim().take(60)
+            val meta = TeamDotThreadMeta(
+                id = defaultId,
+                title = DEFAULT_THREAD_TITLE,
+                createdAtMs = now,
+                updatedAtMs = now,
+                lastPreview = preview,
+            )
+            _threads.value = listOf(meta)
+            _activeThreadId.value = defaultId
+            _activeMessages.value = legacyItems
+            recomputeHiddenIdsLocked()
+            saveIndexLocked()
+            if (legacyItems.isNotEmpty()) {
+                saveMessagesLocked(defaultId, legacyItems)
+            }
+        } else {
+            _threads.value = loadedThreads
+            val targetId = savedActiveId.takeIf { id -> loadedThreads.any { it.id == id } }
+                ?: loadedThreads.first().id
+            _activeThreadId.value = targetId
+            _activeMessages.value = loadMessagesLocked(targetId)
+            recomputeHiddenIdsLocked()
+        }
+    }
+
+    private fun recomputeHiddenIdsLocked() {
+        val all = LinkedHashSet<String>(retiredHiddenIds)
+        _threads.value.forEach { all.addAll(it.boundBackendConversationIds) }
+        _hiddenBackendConversationIds.value = all
+    }
+
+    private fun threadFile(threadId: String): File = File(threadsDir, "$threadId.json")
+
+    private fun readLegacyMessagesLocked(): List<TeamDotThreadItem> {
+        if (!legacyHistoryFile.exists()) return emptyList()
+        return parseMessagesJson(runCatching { legacyHistoryFile.readText(Charsets.UTF_8) }.getOrNull())
+    }
+
+    private fun loadMessagesLocked(threadId: String): List<TeamDotThreadItem> {
+        val f = threadFile(threadId)
+        if (!f.exists()) return emptyList()
+        return parseMessagesJson(runCatching { f.readText(Charsets.UTF_8) }.getOrNull())
+    }
+
+    private fun parseMessagesJson(raw: String?): List<TeamDotThreadItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val out = ArrayList<TeamDotThreadItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").ifBlank { continue }
+                val text = obj.optString("text", "")
+                val ts = obj.optLong("ts", 0L)
+                when (obj.optString("type")) {
+                    "user" -> out += TeamDotThreadItem.UserBubble(
+                        id = id,
+                        text = text,
+                        timestampMs = ts,
+                        fromVoice = obj.optBoolean("fromVoice", false),
+                    )
+                    "dot" -> out += TeamDotThreadItem.DotBubble(
+                        id = id,
+                        text = text,
+                        timestampMs = ts,
+                        isAck = obj.optBoolean("isAck", false),
+                        isCallSummary = obj.optBoolean("isCallSummary", false),
+                        callDurationSec = obj.optInt("callDurationSec", 0),
+                    )
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveMessagesLocked(threadId: String, items: List<TeamDotThreadItem>) {
+        runCatching {
+            threadsDir.mkdirs()
+            val arr = JSONArray()
+            items.takeLast(MAX_PERSISTED_MESSAGES).forEach { item ->
+                val obj = JSONObject()
+                when (item) {
+                    is TeamDotThreadItem.UserBubble -> {
+                        obj.put("type", "user")
+                        obj.put("id", item.id)
+                        obj.put("text", item.text)
+                        obj.put("ts", item.timestampMs)
+                        obj.put("fromVoice", item.fromVoice)
+                    }
+                    is TeamDotThreadItem.DotBubble -> {
+                        obj.put("type", "dot")
+                        obj.put("id", item.id)
+                        obj.put("text", item.text)
+                        obj.put("ts", item.timestampMs)
+                        obj.put("isAck", item.isAck)
+                        obj.put("isCallSummary", item.isCallSummary)
+                        obj.put("callDurationSec", item.callDurationSec)
+                    }
+                }
+                arr.put(obj)
+            }
+            writeAtomically(threadFile(threadId), arr.toString())
+        }
+    }
+
+    private fun saveIndexLocked() {
+        runCatching {
+            baseDir.mkdirs()
+            val arr = JSONArray()
+            _threads.value.forEach { meta ->
+                val obj = JSONObject().apply {
+                    put("id", meta.id)
+                    put("title", meta.title)
+                    put("createdAtMs", meta.createdAtMs)
+                    put("updatedAtMs", meta.updatedAtMs)
+                    put("lastPreview", meta.lastPreview)
+                    put("boundBackendConversationIds", JSONArray(meta.boundBackendConversationIds.toList()))
+                }
+                arr.put(obj)
+            }
+            val hidden = LinkedHashSet<String>(retiredHiddenIds)
+            _threads.value.forEach { hidden.addAll(it.boundBackendConversationIds) }
+            val root = JSONObject().apply {
+                put("activeThreadId", _activeThreadId.value)
+                put("threads", arr)
+                put("hiddenBackendConversationIds", JSONArray(hidden.toList()))
+            }
+            writeAtomically(indexFile, root.toString())
+        }
+    }
+
+    private fun writeAtomically(target: File, content: String) {
+        val parent = target.parentFile ?: return
+        parent.mkdirs()
+        val tmp = File(parent, "${target.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content, Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
+    companion object {
+        private const val DEFAULT_THREAD_TITLE = "Dot"
+        private const val MAX_PERSISTED_MESSAGES = 200
+
+        @Volatile
+        private var instance: TeamDotConversationStore? = null
+
+        fun get(context: Context): TeamDotConversationStore =
+            instance ?: synchronized(this) {
+                instance ?: TeamDotConversationStore(context.applicationContext).also { instance = it }
+            }
+    }
+}
