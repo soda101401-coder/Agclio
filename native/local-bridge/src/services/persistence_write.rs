@@ -2,7 +2,7 @@
 //! Updated Go holds the same lock for its entire service lifetime. Older
 //! binaries still require an explicit, verified ownership handoff.
 use super::*;
-use super::super::MemoryItem;
+use super::super::{MemoryItem, sanitize_memory_namespace};
 #[path = "checkpoint_git.rs"]
 mod checkpoint_git;
 pub(in crate::services::mcp_memory) use checkpoint_git::checkpoint_scope;
@@ -102,7 +102,8 @@ fn write(root: &Path, relative: &str, text: Option<&str>) -> Result<()> {
 #[derive(Serialize,Deserialize)]
 struct Change { path: String, before: Option<String>, after: Option<String> }
 fn is_allowed_memory_dir(dir: &str) -> bool {
-    dir == "memory" || dir.strip_prefix("memory-").is_some_and(|ns| super::sanitize_memory_namespace(Some(ns)).is_some())
+    dir == "memory"
+        || dir.strip_prefix("memory-").is_some_and(|ns| sanitize_memory_namespace(Some(ns)).is_some())
 }
 fn allowed(path: &str) -> bool {
     let parts: Vec<_>=path.split('/').collect();
