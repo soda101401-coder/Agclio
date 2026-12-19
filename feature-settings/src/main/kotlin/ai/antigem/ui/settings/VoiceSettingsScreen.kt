@@ -99,6 +99,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
         DsSegmentOption(SttProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_settings_provider_openai_compatible))
     )
     val ttsProviderOptions = listOf(
+        DsSegmentOption(TtsProviderKind.AUTO, stringResource(R.string.voice_settings_provider_auto)),
         DsSegmentOption(TtsProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_settings_provider_system_offline)),
         DsSegmentOption(TtsProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_settings_provider_openai_compatible))
     )
@@ -114,7 +115,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
     val hasManualOverride = settings.voiceModeEngine != VoiceModeEngine.AUTO ||
         settings.dictationProvider != SttProviderKind.AUTO ||
         settings.voiceModeSttProvider != SttProviderKind.AUTO ||
-        settings.ttsProvider != TtsProviderKind.SYSTEM_OFFLINE
+        settings.ttsProvider != TtsProviderKind.AUTO
 
     val agyVoiceSelected = remember(settings.agyVoiceName) {
         AgyVoiceClient.sanitizeVoiceName(settings.agyVoiceName)
@@ -153,7 +154,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                                             voiceModeEngine = VoiceModeEngine.AUTO,
                                             dictationProvider = SttProviderKind.AUTO,
                                             voiceModeSttProvider = SttProviderKind.AUTO,
-                                            ttsProvider = TtsProviderKind.SYSTEM_OFFLINE
+                                            ttsProvider = TtsProviderKind.AUTO
                                         )
                                     }
                                 },

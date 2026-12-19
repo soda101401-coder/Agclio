@@ -69,8 +69,12 @@ internal fun rememberChatVoiceBinding(
     val currentOnSubmitted by rememberUpdatedState(onSubmitted)
     val foreground by rememberUpdatedState(visible)
     val currentConversationId by rememberUpdatedState(conversationId)
-    val resolveClaudeToken: suspend () -> Result<String> = remember(context) {
-        { readClaudeOAuthAccessToken(context.applicationContext) }
+    val resolveClaudeToken: suspend () -> Result<String> = remember(context, viewModel) {
+        {
+            readClaudeOAuthAccessToken(context.applicationContext) {
+                runCatching { viewModel.claudeClient.status() }
+            }
+        }
     }
 
     val agyDictationAvailable = remember(agyAuthInfo, agyEnabledModels, agyAvailableModels) {
@@ -170,7 +174,46 @@ internal fun rememberChatVoiceBinding(
         }
     }
 
-    fun resolveFallbackSttConfig(autoStopOnSilence: Boolean): DictationRequestConfig {
+    fun isAgyDictationReadyNow(): Boolean {
+        val auth = viewModel.agyAuthInfo.value
+        val enabled = viewModel.agyBackend.enabledModels.value
+        val available = viewModel.agyBackend.availableModels.value
+        val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
+        val modelIds = (enabled.ifEmpty { available }).map { it.id }
+        return AgyVoiceClient.isAgyDictationAvailable(
+            isLoggedIn = auth.isLoggedIn || auth.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
+            isOffline = auth.status == AgyHubClient.AgyAuthStatus.OFFLINE,
+            teamsTier = auth.teamsTier,
+            userTier = auth.userTier,
+            planName = auth.planName,
+            enabledModelIds = modelIds,
+            modelsLoaded = modelsLoaded
+        )
+    }
+
+    fun resolveAutoTtsConfig(s: VoiceSettings): TtsRequestConfig {
+        val localVoice = LocalVoiceServerManager.state.value
+        if (localVoice.phase == LocalVoiceServerPhase.RUNNING && localVoice.hasTtsModel) {
+            return TtsRequestConfig(
+                provider = TtsProviderKind.OPENAI_COMPATIBLE,
+                baseUrl = localVoice.endpoint,
+                model = localVoice.ttsModelId,
+                voice = s.ttsVoice.ifBlank { "zf_xiaobei" },
+                speed = s.ttsSpeed,
+                allowSystemFallback = true
+            )
+        }
+        return TtsRequestConfig(
+            provider = TtsProviderKind.SYSTEM_OFFLINE,
+            baseUrl = s.ttsBaseUrl,
+            model = s.ttsModel,
+            voice = s.ttsVoice,
+            speed = s.ttsSpeed,
+            allowSystemFallback = false
+        )
+    }
+
+    fun resolveFallbackSttConfig(autoStopOnSilence: Boolean, allowAgyFallback: Boolean = true): DictationRequestConfig {
         val s = VoicePreferences.settings.value
         val localVoice = LocalVoiceServerManager.state.value
         if (localVoice.phase == LocalVoiceServerPhase.RUNNING && localVoice.hasModel) {
@@ -178,6 +221,19 @@ internal fun rememberChatVoiceBinding(
                 provider = SttProviderKind.OPENAI_COMPATIBLE,
                 baseUrl = localVoice.endpoint,
                 model = localVoice.modelId,
+                apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
+                language = s.dictationLanguage,
+                promptHint = s.dictationPromptHint,
+                hardwareAecEnabled = s.hardwareAecEnabled,
+                autoStopOnSilence = autoStopOnSilence,
+                allowAutoFallback = false
+            )
+        }
+        if (allowAgyFallback && isAgyDictationReadyNow()) {
+            return DictationRequestConfig(
+                provider = SttProviderKind.AGY_NATIVE,
+                baseUrl = s.dictationBaseUrl,
+                model = s.dictationModel,
                 apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
                 language = s.dictationLanguage,
                 promptHint = s.dictationPromptHint,
@@ -208,21 +264,7 @@ internal fun rememberChatVoiceBinding(
         if (isNativeAgent) {
             when (agent) {
                 AgentKind.AGY -> {
-                    val auth = viewModel.agyAuthInfo.value
-                    val enabled = viewModel.agyBackend.enabledModels.value
-                    val available = viewModel.agyBackend.availableModels.value
-                    val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
-                    val modelIds = (enabled.ifEmpty { available }).map { it.id }
-                    val ready = AgyVoiceClient.isAgyDictationAvailable(
-                        isLoggedIn = auth.isLoggedIn || auth.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
-                        isOffline = auth.status == AgyHubClient.AgyAuthStatus.OFFLINE,
-                        teamsTier = auth.teamsTier,
-                        userTier = auth.userTier,
-                        planName = auth.planName,
-                        enabledModelIds = modelIds,
-                        modelsLoaded = modelsLoaded
-                    )
-                    if (ready) {
+                    if (isAgyDictationReadyNow()) {
                         return DictationRequestConfig(
                             provider = SttProviderKind.AGY_NATIVE,
                             baseUrl = s.dictationBaseUrl,
@@ -235,6 +277,7 @@ internal fun rememberChatVoiceBinding(
                             allowAutoFallback = true
                         )
                     }
+                    return resolveFallbackSttConfig(autoStopOnSilence, allowAgyFallback = false)
                 }
                 AgentKind.CLAUDE -> {
                     return DictationRequestConfig(
@@ -252,7 +295,7 @@ internal fun rememberChatVoiceBinding(
                 else -> Unit
             }
         }
-        return resolveFallbackSttConfig(autoStopOnSilence)
+        return resolveFallbackSttConfig(autoStopOnSilence, allowAgyFallback = true)
     }
 
     val dictation = remember(context, viewModel) {
@@ -262,10 +305,10 @@ internal fun rememberChatVoiceBinding(
             resolveClaudeAccessToken = resolveClaudeToken,
             transcribeViaAgyHub = transcribeViaAgyHub,
             resolveAutoConfig = ::resolveAutoSttConfig,
-            resolveFallbackConfig = ::resolveFallbackSttConfig
+            resolveFallbackConfig = { autoStop -> resolveFallbackSttConfig(autoStop, allowAgyFallback = true) }
         )
     }
-    val reader = remember(context) { VoiceReadAloudController(context, scope) }
+    val reader = remember(context, viewModel) { VoiceReadAloudController(context, scope, ::resolveAutoTtsConfig) }
     val dictationState by dictation.state.collectAsStateWithLifecycle()
     val readState by reader.state.collectAsStateWithLifecycle()
     var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
@@ -381,7 +424,8 @@ internal fun rememberChatVoiceBinding(
             resolveClaudeAccessToken = resolveClaudeToken,
             transcribeViaAgyHub = transcribeViaAgyHub,
             resolveAutoSttConfig = ::resolveAutoSttConfig,
-            resolveFallbackSttConfig = ::resolveFallbackSttConfig,
+            resolveFallbackSttConfig = { autoStop -> resolveFallbackSttConfig(autoStop, allowAgyFallback = true) },
+            resolveAutoTtsConfig = ::resolveAutoTtsConfig,
             canFallbackToCascaded = { canSendVoice() }
         )
     }

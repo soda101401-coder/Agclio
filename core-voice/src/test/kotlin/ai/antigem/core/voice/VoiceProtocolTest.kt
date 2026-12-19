@@ -154,6 +154,7 @@ class VoiceProtocolTest {
         val decoded = json.decodeFromString(VoiceSettings.serializer(), encoded)
         assertEquals(original, decoded)
         assertEquals(SttProviderKind.AUTO, decoded.dictationProvider)
+        assertEquals(TtsProviderKind.AUTO, decoded.ttsProvider)
         assertEquals(decoded.dictationProvider, decoded.voiceModeSttProvider)
         assertEquals(VoiceSettings.DEFAULT_AGY_VOICE, decoded.agyVoiceName)
 

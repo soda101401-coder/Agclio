@@ -20,13 +20,24 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
+data class TtsRequestConfig(
+    val provider: TtsProviderKind,
+    val baseUrl: String,
+    val model: String,
+    val voice: String,
+    val speed: Float,
+    val allowSystemFallback: Boolean = false
+)
+
 /**
- * Reads assistant messages aloud using either system offline TextToSpeech
- * or OpenAI-compatible streaming 24kHz PCM /audio/speech.
+ * Reads assistant messages aloud using automatic local-first routing (local Kokoro TTS when running,
+ * else system TextToSpeech) or an explicit OpenAI-compatible streaming 24kHz PCM /audio/speech endpoint.
+ * Failing local/online TTS falls back to system TextToSpeech automatically when allowed.
  */
 class VoiceReadAloudController(
     private val context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val resolveAutoConfig: ((VoiceSettings) -> TtsRequestConfig)? = null
 ) {
     private val appContext = context.applicationContext
     private val audioClient = OpenAiAudioClient()
@@ -67,10 +78,7 @@ class VoiceReadAloudController(
 
         speakJob = scope.launch(Dispatchers.IO) {
             try {
-                when (settings.ttsProvider) {
-                    TtsProviderKind.SYSTEM_OFFLINE -> speakViaSystemTts(sentences, settings.ttsSpeed)
-                    TtsProviderKind.OPENAI_COMPATIBLE -> speakViaOpenAiTts(sentences, settings)
-                }
+                speakSentencesWithConfig(sentences, resolveEffectiveTtsConfig(settings))
                 if (isActive) {
                     _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false)
                 }
@@ -108,9 +116,53 @@ class VoiceReadAloudController(
         onAmplitude: (Float) -> Unit = {}
     ) {
         if (sentence.isBlank()) return
-        when (settings.ttsProvider) {
-            TtsProviderKind.SYSTEM_OFFLINE -> speakViaSystemTts(listOf(sentence), settings.ttsSpeed)
-            TtsProviderKind.OPENAI_COMPATIBLE -> speakViaOpenAiTts(listOf(sentence), settings, onAmplitude)
+        speakSentencesWithConfig(listOf(sentence), resolveEffectiveTtsConfig(settings), onAmplitude)
+    }
+
+    private fun resolveEffectiveTtsConfig(settings: VoiceSettings): TtsRequestConfig {
+        if (settings.ttsProvider == TtsProviderKind.AUTO) {
+            val resolved = resolveAutoConfig?.invoke(settings)
+            if (resolved != null && resolved.provider != TtsProviderKind.AUTO) return resolved
+            return TtsRequestConfig(
+                provider = TtsProviderKind.SYSTEM_OFFLINE,
+                baseUrl = settings.ttsBaseUrl,
+                model = settings.ttsModel,
+                voice = settings.ttsVoice,
+                speed = settings.ttsSpeed,
+                allowSystemFallback = false
+            )
+        }
+        return TtsRequestConfig(
+            provider = settings.ttsProvider,
+            baseUrl = settings.ttsBaseUrl,
+            model = settings.ttsModel,
+            voice = settings.ttsVoice,
+            speed = settings.ttsSpeed,
+            allowSystemFallback = settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE
+        )
+    }
+
+    private suspend fun speakSentencesWithConfig(
+        sentences: List<String>,
+        config: TtsRequestConfig,
+        onAmplitude: (Float) -> Unit = {}
+    ) {
+        when (config.provider) {
+            TtsProviderKind.AUTO,
+            TtsProviderKind.SYSTEM_OFFLINE -> speakViaSystemTts(sentences, config.speed)
+            TtsProviderKind.OPENAI_COMPATIBLE -> {
+                try {
+                    speakViaOpenAiTts(sentences, config, onAmplitude)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (err: Throwable) {
+                    if (config.allowSystemFallback) {
+                        speakViaSystemTts(sentences, config.speed)
+                    } else {
+                        throw err
+                    }
+                }
+            }
         }
     }
 
@@ -150,12 +202,22 @@ class VoiceReadAloudController(
 
     private suspend fun speakViaSystemTts(sentences: List<String>, speed: Float) {
         val engine = ensureSystemTts()
-        val targetLang = Locale.getDefault().language
-        val voice = engine.voices.orEmpty().firstOrNull {
-            it.locale.language == targetLang && !it.isNetworkConnectionRequired &&
-                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
-        } ?: error("No installed offline system voice for $targetLang.")
-        check(engine.setVoice(voice) == TextToSpeech.SUCCESS) { "System TTS failed to select the offline voice." }
+        val defaultLocale = Locale.getDefault()
+        val targetLang = defaultLocale.language
+        val offlineVoice = runCatching {
+            engine.voices.orEmpty().firstOrNull {
+                it.locale.language == targetLang && !it.isNetworkConnectionRequired &&
+                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+            }
+        }.getOrNull()
+        if (offlineVoice != null) {
+            engine.setVoice(offlineVoice)
+        } else {
+            val langResult = engine.setLanguage(defaultLocale)
+            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.setLanguage(Locale.US)
+            }
+        }
         engine.setSpeechRate(speed.coerceIn(0.25f, 4.0f))
 
         for (sentence in sentences) {
@@ -182,7 +244,7 @@ class VoiceReadAloudController(
 
     private suspend fun speakViaOpenAiTts(
         sentences: List<String>,
-        settings: VoiceSettings,
+        config: TtsRequestConfig,
         onAmplitude: (Float) -> Unit = {}
     ) {
         val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.VOICE_MODE_TTS)
@@ -192,12 +254,12 @@ class VoiceReadAloudController(
             track.play()
             for (sentence in sentences) {
                 val res = audioClient.synthesizeToStream(
-                    baseUrl = settings.ttsBaseUrl,
+                    baseUrl = config.baseUrl,
                     apiKey = apiKey,
-                    model = settings.ttsModel,
-                    voice = settings.ttsVoice,
+                    model = config.model,
+                    voice = config.voice,
                     text = sentence,
-                    speed = settings.ttsSpeed
+                    speed = config.speed
                 ) { chunk ->
                     onAmplitude(WavEncoder.computeRmsAmplitude(chunk))
                     var offset = 0

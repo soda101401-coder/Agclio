@@ -17,6 +17,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString.Companion.toByteString
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 sealed interface ClaudeVoiceEvent {
@@ -120,7 +121,7 @@ class ClaudeVoiceClient(
         private val json = Json { ignoreUnknownKeys = true }
 
         fun buildWebSocketUrl(language: String): String {
-            val lang = language.trim().ifEmpty { "en" }
+            val lang = language.trim().ifEmpty { Locale.getDefault().toLanguageTag().ifBlank { "en" } }
             val built = ENDPOINT_HTTPS.toHttpUrl().newBuilder()
                 .addQueryParameter("encoding", "linear16")
                 .addQueryParameter("sample_rate", "16000")

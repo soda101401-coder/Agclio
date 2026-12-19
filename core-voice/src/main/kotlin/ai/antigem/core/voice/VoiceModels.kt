@@ -13,6 +13,7 @@ enum class SttProviderKind {
 
 @Serializable
 enum class TtsProviderKind {
+    AUTO,
     SYSTEM_OFFLINE,
     OPENAI_COMPATIBLE
 }
@@ -53,7 +54,7 @@ data class VoiceSettings(
     val dictationModel: String = "gpt-transcribe",
     val dictationLanguage: String = "",
     val dictationPromptHint: String = "Kotlin, Rust, TypeScript, Jetpack Compose, Gradle, Git, CLI",
-    val ttsProvider: TtsProviderKind = TtsProviderKind.SYSTEM_OFFLINE,
+    val ttsProvider: TtsProviderKind = TtsProviderKind.AUTO,
     val ttsBaseUrl: String = "https://api.openai.com/v1",
     val ttsModel: String = "gpt-4o-mini-tts",
     val ttsVoice: String = "marin",
