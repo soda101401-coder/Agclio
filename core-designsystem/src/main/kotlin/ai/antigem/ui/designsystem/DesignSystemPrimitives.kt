@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
+import ai.antigem.core.resources.R
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.ThemeColorStyle
 import ai.antigem.theme.ThemeManager
@@ -44,6 +45,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -423,6 +425,11 @@ fun DsSettingsRow(
                         interactionSource = rowInteraction,
                         indication = null,
                         enabled = enabled,
+                        onClickLabel = when (expanded) {
+                            true -> stringResource(R.string.notice_collapse_details)
+                            false -> stringResource(R.string.notice_expand_details)
+                            null -> null
+                        },
                         onClick = onClick,
                     )
                 } else {
