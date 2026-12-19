@@ -59,6 +59,7 @@ internal fun ChatInputCollapsedCapsule(
         val pillRunning = isStreaming || isBackgroundActive
         val pillColor = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase)
         val pillAttention = pillRunning && collapsedStatusNeedsAttention
+        val showStop = pillRunning && !pillAttention
         val pillBorder = if (pillAttention) {
             BorderStroke(0.8.dp, ai.antigem.theme.AppColors.warning.copy(alpha = if (isDark) 0.42f else 0.36f))
         } else {
@@ -93,7 +94,8 @@ internal fun ChatInputCollapsedCapsule(
                 color = pillColor,
                 border = pillBorder,
                 shadowElevation = 0.dp,
-                modifier = pillSurfaceModifier
+                modifier = if (showStop) Modifier.weight(1f, fill = false).then(pillSurfaceModifier)
+                    else pillSurfaceModifier
             ) {
                 Row(
                     modifier = Modifier
@@ -155,7 +157,7 @@ internal fun ChatInputCollapsedCapsule(
                     }
                 }
             }
-            if (pillRunning && !pillAttention) {
+            if (showStop) {
                 Surface(
                     onClick = onStopStreaming,
                     shape = CircleShape,
