@@ -175,19 +175,8 @@ internal fun ChatTimeline(
                 ?.key
         }
     }
-    val diagnosticFooterIds = remember(feedItems) {
-        val visibleDiagnostics = feedItems.mapNotNullTo(HashSet()) { item ->
-            when (item) {
-                is ChatFeedItem.AssistantBlock -> item.messageId.takeIf { item.block is MarkdownBlock.AgentError }
-                is ChatFeedItem.Structured -> item.messageId.takeIf { item.block is ai.antigem.domain.model.StructuredBlock.RawEventFallback }
-                else -> null
-            }
-        }
-        if (visibleDiagnostics.isEmpty()) emptySet() else feedItems.mapNotNullTo(HashSet()) { item ->
-            if (item is ChatFeedItem.AssistantFooter && item.diagnosticText != null &&
-                item.message.id in visibleDiagnostics
-            ) item.message.id else null
-        }
+    val (artifactGroups, hiddenArtifactRows, diagnosticFooterIds) = remember(feedItems) {
+        chatTimelineRowMetadata(feedItems)
     }
     val artifacts = state.artifacts
     val messageCheckpoints = state.messageCheckpoints
@@ -344,7 +333,6 @@ internal fun ChatTimeline(
                         ) {
                                 // iOS-style vertical bounce at the top and bottom (also for a short chat that cannot scroll);
                                 // only this list: code blocks and other sideways scrollers keep Android's own edge effect
-                                val (artifactGroups, hiddenArtifactRows) = remember(feedItems) { artifactDeliveryGroups(feedItems) }
                                 val chatBounce = pullUpState.rememberChatBounce(listState)
                                 LazyColumn(
                                     state = listState,
