@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -419,11 +420,23 @@ private fun CompactSubagentStatusList(
                 if (trailingTag.isNotBlank()) {
                     Text(
                         text = trailingTag,
-                        modifier = if (isWaiting) Modifier.semantics { hideFromAccessibility() } else Modifier,
+                        modifier = if (isWaiting) {
+                            Modifier.semantics { hideFromAccessibility() }
+                        } else {
+                            // Row measures this role before the weighted action; keep room for the latter.
+                            Modifier.layout { measurable, constraints ->
+                                val roleMax = if (constraints.hasBoundedWidth) {
+                                    (constraints.maxWidth * 0.4f).toInt().coerceAtLeast(constraints.minWidth)
+                                } else constraints.maxWidth
+                                val placeable = measurable.measure(constraints.copy(maxWidth = roleMax))
+                                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                            }
+                        },
                         fontSize = 11.5.sp,
                         fontWeight = if (isWaiting) FontWeight.Medium else FontWeight.Normal,
                         color = trailingColor,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = if (isWaiting) TextOverflow.Clip else TextOverflow.Ellipsis
                     )
                 }
                 if (childId != null && onOpenChild != null) {
