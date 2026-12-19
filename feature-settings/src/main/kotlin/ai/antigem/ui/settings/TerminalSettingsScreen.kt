@@ -55,22 +55,14 @@ internal fun TerminalSettingsScreen(
     val remoteMode = AuthPreferences.currentRemoteMode
     val coroutineScope = rememberCoroutineScope()
 
-    val useSshTerminal by authPrefs.useSshTerminal.collectAsState(initial = false)
-    val persistedSshHost by authPrefs.termuxSshHost.collectAsState(initial = null)
-    val persistedSshPort by authPrefs.termuxSshPort.collectAsState(initial = null)
-    val persistedSshUser by authPrefs.termuxSshUser.collectAsState(initial = null)
-    val persistedSshPass by authPrefs.termuxSshPass.collectAsState(initial = null)
+    val sshSettings = authPrefs.sshSettings.collectAsState(initial = null).value
+    val useSshTerminal = sshSettings?.useSshTerminal == true
     val terminalDisplay = authPrefs.terminalDisplay
     val appearance by terminalDisplay.current.collectAsState()
 
-    val sshHost = persistedSshHost ?: "127.0.0.1"
-    val sshPort = persistedSshPort ?: 8022
-    val sshUser = persistedSshUser ?: "root"
-    val sshPass = persistedSshPass ?: "root"
-
-    var isTestingSsh by remember { mutableStateOf(false) }
-    var sshTestStatus by remember { mutableStateOf<String?>(null) }
-    var sshTestTone by remember { mutableStateOf(DsStatusTone.NEUTRAL) }
+    var isTestingSsh by remember(sshSettings) { mutableStateOf(false) }
+    var sshTestStatus by remember(sshSettings) { mutableStateOf<String?>(null) }
+    var sshTestTone by remember(sshSettings) { mutableStateOf(DsStatusTone.NEUTRAL) }
 
     var fontSizeState by remember { mutableIntStateOf(appearance.fontSize) }
     var isDraggingFontSlider by remember { mutableStateOf(false) }
@@ -118,6 +110,7 @@ internal fun TerminalSettingsScreen(
         }
 
         DsExpandableContent(expanded = useSshTerminal && !remoteMode) {
+            val config = sshSettings ?: return@DsExpandableContent
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
@@ -125,7 +118,7 @@ internal fun TerminalSettingsScreen(
                 DsGroupedCard {
                     SettingsDetailRow(
                         title = stringResource(R.string.agclio_terminal_ssh_configuration),
-                        value = "$sshUser@$sshHost:$sshPort",
+                        value = "${config.user}@${config.host}:${config.port}",
                         icon = DsRoundedIcons.Server,
                         onClick = onOpenSshConfig
                     )
@@ -141,14 +134,14 @@ internal fun TerminalSettingsScreen(
                     onClick = {
                         isTestingSsh = true
                         sshTestTone = DsStatusTone.NEUTRAL
-                        val target = "${sshHost.trim()}:$sshPort"
+                        val target = "${config.host.trim()}:${config.port}"
                         sshTestStatus = context.getString(R.string.ssh_test_connecting, target)
                         coroutineScope.launch {
                             val res = ai.antigem.data.ssh.SshSessionFactory.testConnection(
-                                host = sshHost.trim(),
-                                port = sshPort,
-                                user = sshUser.trim(),
-                                pass = sshPass
+                                host = config.host.trim(),
+                                port = config.port,
+                                user = config.user.trim(),
+                                pass = config.password
                             )
                             isTestingSsh = false
                             sshTestTone = if (res.isSuccess) DsStatusTone.SUCCESS else DsStatusTone.DANGER
