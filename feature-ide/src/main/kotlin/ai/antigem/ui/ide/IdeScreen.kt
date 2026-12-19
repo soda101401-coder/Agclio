@@ -98,7 +98,6 @@ fun IdeScreen(
     var showRunMenu by remember { mutableStateOf(false) }
     var showAddProfileDialog by remember { mutableStateOf(false) }
     var selectedProfileName by remember { mutableStateOf<String?>(null) }
-    var runConfigurations by remember { mutableStateOf<List<RunConfiguration>>(emptyList()) }
     // The IDE's run goes through RunManager (so the Run panel shows it too); closing the runner here still stops it
     var currentRun by remember { mutableStateOf<IdeRunSelection.Visible?>(null) }
     val allRuns by ai.antigem.data.run.RunManager.runs.collectAsState()
@@ -119,19 +118,6 @@ fun IdeScreen(
     var runnerHeightFraction by remember { mutableFloatStateOf(0.5f) }
     var isRunnerMaximized by remember { mutableStateOf(true) }
     var lastExecutedProfile by remember { mutableStateOf<RunConfiguration?>(null) }
-
-    fun refreshRunConfigurations() {
-        val projPath = activeProject?.path
-        if (!projPath.isNullOrBlank()) {
-            runConfigurations = RunConfigManager.loadConfigurations(projPath)
-        } else {
-            runConfigurations = emptyList()
-        }
-    }
-
-    LaunchedEffect(activeProject?.path, openTabs.size) {
-        refreshRunConfigurations()
-    }
 
     // Ready-made commands for the project's kind (Flutter, React Native, Gradle, npm…), as in the Run panel's Suggested
     var suggestedRuns by remember { mutableStateOf<List<Pair<String, ai.antigem.data.run.RunTemplate>>>(emptyList()) }
@@ -458,7 +444,6 @@ fun IdeScreen(
                     coroutineScope = coroutineScope,
                     onProjectChanged = onProjectChanged,
                     onRefreshProjects = { refreshProjects() },
-                    onRefreshRunConfigurations = { refreshRunConfigurations() },
                     onSelectProfileName = { selectedProfileName = it }
                 )
 

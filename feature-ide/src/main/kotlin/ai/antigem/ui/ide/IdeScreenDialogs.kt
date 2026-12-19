@@ -72,7 +72,6 @@ internal fun IdeScreenDialogs(
     coroutineScope: CoroutineScope,
     onProjectChanged: (String) -> Unit,
     onRefreshProjects: () -> Unit,
-    onRefreshRunConfigurations: () -> Unit,
     onSelectProfileName: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -308,7 +307,6 @@ internal fun IdeScreenDialogs(
             onSaveProfile = { newProfile ->
                 onDismissAddProfileDialog()
                 RunConfigManager.addConfiguration(projPath, newProfile)
-                onRefreshRunConfigurations()
                 onSelectProfileName(newProfile.name)
                 AppToastHelper.showToast(context.getString(R.string.ide_screen_added_run_config, newProfile.name))
             }
