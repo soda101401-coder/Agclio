@@ -140,4 +140,16 @@
     <string name="voice_local_tts_remove_title">删除 Kokoro 朗读模型？</string>
     <string name="voice_local_tts_remove_message">将停止本机语音服务并删除已下载的 Kokoro v1.1 int8 模型文件。</string>
     <string name="voice_local_srv_footer">运行在本机 Linux 环境中，提供 OpenAI 兼容的 /v1/audio/transcriptions 与 /v1/audio/speech 接口，所有智能体、听写与朗读均可共用，不增加 APK 体积。</string>
+    <string name="voice_settings_provider_auto">自动（跟随当前模型）</string>
+    <string name="voice_settings_section_auto_routing">智能模型语音</string>
+    <string name="voice_settings_auto_routing_title">随模型自动接通</string>
+    <string name="voice_settings_auto_routing_summary">切换模型时自动接通各家语音：AGY 原生全双工通话、Codex 实时语音、Claude 原生流式听写，其余模型自动走级联语音与本机离线兜底。</string>
+    <string name="voice_settings_auto_routing_active">自动跟随</string>
+    <string name="voice_settings_auto_routing_custom">已手动覆盖</string>
+    <string name="voice_settings_auto_routing_reset">恢复自动跟随当前模型</string>
+    <string name="voice_settings_agy_voice">AGY 原生音色</string>
+    <string name="voice_settings_section_experience">通话与朗读体验</string>
+    <string name="voice_settings_section_advanced">高级选项</string>
+    <string name="voice_settings_advanced_override">手动接管引擎与自定义 API</string>
+    <string name="voice_settings_advanced_override_desc">仅在需要强制指定某一语音服务，或接入 OpenAI / Gemini API Key 时使用</string>
 </resources>

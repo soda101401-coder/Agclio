@@ -539,9 +539,17 @@ class AgyChatBackend(
         if (cid.isBlank()) return Result.failure(IllegalStateException("Open or create an AGY chat before starting native voice."))
         val conv = _currentConversation.value?.takeIf { it.id == cid }
             ?: _conversations.value.firstOrNull { it.id == cid }
+        if (conv?.isCloud == true || !conv?.cloudProjectId.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("cloud_chat_no_voice"))
+        }
         val isKnownOnDaemon = knownDaemonCascadeIds.contains(cid) ||
             (conv != null && cid !in unstartedCascadeIds && conv.stepCount > 0)
-        if (isKnownOnDaemon) return Result.success(cid)
+        if (isKnownOnDaemon) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                startPersistentStream(cid)
+            }
+            return Result.success(cid)
+        }
 
         val target = if (conv != null) nativeRuntimeId(cid) else null
         val pinned = runCatching {
@@ -585,6 +593,9 @@ class AgyChatBackend(
         }
         knownDaemonCascadeIds.add(cid)
         unstartedCascadeIds.remove(cid)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            startPersistentStream(cid)
+        }
         return Result.success(cid)
     }
 

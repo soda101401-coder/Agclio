@@ -32,7 +32,8 @@ class DuplexAudioEngine(
     context: Context,
     private val captureSampleRate: Int = 16_000,
     private val playbackSampleRate: Int = 24_000,
-    private val hardwareAecEnabled: Boolean = true
+    private val hardwareAecEnabled: Boolean = true,
+    private val automaticGainControlEnabled: Boolean = false
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -377,9 +378,8 @@ class DuplexAudioEngine(
         if (AutomaticGainControl.isAvailable()) {
             runCatching {
                 AutomaticGainControl.create(audioSessionId)?.also { effect ->
-                    if (!effect.enabled) {
-                        effect.enabled = true
-                    }
+                    // Disable AGC by default so room noise isn't lifted during speech pauses.
+                    effect.enabled = automaticGainControlEnabled
                     agc = effect
                 }
             }

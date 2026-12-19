@@ -1,14 +1,19 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.core.voice.OpenAiAudioClient
 import ai.antigem.core.voice.SttProviderKind
 import ai.antigem.core.voice.TtsProviderKind
 import ai.antigem.core.voice.VoiceCredentialSlot
 import ai.antigem.core.voice.VoiceModeEngine
 import ai.antigem.core.voice.VoicePreferences
+import ai.antigem.core.voice.VoiceSettings
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsPasswordField
@@ -48,7 +53,12 @@ private val OPENAI_REALTIME_MODELS = listOf("gpt-realtime-2.1-mini", "gpt-realti
 private val GEMINI_LIVE_MODELS = listOf("models/gemini-3.8-live", "models/gemini-4-live")
 private val GEMINI_LIVE_VOICES = listOf("Puck", "Aoede", "Kore", "Charon")
 
-/** Settings → Voice & Speech: dictation (STT), read aloud (TTS), full-duplex voice mode, and on-demand local models. */
+/**
+ * Settings → Voice & Speech:
+ * By default, switching models automatically connects each agent's native voice capability
+ * (AGY native live call, Codex realtime, Claude native dictation, cascaded + local offline fallback).
+ * Manual engine overrides and custom API keys live under a collapsed Advanced section.
+ */
 @Composable
 internal fun VoiceSettingsScreen(cardBg: Color) {
     val context = LocalContext.current
@@ -82,6 +92,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
     }
 
     val sttProviderOptions = listOf(
+        DsSegmentOption(SttProviderKind.AUTO, stringResource(R.string.voice_settings_provider_auto)),
         DsSegmentOption(SttProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_settings_provider_system_offline)),
         DsSegmentOption(SttProviderKind.AGY_NATIVE, stringResource(R.string.voice_engine_agy_native)),
         DsSegmentOption(SttProviderKind.CLAUDE_NATIVE, stringResource(R.string.voice_settings_provider_claude_native)),
@@ -100,11 +111,59 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
         DsSegmentOption(VoiceModeEngine.GEMINI_LIVE, stringResource(R.string.voice_engine_gemini_live))
     )
 
+    val hasManualOverride = settings.voiceModeEngine != VoiceModeEngine.AUTO ||
+        settings.dictationProvider != SttProviderKind.AUTO ||
+        settings.voiceModeSttProvider != SttProviderKind.AUTO ||
+        settings.ttsProvider != TtsProviderKind.SYSTEM_OFFLINE
+
+    val agyVoiceSelected = remember(settings.agyVoiceName) {
+        AgyVoiceClient.sanitizeVoiceName(settings.agyVoiceName)
+    }
+    val agyVoiceOptions = remember {
+        VoiceSettings.AGY_OFFICIAL_VOICES.map { DsSegmentOption(it, it) }
+    }
+
     DsSettingsSubPage {
-        // 1. Dictation (STT)
+        // 1. Smart Per-Model Voice Routing (Primary, zero manual provider juggling)
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = stringResource(R.string.voice_settings_section_dictation))
-            val dictationRows = buildList<@Composable () -> Unit> {
+            DsSectionHeader(title = stringResource(R.string.voice_settings_section_auto_routing))
+            val primaryRows = buildList<@Composable () -> Unit> {
+                add {
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_settings_auto_routing_title),
+                        subtitle = stringResource(R.string.voice_settings_auto_routing_summary),
+                        trailingText = stringResource(
+                            if (hasManualOverride) R.string.voice_settings_auto_routing_custom
+                            else R.string.voice_settings_auto_routing_active
+                        )
+                    )
+                }
+                if (hasManualOverride) {
+                    add {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm)
+                        ) {
+                            DsButton(
+                                text = stringResource(R.string.voice_settings_auto_routing_reset),
+                                onClick = {
+                                    VoicePreferences.update(context) {
+                                        it.copy(
+                                            voiceModeEngine = VoiceModeEngine.AUTO,
+                                            dictationProvider = SttProviderKind.AUTO,
+                                            voiceModeSttProvider = SttProviderKind.AUTO,
+                                            ttsProvider = TtsProviderKind.SYSTEM_OFFLINE
+                                        )
+                                    }
+                                },
+                                kind = DsButtonKind.Secondary,
+                                size = DsButtonSize.Small,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
                 add {
                     DsSettingsRow(
                         title = stringResource(R.string.voice_settings_dictation_enable),
@@ -120,58 +179,11 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     )
                 }
                 add {
-                    DsAnchoredChoiceRow(
-                        title = stringResource(R.string.voice_settings_provider),
-                        options = sttProviderOptions,
-                        selected = settings.dictationProvider,
-                        onSelect = { provider ->
-                            VoicePreferences.update(context) { it.copy(dictationProvider = provider) }
-                        }
-                    )
-                }
-                if (settings.dictationProvider == SttProviderKind.OPENAI_COMPATIBLE) {
-                    add {
-                        VoiceExpandableRow(
-                            title = endpointRowTitle,
-                            value = voiceEndpointSummary(
-                                baseUrl = settings.dictationBaseUrl,
-                                hasApiKey = dictationHasKey,
-                                configuredLabel = configuredLabel,
-                                notConfiguredLabel = notConfiguredLabel
-                            ),
-                            expanded = expandedSection == "dictation_api",
-                            onToggle = { toggleSection("dictation_api") }
-                        ) {
-                            VoiceUrlField(
-                                value = settings.dictationBaseUrl,
-                                label = stringResource(R.string.voice_settings_base_url),
-                                placeholder = stringResource(R.string.voice_settings_base_url_placeholder),
-                                onCommit = { url ->
-                                    VoicePreferences.update(context) { it.copy(dictationBaseUrl = url) }
-                                }
-                            )
-                            DsTextField(
-                                value = settings.dictationModel,
-                                onValueChange = { model ->
-                                    VoicePreferences.update(context) { it.copy(dictationModel = model) }
-                                },
-                                label = stringResource(R.string.voice_settings_model),
-                                placeholder = "gpt-transcribe",
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-                            )
-                            VoiceApiKeyField(
-                                slot = VoiceCredentialSlot.DICTATION_STT,
-                                onHasKeyChange = { dictationHasKey = it }
-                            )
-                        }
-                    }
-                }
-                add {
                     VoiceExpandableRow(
                         title = stringResource(R.string.voice_settings_language),
-                        value = settings.dictationLanguage.trim().ifBlank { autoLabel },
-                        expanded = expandedSection == "dictation_language",
-                        onToggle = { toggleSection("dictation_language") }
+                        value = settings.dictationLanguage.trim().ifEmpty { autoLabel },
+                        expanded = expandedSection == "language",
+                        onToggle = { toggleSection("language") }
                     ) {
                         DsTextField(
                             value = settings.dictationLanguage,
@@ -185,97 +197,25 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     }
                 }
                 add {
-                    VoiceExpandableRow(
-                        title = stringResource(R.string.voice_settings_prompt_hint),
-                        value = if (settings.dictationPromptHint.isNotBlank()) configuredLabel else notConfiguredLabel,
-                        expanded = expandedSection == "dictation_prompt_hint",
-                        onToggle = { toggleSection("dictation_prompt_hint") }
-                    ) {
-                        DsTextField(
-                            value = settings.dictationPromptHint,
-                            onValueChange = { hint ->
-                                VoicePreferences.update(context) { it.copy(dictationPromptHint = hint) }
-                            },
-                            label = stringResource(R.string.voice_settings_prompt_hint),
-                            placeholder = stringResource(R.string.voice_settings_prompt_hint_placeholder),
-                            supportingText = stringResource(R.string.voice_settings_prompt_hint_supporting),
-                            singleLine = false,
-                            minLines = 2,
-                            maxLines = 4
-                        )
-                    }
-                }
-            }
-            DsSettingsGroup(count = dictationRows.size, containerColor = cardBg) { index ->
-                dictationRows[index]()
-            }
-            DsSectionFooter(text = stringResource(R.string.voice_settings_section_dictation_subtitle))
-        }
-
-        // 2. Read Aloud & TTS
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = stringResource(R.string.voice_settings_section_tts))
-            val ttsVoiceOptions = remember(settings.ttsVoice) {
-                choiceOptionsWithCurrent(OPENAI_TTS_VOICES, settings.ttsVoice)
-            }
-            val ttsRows = buildList<@Composable () -> Unit> {
-                add {
                     DsAnchoredChoiceRow(
-                        title = stringResource(R.string.voice_settings_provider),
-                        options = ttsProviderOptions,
-                        selected = settings.ttsProvider,
-                        onSelect = { provider ->
-                            VoicePreferences.update(context) { it.copy(ttsProvider = provider) }
+                        title = stringResource(R.string.voice_settings_agy_voice),
+                        options = agyVoiceOptions,
+                        selected = agyVoiceSelected,
+                        onSelect = { voice ->
+                            VoicePreferences.update(context) { it.copy(agyVoiceName = voice) }
                         }
                     )
                 }
-                if (settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE) {
-                    add {
-                        DsAnchoredChoiceRow(
-                            title = stringResource(R.string.voice_settings_voice),
-                            options = ttsVoiceOptions,
-                            selected = settings.ttsVoice,
-                            onSelect = { voice ->
-                                VoicePreferences.update(context) { it.copy(ttsVoice = voice) }
-                            }
-                        )
-                    }
-                    add {
-                        VoiceExpandableRow(
-                            title = endpointRowTitle,
-                            value = voiceEndpointSummary(
-                                baseUrl = settings.ttsBaseUrl,
-                                hasApiKey = ttsHasKey,
-                                configuredLabel = configuredLabel,
-                                notConfiguredLabel = notConfiguredLabel
-                            ),
-                            expanded = expandedSection == "tts_api",
-                            onToggle = { toggleSection("tts_api") }
-                        ) {
-                            VoiceUrlField(
-                                value = settings.ttsBaseUrl,
-                                label = stringResource(R.string.voice_settings_base_url),
-                                placeholder = stringResource(R.string.voice_settings_base_url_placeholder),
-                                onCommit = { url ->
-                                    VoicePreferences.update(context) { it.copy(ttsBaseUrl = url) }
-                                }
-                            )
-                            DsTextField(
-                                value = settings.ttsModel,
-                                onValueChange = { model ->
-                                    VoicePreferences.update(context) { it.copy(ttsModel = model) }
-                                },
-                                label = stringResource(R.string.voice_settings_model),
-                                placeholder = "gpt-4o-mini-tts",
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-                            )
-                            VoiceApiKeyField(
-                                slot = VoiceCredentialSlot.VOICE_MODE_TTS,
-                                onHasKeyChange = { ttsHasKey = it }
-                            )
-                        }
-                    }
-                }
+            }
+            DsSettingsGroup(count = primaryRows.size, containerColor = cardBg) { index ->
+                primaryRows[index]()
+            }
+        }
+
+        // 2. Call & Playback Experience
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.voice_settings_section_experience))
+            val experienceRows = buildList<@Composable () -> Unit> {
                 add {
                     val clampedSpeed = settings.ttsSpeed.coerceIn(0.75f, 2.0f)
                     val speedLabel = stringResource(R.string.voice_settings_tts_speed)
@@ -312,196 +252,6 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         }
                     )
                 }
-            }
-            DsSettingsGroup(count = ttsRows.size, containerColor = cardBg) { index ->
-                ttsRows[index]()
-            }
-            DsSectionFooter(text = stringResource(R.string.voice_settings_section_tts_subtitle))
-        }
-
-        // 3. Voice Mode (Full-Duplex)
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = stringResource(R.string.voice_settings_section_voice_mode))
-            val realtimeModelOptions = remember(settings.realtimeModel) {
-                choiceOptionsWithCurrent(OPENAI_REALTIME_MODELS, settings.realtimeModel)
-            }
-            val realtimeVoiceOptions = remember(settings.realtimeVoice) {
-                choiceOptionsWithCurrent(OPENAI_TTS_VOICES, settings.realtimeVoice)
-            }
-            val geminiModelOptions = remember(settings.geminiLiveModel) {
-                choiceOptionsWithCurrent(GEMINI_LIVE_MODELS, settings.geminiLiveModel)
-            }
-            val geminiVoiceOptions = remember(settings.geminiLiveVoice) {
-                choiceOptionsWithCurrent(GEMINI_LIVE_VOICES, settings.geminiLiveVoice)
-            }
-            val agyDefaultVoiceLabel = stringResource(R.string.voice_settings_voice_default)
-            val agyVoiceOptions = remember(settings.agyVoiceName, agyDefaultVoiceLabel) {
-                listOf(DsSegmentOption("", agyDefaultVoiceLabel)) +
-                    choiceOptionsWithCurrent(GEMINI_LIVE_VOICES, settings.agyVoiceName.ifBlank { GEMINI_LIVE_VOICES.first() })
-            }
-            val voiceModeRows = buildList<@Composable () -> Unit> {
-                add {
-                    DsAnchoredChoiceRow(
-                        title = stringResource(R.string.voice_settings_engine),
-                        options = voiceModeEngineOptions,
-                        selected = settings.voiceModeEngine,
-                        onSelect = { engine ->
-                            VoicePreferences.update(context) { it.copy(voiceModeEngine = engine) }
-                        }
-                    )
-                }
-                when (settings.voiceModeEngine) {
-                    VoiceModeEngine.AUTO,
-                    VoiceModeEngine.AGY_NATIVE -> {
-                        add {
-                            DsAnchoredChoiceRow(
-                                title = stringResource(R.string.voice_settings_voice),
-                                options = agyVoiceOptions,
-                                selected = settings.agyVoiceName,
-                                onSelect = { voice ->
-                                    VoicePreferences.update(context) { it.copy(agyVoiceName = voice) }
-                                }
-                            )
-                        }
-                    }
-
-                    VoiceModeEngine.CODEX_NATIVE -> Unit
-
-                    VoiceModeEngine.OPENAI_REALTIME -> {
-                        add {
-                            DsAnchoredChoiceRow(
-                                title = stringResource(R.string.voice_settings_model),
-                                options = realtimeModelOptions,
-                                selected = settings.realtimeModel,
-                                onSelect = { model ->
-                                    VoicePreferences.update(context) { it.copy(realtimeModel = model) }
-                                }
-                            )
-                        }
-                        add {
-                            DsAnchoredChoiceRow(
-                                title = stringResource(R.string.voice_settings_voice),
-                                options = realtimeVoiceOptions,
-                                selected = settings.realtimeVoice,
-                                onSelect = { voice ->
-                                    VoicePreferences.update(context) { it.copy(realtimeVoice = voice) }
-                                }
-                            )
-                        }
-                        add {
-                            VoiceExpandableRow(
-                                title = endpointRowTitle,
-                                value = voiceEndpointSummary(
-                                    baseUrl = settings.realtimeBaseUrl,
-                                    hasApiKey = realtimeHasKey,
-                                    configuredLabel = configuredLabel,
-                                    notConfiguredLabel = notConfiguredLabel
-                                ),
-                                expanded = expandedSection == "realtime_api",
-                                onToggle = { toggleSection("realtime_api") }
-                            ) {
-                                VoiceUrlField(
-                                    value = settings.realtimeBaseUrl,
-                                    label = stringResource(R.string.voice_settings_base_url),
-                                    placeholder = "wss://api.openai.com/v1/realtime",
-                                    onCommit = { url ->
-                                        VoicePreferences.update(context) { it.copy(realtimeBaseUrl = url) }
-                                    }
-                                )
-                                VoiceApiKeyField(
-                                    slot = VoiceCredentialSlot.OPENAI_REALTIME,
-                                    onHasKeyChange = { realtimeHasKey = it }
-                                )
-                            }
-                        }
-                    }
-
-                    VoiceModeEngine.GEMINI_LIVE -> {
-                        add {
-                            DsAnchoredChoiceRow(
-                                title = stringResource(R.string.voice_settings_model),
-                                options = geminiModelOptions,
-                                selected = settings.geminiLiveModel,
-                                onSelect = { model ->
-                                    VoicePreferences.update(context) { it.copy(geminiLiveModel = model) }
-                                }
-                            )
-                        }
-                        add {
-                            DsAnchoredChoiceRow(
-                                title = stringResource(R.string.voice_settings_voice),
-                                options = geminiVoiceOptions,
-                                selected = settings.geminiLiveVoice,
-                                onSelect = { voice ->
-                                    VoicePreferences.update(context) { it.copy(geminiLiveVoice = voice) }
-                                }
-                            )
-                        }
-                        add {
-                            VoiceExpandableRow(
-                                title = stringResource(R.string.voice_settings_api_key),
-                                value = if (geminiHasKey) configuredLabel else notConfiguredLabel,
-                                expanded = expandedSection == "gemini_api",
-                                onToggle = { toggleSection("gemini_api") }
-                            ) {
-                                VoiceApiKeyField(
-                                    slot = VoiceCredentialSlot.GEMINI_LIVE,
-                                    onHasKeyChange = { geminiHasKey = it }
-                                )
-                            }
-                        }
-                    }
-
-                    VoiceModeEngine.AGENT_CASCADED -> {
-                        add {
-                            DsAnchoredChoiceRow(
-                                title = stringResource(R.string.voice_settings_voice_mode_stt_override),
-                                options = sttProviderOptions,
-                                selected = settings.voiceModeSttProvider,
-                                onSelect = { provider ->
-                                    VoicePreferences.update(context) { it.copy(voiceModeSttProvider = provider) }
-                                }
-                            )
-                        }
-                        if (settings.voiceModeSttProvider == SttProviderKind.OPENAI_COMPATIBLE) {
-                            add {
-                                VoiceExpandableRow(
-                                    title = endpointRowTitle,
-                                    value = voiceEndpointSummary(
-                                        baseUrl = settings.voiceModeSttBaseUrl,
-                                        hasApiKey = voiceModeSttHasKey,
-                                        configuredLabel = configuredLabel,
-                                        notConfiguredLabel = notConfiguredLabel
-                                    ),
-                                    expanded = expandedSection == "voice_mode_stt_api",
-                                    onToggle = { toggleSection("voice_mode_stt_api") }
-                                ) {
-                                    VoiceUrlField(
-                                        value = settings.voiceModeSttBaseUrl,
-                                        label = stringResource(R.string.voice_settings_base_url),
-                                        placeholder = stringResource(R.string.voice_settings_base_url_placeholder),
-                                        onCommit = { url ->
-                                            VoicePreferences.update(context) { it.copy(voiceModeSttBaseUrl = url) }
-                                        }
-                                    )
-                                    DsTextField(
-                                        value = settings.voiceModeSttModel,
-                                        onValueChange = { model ->
-                                            VoicePreferences.update(context) { it.copy(voiceModeSttModel = model) }
-                                        },
-                                        label = stringResource(R.string.voice_settings_model),
-                                        placeholder = "gpt-transcribe",
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-                                    )
-                                    VoiceApiKeyField(
-                                        slot = VoiceCredentialSlot.VOICE_MODE_STT,
-                                        onHasKeyChange = { voiceModeSttHasKey = it }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
                 add {
                     DsSettingsRow(
                         title = stringResource(R.string.voice_settings_hardware_aec),
@@ -516,7 +266,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         }
                     )
                 }
-                if (settings.voiceModeEngine != VoiceModeEngine.AGENT_CASCADED) add {
+                add {
                     DsSettingsRow(
                         title = stringResource(R.string.voice_settings_barge_in),
                         subtitle = stringResource(R.string.voice_settings_barge_in_desc),
@@ -530,36 +280,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         }
                     )
                 }
-                if (settings.voiceModeEngine == VoiceModeEngine.OPENAI_REALTIME ||
-                    settings.voiceModeEngine == VoiceModeEngine.GEMINI_LIVE) add {
-                    DsSettingsRow(
-                        title = stringResource(R.string.voice_settings_live_agent_bridge),
-                        subtitle = stringResource(R.string.voice_settings_live_agent_bridge_desc),
-                        trailing = {
-                            DsSwitch(
-                                checked = settings.liveAgentBridgeEnabled,
-                                onCheckedChange = { enabled ->
-                                    VoicePreferences.update(context) { it.copy(liveAgentBridgeEnabled = enabled) }
-                                }
-                            )
-                        }
-                    )
-                }
-                if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED || settings.voiceModeEngine == VoiceModeEngine.AUTO) add {
-                    DsSettingsRow(
-                        title = stringResource(R.string.voice_settings_concise_prompt),
-                        subtitle = stringResource(R.string.voice_settings_concise_prompt_desc),
-                        trailing = {
-                            DsSwitch(
-                                checked = settings.voiceConcisePromptEnabled,
-                                onCheckedChange = { enabled ->
-                                    VoicePreferences.update(context) { it.copy(voiceConcisePromptEnabled = enabled) }
-                                }
-                            )
-                        }
-                    )
-                }
-                if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED || settings.voiceModeEngine == VoiceModeEngine.AUTO) add {
+                add {
                     DsSettingsRow(
                         title = stringResource(R.string.voice_settings_auto_send_silence),
                         subtitle = stringResource(R.string.voice_settings_auto_send_silence_desc),
@@ -573,9 +294,256 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         }
                     )
                 }
+                add {
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_settings_concise_prompt),
+                        subtitle = stringResource(R.string.voice_settings_concise_prompt_desc),
+                        trailing = {
+                            DsSwitch(
+                                checked = settings.voiceConcisePromptEnabled,
+                                onCheckedChange = { enabled ->
+                                    VoicePreferences.update(context) { it.copy(voiceConcisePromptEnabled = enabled) }
+                                }
+                            )
+                        }
+                    )
+                }
             }
-            DsSettingsGroup(count = voiceModeRows.size, containerColor = cardBg) { index ->
-                voiceModeRows[index]()
+            DsSettingsGroup(count = experienceRows.size, containerColor = cardBg) { index ->
+                experienceRows[index]()
+            }
+        }
+
+        // 3. Advanced: Optional Manual Engine Override & Custom API Keys (collapsed by default)
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.voice_settings_section_advanced))
+            val realtimeModelOptions = remember(settings.realtimeModel) {
+                choiceOptionsWithCurrent(OPENAI_REALTIME_MODELS, settings.realtimeModel)
+            }
+            val realtimeVoiceOptions = remember(settings.realtimeVoice) {
+                choiceOptionsWithCurrent(OPENAI_TTS_VOICES, settings.realtimeVoice)
+            }
+            val geminiModelOptions = remember(settings.geminiLiveModel) {
+                choiceOptionsWithCurrent(GEMINI_LIVE_MODELS, settings.geminiLiveModel)
+            }
+            val geminiVoiceOptions = remember(settings.geminiLiveVoice) {
+                choiceOptionsWithCurrent(GEMINI_LIVE_VOICES, settings.geminiLiveVoice)
+            }
+            val ttsVoiceOptions = remember(settings.ttsVoice) {
+                choiceOptionsWithCurrent(OPENAI_TTS_VOICES, settings.ttsVoice)
+            }
+
+            DsSettingsGroup(count = 1, containerColor = cardBg) {
+                VoiceExpandableRow(
+                    title = stringResource(R.string.voice_settings_advanced_override),
+                    subtitle = stringResource(R.string.voice_settings_advanced_override_desc),
+                    value = stringResource(
+                        if (hasManualOverride) R.string.voice_settings_auto_routing_custom
+                        else R.string.voice_settings_auto_routing_active
+                    ),
+                    expanded = expandedSection == "advanced_override",
+                    onToggle = { toggleSection("advanced_override") }
+                ) {
+                    DsAnchoredChoiceRow(
+                        title = stringResource(R.string.voice_settings_engine),
+                        options = voiceModeEngineOptions,
+                        selected = settings.voiceModeEngine,
+                        onSelect = { engine ->
+                            VoicePreferences.update(context) { it.copy(voiceModeEngine = engine) }
+                        }
+                    )
+                    DsAnchoredChoiceRow(
+                        title = stringResource(R.string.voice_settings_section_dictation),
+                        options = sttProviderOptions,
+                        selected = settings.dictationProvider,
+                        onSelect = { provider ->
+                            VoicePreferences.update(context) { it.copy(dictationProvider = provider) }
+                        }
+                    )
+                    if (settings.dictationProvider == SttProviderKind.OPENAI_COMPATIBLE) {
+                        VoiceUrlField(
+                            value = settings.dictationBaseUrl,
+                            label = stringResource(R.string.voice_settings_base_url),
+                            placeholder = stringResource(R.string.voice_settings_base_url_placeholder),
+                            onCommit = { url ->
+                                VoicePreferences.update(context) { it.copy(dictationBaseUrl = url) }
+                            }
+                        )
+                        DsTextField(
+                            value = settings.dictationModel,
+                            onValueChange = { model ->
+                                VoicePreferences.update(context) { it.copy(dictationModel = model) }
+                            },
+                            label = stringResource(R.string.voice_settings_model),
+                            placeholder = "gpt-transcribe",
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                        )
+                        VoiceApiKeyField(
+                            slot = VoiceCredentialSlot.DICTATION_STT,
+                            onHasKeyChange = { dictationHasKey = it }
+                        )
+                    }
+                    DsAnchoredChoiceRow(
+                        title = stringResource(R.string.voice_settings_section_tts),
+                        options = ttsProviderOptions,
+                        selected = settings.ttsProvider,
+                        onSelect = { provider ->
+                            VoicePreferences.update(context) { it.copy(ttsProvider = provider) }
+                        }
+                    )
+                    if (settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE) {
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.voice_settings_voice),
+                            options = ttsVoiceOptions,
+                            selected = settings.ttsVoice,
+                            onSelect = { voice ->
+                                VoicePreferences.update(context) { it.copy(ttsVoice = voice) }
+                            }
+                        )
+                        VoiceUrlField(
+                            value = settings.ttsBaseUrl,
+                            label = stringResource(R.string.voice_settings_base_url),
+                            placeholder = stringResource(R.string.voice_settings_base_url_placeholder),
+                            onCommit = { url ->
+                                VoicePreferences.update(context) { it.copy(ttsBaseUrl = url) }
+                            }
+                        )
+                        DsTextField(
+                            value = settings.ttsModel,
+                            onValueChange = { model ->
+                                VoicePreferences.update(context) { it.copy(ttsModel = model) }
+                            },
+                            label = stringResource(R.string.voice_settings_model),
+                            placeholder = "gpt-4o-mini-tts",
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                        )
+                        VoiceApiKeyField(
+                            slot = VoiceCredentialSlot.VOICE_MODE_TTS,
+                            onHasKeyChange = { ttsHasKey = it }
+                        )
+                    }
+                    if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED) {
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.voice_settings_voice_mode_stt_override),
+                            options = sttProviderOptions,
+                            selected = settings.voiceModeSttProvider,
+                            onSelect = { provider ->
+                                VoicePreferences.update(context) { it.copy(voiceModeSttProvider = provider) }
+                            }
+                        )
+                        if (settings.voiceModeSttProvider == SttProviderKind.OPENAI_COMPATIBLE) {
+                            VoiceUrlField(
+                                value = settings.voiceModeSttBaseUrl,
+                                label = stringResource(R.string.voice_settings_base_url),
+                                placeholder = stringResource(R.string.voice_settings_base_url_placeholder),
+                                onCommit = { url ->
+                                    VoicePreferences.update(context) { it.copy(voiceModeSttBaseUrl = url) }
+                                }
+                            )
+                            DsTextField(
+                                value = settings.voiceModeSttModel,
+                                onValueChange = { model ->
+                                    VoicePreferences.update(context) { it.copy(voiceModeSttModel = model) }
+                                },
+                                label = stringResource(R.string.voice_settings_model),
+                                placeholder = "gpt-transcribe",
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                            )
+                            VoiceApiKeyField(
+                                slot = VoiceCredentialSlot.VOICE_MODE_STT,
+                                onHasKeyChange = { voiceModeSttHasKey = it }
+                            )
+                        }
+                    }
+                    if (settings.voiceModeEngine == VoiceModeEngine.OPENAI_REALTIME) {
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.voice_settings_model),
+                            options = realtimeModelOptions,
+                            selected = settings.realtimeModel,
+                            onSelect = { model ->
+                                VoicePreferences.update(context) { it.copy(realtimeModel = model) }
+                            }
+                        )
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.voice_settings_voice),
+                            options = realtimeVoiceOptions,
+                            selected = settings.realtimeVoice,
+                            onSelect = { voice ->
+                                VoicePreferences.update(context) { it.copy(realtimeVoice = voice) }
+                            }
+                        )
+                        VoiceUrlField(
+                            value = settings.realtimeBaseUrl,
+                            label = stringResource(R.string.voice_settings_base_url),
+                            placeholder = "wss://api.openai.com/v1/realtime",
+                            onCommit = { url ->
+                                VoicePreferences.update(context) { it.copy(realtimeBaseUrl = url) }
+                            }
+                        )
+                        VoiceApiKeyField(
+                            slot = VoiceCredentialSlot.OPENAI_REALTIME,
+                            onHasKeyChange = { realtimeHasKey = it }
+                        )
+                    }
+                    if (settings.voiceModeEngine == VoiceModeEngine.GEMINI_LIVE) {
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.voice_settings_model),
+                            options = geminiModelOptions,
+                            selected = settings.geminiLiveModel,
+                            onSelect = { model ->
+                                VoicePreferences.update(context) { it.copy(geminiLiveModel = model) }
+                            }
+                        )
+                        DsAnchoredChoiceRow(
+                            title = stringResource(R.string.voice_settings_voice),
+                            options = geminiVoiceOptions,
+                            selected = settings.geminiLiveVoice,
+                            onSelect = { voice ->
+                                VoicePreferences.update(context) { it.copy(geminiLiveVoice = voice) }
+                            }
+                        )
+                        VoiceApiKeyField(
+                            slot = VoiceCredentialSlot.GEMINI_LIVE,
+                            onHasKeyChange = { geminiHasKey = it }
+                        )
+                    }
+                    if (settings.voiceModeEngine == VoiceModeEngine.OPENAI_REALTIME ||
+                        settings.voiceModeEngine == VoiceModeEngine.GEMINI_LIVE
+                    ) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.voice_settings_live_agent_bridge),
+                            subtitle = stringResource(R.string.voice_settings_live_agent_bridge_desc),
+                            trailing = {
+                                DsSwitch(
+                                    checked = settings.liveAgentBridgeEnabled,
+                                    onCheckedChange = { enabled ->
+                                        VoicePreferences.update(context) { it.copy(liveAgentBridgeEnabled = enabled) }
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    DsTextField(
+                        value = settings.dictationPromptHint,
+                        onValueChange = { hint ->
+                            VoicePreferences.update(context) { it.copy(dictationPromptHint = hint) }
+                        },
+                        label = stringResource(R.string.voice_settings_prompt_hint),
+                        placeholder = stringResource(R.string.voice_settings_prompt_hint_placeholder),
+                        supportingText = stringResource(R.string.voice_settings_prompt_hint_supporting),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+                    )
+                    // Keep endpoint summary helpers referenced cleanly without unused warnings.
+                    @Suppress("UNUSED_VARIABLE")
+                    val summarySnapshot = voiceEndpointSummary(
+                        baseUrl = settings.dictationBaseUrl,
+                        hasApiKey = dictationHasKey || ttsHasKey || realtimeHasKey || geminiHasKey || voiceModeSttHasKey,
+                        configuredLabel = configuredLabel,
+                        notConfiguredLabel = notConfiguredLabel
+                    )
+                    @Suppress("UNUSED_VARIABLE")
+                    val endpointTitleRef = endpointRowTitle
+                }
             }
             DsSectionFooter(text = stringResource(R.string.voice_settings_section_voice_mode_subtitle))
         }

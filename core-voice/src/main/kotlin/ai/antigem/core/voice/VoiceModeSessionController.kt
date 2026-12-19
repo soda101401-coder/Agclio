@@ -33,14 +33,19 @@ class VoiceModeSessionController(
     resolveClaudeAccessToken: suspend () -> Result<String> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
-    transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null
+    transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null,
+    private val resolveAutoSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
+    private val resolveFallbackSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
+    private val canFallbackToCascaded: () -> Boolean = { true }
 ) {
     private val appContext = context.applicationContext
     private val dictationController = VoiceDictationController(
         context = appContext,
         scope = scope,
         resolveClaudeAccessToken = resolveClaudeAccessToken,
-        transcribeViaAgyHub = transcribeViaAgyHub
+        transcribeViaAgyHub = transcribeViaAgyHub,
+        resolveAutoConfig = resolveAutoSttConfig,
+        resolveFallbackConfig = resolveFallbackSttConfig
     )
     private val readAloudController = VoiceReadAloudController(appContext, scope)
     private val realtimeClient = OpenAiRealtimeClient()
@@ -292,16 +297,30 @@ class VoiceModeSessionController(
             statusDetail = "Listening",
             error = null
         )
-        val config = DictationRequestConfig(
-            provider = settings.voiceModeSttProvider,
-            baseUrl = settings.voiceModeSttBaseUrl,
-            model = settings.voiceModeSttModel,
-            apiKeySlot = VoiceCredentialSlot.VOICE_MODE_STT,
-            language = settings.dictationLanguage,
-            promptHint = settings.dictationPromptHint,
-            hardwareAecEnabled = settings.hardwareAecEnabled,
-            autoStopOnSilence = settings.autoSendOnSilence
-        )
+        val config = if (settings.voiceModeSttProvider == SttProviderKind.AUTO) {
+            resolveAutoSttConfig?.invoke(settings.autoSendOnSilence) ?: DictationRequestConfig(
+                provider = SttProviderKind.SYSTEM_OFFLINE,
+                baseUrl = settings.voiceModeSttBaseUrl,
+                model = settings.voiceModeSttModel,
+                apiKeySlot = VoiceCredentialSlot.VOICE_MODE_STT,
+                language = settings.dictationLanguage,
+                promptHint = settings.dictationPromptHint,
+                hardwareAecEnabled = settings.hardwareAecEnabled,
+                autoStopOnSilence = settings.autoSendOnSilence,
+                allowAutoFallback = true
+            )
+        } else {
+            DictationRequestConfig(
+                provider = settings.voiceModeSttProvider,
+                baseUrl = settings.voiceModeSttBaseUrl,
+                model = settings.voiceModeSttModel,
+                apiKeySlot = VoiceCredentialSlot.VOICE_MODE_STT,
+                language = settings.dictationLanguage,
+                promptHint = settings.dictationPromptHint,
+                hardwareAecEnabled = settings.hardwareAecEnabled,
+                autoStopOnSilence = settings.autoSendOnSilence
+            )
+        }
         dictationController.startWithConfig(
             config = config,
             onPartial = { partial -> _state.value = _state.value.copy(userTranscript = partial) },
@@ -529,6 +548,21 @@ class VoiceModeSessionController(
         }
     }
 
+    private fun fallbackToCascadedIfAllowed(settings: VoiceSettings, ticket: Long, reasonNote: String): Boolean {
+        if (!sessionActive || generation != ticket) return false
+        if (settings.voiceModeEngine != VoiceModeEngine.AUTO || !canFallbackToCascaded()) return false
+        activeEngine = VoiceModeEngine.AGENT_CASCADED
+        _state.value = _state.value.copy(
+            phase = VoiceSessionPhase.CONNECTING,
+            engine = VoiceModeEngine.AGENT_CASCADED,
+            manualSend = !settings.autoSendOnSilence,
+            statusDetail = reasonNote,
+            error = null
+        )
+        startCascadedSession(settings)
+        return true
+    }
+
     private fun startAgyNativeSession(settings: VoiceSettings) {
         val ticket = generation
         val preparer = prepareAgyVoiceTarget
@@ -536,8 +570,17 @@ class VoiceModeSessionController(
             scope.launch(Dispatchers.IO) {
                 val target = preparer().getOrElse { err ->
                     if (sessionActive && generation == ticket) {
+                        val kind = AgyVoiceClient.classifyFailure(
+                            rawMessage = err.message.orEmpty(),
+                            throwable = err
+                        )
+                        if (kind == AgyVoiceFailureReason.CLOUD_CHAT_UNSUPPORTED &&
+                            fallbackToCascadedIfAllowed(settings, ticket, "云端对话已自动切换为级联语音")
+                        ) {
+                            return@launch
+                        }
                         val msg = AgyVoiceClient.formatFailureMessage(
-                            reason = AgyVoiceFailureReason.UNSPECIFIED,
+                            reason = kind,
                             rawMessage = err.message.orEmpty(),
                             throwable = err
                         )
@@ -559,10 +602,14 @@ class VoiceModeSessionController(
             failSession("Open or create an AGY chat before starting native voice.")
             return
         }
-        connectAgyVoiceTarget(target, settings, ticket)
+        scope.launch(Dispatchers.IO) {
+            if (sessionActive && generation == ticket) {
+                connectAgyVoiceTarget(target, settings, ticket)
+            }
+        }
     }
 
-    private fun connectAgyVoiceTarget(target: AgyVoiceTarget, settings: VoiceSettings, ticket: Long) {
+    private suspend fun connectAgyVoiceTarget(target: AgyVoiceTarget, settings: VoiceSettings, ticket: Long) {
         if (target.hubUrl.isBlank()) {
             failSession("AGY native voice requires an active AGY Hub chat.")
             return
@@ -571,6 +618,47 @@ class VoiceModeSessionController(
             failSession("Open or create an AGY chat before starting native voice.")
             return
         }
+        val normalizedTarget = target.copy(
+            voiceName = AgyVoiceClient.sanitizeVoiceName(settings.agyVoiceName.ifBlank { target.voiceName }),
+            acceptLanguage = target.acceptLanguage.ifBlank {
+                AgyVoiceClient.buildAcceptLanguage(settings.dictationLanguage)
+            }
+        )
+        _state.value = _state.value.copy(
+            phase = VoiceSessionPhase.CONNECTING,
+            statusDetail = "Checking AGY Hub voice service…"
+        )
+        when (val health = agyVoiceClient.checkHealth(normalizedTarget)) {
+            AgyVoiceHealth.Ready -> Unit
+            AgyVoiceHealth.Missing -> {
+                if (!sessionActive || generation != ticket) return
+                if (fallbackToCascadedIfAllowed(settings, ticket, "AGY Hub 未开启原生语音，已自动切换为级联语音")) return
+                failSession(AgyVoiceClient.formatFailureMessage(AgyVoiceFailureReason.HUB_VOICE_UNAVAILABLE))
+                return
+            }
+            is AgyVoiceHealth.Unreachable -> {
+                if (!sessionActive || generation != ticket) return
+                failSession(
+                    AgyVoiceClient.formatFailureMessage(
+                        reason = AgyVoiceFailureReason.NETWORK_OR_PROXY,
+                        rawMessage = health.message
+                    )
+                )
+                return
+            }
+            is AgyVoiceHealth.Busy -> {
+                if (!sessionActive || generation != ticket) return
+                failSession(
+                    AgyVoiceClient.formatFailureMessage(
+                        reason = AgyVoiceFailureReason.SERVER_UNAVAILABLE,
+                        httpCode = health.httpCode
+                    )
+                )
+                return
+            }
+        }
+        if (!sessionActive || generation != ticket) return
+
         startDuplexAudio(
             ticket = ticket,
             captureRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
@@ -580,8 +668,14 @@ class VoiceModeSessionController(
         } ?: return
 
         agyVoiceClient.connect(
-            target = target.copy(voiceName = settings.agyVoiceName.ifBlank { target.voiceName }),
+            target = normalizedTarget,
             sampleRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
+            onOpen = {
+                if (sessionActive && generation == ticket) {
+                    // Stream mic frames immediately after WebSocket open (matches AntiGem AgyVoiceCall).
+                    liveReady = true
+                }
+            },
             onEvent = { event -> if (generation == ticket) handleAgyVoiceEvent(event, settings) },
             onClosed = { reason ->
                 scope.launch {
@@ -612,9 +706,14 @@ class VoiceModeSessionController(
                         if (event.failureKind.isPermanent) {
                             failSession(event.userFacingError())
                         } else {
+                            val retryLabel = if (event.attempt > 0 && event.maxAttempts > 0) {
+                                "Reconnecting (${event.attempt}/${event.maxAttempts})…"
+                            } else {
+                                "Reconnecting…"
+                            }
                             _state.value = _state.value.copy(
                                 phase = VoiceSessionPhase.CONNECTING,
-                                statusDetail = event.message.ifBlank { "Retrying..." }
+                                statusDetail = event.message.ifBlank { retryLabel }
                             )
                         }
                     }
@@ -740,7 +839,7 @@ class VoiceModeSessionController(
         ticket: Long, captureRate: Int, hardwareAec: Boolean, onUnmutedFrame: (ByteArray, Float) -> Unit
     ): DuplexAudioEngine? {
         if (!sessionActive || generation != ticket) return null
-        val engine = DuplexAudioEngine(appContext, captureRate, 24_000, hardwareAec)
+        val engine = DuplexAudioEngine(appContext, captureRate, 24_000, hardwareAec, automaticGainControlEnabled = false)
         return runCatching {
             engine.start(
                 scope = scope, enablePlayback = true,

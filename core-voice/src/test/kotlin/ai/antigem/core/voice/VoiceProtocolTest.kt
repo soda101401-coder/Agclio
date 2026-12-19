@@ -153,9 +153,9 @@ class VoiceProtocolTest {
         val encoded = json.encodeToString(VoiceSettings.serializer(), original)
         val decoded = json.decodeFromString(VoiceSettings.serializer(), encoded)
         assertEquals(original, decoded)
-        assertEquals(SttProviderKind.SYSTEM_OFFLINE, decoded.dictationProvider)
+        assertEquals(SttProviderKind.AUTO, decoded.dictationProvider)
         assertEquals(decoded.dictationProvider, decoded.voiceModeSttProvider)
-        assertEquals("", decoded.agyVoiceName)
+        assertEquals(VoiceSettings.DEFAULT_AGY_VOICE, decoded.agyVoiceName)
 
         val agyStt = VoiceSettings(
             dictationProvider = SttProviderKind.AGY_NATIVE,
@@ -176,18 +176,22 @@ class VoiceProtocolTest {
             conversationId = "cascade-123",
             planModelNumber = 42,
             voiceName = "Puck",
+            acceptLanguage = "zh-CN,en;q=0.5",
             headers = mapOf("x-ag1234567890ab_9qx" to "csrf-token-xyz")
         )
+        assertEquals("http://127.0.0.1:1241/voice/health", AgyVoiceClient.buildHealthUrl(target))
         val wsUrl = AgyVoiceClient.buildWebSocketUrl(target, 16_000)
         assertTrue(wsUrl.startsWith("ws://127.0.0.1:1241/voice/ws?"))
         val req = AgyVoiceClient.buildWebSocketRequest(target, 16_000)
         assertEquals(AgyVoiceClient.SUBPROTOCOL, req.header("Sec-WebSocket-Protocol"))
+        assertEquals("zh-CN,en;q=0.5", req.header("Accept-Language"))
         assertEquals("csrf-token-xyz", req.header("x-ag1234567890ab_9qx"))
         assertEquals("antiGem-Android-Native", req.header("User-Agent"))
         assertEquals("cascade-123", req.url.queryParameter("conversation_id"))
         assertEquals("42", req.url.queryParameter("plan_model"))
         assertEquals("16000", req.url.queryParameter("sample_rate"))
-        assertEquals("Puck", req.url.queryParameter("voice"))
+        // Invalid legacy Gemini voice name "Puck" is sanitized to official AGY voice "Fola".
+        assertEquals("Fola", req.url.queryParameter("voice"))
 
         val pcmIn = byteArrayOf(1, 2, 3, 4)
         val encoded = AgyVoiceClient.encodeMicAudio(pcmIn).toByteArray()
@@ -210,18 +214,26 @@ class VoiceProtocolTest {
 
     @Test
     fun `agy voice client classifies structured failureReason and formats bilingual guidance`() {
-        // VoiceServerMessage: status(2)={state=4(FAILED), failure_reason=2(QUOTA_EXCEEDED)}
+        // VoiceServerMessage: status(2)={state=5(FAILED), failure_reason=5(ACCESS_DENIED)}
         val failedFrame = byteArrayOf(
-            0x12, 0x04, 0x08, 0x04, 0x20, 0x02
+            0x12, 0x04, 0x08, 0x05, 0x10, 0x05
         )
         val status = AgyVoiceClient.parseServerMessage(failedFrame)
             .filterIsInstance<AgyVoiceEvent.Status>()
             .single()
         assertEquals(AgyVoiceState.FAILED, status.state)
-        assertEquals(AgyVoiceFailureReason.QUOTA_EXCEEDED, status.failureKind)
+        assertEquals(AgyVoiceFailureReason.ACCESS_DENIED, status.failureKind)
         assertTrue(status.failureKind.isPermanent)
-        assertTrue(status.userFacingError(Locale.SIMPLIFIED_CHINESE).contains("配额"))
-        assertTrue(status.userFacingError(Locale.US).contains("quota", ignoreCase = true))
+        assertTrue(status.userFacingError(Locale.SIMPLIFIED_CHINESE).contains("权限"))
+        assertTrue(status.userFacingError(Locale.US).contains("sign in", ignoreCase = true))
+
+        // Wire failure_reason=1 (SERVER_UNAVAILABLE) and 2 (THROTTLED) must be retryable (not permanent)
+        assertEquals(AgyVoiceFailureReason.SERVER_UNAVAILABLE, AgyVoiceFailureReason.fromWire(1))
+        assertFalse(AgyVoiceFailureReason.SERVER_UNAVAILABLE.isPermanent)
+        assertEquals(AgyVoiceFailureReason.THROTTLED, AgyVoiceFailureReason.fromWire(2))
+        assertFalse(AgyVoiceFailureReason.THROTTLED.isPermanent)
+        assertEquals(AgyVoiceFailureReason.CONVERSATION_GONE, AgyVoiceFailureReason.fromWire(9))
+        assertTrue(AgyVoiceFailureReason.CONVERSATION_GONE.isPermanent)
 
         // Proxy / TLS inspection / HTTP/2 classification
         val tlsReason = AgyVoiceClient.classifyFailure(
@@ -235,13 +247,18 @@ class VoiceProtocolTest {
         val streamReason = AgyVoiceClient.classifyFailure(rawMessage = "active stream limit reached")
         assertEquals(AgyVoiceFailureReason.ACTIVE_STREAM_LIMIT, streamReason)
 
-        // High demand / capacity
+        // Server unavailable / overloaded
         val demandReason = AgyVoiceClient.classifyFailure(httpCode = 503, rawMessage = "model overloaded")
-        assertEquals(AgyVoiceFailureReason.HIGH_DEMAND, demandReason)
+        assertEquals(AgyVoiceFailureReason.SERVER_UNAVAILABLE, demandReason)
+
+        // Cloud chat unsupported
+        val cloudReason = AgyVoiceClient.classifyFailure(rawMessage = "cloud_chat_no_voice")
+        assertEquals(AgyVoiceFailureReason.CLOUD_CHAT_UNSUPPORTED, cloudReason)
+        assertTrue(cloudReason.isPermanent)
 
         // Auth required
         val authReason = AgyVoiceClient.classifyFailure(httpCode = 401, rawMessage = "unauthenticated")
-        assertEquals(AgyVoiceFailureReason.AUTH_REQUIRED, authReason)
+        assertEquals(AgyVoiceFailureReason.ACCESS_DENIED, authReason)
         assertTrue(authReason.isPermanent)
     }
 

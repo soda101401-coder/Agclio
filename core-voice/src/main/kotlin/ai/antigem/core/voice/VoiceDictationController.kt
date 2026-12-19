@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
-internal data class DictationRequestConfig(
+data class DictationRequestConfig(
     val provider: SttProviderKind,
     val baseUrl: String,
     val model: String,
@@ -25,7 +25,8 @@ internal data class DictationRequestConfig(
     val language: String,
     val promptHint: String,
     val hardwareAecEnabled: Boolean,
-    val autoStopOnSilence: Boolean = false
+    val autoStopOnSilence: Boolean = false,
+    val allowAutoFallback: Boolean = false
 )
 
 /**
@@ -39,7 +40,9 @@ class VoiceDictationController(
     private val resolveClaudeAccessToken: suspend () -> Result<String> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
-    private val transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null
+    private val transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null,
+    private val resolveAutoConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
+    private val resolveFallbackConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -72,16 +75,30 @@ class VoiceDictationController(
     ) {
         VoicePreferences.init(appContext)
         val s = VoicePreferences.settings.value
-        val config = DictationRequestConfig(
-            provider = s.dictationProvider,
-            baseUrl = s.dictationBaseUrl,
-            model = s.dictationModel,
-            apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
-            language = s.dictationLanguage,
-            promptHint = s.dictationPromptHint,
-            hardwareAecEnabled = s.hardwareAecEnabled,
-            autoStopOnSilence = false
-        )
+        val config = if (s.dictationProvider == SttProviderKind.AUTO) {
+            resolveAutoConfig?.invoke(false) ?: DictationRequestConfig(
+                provider = SttProviderKind.SYSTEM_OFFLINE,
+                baseUrl = s.dictationBaseUrl,
+                model = s.dictationModel,
+                apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
+                language = s.dictationLanguage,
+                promptHint = s.dictationPromptHint,
+                hardwareAecEnabled = s.hardwareAecEnabled,
+                autoStopOnSilence = false,
+                allowAutoFallback = true
+            )
+        } else {
+            DictationRequestConfig(
+                provider = s.dictationProvider,
+                baseUrl = s.dictationBaseUrl,
+                model = s.dictationModel,
+                apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
+                language = s.dictationLanguage,
+                promptHint = s.dictationPromptHint,
+                hardwareAecEnabled = s.hardwareAecEnabled,
+                autoStopOnSilence = false
+            )
+        }
         startWithConfig(config, onPartial, onFinal, onError)
     }
 
@@ -102,6 +119,19 @@ class VoiceDictationController(
         _state.value = DictationState(isRecording = true, partialText = "", amplitude = 0f, error = null)
 
         when (config.provider) {
+            SttProviderKind.AUTO -> {
+                val resolved = resolveAutoConfig?.invoke(config.autoStopOnSilence)
+                    ?.takeIf { it.provider != SttProviderKind.AUTO }
+                    ?: config.copy(provider = SttProviderKind.SYSTEM_OFFLINE, allowAutoFallback = false)
+                activeConfig = resolved
+                when (resolved.provider) {
+                    SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(resolved)
+                    SttProviderKind.AGY_NATIVE -> startBufferedCapture(resolved)
+                    SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(resolved)
+                    SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(resolved)
+                    SttProviderKind.AUTO -> startSystemRecognizer(resolved.copy(provider = SttProviderKind.SYSTEM_OFFLINE))
+                }
+            }
             SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(config)
             SttProviderKind.AGY_NATIVE -> startBufferedCapture(config)
             SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(config)
@@ -115,6 +145,7 @@ class VoiceDictationController(
             return
         }
         when (config.provider) {
+            SttProviderKind.AUTO,
             SttProviderKind.SYSTEM_OFFLINE -> {
                 mainHandler.post {
                     if (activeConfig !== config) return@post
@@ -163,6 +194,18 @@ class VoiceDictationController(
         }
         if (Looper.myLooper() == Looper.getMainLooper()) action()
         else mainHandler.post(action)
+    }
+
+    private fun tryAutoFallback(failed: DictationRequestConfig): Boolean {
+        if (!failed.allowAutoFallback) return false
+        val fallback = resolveFallbackConfig?.invoke(failed.autoStopOnSilence)
+            ?.takeIf { it.provider != failed.provider && it.provider != SttProviderKind.AUTO }
+            ?: return false
+        val p = onPartialCallback ?: return false
+        val f = onFinalCallback ?: return false
+        val e = onErrorCallback ?: {}
+        startWithConfig(fallback.copy(allowAutoFallback = false), p, f, e)
+        return true
     }
 
     private fun startSystemRecognizer(config: DictationRequestConfig) {
@@ -266,7 +309,9 @@ class VoiceDictationController(
             if (!isActive || activeConfig !== config) return@launch
             val token = tokenResult.getOrElse { err ->
                 withContext(Dispatchers.Main.immediate) {
-                    if (activeConfig === config) reportError(err.message ?: "Claude sign-in required.")
+                    if (activeConfig === config && !tryAutoFallback(config)) {
+                        reportError(err.message ?: "Claude sign-in required.")
+                    }
                 }
                 return@launch
             }
@@ -315,10 +360,12 @@ class VoiceDictationController(
                         is ClaudeVoiceEvent.Error -> {
                             mainHandler.post {
                                 if (activeConfig === config) {
-                                    activeConfig = null
                                     stopAudioEngine()
                                     claudeVoiceClient.disconnect()
-                                    reportError(ev.message)
+                                    if (!tryAutoFallback(config)) {
+                                        activeConfig = null
+                                        reportError(ev.message)
+                                    }
                                 }
                             }
                         }
@@ -509,7 +556,7 @@ class VoiceDictationController(
             val result = when (config.provider) {
                 SttProviderKind.AGY_NATIVE -> {
                     val hubTranscriber = transcribeViaAgyHub
-                    if (hubTranscriber == null) {
+                    val primary = if (hubTranscriber == null) {
                         Result.failure(
                             IllegalStateException(
                                 AgyVoiceClient.formatFailureMessage(AgyVoiceFailureReason.MODEL_UNAVAILABLE)
@@ -517,6 +564,24 @@ class VoiceDictationController(
                         )
                     } else {
                         hubTranscriber(wav, config.language)
+                    }
+                    if (primary.isFailure && config.allowAutoFallback) {
+                        val fallback = resolveFallbackConfig?.invoke(config.autoStopOnSilence)
+                        if (fallback != null && fallback.provider == SttProviderKind.OPENAI_COMPATIBLE) {
+                            val apiKey = VoicePreferences.getApiKey(appContext, fallback.apiKeySlot)
+                            audioClient.transcribe(
+                                baseUrl = fallback.baseUrl,
+                                apiKey = apiKey,
+                                model = fallback.model,
+                                wavBytes = wav,
+                                language = fallback.language,
+                                prompt = fallback.promptHint
+                            )
+                        } else {
+                            primary
+                        }
+                    } else {
+                        primary
                     }
                 }
                 else -> {

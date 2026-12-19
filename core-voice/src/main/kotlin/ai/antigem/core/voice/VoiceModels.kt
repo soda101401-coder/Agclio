@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class SttProviderKind {
+    AUTO,
     SYSTEM_OFFLINE,
     AGY_NATIVE,
     CLAUDE_NATIVE,
@@ -47,7 +48,7 @@ enum class VoiceSessionPhase {
 @Serializable
 data class VoiceSettings(
     val dictationEnabled: Boolean = true,
-    val dictationProvider: SttProviderKind = SttProviderKind.SYSTEM_OFFLINE,
+    val dictationProvider: SttProviderKind = SttProviderKind.AUTO,
     val dictationBaseUrl: String = "https://api.openai.com/v1",
     val dictationModel: String = "gpt-transcribe",
     val dictationLanguage: String = "",
@@ -59,7 +60,7 @@ data class VoiceSettings(
     val ttsSpeed: Float = 1.0f,
     val speakableCodeFilterEnabled: Boolean = true,
     val voiceModeEngine: VoiceModeEngine = VoiceModeEngine.AUTO,
-    val voiceModeSttProvider: SttProviderKind = SttProviderKind.SYSTEM_OFFLINE,
+    val voiceModeSttProvider: SttProviderKind = SttProviderKind.AUTO,
     val voiceModeSttBaseUrl: String = "https://api.openai.com/v1",
     val voiceModeSttModel: String = "gpt-transcribe",
     val realtimeBaseUrl: String = "wss://api.openai.com/v1/realtime",
@@ -67,7 +68,7 @@ data class VoiceSettings(
     val realtimeVoice: String = "marin",
     val geminiLiveModel: String = "models/gemini-3.8-live",
     val geminiLiveVoice: String = "Puck",
-    val agyVoiceName: String = "",
+    val agyVoiceName: String = DEFAULT_AGY_VOICE,
     val hardwareAecEnabled: Boolean = true,
     val bargeInEnabled: Boolean = true,
     val autoSendOnSilence: Boolean = true,
@@ -81,6 +82,21 @@ data class VoiceSettings(
         VoiceCredentialSlot.VOICE_MODE_TTS -> ttsBaseUrl
         VoiceCredentialSlot.OPENAI_REALTIME -> realtimeBaseUrl
         VoiceCredentialSlot.GEMINI_LIVE -> "wss://generativelanguage.googleapis.com"
+    }
+
+    companion object {
+        const val DEFAULT_AGY_VOICE = "Fola"
+        val AGY_OFFICIAL_VOICES = listOf(
+            "Fola",
+            "Arlo",
+            "Cleo",
+            "Finn",
+            "Gero",
+            "Lora",
+            "Neno",
+            "Olin",
+            "Tari"
+        )
     }
 }
 

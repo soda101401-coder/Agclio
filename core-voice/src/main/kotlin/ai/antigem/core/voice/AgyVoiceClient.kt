@@ -1,5 +1,8 @@
 package ai.antigem.core.voice
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -22,7 +25,8 @@ data class AgyVoiceTarget(
     val hubUrl: String,
     val conversationId: String,
     val planModelNumber: Int = 0,
-    val voiceName: String = "",
+    val voiceName: String = VoiceSettings.DEFAULT_AGY_VOICE,
+    val acceptLanguage: String = "",
     val headers: Map<String, String> = emptyMap()
 )
 
@@ -40,25 +44,47 @@ enum class AgyVoiceState(val wireValue: Int) {
 }
 
 /**
- * Structured failure categories for AGY native voice & dictation, mapping proto
- * `failure_reason` values as well as HTTP/gRPC/TLS/proxy transport errors to
- * actionable guidance and permanent-vs-retryable classification.
+ * Failure categories for AGY native voice & dictation.
+ *
+ * Wire values 0..9 match `exa.remote_agent_proxy_pb.VoiceServerMessage.SessionStatus.FailureReason`
+ * from `agy` 1.5+ / 1.6.0 verbatim so transient retry reasons (`SERVER_UNAVAILABLE`, `THROTTLED`,
+ * `SETUP_STALLED`, `CONNECTION_FAILED`, `TIMEOUT`, `OTHER`, `VOICE_STALLED`) are never misread
+ * as permanent failures during `RETRYING`.
+ *
+ * Negative values represent client-side transport, pre-check, or dictation-only categories.
  */
 enum class AgyVoiceFailureReason(val wireValue: Int, val isPermanent: Boolean) {
     UNSPECIFIED(0, false),
-    AUTH_REQUIRED(1, true),
-    QUOTA_EXCEEDED(2, true),
-    HIGH_DEMAND(3, false),
-    ACTIVE_STREAM_LIMIT(4, false),
-    MODEL_UNAVAILABLE(5, true),
-    NETWORK_OR_PROXY(6, false),
-    CONVERSATION_NOT_FOUND(7, true),
-    INTERNAL(8, false);
+    SERVER_UNAVAILABLE(1, false),
+    THROTTLED(2, false),
+    SETUP_STALLED(3, false),
+    CONNECTION_FAILED(4, false),
+    ACCESS_DENIED(5, true),
+    TIMEOUT(6, false),
+    OTHER(7, false),
+    VOICE_STALLED(8, false),
+    CONVERSATION_GONE(9, true),
+
+    // Client-side / HTTP / dictation categories (never collide with wire values 0..9)
+    NETWORK_OR_PROXY(-1, false),
+    QUOTA_EXCEEDED(-2, true),
+    ACTIVE_STREAM_LIMIT(-3, false),
+    MODEL_UNAVAILABLE(-4, true),
+    CLOUD_CHAT_UNSUPPORTED(-5, true),
+    HUB_VOICE_UNAVAILABLE(-6, true);
 
     companion object {
         fun fromWire(value: Int): AgyVoiceFailureReason =
-            entries.firstOrNull { it.wireValue == value } ?: UNSPECIFIED
+            if (value >= 0) entries.firstOrNull { it.wireValue == value } ?: UNSPECIFIED
+            else UNSPECIFIED
     }
+}
+
+sealed interface AgyVoiceHealth {
+    data object Ready : AgyVoiceHealth
+    data object Missing : AgyVoiceHealth
+    data class Unreachable(val message: String) : AgyVoiceHealth
+    data class Busy(val httpCode: Int) : AgyVoiceHealth
 }
 
 sealed interface AgyVoiceEvent {
@@ -68,6 +94,8 @@ sealed interface AgyVoiceEvent {
         val failureReason: Int = 0,
         val message: String = "",
         val cascadeId: String = "",
+        val attempt: Int = 0,
+        val maxAttempts: Int = 0,
         val failureKind: AgyVoiceFailureReason = AgyVoiceClient.classifyFailure(
             failureReason = failureReason,
             rawMessage = message
@@ -92,7 +120,7 @@ sealed interface AgyVoiceEvent {
 }
 
 /**
- * Antigravity (AGY) Hub native voice WebSocket client (`jetski-voice-proto`).
+ * Antigravity (AGY) Hub native voice WebSocket client (`jetski-voice-proto`, `agy` 1.5+ / 1.6.0).
  * Streams 16-bit mono PCM upstream (`VoiceClientMessage.mic_audio`) and receives
  * 24 kHz mono PCM, transcripts, barge-in (`ClearAudio`) and session status frames
  * (`VoiceServerMessage`) defined in `exa.remote_agent_proxy_pb`.
@@ -103,22 +131,57 @@ class AgyVoiceClient(
     @Volatile
     private var webSocket: WebSocket? = null
 
+    /**
+     * Checks `GET /voice/health` before opening `/voice/ws`, polling briefly on HTTP 503 while
+     * the AGY Hub voice proxy warms up (matching Antigravity desktop and AntiGem).
+     */
+    suspend fun checkHealth(
+        target: AgyVoiceTarget,
+        maxAttempts: Int = 12,
+        retryDelayMs: Long = 1_000L
+    ): AgyVoiceHealth = withContext(Dispatchers.IO) {
+        val request = runCatching { buildHealthRequest(target) }
+            .getOrElse { return@withContext AgyVoiceHealth.Unreachable(it.message ?: "Invalid Hub URL") }
+        val baseClient = clientForHost(request.url.host)
+        val healthClient = baseClient.newBuilder()
+            .callTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+        repeat(maxAttempts.coerceAtLeast(1)) { attempt ->
+            val result = runCatching {
+                healthClient.newCall(request).execute().use { it.code }
+            }
+            val code = result.getOrElse { err ->
+                return@withContext AgyVoiceHealth.Unreachable(err.message ?: err.javaClass.simpleName)
+            }
+            when (code) {
+                200 -> return@withContext AgyVoiceHealth.Ready
+                404 -> return@withContext AgyVoiceHealth.Missing
+                503 -> if (attempt + 1 < maxAttempts) delay(retryDelayMs)
+                else -> return@withContext AgyVoiceHealth.Busy(code)
+            }
+        }
+        AgyVoiceHealth.Busy(503)
+    }
+
     fun connect(
         target: AgyVoiceTarget,
         sampleRate: Int = DEFAULT_SAMPLE_RATE,
+        onOpen: () -> Unit = {},
         onEvent: (AgyVoiceEvent) -> Unit,
         onClosed: (String?) -> Unit = {}
     ) {
         disconnect()
         val request = buildWebSocketRequest(target, sampleRate)
-        val client = if (isLoopbackHost(request.url.host)) {
-            httpClient.newBuilder().proxy(Proxy.NO_PROXY).build()
-        } else {
-            httpClient
-        }
+        val client = clientForHost(request.url.host)
         webSocket = client.newWebSocket(
             request,
             object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (webSocket !== this@AgyVoiceClient.webSocket) return
+                    onOpen()
+                }
+
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                     if (webSocket !== this@AgyVoiceClient.webSocket) return
                     parseServerMessage(bytes.toByteArray()).forEach(onEvent)
@@ -127,7 +190,7 @@ class AgyVoiceClient(
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     if (webSocket !== this@AgyVoiceClient.webSocket) return
                     val code = response?.code
-                    val bodySnippet = runCatching { response?.body?.string()?.take(512) }.getOrNull().orEmpty()
+                    val bodySnippet = runCatching { response?.body?.string()?.trim()?.take(512) }.getOrNull().orEmpty()
                     val rawDetail = bodySnippet.ifBlank { t.message.orEmpty() }
                     val kind = classifyFailure(
                         failureReason = 0,
@@ -176,6 +239,10 @@ class AgyVoiceClient(
         ws?.cancel()
     }
 
+    private fun clientForHost(host: String): OkHttpClient =
+        if (isLoopbackHost(host)) httpClient.newBuilder().proxy(Proxy.NO_PROXY).build()
+        else httpClient
+
     companion object {
         const val DEFAULT_SAMPLE_RATE = 16_000
         const val SUBPROTOCOL = "jetski-voice-proto"
@@ -185,25 +252,55 @@ class AgyVoiceClient(
         private const val WIRE_LEN = 2
         private const val WIRE_FIXED32 = 5
 
-        fun buildWebSocketUrl(target: AgyVoiceTarget, sampleRate: Int = DEFAULT_SAMPLE_RATE): String {
-            val raw = target.hubUrl.trim().trimEnd('/')
-            val httpEquivalent = when {
-                raw.startsWith("wss://", ignoreCase = true) -> "https://" + raw.substring(6)
-                raw.startsWith("ws://", ignoreCase = true) -> "http://" + raw.substring(5)
-                else -> raw
+        /**
+         * Ensures the voice parameter sent to `/voice/ws` is a valid AGY voice name.
+         * Legacy Gemini Live names (e.g. "Puck", "Aoede") or blanks are normalized to `Fola`.
+         */
+        fun sanitizeVoiceName(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return VoiceSettings.DEFAULT_AGY_VOICE
+            return VoiceSettings.AGY_OFFICIAL_VOICES.firstOrNull { it.equals(trimmed, ignoreCase = true) }
+                ?: VoiceSettings.DEFAULT_AGY_VOICE
+        }
+
+        /** Builds an HTTP `Accept-Language` header matching how AGY Hub selects spoken language. */
+        fun buildAcceptLanguage(configuredLanguage: String?, fallbackLocale: Locale = Locale.getDefault()): String {
+            val tag = configuredLanguage?.trim().orEmpty()
+            if (tag.isNotEmpty() && !tag.equals("auto", ignoreCase = true)) {
+                return if (tag.startsWith("en", ignoreCase = true)) tag else "$tag,en;q=0.5"
             }
-            val parsed = httpEquivalent.toHttpUrlOrNull()
-                ?: throw IllegalArgumentException("Invalid AGY Hub URL.")
+            val localeTag = fallbackLocale.toLanguageTag().takeIf { it.isNotBlank() && it != "und" } ?: "en-US"
+            return if (localeTag.startsWith("en", ignoreCase = true)) localeTag else "$localeTag,en;q=0.5"
+        }
+
+        fun buildHealthUrl(target: AgyVoiceTarget): String {
+            val parsed = parseHttpBaseUrl(target.hubUrl)
+            return parsed.newBuilder()
+                .encodedPath("/voice/health")
+                .query(null)
+                .build()
+                .toString()
+        }
+
+        fun buildHealthRequest(target: AgyVoiceTarget): Request {
+            val url = buildHealthUrl(target)
+            return Request.Builder()
+                .url(url)
+                .get()
+                .applyHubHeaders(target.headers)
+                .build()
+        }
+
+        fun buildWebSocketUrl(target: AgyVoiceTarget, sampleRate: Int = DEFAULT_SAMPLE_RATE): String {
+            val parsed = parseHttpBaseUrl(target.hubUrl)
+            val voice = sanitizeVoiceName(target.voiceName)
             val built = parsed.newBuilder()
                 .encodedPath("/voice/ws")
                 .query(null)
                 .addQueryParameter("conversation_id", target.conversationId.trim())
                 .addQueryParameter("plan_model", target.planModelNumber.coerceAtLeast(0).toString())
                 .addQueryParameter("sample_rate", sampleRate.toString())
-                .apply {
-                    val voice = target.voiceName.trim()
-                    if (voice.isNotEmpty()) addQueryParameter("voice", voice)
-                }
+                .addQueryParameter("voice", voice)
                 .build()
                 .toString()
             return when {
@@ -215,18 +312,34 @@ class AgyVoiceClient(
 
         fun buildWebSocketRequest(target: AgyVoiceTarget, sampleRate: Int = DEFAULT_SAMPLE_RATE): Request {
             val wsUrl = buildWebSocketUrl(target, sampleRate)
+            val acceptLang = target.acceptLanguage.trim().ifEmpty { buildAcceptLanguage(null) }
             return Request.Builder()
                 .url(wsUrl)
                 .header("Sec-WebSocket-Protocol", SUBPROTOCOL)
-                .apply {
-                    if (target.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
-                        header("User-Agent", "antiGem-Android-Native")
-                    }
-                    target.headers.forEach { (name, value) ->
-                        if (name.isNotBlank() && value.isNotBlank()) header(name, value)
-                    }
-                }
+                .header("Accept-Language", acceptLang)
+                .applyHubHeaders(target.headers)
                 .build()
+        }
+
+        private fun parseHttpBaseUrl(rawHubUrl: String): okhttp3.HttpUrl {
+            val raw = rawHubUrl.trim().trimEnd('/')
+            val httpEquivalent = when {
+                raw.startsWith("wss://", ignoreCase = true) -> "https://" + raw.substring(6)
+                raw.startsWith("ws://", ignoreCase = true) -> "http://" + raw.substring(5)
+                else -> raw
+            }
+            return httpEquivalent.toHttpUrlOrNull()
+                ?: throw IllegalArgumentException("Invalid AGY Hub URL.")
+        }
+
+        private fun Request.Builder.applyHubHeaders(headers: Map<String, String>): Request.Builder {
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                header("User-Agent", "antiGem-Android-Native")
+            }
+            headers.forEach { (name, value) ->
+                if (name.isNotBlank() && value.isNotBlank()) header(name, value)
+            }
+            return this
         }
 
         fun encodeMicAudio(pcmBytes: ByteArray): ByteString {
@@ -286,8 +399,14 @@ class AgyVoiceClient(
                 }
             }.lowercase(Locale.ROOT)
 
-            // 1. Inspect explicit message/exception signals first for high-precision classification.
+            // 1. Structured wire failure_reason enum (exact match to Voice.proto 1..9).
+            val fromWire = AgyVoiceFailureReason.fromWire(failureReason)
+            if (fromWire != AgyVoiceFailureReason.UNSPECIFIED) return fromWire
+
+            // 2. Explicit message/exception signals.
             when {
+                containsAny(text, "cloud_chat_no_voice", "cloud chat", "云端对话不支持") ->
+                    return AgyVoiceFailureReason.CLOUD_CHAT_UNSUPPORTED
                 containsAny(text, "active stream", "active_stream", "concurrent stream", "too many streams", "stream limit", "session limit") ->
                     return AgyVoiceFailureReason.ACTIVE_STREAM_LIMIT
                 containsAny(text, "no dictation model", "dictation not available", "voice not enabled", "not enabled for", "gemini_api_key", "api key mode", "unimplemented") ->
@@ -295,11 +414,11 @@ class AgyVoiceClient(
                 containsAny(text, "resource_exhausted", "quota", "billing", "ai credit", "credits exhausted", "daily limit", "rate limit", "too many requests") ->
                     return AgyVoiceFailureReason.QUOTA_EXCEEDED
                 containsAny(text, "high demand", "overloaded", "capacity", "unavailable", "deadline_exceeded", "temporarily unavailable") ->
-                    return AgyVoiceFailureReason.HIGH_DEMAND
-                containsAny(text, "permission_denied", "unauthenticated", "unauthorized", "forbidden", "csrf", "not logged in", "sign in", "invalid token") ->
-                    return AgyVoiceFailureReason.AUTH_REQUIRED
-                containsAny(text, "not_found", "trajectory not found", "cascade not found", "conversation not found") ->
-                    return AgyVoiceFailureReason.CONVERSATION_NOT_FOUND
+                    return AgyVoiceFailureReason.SERVER_UNAVAILABLE
+                containsAny(text, "permission_denied", "unauthenticated", "unauthorized", "forbidden", "csrf", "not logged in", "sign in", "invalid token", "access_denied") ->
+                    return AgyVoiceFailureReason.ACCESS_DENIED
+                containsAny(text, "not_found", "trajectory not found", "cascade not found", "conversation not found", "conversation_gone") ->
+                    return AgyVoiceFailureReason.CONVERSATION_GONE
                 isProxyOrTlsThrowable(throwable) || containsAny(
                     text,
                     "ssl", "tls", "certificate", "certpath", "handshake", "proxy", "http/2", "http2",
@@ -308,25 +427,21 @@ class AgyVoiceClient(
                 ) -> return AgyVoiceFailureReason.NETWORK_OR_PROXY
             }
 
-            // 2. Structured wire failure_reason enum.
-            val fromWire = AgyVoiceFailureReason.fromWire(failureReason)
-            if (fromWire != AgyVoiceFailureReason.UNSPECIFIED) return fromWire
-
             // 3. HTTP status code fallback.
             return when (httpCode) {
-                401, 403 -> AgyVoiceFailureReason.AUTH_REQUIRED
-                404 -> AgyVoiceFailureReason.CONVERSATION_NOT_FOUND
+                401, 403 -> AgyVoiceFailureReason.ACCESS_DENIED
+                404 -> AgyVoiceFailureReason.CONVERSATION_GONE
                 407, 426 -> AgyVoiceFailureReason.NETWORK_OR_PROXY
-                429 -> AgyVoiceFailureReason.QUOTA_EXCEEDED
-                502, 503, 504 -> AgyVoiceFailureReason.HIGH_DEMAND
-                in 500..599 -> AgyVoiceFailureReason.INTERNAL
+                429 -> AgyVoiceFailureReason.THROTTLED
+                502, 503, 504 -> AgyVoiceFailureReason.SERVER_UNAVAILABLE
+                in 500..599 -> AgyVoiceFailureReason.OTHER
                 else -> AgyVoiceFailureReason.UNSPECIFIED
             }
         }
 
         /**
-         * Formats an actionable user-facing error message in Chinese or English, replacing
-         * raw HTTP/gRPC/TLS/proxy errors with concrete next steps.
+         * Formats an actionable user-facing error message in Chinese or English, preserving
+         * concrete diagnostic context (such as HTTP code or server detail) when available.
          */
         fun formatFailureMessage(
             reason: AgyVoiceFailureReason,
@@ -341,50 +456,102 @@ class AgyVoiceClient(
                 classifyFailure(0, rawMessage, httpCode, throwable)
             }
             val zh = isChinese(locale)
-            return when (resolved) {
-                AgyVoiceFailureReason.NETWORK_OR_PROXY -> if (zh) {
-                    "语音连接受阻（可能是代理、HTTP/2 或 TLS 检查拦截，或无法连上 AGY Hub）。请检查代理/VPN 设置、关闭 TLS 解密，或确认 Hub 正在运行。"
+            val base = when (resolved) {
+                AgyVoiceFailureReason.CLOUD_CHAT_UNSUPPORTED -> if (zh) {
+                    "AGY 原生语音通话暂不支持云端项目对话，请切到本地项目对话，或改用听写与级联语音。"
                 } else {
-                    "Voice connection was blocked (proxy, HTTP/2, or TLS inspection, or AGY Hub unreachable). Check proxy/VPN settings, disable TLS inspection, or verify the Hub is running."
+                    "AGY native voice calls are only supported on local project chats, not cloud chats."
+                }
+                AgyVoiceFailureReason.HUB_VOICE_UNAVAILABLE -> if (zh) {
+                    "当前 AGY Hub 未暴露原生语音接口（/voice/health 返回 404），请确认 agy 版本 ≥ 1.5 且 Hub 运行正常。"
+                } else {
+                    "This AGY Hub does not expose native voice (/voice/health returned 404). Make sure agy is 1.5+ and running."
+                }
+                AgyVoiceFailureReason.NETWORK_OR_PROXY -> if (zh) {
+                    "语音连接受阻（可能是代理、TLS 检查拦截或无法连上 AGY Hub）。请检查代理/VPN 设置或确认 Hub 正在运行。"
+                } else {
+                    "Voice connection was blocked (proxy, TLS inspection, or AGY Hub unreachable). Check proxy/VPN settings or verify the Hub is running."
                 }
                 AgyVoiceFailureReason.QUOTA_EXCEEDED -> if (zh) {
                     "当前账号的语音配额或账单额度已用尽，请检查套餐与额度状态，或稍后再试。"
                 } else {
                     "Voice quota or billing limits have been reached for this account. Check your plan/credits or try again later."
                 }
-                AgyVoiceFailureReason.HIGH_DEMAND -> if (zh) {
-                    "语音服务当前负载较高或暂时不可用，请稍后重试。"
+                AgyVoiceFailureReason.THROTTLED -> if (zh) {
+                    "当前语音请求过于频繁或触发限流，请稍后再试。"
                 } else {
-                    "Voice service is experiencing high demand or is temporarily unavailable. Please try again shortly."
+                    "Too many voice requests right now. Please wait a moment and try again."
+                }
+                AgyVoiceFailureReason.SERVER_UNAVAILABLE -> if (zh) {
+                    "AGY 语音服务暂时不可用或负载较高，请稍后重试。"
+                } else {
+                    "The AGY voice service is temporarily unavailable or overloaded. Please try again shortly."
+                }
+                AgyVoiceFailureReason.SETUP_STALLED -> if (zh) {
+                    "AGY 语音助手启动超时，请重试或检查网络连接。"
+                } else {
+                    "The AGY voice agent did not finish starting in time. Please try again."
+                }
+                AgyVoiceFailureReason.CONNECTION_FAILED -> if (zh) {
+                    "与 AGY 语音服务的连接中断，请检查网络后重试。"
+                } else {
+                    "Lost connection to the AGY voice service. Check your network and try again."
+                }
+                AgyVoiceFailureReason.TIMEOUT -> if (zh) {
+                    "AGY 语音通话超时，请重新发起。"
+                } else {
+                    "The AGY voice call timed out. Please start again."
+                }
+                AgyVoiceFailureReason.VOICE_STALLED -> if (zh) {
+                    "AGY 语音助手停止响应，请重试。"
+                } else {
+                    "The AGY voice agent stopped responding. Please try again."
                 }
                 AgyVoiceFailureReason.ACTIVE_STREAM_LIMIT -> if (zh) {
                     "当前账号同时开启的语音流已达上限，请先关闭其他设备或窗口中的语音会话后重试。"
                 } else {
                     "Active voice stream limit reached. Close other active voice sessions on this account and try again."
                 }
-                AgyVoiceFailureReason.AUTH_REQUIRED -> if (zh) {
-                    "AGY Hub 语音认证失败或权限不足，请重新登录 AGY 账号并确认 Hub 连接有效。"
+                AgyVoiceFailureReason.ACCESS_DENIED -> if (zh) {
+                    "当前 AGY 账号无原生语音权限或认证已失效，请重新登录 AGY 账号后重试。"
                 } else {
-                    "AGY Hub voice authentication or permission failed. Sign in to your AGY account again and verify the Hub connection."
+                    "This AGY account cannot use native voice or authentication expired. Sign in to AGY again and retry."
                 }
                 AgyVoiceFailureReason.MODEL_UNAVAILABLE -> if (zh) {
-                    "当前账号未启用 AGY 语音/听写模型，或当前连接方式不支持语音功能。可在语音设置中改用系统离线或其他识别服务。"
+                    "当前账号未启用 AGY 语音/听写模型，或当前连接方式不支持该功能。"
                 } else {
-                    "No AGY voice or dictation models are enabled for this account or connection mode. Switch to System Offline or another provider in Voice Settings."
+                    "No AGY voice or dictation models are enabled for this account or connection mode."
                 }
-                AgyVoiceFailureReason.CONVERSATION_NOT_FOUND -> if (zh) {
-                    "当前 AGY 会话尚未就绪或 Hub 未开启语音接口，请打开或新建 AGY 对话后重试。"
+                AgyVoiceFailureReason.CONVERSATION_GONE -> if (zh) {
+                    "当前 AGY 对话尚未在 Hub 就绪或已不存在（云端对话不支持原生语音），请打开或新建本地 AGY 对话后重试。"
                 } else {
-                    "The AGY conversation is not ready or this Hub does not expose the voice endpoint. Open or create an AGY chat and try again."
+                    "This AGY conversation is not available on the Hub for native voice (cloud chats are unsupported). Open a local AGY chat and try again."
                 }
-                AgyVoiceFailureReason.INTERNAL, AgyVoiceFailureReason.UNSPECIFIED -> {
+                AgyVoiceFailureReason.OTHER, AgyVoiceFailureReason.UNSPECIFIED -> {
                     val clean = rawMessage.trim()
-                    val looksRaw = clean.isEmpty() ||
-                        containsAny(clean.lowercase(Locale.ROOT), "rpc error:", "grpc", "status{", "http ", "exception", "ioexception", "hub 请求未获确认")
-                    if (!looksRaw && clean.length <= 160) clean
-                    else if (zh) "AGY 语音会话连接失败，请检查 Hub 状态与网络连接后重试。"
-                    else "AGY voice session failed. Check your Hub status and network connection, then try again."
+                    val codeSuffix = httpCode?.let { " (HTTP $it)" }.orEmpty()
+                    if (clean.isNotEmpty() && clean.length <= 180) {
+                        if (zh) "AGY 语音会话连接失败$codeSuffix：$clean"
+                        else "AGY voice session failed$codeSuffix: $clean"
+                    } else if (zh) {
+                        "AGY 语音会话连接失败$codeSuffix，请检查 Hub 状态与网络连接后重试。"
+                    } else {
+                        "AGY voice session failed$codeSuffix. Check your Hub status and network connection, then try again."
+                    }
                 }
+            }
+            val cleanRaw = rawMessage.trim()
+            return if (
+                resolved != AgyVoiceFailureReason.OTHER &&
+                resolved != AgyVoiceFailureReason.UNSPECIFIED &&
+                cleanRaw.isNotEmpty() &&
+                cleanRaw.length <= 120 &&
+                !base.contains(cleanRaw, ignoreCase = true) &&
+                !containsAny(cleanRaw.lowercase(Locale.ROOT), "cloud_chat_no_voice", "rpc error:", "status{")
+            ) {
+                "$base ($cleanRaw)"
+            } else {
+                base
             }
         }
 
@@ -405,8 +572,6 @@ class AgyVoiceClient(
             isApiKeyOnly: Boolean = false
         ): Boolean {
             if (isApiKeyOnly || !isLoggedIn || isOffline) return false
-            // Business / Enterprise / Teams / Pro licenses are supported as of CLI v1.6.0,
-            // provided at least one dictation-capable model is enabled when the catalog is loaded.
             if (!modelsLoaded) return true
             if (enabledModelIds.isEmpty()) return false
             return enabledModelIds.any { id ->
@@ -443,6 +608,8 @@ class AgyVoiceClient(
             var state = AgyVoiceState.UNSPECIFIED
             var failureReason = 0
             var message = ""
+            var attempt = 0
+            var maxAttempts = 0
             var cascadeId = ""
             while (reader.hasRemaining()) {
                 val tag = reader.readVarint() ?: break
@@ -455,13 +622,17 @@ class AgyVoiceClient(
                         failureReason = (reader.readVarint() ?: break).toInt()
                     field == 3 && wireType == WIRE_LEN ->
                         message = reader.readString() ?: break
+                    field == 4 && wireType == WIRE_VARINT ->
+                        attempt = (reader.readVarint() ?: break).toInt()
+                    field == 5 && wireType == WIRE_VARINT ->
+                        maxAttempts = (reader.readVarint() ?: break).toInt()
                     field == 6 && wireType == WIRE_LEN ->
                         cascadeId = reader.readString() ?: break
                     else -> if (!reader.skip(wireType)) break
                 }
             }
             val kind = classifyFailure(failureReason = failureReason, rawMessage = message)
-            return AgyVoiceEvent.Status(state, failureReason, message, cascadeId, kind)
+            return AgyVoiceEvent.Status(state, failureReason, message, cascadeId, attempt, maxAttempts, kind)
         }
 
         private fun parseVoiceTranscript(bytes: ByteArray, start: Int, end: Int): AgyVoiceEvent.OutputTranscript? {
@@ -561,6 +732,7 @@ class AgyVoiceClient(
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
             .pingInterval(20, TimeUnit.SECONDS)
             .build()
     }
