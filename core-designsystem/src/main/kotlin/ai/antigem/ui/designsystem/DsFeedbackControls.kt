@@ -697,7 +697,12 @@ fun DsDisclosureHeader(
     val rotation = AppMotion.disclosureRotation(expanded)
     Row(
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
-            .clickable(onClick = onToggle)
+            .clickable(
+                onClickLabel = stringResource(
+                    if (expanded) R.string.notice_collapse_details else R.string.notice_expand_details
+                ),
+                onClick = onToggle
+            )
             .heightIn(min = minHeight)
             .padding(horizontal = AgclioDesign.spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
