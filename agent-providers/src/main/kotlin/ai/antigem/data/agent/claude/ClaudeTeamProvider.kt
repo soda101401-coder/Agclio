@@ -129,7 +129,7 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             cwd = cwd,
             model = request.profile.modelId.ifBlank { "default" },
             permission_mode = if (request.readOnly) "plan" else "acceptEdits",
-            effort = "default",
+            effort = request.reasoningEffort?.lowercase()?.takeIf { it in setOf("low", "medium", "high") } ?: "default",
             thinking = "on",
             mcp_config = request.teamMcpEndpoint?.let { buildTeamMcpConfig(it) },
         )

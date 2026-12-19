@@ -85,4 +85,7 @@
     <string name="team_dot_group_member_unavailable">This member is currently unable to reply.</string>
     <string name="team_dot_group_member_replying">Replying…</string>
     <string name="team_dot_group_member_aborted">Reply stopped.</string>
+    <string name="team_dot_new_topic">Start new topic</string>
+    <string name="team_dot_new_topic_subtitle">Keep chat history visible and reset model context</string>
+    <string name="team_dot_topic_divider_label">New topic · Earlier messages excluded from model context</string>
 </resources>

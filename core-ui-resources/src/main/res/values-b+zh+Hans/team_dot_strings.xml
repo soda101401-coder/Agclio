@@ -85,4 +85,7 @@
     <string name="team_dot_group_member_unavailable">该成员暂时无法回复。</string>
     <string name="team_dot_group_member_replying">正在回复…</string>
     <string name="team_dot_group_member_aborted">已停止回复。</string>
+    <string name="team_dot_new_topic">开启新话题</string>
+    <string name="team_dot_new_topic_subtitle">保留全部聊天记录，仅重置模型上下文</string>
+    <string name="team_dot_topic_divider_label">已开启新话题 · 以上消息不再带入模型上下文</string>
 </resources>

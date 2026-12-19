@@ -149,7 +149,8 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val threadId = response.obj().o("thread").str("id")?.takeIf { it.isNotBlank() }
             ?: error("Codex thread/start did not return a thread id.")
         client.rememberThreadBinding(threadId, codexBinding)
-        return Child(threadId, codexBinding, cwd, model, binding)
+        val normalizedEffort = request.reasoningEffort?.lowercase()?.takeIf { it in setOf("low", "medium", "high") }
+        return Child(threadId, codexBinding, cwd, model, normalizedEffort, binding)
     }
 
     private fun textInput(text: String) = buildJsonObject {
@@ -165,6 +166,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         private val codexBinding: RustCodexRuntime.Binding,
         private val cwd: String,
         private val model: String?,
+        private val reasoningEffort: String?,
         private val binding: TeamRuntimeBinding,
     ) : NativeTeamChild {
         @Volatile private var activeTurnId: String? = null
@@ -190,6 +192,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                         put("cwd", cwd)
                         put("input", JsonArray(listOf(textInput(prompt))))
                         model?.let { put("model", it) }
+                        reasoningEffort?.let { put("effort", it) }
                         put("summary", "detailed")
                     },
                     binding = codexBinding,

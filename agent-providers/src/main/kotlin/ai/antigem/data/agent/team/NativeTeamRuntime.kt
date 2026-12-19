@@ -107,9 +107,12 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val runtimeId: String,
         val profileId: String,
         val modelId: String,
+        val effort: String? = null,
         val mutex: Mutex = Mutex(),
         @Volatile var initialized: Boolean = false,
         @Volatile var lastActiveMs: Long = System.currentTimeMillis(),
+        @Volatile var turnCount: Int = 0,
+        @Volatile var estimatedChars: Int = 0,
     )
 
     private val groupMembers = ConcurrentHashMap<GroupMemberKey, PersistentGroupSession>()
@@ -550,6 +553,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         displayName: String,
         initialPrompt: String,
         deltaPrompt: String,
+        reasoningEffort: String? = null,
         onSession: (String) -> Unit,
         onPhase: suspend (TeamSessionStatus) -> Unit = {},
         onText: suspend (String) -> Unit = {},
@@ -572,9 +576,23 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
 
         val key = GroupMemberKey(roomId, memberId)
-        val existing = groupMembers[key]?.takeIf {
-            it.initialized && it.runtimeId == runtime.id && it.profileId == profileId && it.modelId == modelId
+        val nowMs = System.currentTimeMillis()
+        val candidate = groupMembers[key]
+        val shouldRotate = candidate != null && (
+            !candidate.initialized ||
+                candidate.runtimeId != runtime.id ||
+                candidate.profileId != profileId ||
+                candidate.modelId != modelId ||
+                candidate.effort != reasoningEffort ||
+                candidate.turnCount >= GROUP_SESSION_MAX_TURNS ||
+                (candidate.estimatedChars + deltaPrompt.length) > GROUP_SESSION_MAX_CHARS ||
+                (nowMs - candidate.lastActiveMs) > GROUP_SESSION_CACHE_IDLE_MS
+            )
+        if (shouldRotate && candidate != null) {
+            groupMembers.remove(key, candidate)
+            closeGroupSession(candidate)
         }
+        val existing = if (shouldRotate) null else candidate
         if (existing != null) {
             val reused = existing.mutex.withLock {
                 try {
@@ -593,6 +611,8 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                         },
                     ) ?: return@withLock null
                     existing.lastActiveMs = System.currentTimeMillis()
+                    existing.turnCount += 1
+                    existing.estimatedChars += deltaPrompt.length + maxOf(outcome.summary.length, streamedText.length)
                     mapDotOutcome(existing.child.id, outcome, binding.isLive(), streamedText)
                 } catch (e: CancellationException) {
                     withContext(NonCancellable) {
@@ -643,6 +663,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     title = displayName,
                     prompt = initialPrompt,
                     readOnly = false,
+                    reasoningEffort = reasoningEffort,
                 ),
             )
         } catch (e: CancellationException) {
@@ -659,6 +680,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             runtimeId = runtime.id,
             profileId = profileId,
             modelId = modelId,
+            effort = reasoningEffort,
         )
         groupMembers.put(key, session)?.let { previous ->
             if (previous !== session) jobScope.launch { closeGroupSession(previous) }
@@ -681,6 +703,8 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                 )
                 session.initialized = outcome.status == TeamSessionStatus.COMPLETED
                 session.lastActiveMs = System.currentTimeMillis()
+                session.turnCount = 1
+                session.estimatedChars = initialPrompt.length + maxOf(outcome.summary.length, streamedText.length)
                 val mapped = mapDotOutcome(child.id, outcome, binding.isLive(), streamedText)
                 if (mapped !is DotGroupTurnResult.Completed) {
                     groupMembers.remove(key, session)
@@ -1063,6 +1087,9 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
 
     companion object {
         private const val DOT_GROUP_SESSION_IDLE_TTL_MS = 20L * 60L * 1000L
+        private const val GROUP_SESSION_CACHE_IDLE_MS = 15L * 60L * 1000L
+        private const val GROUP_SESSION_MAX_TURNS = 20
+        private const val GROUP_SESSION_MAX_CHARS = 120_000
         @Volatile private var instance: NativeTeamRuntime? = null
         fun get(app: Application): NativeTeamRuntime = instance ?: synchronized(this) {
             instance ?: NativeTeamRuntime(app).also { instance = it }

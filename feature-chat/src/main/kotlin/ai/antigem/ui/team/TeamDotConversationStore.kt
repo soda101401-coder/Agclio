@@ -26,6 +26,7 @@ internal data class TeamDotThreadMeta(
     val memberBackendConversationIds: Map<String, String> = emptyMap(),
     val memberReadCursors: Map<String, Long> = emptyMap(),
     val nextSeq: Long = 1L,
+    val topicBoundarySeq: Long = 0L,
 )
 
 /**
@@ -108,6 +109,39 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
         }
     }
 
+    fun topicBoundarySeq(threadId: String): Long = synchronized(lock) {
+        _threads.value.firstOrNull { it.id == threadId }?.topicBoundarySeq ?: 0L
+    }
+
+    /**
+     * Inserts a visible "New Topic" divider without deleting chat history, advances
+     * [TeamDotThreadMeta.topicBoundarySeq] past all prior messages, and clears active
+     * per-member backend session bindings so models start fresh on the next turn.
+     */
+    fun startNewTopic(threadId: String): Long = synchronized(lock) {
+        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized 0L
+        val dividerSeq = allocateSeq(id)
+        val divider = TeamDotThreadItem.TopicDivider(
+            id = "topic-$dividerSeq-${System.currentTimeMillis()}",
+            timestampMs = System.currentTimeMillis(),
+            seq = dividerSeq,
+        )
+        _threads.update { list ->
+            list.map { meta ->
+                if (meta.id == id) {
+                    meta.copy(
+                        topicBoundarySeq = dividerSeq,
+                        memberBackendConversationIds = emptyMap(),
+                        memberReadCursors = emptyMap(),
+                        updatedAtMs = divider.timestampMs,
+                    )
+                } else meta
+            }
+        }
+        appendMessageToThreadLocked(id, divider)
+        dividerSeq
+    }
+
     fun clearThreadMessages(id: String) = synchronized(lock) {
         if (_threads.value.none { it.id == id }) return@synchronized
         if (_activeThreadId.value == id) _activeMessages.value = emptyList()
@@ -120,6 +154,7 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         memberBackendConversationIds = emptyMap(),
                         memberReadCursors = emptyMap(),
                         nextSeq = 1L,
+                        topicBoundarySeq = 0L,
                     )
                 } else it
             }
@@ -302,6 +337,7 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
         val preview = when (item) {
             is TeamDotThreadItem.UserBubble -> item.text
             is TeamDotThreadItem.DotBubble -> item.text
+            is TeamDotThreadItem.TopicDivider -> ""
         }.replace('\n', ' ').trim().take(60)
         val now = System.currentTimeMillis()
         _threads.update { list ->
@@ -377,6 +413,7 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                             }
                         },
                         nextSeq = obj.optLong("nextSeq", 1L).coerceAtLeast(1L),
+                        topicBoundarySeq = obj.optLong("topicBoundarySeq", 0L).coerceAtLeast(0L),
                     )
                 }
                 loadedThreads = parsed.sortedByDescending { it.updatedAtMs }
@@ -391,6 +428,7 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                 when (it) {
                     is TeamDotThreadItem.UserBubble -> it.text
                     is TeamDotThreadItem.DotBubble -> it.text
+                    is TeamDotThreadItem.TopicDivider -> ""
                 }
             }.orEmpty().replace('\n', ' ').trim().take(60)
             val meta = TeamDotThreadMeta(
@@ -482,6 +520,11 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                             seq = obj.optLong("seq", 0L),
                         )
                     }
+                    "topic_divider" -> out += TeamDotThreadItem.TopicDivider(
+                        id = id,
+                        timestampMs = ts,
+                        seq = obj.optLong("seq", 0L),
+                    )
                 }
             }
             out
@@ -519,6 +562,12 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         if (item.failed) obj.put("failed", true)
                         if (item.seq > 0L) obj.put("seq", item.seq)
                     }
+                                    is TeamDotThreadItem.TopicDivider -> {
+                        obj.put("type", "topic_divider")
+                        obj.put("id", item.id)
+                        obj.put("ts", item.timestampMs)
+                        if (item.seq > 0L) obj.put("seq", item.seq)
+                    }
                 }
                 arr.put(obj)
             }
@@ -546,6 +595,7 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
                         meta.memberReadCursors.forEach { (k, v) -> put(k, v) }
                     })
                     put("nextSeq", meta.nextSeq)
+                    if (meta.topicBoundarySeq > 0L) put("topicBoundarySeq", meta.topicBoundarySeq)
                 }
                 arr.put(obj)
             }

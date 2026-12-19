@@ -52,8 +52,7 @@ internal fun TeamDotHubSheet(
     onSetMaxRelayRounds: (Int) -> Unit,
     onSelectModel: (TeamDotModelOption) -> Unit,
     onSelectReasoningTier: (String, String) -> Unit,
-    onCreateNewThread: () -> Unit,
-    onSwitchThread: (String) -> Unit,
+    onStartNewTopic: () -> Unit,
     onCancelNode: (TeamControlNode) -> Unit,
     onDismissNode: (TeamControlNode) -> Unit,
     onResolveApproval: (String, Boolean) -> Unit,
@@ -160,25 +159,16 @@ internal fun TeamDotHubSheet(
                     }
                 }
             }
-            DsSectionHeader(title = stringResource(R.string.team_dot_threads_section))
-            DsSettingsGroup(count = state.threads.size + 1) { index ->
-                if (index == 0) {
-                    DsSettingsRow(
-                        title = stringResource(R.string.team_dot_new_thread),
-                        icon = DsRoundedIcons.Add,
-                        onClick = { onCreateNewThread()
-                            onDismiss() },
-                    )
-                } else {
-                    val thread = state.threads[index - 1]
-                    DsChoiceRow(
-                        title = thread.title,
-                        subtitle = thread.lastPreview.takeIf { it.isNotBlank() },
-                        selected = thread.id == state.activeThreadId,
-                        onClick = { onSwitchThread(thread.id)
-                            onDismiss() },
-                    )
-                }
+            DsSettingsGroup(count = 1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.team_dot_new_topic),
+                    subtitle = stringResource(R.string.team_dot_new_topic_subtitle),
+                    icon = DsRoundedIcons.Refresh,
+                    onClick = {
+                        onStartNewTopic()
+                        onDismiss()
+                    },
+                )
             }
 
             // Section 2: Background tasks (only shown when relevant, tucked cleanly out of chat)

@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -238,6 +239,9 @@ internal fun TeamDotScreen(
                             onEnterFinished = { animatedIds.add(item.id) },
                             modifier = itemModifier,
                         )
+                        is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
+                            modifier = itemModifier,
+                        )
                     }
                 }
             }
@@ -255,8 +259,7 @@ internal fun TeamDotScreen(
                 controller.selectModel(option)
             },
             onSelectReasoningTier = controller::selectReasoningTier,
-            onCreateNewThread = controller::createNewThread,
-            onSwitchThread = controller::switchThread,
+            onStartNewTopic = controller::startNewTopic,
             onCancelNode = controller::cancelNode,
             onDismissNode = controller::dismissNode,
             onResolveApproval = controller::resolveApproval,
@@ -577,6 +580,37 @@ private fun TeamDotLeftBubble(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TeamDotTopicDividerRow(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = AgclioDesign.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(AgclioDesign.borders.hairline)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        )
+        Text(
+            text = stringResource(R.string.team_dot_topic_divider_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(AgclioDesign.borders.hairline)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        )
     }
 }
 

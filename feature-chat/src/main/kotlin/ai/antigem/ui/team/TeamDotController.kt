@@ -130,6 +130,19 @@ internal class TeamDotController(
 
     fun dispose() = group.dispose()
 
+    fun startNewTopic() {
+        val threadId = convStore.activeThreadId.value
+        if (threadId.isBlank()) return
+        if (activeMode() == TeamDotMode.GROUP_CHAT) {
+            group.onTopicReset(threadId)
+        }
+        convStore.startNewTopic(threadId)
+        dispatchThreadId = null
+        if (activeMode() == TeamDotMode.COORDINATOR) {
+            ensureActiveBackendConversation(forceFresh = true)
+        }
+    }
+
     fun createNewThread() = createThread(activeMode())
 
     private fun createThread(mode: TeamDotMode) {

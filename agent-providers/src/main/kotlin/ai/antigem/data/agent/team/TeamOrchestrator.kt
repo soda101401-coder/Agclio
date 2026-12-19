@@ -133,6 +133,7 @@ data class TeamChildSpawnRequest(
     val prompt: String,
     val worktreePath: String? = null,
     val readOnly: Boolean = false,
+    val reasoningEffort: String? = null,
     val attemptId: String? = null,
     internal val bindingEpoch: String? = null,
     internal val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint? = null,

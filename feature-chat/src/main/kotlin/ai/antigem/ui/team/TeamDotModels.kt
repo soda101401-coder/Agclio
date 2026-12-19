@@ -75,6 +75,13 @@ sealed interface TeamDotThreadItem {
         val failed: Boolean = false,
         val seq: Long = 0L,
     ) : TeamDotThreadItem
+
+    @Immutable
+    data class TopicDivider(
+        override val id: String,
+        override val timestampMs: Long,
+        val seq: Long = 0L,
+    ) : TeamDotThreadItem
 }
 
 @Immutable

@@ -54,6 +54,7 @@ internal class GroupChatRouter(
     private val dispatch = Mutex()
     private var turn: Job? = null
     @Volatile private var runningRoom: String? = null
+    private val topicEffortByRoom = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private data class PendingInterjection(
         val roomId: String,
@@ -256,6 +257,12 @@ internal class GroupChatRouter(
         runtime.closeDotGroupMember(roomId, memberId)
     }
 
+    fun onTopicReset(roomId: String) {
+        if (runningRoom == roomId) pause()
+        topicEffortByRoom.remove(roomId)
+        runtime.closeDotGroupRoom(roomId)
+    }
+
     fun dispose() {
         val roomId = runningRoom
         pendingInterjection.set(null)
@@ -289,6 +296,7 @@ internal class GroupChatRouter(
         val initialPrompt: String,
         val deltaPrompt: String,
         val readUpToSeq: Long,
+        val reasoningEffort: String,
     )
 
     private suspend fun buildUnreadContext(
@@ -297,28 +305,34 @@ internal class GroupChatRouter(
         members: List<GroupMemberConfig>,
         policy: GroupRoutingPolicy,
     ): UnreadContext {
+        val boundarySeq = store.topicBoundarySeq(roomId)
         val remoteCursor = mirrorResult { TeamControlRoomClient.getCursor(context, roomId, member.memberId) } ?: 0L
         val localCursor = store.memberReadCursor(roomId, member.memberId)
-        val cursorSeq = maxOf(remoteCursor, localCursor)
+        val cursorSeq = maxOf(boundarySeq, remoteCursor, localCursor)
 
         val remoteUnread = mirrorResult {
             TeamControlRoomClient.listMessages(context, roomId, afterSeq = cursorSeq)
         }.orEmpty().filter { msg ->
-            msg.senderId != member.memberId &&
+            msg.seq > boundarySeq &&
+                msg.senderId != member.memberId &&
                 msg.status == TeamControlRoomMessageStatus.COMPLETED &&
                 msg.content.isNotBlank()
         }
 
-        val localMessages = store.messagesOfThread(roomId)
-        val localCompleted = localMessages.filter { item ->
+        val allLocal = store.messagesOfThread(roomId)
+        val lastDividerIdx = allLocal.indexOfLast { it is TeamDotThreadItem.TopicDivider }
+        val postDividerLocal = if (lastDividerIdx >= 0) allLocal.drop(lastDividerIdx + 1) else allLocal
+        val localCompleted = postDividerLocal.filter { item ->
             when (item) {
-                is TeamDotThreadItem.UserBubble -> item.text.isNotBlank()
+                is TeamDotThreadItem.UserBubble -> item.text.isNotBlank() && (item.seq == 0L || item.seq > boundarySeq)
                 is TeamDotThreadItem.DotBubble ->
                     !item.isAck &&
                         !item.failed &&
                         item.groupStatus == GroupBubbleStatus.COMPLETED &&
                         item.groupMemberId != null &&
-                        item.text.isNotBlank()
+                        item.text.isNotBlank() &&
+                        (item.seq == 0L || item.seq > boundarySeq)
+                is TeamDotThreadItem.TopicDivider -> false
             }
         }
 
@@ -327,9 +341,11 @@ internal class GroupChatRouter(
             when (it) {
                 is TeamDotThreadItem.UserBubble -> it.seq
                 is TeamDotThreadItem.DotBubble -> it.seq
+                is TeamDotThreadItem.TopicDivider -> it.seq
             }
         } ?: 0L
         val readUpToSeq = maxOf(cursorSeq, maxSeqFromRemote, maxSeqFromLocal)
+        val topicEffort = resolveTopicEffort(roomId, localCompleted)
 
         val peerList = members.filter { it != member }.joinToString { "@${it.mentionHandle}" }
         val header = buildString {
@@ -341,7 +357,7 @@ internal class GroupChatRouter(
             }
         }
 
-        // Full bootstrap prompt for first turn / respawn (last 12 completed turns).
+        // Bounded cold-start bootstrap prompt (only post-divider messages, capped by count & total chars).
         val initialPrompt = buildString {
             append(header)
             appendLine()
@@ -350,11 +366,11 @@ internal class GroupChatRouter(
             if (recent.isEmpty()) {
                 appendLine("[User] (start of conversation)")
             } else {
-                appendTranscriptLines(recent)
+                appendTranscriptLines(recent, MAX_COLD_START_CHARS)
             }
         }.trim()
 
-        // Incremental delta prompt for persistent session reuse (ONLY unread messages since cursorSeq).
+        // Bounded incremental delta prompt (prevents a single verbose peer from blowing up peers' context).
         val deltaPrompt = buildString {
             if (policy == GroupRoutingPolicy.AUTO_RELAY) {
                 appendLine("New group messages since your last turn (end with [PASS] if no further peer reply is needed):")
@@ -362,20 +378,31 @@ internal class GroupChatRouter(
                 appendLine("New group messages since your last turn:")
             }
             if (remoteUnread.isNotEmpty()) {
-                appendRemoteLines(remoteUnread)
+                val boundedRemote = if (remoteUnread.size > MAX_DELTA_MESSAGES) {
+                    val omitted = remoteUnread.size - MAX_DELTA_MESSAGES
+                    appendLine("[...$omitted earlier unread messages omitted...]")
+                    remoteUnread.takeLast(MAX_DELTA_MESSAGES)
+                } else remoteUnread
+                appendRemoteLines(boundedRemote, MAX_DELTA_TOTAL_CHARS)
             } else {
-                val localDelta = localCompleted.filter { item ->
+                val localDeltaAll = localCompleted.filter { item ->
                     val itemSeq = when (item) {
                         is TeamDotThreadItem.UserBubble -> item.seq
                         is TeamDotThreadItem.DotBubble -> item.seq
+                        is TeamDotThreadItem.TopicDivider -> item.seq
                     }
                     val notSelf = item !is TeamDotThreadItem.DotBubble || item.groupMemberId != member.memberId
                     notSelf && (itemSeq == 0L || itemSeq > cursorSeq)
-                }.takeLast(COLD_START_WINDOW)
+                }
+                val localDelta = if (localDeltaAll.size > MAX_DELTA_MESSAGES) {
+                    val omitted = localDeltaAll.size - MAX_DELTA_MESSAGES
+                    appendLine("[...$omitted earlier unread messages omitted...]")
+                    localDeltaAll.takeLast(MAX_DELTA_MESSAGES)
+                } else localDeltaAll
                 if (localDelta.isEmpty()) {
-                    appendTranscriptLines(localCompleted.takeLast(3))
+                    appendTranscriptLines(localCompleted.takeLast(3), MAX_DELTA_TOTAL_CHARS)
                 } else {
-                    appendTranscriptLines(localDelta)
+                    appendTranscriptLines(localDelta, MAX_DELTA_TOTAL_CHARS)
                 }
             }
         }.trim()
@@ -384,6 +411,7 @@ internal class GroupChatRouter(
             initialPrompt = initialPrompt,
             deltaPrompt = deltaPrompt,
             readUpToSeq = readUpToSeq,
+            reasoningEffort = topicEffort,
         )
     }
 
@@ -440,6 +468,7 @@ internal class GroupChatRouter(
                     displayName = member.displayName,
                     initialPrompt = unread.initialPrompt,
                     deltaPrompt = unread.deltaPrompt,
+                    reasoningEffort = unread.reasoningEffort,
                     onSession = { sessionId ->
                         store.bindMemberBackendConversation(roomId, member.memberId, sessionId)
                     },
@@ -614,40 +643,77 @@ internal class GroupChatRouter(
         }
     }
 
-    private fun StringBuilder.appendTranscriptLines(items: List<TeamDotThreadItem>) {
+    /**
+     * Session-aware monotonic effort escalation (Bifrost / Claude Code / Codex pattern):
+     * - Casual group chat defaults to "low" for fast, low-token replies.
+     * - Escalates sticky to "high" once a complex coding/architecture/debugging signal appears
+     *   in the active topic, and never downgrades mid-topic on short follow-ups until New Topic.
+     */
+    private fun resolveTopicEffort(roomId: String, postDividerItems: List<TeamDotThreadItem>): String {
+        val current = topicEffortByRoom[roomId]
+        if (current == EFFORT_HIGH) return EFFORT_HIGH
+        val needsHigh = postDividerItems.any { item ->
+            item is TeamDotThreadItem.UserBubble && isComplexTaskPrompt(item.text)
+        }
+        val resolved = if (needsHigh) EFFORT_HIGH else EFFORT_LOW
+        topicEffortByRoom[roomId] = resolved
+        return resolved
+    }
+
+    private fun clipPeerText(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.length <= MAX_MSG_CHARS) return trimmed
+        val head = trimmed.take(CLIP_HEAD_CHARS).trimEnd()
+        val tail = trimmed.takeLast(CLIP_TAIL_CHARS).trimStart()
+        val omitted = (trimmed.length - head.length - tail.length).coerceAtLeast(1)
+        return "$head\n[...$omitted chars omitted...]\n$tail"
+    }
+
+    private fun StringBuilder.appendTranscriptLines(items: List<TeamDotThreadItem>, maxTotalChars: Int) {
         // Merge consecutive messages ONLY when from the same sender (Cherry Studio #15600).
         var lastSender: String? = null
+        var usedChars = 0
         items.forEach { item ->
+            if (usedChars >= maxTotalChars) return@forEach
             val (sender, body) = when (item) {
-                is TeamDotThreadItem.UserBubble -> "User" to item.text.trim().take(MAX_MSG_CHARS)
+                is TeamDotThreadItem.UserBubble -> "User" to clipPeerText(item.text)
                 is TeamDotThreadItem.DotBubble -> {
                     val label = item.senderName?.takeIf { it.isNotBlank() } ?: "Dot"
-                    label to item.text.trim().take(MAX_MSG_CHARS)
+                    label to clipPeerText(item.text)
                 }
+                is TeamDotThreadItem.TopicDivider -> return@forEach
             }
             if (body.isEmpty()) return@forEach
+            val remaining = (maxTotalChars - usedChars).coerceAtLeast(120)
+            val fitted = if (body.length > remaining) body.take(remaining) + "…" else body
             if (sender == lastSender) {
-                appendLine(body)
+                appendLine(fitted)
             } else {
-                appendLine("[$sender] $body")
+                appendLine("[$sender] $fitted")
                 lastSender = sender
             }
+            usedChars += fitted.length
         }
     }
 
-    private fun StringBuilder.appendRemoteLines(messages: List<TeamControlRoomMessage>) {
+    private fun StringBuilder.appendRemoteLines(messages: List<TeamControlRoomMessage>, maxTotalChars: Int) {
         var lastSender: String? = null
+        var usedChars = 0
         messages.forEach { msg ->
+            if (usedChars >= maxTotalChars) return@forEach
             val sender = if (msg.senderId == USER_SENDER_ID) "User"
             else msg.senderName.ifBlank { msg.senderId }
-            val body = msg.content.trim().take(MAX_MSG_CHARS)
+            val body = clipPeerText(msg.content)
             if (body.isEmpty()) return@forEach
+            val remaining = (maxTotalChars - usedChars).coerceAtLeast(120)
+            val fitted = if (body.length > remaining) body.take(remaining) + "…" else body
             if (sender == lastSender) {
-                appendLine(body)
+                appendLine(fitted)
             } else {
-                appendLine("[$sender] $body")
+                appendLine("[$sender] $fitted")
                 lastSender = sender
             }
+            usedChars += fitted.length
         }
     }
 
@@ -672,9 +738,27 @@ internal class GroupChatRouter(
 
     companion object {
         private const val USER_SENDER_ID = "user"
-        private const val COLD_START_WINDOW = 12
+        private const val COLD_START_WINDOW = 10
+        private const val MAX_COLD_START_CHARS = 12_000
+        private const val MAX_DELTA_MESSAGES = 8
+        private const val MAX_DELTA_TOTAL_CHARS = 8_000
         private const val MAX_MSG_CHARS = 2_000
+        private const val CLIP_HEAD_CHARS = 1_300
+        private const val CLIP_TAIL_CHARS = 500
         private const val MEMBER_TURN_TIMEOUT_MS = 120_000L
+        private const val EFFORT_LOW = "low"
+        private const val EFFORT_HIGH = "high"
+
+        private val complexSignalPattern = Regex(
+            "(```|\.(kt|java|rs|ts|tsx|js|py|go|cpp|gradle|toml|yaml|yml|json)\b|\b(refactor|architect|architecture|debug|compile|build|crash|exception|stacktrace|migration|benchmark|optimize|implement|patch|diff)\b|重构|架构|排查|调试|编译|构建|报错|崩溃|异常|迁移|优化|实现|改代码|写代码|修\s*bug)",
+            RegexOption.IGNORE_CASE,
+        )
+
+        private fun isComplexTaskPrompt(text: String): Boolean {
+            val trimmed = text.trim()
+            if (trimmed.length >= 280) return true
+            return complexSignalPattern.containsMatchIn(trimmed)
+        }
 
         private val mentionPattern = Regex("(?<![\\p{L}\\p{N}_@])@([\\p{L}\\p{N}_-]+)")
         private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\]\\s*$", RegexOption.IGNORE_CASE)
