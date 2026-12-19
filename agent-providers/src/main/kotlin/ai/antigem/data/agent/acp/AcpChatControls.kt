@@ -12,6 +12,44 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
 import kotlinx.serialization.json.*
 
+private val ACP_MODE_TOKENS = setOf(
+    "mode", "session_mode", "execution_mode", "agent_mode", "collaboration_mode",
+)
+private val ACP_PERMISSION_TOKENS = setOf(
+    "permission", "permissions", "permission_mode", "permission_policy",
+    "approval", "approval_policy", "tool_approval", "auto_approve", "auto_accept",
+)
+private val ACP_REASONING_TOKENS = setOf(
+    "thought_level", "thinking", "thinking_level", "thinking_effort",
+    "reasoning", "reasoning_effort", "effort",
+)
+private val ACP_SPEED_TOKENS = setOf(
+    "speed", "fast", "fast_mode", "service_tier",
+)
+private val ACP_TOKEN_SEP = Regex("[\\s-]+")
+private val ACP_MULTI_UNDERSCORE = Regex("_+")
+
+private fun normalizeAcpToken(raw: String?): String? = raw
+    ?.trim()
+    ?.lowercase()
+    ?.removePrefix("session/")
+    ?.removePrefix("feature:")
+    ?.replace(ACP_TOKEN_SEP, "_")
+    ?.replace(ACP_MULTI_UNDERSCORE, "_")
+    ?.trim('_')
+    ?.takeIf { it.isNotEmpty() }
+
+private fun inferAcpQuickCategory(id: String, name: String?): String? {
+    val candidates = listOfNotNull(normalizeAcpToken(id), normalizeAcpToken(name))
+    return when {
+        candidates.any { it in ACP_MODE_TOKENS } -> "mode"
+        candidates.any { it in ACP_PERMISSION_TOKENS } -> "permission"
+        candidates.any { it in ACP_REASONING_TOKENS } -> "thought_level"
+        candidates.any { it in ACP_SPEED_TOKENS } -> "speed"
+        else -> null
+    }
+}
+
 internal data class AcpChatControlMapping(
     val controls: AgentChatControls,
     val modelOption: String?,
@@ -109,8 +147,9 @@ internal fun AcpChatBackend.SessionState.mapControls(
         nativeModel(it.id, it.label, it.description, it.groupLabel)
     } else (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         .mapNotNull { item -> item.text("modelId")?.let { nativeModel(it, item.text("name"), item.text("description")) } }
-    // ACP v1: categories are placement hints, never permissions inferred from a choice name.
-    // Keep all supported session options addressable, in native order, including secondary ones.
+    // ACP quick panel mirrors the native 4-slot budget (mode, permission, reasoning, speed):
+    // trust explicit protocol categories first, fall back to exact id/name tokens only when
+    // category is omitted, and keep at most one compact control per slot.
     val prominent = mutableSetOf<String>()
     val controls = options.filterNot { it === model }.mapNotNull { option ->
         val id = option.string("id") ?: return@mapNotNull null
@@ -119,24 +158,28 @@ internal fun AcpChatBackend.SessionState.mapControls(
         val isToggle = values[id]?.values?.all { !it.isString && it.booleanOrNull != null } == true
         val selected = selectedChoice(option)
         val declared = option.string("category")
-        // Shared UI also has permission/review semantics, but ACP does not define those categories.
-        val semanticCategory = when (declared) {
-            "model", "model_config", "mode", "thought_level", "speed" -> declared
-            else -> transcript.provider.agyAcpOptionCategory(id, declared)
+        val name = option.string("name")
+        val semanticCategory = when {
+            declared in setOf("model", "model_config", "mode", "thought_level", "speed") -> declared
+            declared == "reasoning" -> "thought_level"
+            declared == "permission" || declared == "_permission" -> "permission"
+            !declared.isNullOrBlank() -> transcript.provider.agyAcpOptionCategory(id, declared)
+            else -> transcript.provider.agyAcpOptionCategory(id, null)
+                ?: inferAcpQuickCategory(id, name)
         }
         val category = when {
-            isToggle -> semanticCategory?.takeIf { it == "speed" }
+            isToggle -> semanticCategory?.takeIf { it in setOf("thought_level", "speed", "permission") }
             option === mode -> "mode"
             else -> semanticCategory
         }
         val eligible = when (category) {
-            "mode" -> declared == "mode" && option === mode
-            "thought_level", "model_config", "speed" -> true
+            "mode" -> option === mode || declared == "mode"
+            "permission", "thought_level", "speed" -> true
             else -> false
         }
         val compactQuick = isToggle || items.size in 2..4
         val quick = eligible && compactQuick && selected != null && category != null && prominent.add(category)
-        AgentControl(id, option.string("name")?.ifBlank { id } ?: id, selected, items,
+        AgentControl(id, name?.ifBlank { id } ?: id, selected, items,
             category = category,
             placement = if (quick) AgentControlPlacement.QUICK else AgentControlPlacement.MORE,
             type = if (isToggle) AgentControlType.TOGGLE else AgentControlType.SELECT,

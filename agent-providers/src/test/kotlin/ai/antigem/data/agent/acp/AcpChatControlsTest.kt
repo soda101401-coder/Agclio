@@ -87,7 +87,7 @@ class AcpChatControlsTest {
         assertEquals(ai.antigem.data.agent.AgentControlType.TOGGLE, mapped.controls.options.first { it.id == "fast" }.type)
         assertEquals(ai.antigem.data.agent.AgentControlType.SELECT, mapped.controls.options.first { it.id == "effort" }.type)
         assertEquals("More reasoning", mapped.controls.options.first { it.id == "effort" }.choices.single().description)
-        assertEquals(listOf(AgentControlCategory.OTHER, AgentControlCategory.OTHER, AgentControlCategory.MODE),
+        assertEquals(listOf(AgentControlCategory.REASONING, AgentControlCategory.SPEED, AgentControlCategory.MODE),
             mapped.controls.options.map { it.semantic })
     }
 
@@ -203,7 +203,7 @@ class AcpChatControlsTest {
         """).mapControls(true)
         assertEquals(listOf("context_size", "fast", "vendor"), mapped.controls.options.map { it.id })
         assertEquals(AgentControlCategory.MODEL_CONFIG, mapped.controls.options.first().semantic)
-        assertEquals(ai.antigem.data.agent.AgentControlPlacement.QUICK, mapped.controls.options.first().placement)
+        assertEquals(ai.antigem.data.agent.AgentControlPlacement.MORE, mapped.controls.options.first().placement)
         val fast = mapped.controls.options[1]
         assertEquals(ai.antigem.data.agent.AgentControlType.TOGGLE, fast.type)
         assertNull(fast.selectedId)
@@ -391,7 +391,7 @@ class AcpChatControlsTest {
                 "options":[{"value":"n","name":"$label"},{"value":"plan","name":"Plan"}]}]}""")
             val control = mixed.mapControls(true).controls.options.single()
             assertEquals("Workflow", control.label)
-            assertEquals(AgentControlPlacement.MORE, control.placement)
+            assertEquals(AgentControlPlacement.QUICK, control.placement)
             assertEquals(AgentControlCategory.MODE, control.semantic)
             assertEquals(listOf(label, "Plan"), control.choices.map { it.label })
         }
@@ -413,8 +413,9 @@ class AcpChatControlsTest {
             {"id":"session/set_mode","type":"boolean","currentValue":true}
         ]}""").mapControls(true)
         assertEquals(4, result.controls.options.size)
-        assertEquals(setOf(AgentControlPlacement.MORE), result.controls.options.map { it.placement }.toSet())
-        assertEquals(AgentControlCategory.OTHER, result.controls.options.first().semantic)
+        assertEquals(AgentControlPlacement.QUICK, result.controls.options.first().placement)
+        assertEquals(AgentControlCategory.REASONING, result.controls.options.first().semantic)
+        assertEquals(setOf(AgentControlPlacement.MORE), result.controls.options.drop(1).map { it.placement }.toSet())
         assertEquals(JsonPrimitive(true), result.values.getValue("thinking").getValue("true"))
         assertNull(result.controls.options.single { it.id == "permission" }.selectedId)
         assertNull(result.values["hidden"])
@@ -472,7 +473,10 @@ class AcpChatControlsTest {
                 "currentValue":"unlimited","options":[{"value":"unlimited","name":"Native Max"}]},
             {"id":"review","name":"Review profile","category":"review","type":"boolean","currentValue":true}
         ]}""").mapControls(true)
-        assertEquals(List(3) { AgentControlCategory.OTHER }, mapped.controls.options.map { it.semantic })
+        assertEquals(
+            listOf(AgentControlCategory.PERMISSION, AgentControlCategory.REASONING, AgentControlCategory.OTHER),
+            mapped.controls.options.map { it.semantic }
+        )
         assertEquals(List(3) { AgentControlPlacement.MORE }, mapped.controls.options.map { it.placement })
         assertEquals(listOf("outside", "unlimited", "true"), mapped.controls.options.map { it.selectedId })
         assertEquals(JsonPrimitive("outside"), mapped.values.getValue("permission").getValue("outside"))
@@ -616,6 +620,42 @@ class AcpChatControlsTest {
             setup = initial.transcript.setup.updatedAcpConfigOptions(reply))).mapControls(true)
         assertEquals("audit", applied.controls.options.single().selectedId)
         assertEquals("quick", option.selectedId)
+    }
+
+
+    @Test
+    fun quickPanelPromotesCoreFourSlotsAndKeepsExtrasInMore() {
+        val mapped = state("""{"configOptions":[
+            {"id":"execution_mode","name":"Mode","currentValue":"plan",
+                "options":[{"value":"plan","name":"Plan"},{"value":"code","name":"Code"}]},
+            {"id":"approval_policy","name":"Approval Policy","currentValue":"ask",
+                "options":[{"value":"ask","name":"Ask"},{"value":"auto","name":"Auto"},{"value":"never","name":"Never"}]},
+            {"id":"auto_approve","name":"Auto Approve","type":"boolean","currentValue":false},
+            {"id":"reasoning_effort","name":"Reasoning Effort","currentValue":"medium",
+                "options":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]},
+            {"id":"fast_mode","name":"Fast","type":"boolean","currentValue":true},
+            {"id":"sandbox_mode","name":"Sandbox","currentValue":"read_only",
+                "options":[{"value":"read_only","name":"Read-only"},{"value":"full","name":"Full"}]},
+            {"id":"debug_mode","name":"Debug Mode","currentValue":"off",
+                "options":[{"value":"off","name":"Off"},{"value":"on","name":"On"}]},
+            {"id":"approval_timeout","name":"Approval Timeout","currentValue":"30s",
+                "options":[{"value":"30s","name":"30s"},{"value":"60s","name":"60s"}]}
+        ]}""").mapControls(true)
+        val byId = mapped.controls.options.associateBy { it.id }
+        assertEquals(AgentControlPlacement.QUICK, byId.getValue("execution_mode").placement)
+        assertEquals(AgentControlCategory.MODE, byId.getValue("execution_mode").semantic)
+        assertEquals(AgentControlPlacement.QUICK, byId.getValue("approval_policy").placement)
+        assertEquals(AgentControlCategory.PERMISSION, byId.getValue("approval_policy").semantic)
+        assertEquals(AgentControlPlacement.MORE, byId.getValue("auto_approve").placement)
+        assertEquals(AgentControlPlacement.QUICK, byId.getValue("reasoning_effort").placement)
+        assertEquals(AgentControlCategory.REASONING, byId.getValue("reasoning_effort").semantic)
+        assertEquals(AgentControlPlacement.QUICK, byId.getValue("fast_mode").placement)
+        assertEquals(AgentControlCategory.SPEED, byId.getValue("fast_mode").semantic)
+        assertEquals(AgentControlPlacement.MORE, byId.getValue("sandbox_mode").placement)
+        assertEquals(AgentControlPlacement.MORE, byId.getValue("debug_mode").placement)
+        assertEquals(AgentControlCategory.OTHER, byId.getValue("debug_mode").semantic)
+        assertEquals(AgentControlPlacement.MORE, byId.getValue("approval_timeout").placement)
+        assertEquals(AgentControlCategory.OTHER, byId.getValue("approval_timeout").semantic)
     }
 
 }
