@@ -80,16 +80,16 @@ fun DshModelsSettingsPage(
     val connected by backend.connected.collectAsState()
     val scope = rememberCoroutineScope()
 
-    var loading by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var loading by remember(backend, connected) { mutableStateOf(false) }
+    var busy by remember(backend, connected) { mutableStateOf(false) }
+    var feedback by remember(backend, connected) { mutableStateOf<Pair<String, Boolean>?>(null) }
 
-    var namespaces by remember { mutableStateOf<Map<String, DshSettingsNamespace>>(emptyMap()) }
-    var rows by remember { mutableStateOf<List<ProviderRowState>>(emptyList()) }
-    var editingProvider by remember { mutableStateOf<ProviderRowState?>(null) }
-    var showAddCard by remember { mutableStateOf(false) }
+    var namespaces by remember(backend, connected) { mutableStateOf<Map<String, DshSettingsNamespace>>(emptyMap()) }
+    var snapshotRows by remember(backend, connected) { mutableStateOf<List<ProviderRowState>?>(null) }
+    var editingProvider by remember(backend, connected) { mutableStateOf<ProviderRowState?>(null) }
+    var showAddCard by remember(backend, connected) { mutableStateOf(false) }
     var addMode by remember { mutableStateOf(AddProviderMode.CATALOG) }
-    var pendingRemove by remember { mutableStateOf<ProviderRowState?>(null) }
+    var pendingRemove by remember(backend, connected) { mutableStateOf<ProviderRowState?>(null) }
 
     fun reload(refreshCatalog: Boolean = false) {
         if (!backend.connected.value) return
@@ -103,16 +103,18 @@ fun DshModelsSettingsPage(
                     launch { backend.refreshModelCatalog() }
                 }
 
-                val registered = providersDef.await().getOrElse { emptyList() }
+                val registered = providersDef.await().getOrElse { err ->
+                    feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_read_failed)) to false
+                    return@launch
+                }
                 val directory = configDef.await().getOrElse { err ->
                     feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_read_failed)) to false
-                    emptyList()
+                    return@launch
                 }
                 val nsMap = settingsDef.await().getOrElse { err ->
                     feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_config_failed)) to false
-                    emptyList()
+                    return@launch
                 }.associateBy { it.ns }
-                namespaces = nsMap
 
                 val activeIds = registered.map { it.id }.toSet()
                 val declaredIds = directory.map { it.provider }.toSet()
@@ -160,7 +162,7 @@ fun DshModelsSettingsPage(
                     }
                 }
 
-                rows = mergedEntries.map { entry ->
+                snapshotRows = mergedEntries.map { entry ->
                     val ns = nsMap[entry.settingsNs]
                     val valueProfile = ns?.value?.jsonObjectAt(entry.settingsPath)
                     val userProfile = ns?.user?.jsonObjectAt(entry.settingsPath)
@@ -190,23 +192,25 @@ fun DshModelsSettingsPage(
                         currentModels = parseModelRows(valueProfile?.get("models") as? JsonArray)
                     )
                 }
+                namespaces = nsMap
             } finally {
                 loading = false
             }
         }
     }
 
-    LaunchedEffect(connected) {
+    LaunchedEffect(backend, connected) {
         if (connected) reload()
     }
 
+    val rows = snapshotRows.orEmpty()
     val configuredRows = remember(rows) { rows.filter { it.configured || it.active } }
     val dormantCatalogRows = remember(rows) {
         rows.filter { !it.configured && !it.active && it.entry.settingsNs.isNotBlank() }
     }
     val takenRoutes = remember(rows) { rows.map { it.entry.provider } }
 
-    if (connected && editingProvider == null) {
+    if (connected && snapshotRows != null && editingProvider == null) {
         SettingsTopBarActions {
             DsTopBarExpandButton(
                 expanded = showAddCard,
@@ -249,7 +253,7 @@ fun DshModelsSettingsPage(
         )
 
         // Status summary row
-        Row(
+        if (snapshotRows != null || loading) Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -269,13 +273,13 @@ fun DshModelsSettingsPage(
                 text = msg,
                 icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                actionLabel = stringResource(R.string.agclio_dsh_models_close),
-                onAction = { feedback = null }
+                actionLabel = stringResource(if (snapshotRows == null) R.string.browser_screen_reload else R.string.agclio_dsh_models_close),
+                onAction = { feedback = null; if (snapshotRows == null) reload() }
             )
         }
 
-        if (loading && rows.isEmpty()) {
-            DsLoadingRow(stringResource(R.string.agclio_dsh_models_loading))
+        if (snapshotRows == null) {
+            if (loading) DsLoadingRow(stringResource(R.string.agclio_dsh_models_loading))
             return@SettingsPageBody
         }
 
