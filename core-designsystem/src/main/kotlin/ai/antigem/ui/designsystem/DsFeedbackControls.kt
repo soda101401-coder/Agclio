@@ -326,6 +326,7 @@ fun DsNotificationCard(
 }
 
 /** Recoverable service disconnect: compact single row by default; long reason folds behind an expand toggle. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DsConnectionNotice(
     title: String,
@@ -357,8 +358,10 @@ fun DsConnectionNotice(
     ) {
         Column(Modifier.fillMaxWidth()) {
             DisableSelection {
-                Row(
-                    Modifier
+                BoxWithConstraints {
+                    val stackActions = maxWidth - AgclioDesign.spacing.md * 2 < 240.dp ||
+                        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+                    val headerModifier = Modifier
                         .fillMaxWidth()
                         .then(
                             if (reason != null) {
@@ -369,58 +372,87 @@ fun DsConnectionNotice(
                                 Modifier
                             }
                         )
-                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    Icon(
-                        DsRoundedIcons.Disconnected,
-                        contentDescription = null,
-                        modifier = Modifier.size(DsRoundedIcons.popoverSize),
-                        tint = dsStatusContentColor(DsStatusTone.DANGER)
-                    )
-                    Text(
-                        title,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                        color = foreground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (reason != null) {
-                        val toggleInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .dsOpacityPressFeedback(enabled = true)
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = toggleInteraction,
-                                    indication = null,
-                                    onClick = { detailExpanded = !detailExpanded }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Right,
-                                contentDescription = stringResource(if (detailExpanded) R.string.notice_collapse_details else R.string.notice_expand_details),
-                                tint = muted,
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
+                    val header: @Composable RowScope.() -> Unit = {
+                        Icon(
+                            DsRoundedIcons.Disconnected,
+                            contentDescription = null,
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize),
+                            tint = dsStatusContentColor(DsStatusTone.DANGER)
+                        )
+                        Text(
+                            title,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                            color = foreground,
+                            maxLines = if (stackActions) Int.MAX_VALUE else 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (reason != null) {
+                            val toggleInteraction = remember { MutableInteractionSource() }
+                            Box(
                                 modifier = Modifier
-                                    .size(DsRoundedIcons.popoverSize)
-                                    .graphicsLayer { rotationZ = disclosureRotation.value }
-                            )
+                                    .size(32.dp)
+                                    .dsOpacityPressFeedback(enabled = true)
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        interactionSource = toggleInteraction,
+                                        indication = null,
+                                        onClick = { detailExpanded = !detailExpanded }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Right,
+                                    contentDescription = stringResource(if (detailExpanded) R.string.notice_collapse_details else R.string.notice_expand_details),
+                                    tint = muted,
+                                    modifier = Modifier
+                                        .size(DsRoundedIcons.popoverSize)
+                                        .graphicsLayer { rotationZ = disclosureRotation.value }
+                                )
+                            }
                         }
                     }
-                    if (detailActionLabel != null && onDetailAction != null) {
-                        DsButton(
-                            text = detailActionLabel,
-                            onClick = onDetailAction,
-                            kind = DsButtonKind.TEXT,
-                            minHeight = 36.dp
-                        )
+                    val actions: @Composable () -> Unit = {
+                        if (detailActionLabel != null && onDetailAction != null) {
+                            DsButton(
+                                text = detailActionLabel,
+                                onClick = onDetailAction,
+                                kind = DsButtonKind.TEXT,
+                                minHeight = 36.dp
+                            )
+                        }
+                        DsButton(text = actionLabel, onClick = onAction, minHeight = 36.dp)
                     }
-                    DsButton(text = actionLabel, onClick = onAction, minHeight = 36.dp)
+                    if (stackActions) {
+                        Column {
+                            Row(
+                                headerModifier,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                                content = header,
+                            )
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(
+                                    start = AgclioDesign.spacing.md,
+                                    end = AgclioDesign.spacing.md,
+                                    bottom = AgclioDesign.spacing.xs,
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                            ) { actions() }
+                        }
+                    } else {
+                        Row(
+                            headerModifier,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        ) {
+                            header()
+                            actions()
+                        }
+                    }
                 }
             }
             if (reason != null) {
