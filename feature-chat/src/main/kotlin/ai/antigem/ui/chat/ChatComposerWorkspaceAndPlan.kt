@@ -22,6 +22,8 @@ import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.dsFloatingControlBorder
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight

@@ -38,8 +38,10 @@ internal fun executionRecordRenderer(
     beforeOpenChild: () -> Unit = {}
 ): @Composable (ChatFeedItem, ExecutionDetailTab?) -> Unit {
     val currentConv = state.currentConv
-    val conversations = state.conversations
     val isOpenCodeChat = state.isOpenCodeChat
+    val conversations = if (isOpenCodeChat && currentConv?.acpProvider == null) {
+        viewModel.conversations.collectAsStateWithLifecycle().value
+    } else emptyList()
     val isCodexChat = state.isCodexChat
     val isReadOnlyChat = state.isReadOnlyChat
     val showToolResults = state.showToolResults

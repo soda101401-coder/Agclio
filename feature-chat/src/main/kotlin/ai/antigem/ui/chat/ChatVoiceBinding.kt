@@ -242,6 +242,8 @@ internal fun rememberChatVoiceBinding(
         )
     }
 
+    var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
+
     fun resolveAutoSttConfig(autoStopOnSilence: Boolean): DictationRequestConfig {
         val s = VoicePreferences.settings.value
         val snap = origin ?: viewModel.currentSendOrigin().snapshot()
@@ -297,7 +299,6 @@ internal fun rememberChatVoiceBinding(
     val reader = remember(context, viewModel) { VoiceReadAloudController(context, scope, ::resolveAutoTtsConfig) }
     val dictationState by dictation.state.collectAsStateWithLifecycle()
     val readState by reader.state.collectAsStateWithLifecycle()
-    var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
     var beforeTurn by remember { mutableStateOf<Set<String>?>(null) }
     var dispatchedPrompt by remember { mutableStateOf<String?>(null) }
     var pendingTaskResult by remember { mutableStateOf<CompletableDeferred<String>?>(null) }

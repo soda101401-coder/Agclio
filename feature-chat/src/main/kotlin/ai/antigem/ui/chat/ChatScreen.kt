@@ -628,6 +628,7 @@ fun ChatScreen(
                     currentConv = currentConv,
                     conversations = conversations,
                     messages = messages,
+                    canonicalMessages = canonicalMessages,
                     hasFeedItems = feedItems.isNotEmpty(),
                     mode = mode,
                     statuses = statuses,

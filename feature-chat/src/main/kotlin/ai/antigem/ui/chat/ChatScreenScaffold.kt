@@ -61,6 +61,7 @@ internal fun ChatScreenScaffold(
     currentConv: Conversation?,
     conversations: List<Conversation>,
     messages: List<ChatMessage>,
+    canonicalMessages: List<ChatMessage>,
     hasFeedItems: Boolean,
     mode: ChatAgentMode,
     statuses: ChatAgentStatuses,
@@ -193,7 +194,7 @@ internal fun ChatScreenScaffold(
                                 conversations = conversations,
                                 messages = messages,
                                 compact = contextCompact(
-                                    currentConv, timelineUiState.canonicalMessages, timelineUiState.effectiveSlashCommands,
+                                    currentConv, canonicalMessages, timelineUiState.effectiveSlashCommands,
                                     busy = isActivelyRunning || composerUiState.isBackgroundActive ||
                                         activeContextState.isCompacting || timelineUiState.attachments.isNotEmpty() ||
                                         viewModel.isUploadingAttachment.collectAsState().value,
