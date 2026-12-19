@@ -48,9 +48,8 @@ private class MarkdownProseAdapter(
     }
 
     private fun inline(node: Node): String {
-        val children = node.children().toList()
-        val first = children.firstOrNull()?.sourceSpans?.firstOrNull()
-        val last = children.lastOrNull()?.sourceSpans?.lastOrNull()
+        val first = node.firstChild?.sourceSpans?.firstOrNull()
+        val last = node.lastChild?.sourceSpans?.lastOrNull()
         if (first == null || last == null) return source(node).trim()
         val spans = node.sourceSpans.associateBy { it.lineIndex }
         return (first.lineIndex..last.lineIndex).joinToString("\n") { index ->
