@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 internal fun dsNotificationHasExpandableDetail(message: String, detail: String? = null): Boolean {
@@ -650,20 +651,21 @@ fun DsActivityIndicator(
 
 /**
  * Compact 3-dot animated typing indicator for IM-style chat bubbles.
- * Draws staggered bouncing/pulsing dots inside the bubble using the shared [AppMotion.repeatingPhase] clock,
- * degrading gracefully to static dots when [AgclioDesign.reducedMotion] is enabled.
+ * Renders a smooth left-to-right breathing wave (raised-cosine bell curve per dot with a calm
+ * rest pause between waves) using the shared [AppMotion.repeatingPhase] clock, degrading
+ * gracefully to static dots when [AgclioDesign.reducedMotion] is enabled.
  */
 @Composable
 fun DsTypingDotsIndicator(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    dotSize: Dp = 6.dp,
-    dotSpacing: Dp = 5.dp,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    dotSize: Dp = 8.5.dp,
+    dotSpacing: Dp = 5.5.dp,
 ) {
     val reduced = AgclioDesign.reducedMotion
-    val phase = AppMotion.repeatingPhase(!reduced, 1050, "ds_typing_dots")
+    val phase = AppMotion.repeatingPhase(!reduced, 1500, "ds_typing_dots")
     val totalWidth = dotSize * 3 + dotSpacing * 2
-    val totalHeight = dotSize * 2.2f
+    val totalHeight = dotSize * 2.15f
     Canvas(
         modifier = modifier
             .size(width = totalWidth, height = totalHeight)
@@ -671,21 +673,28 @@ fun DsTypingDotsIndicator(
     ) {
         val radius = dotSize.toPx() / 2f
         val spacingPx = dotSpacing.toPx()
-        val baseCenterY = size.height * 0.56f
-        val liftPx = dotSize.toPx() * 0.44f
+        val baseCenterY = size.height * 0.60f
+        val liftPx = dotSize.toPx() * 0.48f
         val phaseValue = phase?.value ?: 0f
+        val pulseWindow = 0.44f
+        val stagger = 0.16f
         for (i in 0 until 3) {
             val cx = radius + i * (dotSize.toPx() + spacingPx)
             if (reduced) {
                 drawCircle(
-                    color = color.copy(alpha = 0.55f),
+                    color = color.copy(alpha = 0.50f),
                     radius = radius,
                     center = Offset(cx, size.height / 2f),
                 )
             } else {
-                val shifted = (phaseValue - i * 0.16f + 1f) % 1f
-                val wave = sin(shifted * 2f * PI.toFloat()).coerceAtLeast(0f)
-                val alpha = 0.34f + 0.66f * wave
+                val local = phaseValue - i * stagger
+                val wave = if (local in 0f..pulseWindow) {
+                    val u = local / pulseWindow
+                    ((1.0 - cos(u * 2.0 * PI)) * 0.5).toFloat()
+                } else {
+                    0f
+                }
+                val alpha = 0.34f + 0.54f * wave
                 val cy = baseCenterY - wave * liftPx
                 drawCircle(
                     color = color.copy(alpha = alpha),
@@ -696,6 +705,7 @@ fun DsTypingDotsIndicator(
         }
     }
 }
+
 
 /** Localized label is required; no fake percent or endless shimmer for an unknown duration. */
 @Composable

@@ -76,6 +76,7 @@ sealed interface TeamDotThreadItem {
         val errorReason: String? = null,
         val failed: Boolean = false,
         val seq: Long = 0L,
+        val stableKey: String = id,
     ) : TeamDotThreadItem
 
     @Immutable

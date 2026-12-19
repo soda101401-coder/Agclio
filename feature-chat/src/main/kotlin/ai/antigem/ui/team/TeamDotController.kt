@@ -75,6 +75,9 @@ internal class TeamDotController(
     private var dispatchThreadId: String? = null
     private var voiceThreadId: String? = null
     private var lastAssistantBubbleIdBeforeSend: String? = null
+    private var pendingCoordinatorBubbleId: String? = null
+    private var pendingCoordinatorThreadId: String? = null
+    private val mirroredStableKeys = ConcurrentHashMap<String, String>()
 
     private val _uiState = MutableStateFlow(TeamDotUiState(coordinatorAgent = coordinatorAgent.value))
     val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
@@ -138,9 +141,20 @@ internal class TeamDotController(
     fun setMaxRelayRounds(rounds: Int) = prefs.setMaxRelayRounds(rounds)
     fun pauseGroupChat() = group.pause()
 
+    private fun clearPendingCoordinatorBubble() {
+        val pendingId = pendingCoordinatorBubbleId
+        val pendingThread = pendingCoordinatorThreadId
+        pendingCoordinatorBubbleId = null
+        pendingCoordinatorThreadId = null
+        coordinatorTyping.value = false
+        if (pendingId != null && pendingThread != null) {
+            convStore.removeMessage(pendingThread, pendingId, persist = false)
+        }
+    }
+
     fun stopCoordinatorReply() {
         dispatchThreadId = null
-        coordinatorTyping.value = false
+        clearPendingCoordinatorBubble()
         coordinatorRunning.value = false
         viewModel.stopStreaming()
     }
@@ -155,7 +169,7 @@ internal class TeamDotController(
         }
         convStore.startNewTopic(threadId)
         dispatchThreadId = null
-        coordinatorTyping.value = false
+        clearPendingCoordinatorBubble()
         coordinatorTopicEffortByThread.remove(threadId)
         coordinatorTurnCountByThread.remove(threadId)
         coordinatorLastActiveByThread.remove(threadId)
@@ -172,6 +186,7 @@ internal class TeamDotController(
 
     private fun createThread(mode: TeamDotMode) {
         if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
+        clearPendingCoordinatorBubble()
         convStore.createThread(mode)
         dispatchThreadId = null
         if (mode == TeamDotMode.COORDINATOR) ensureActiveBackendConversation(forceFresh = true)
@@ -183,7 +198,7 @@ internal class TeamDotController(
         if (!convStore.switchThread(threadId)) return
         if (previousMode == TeamDotMode.GROUP_CHAT) group.pause()
         dispatchThreadId = null
-        coordinatorTyping.value = false
+        clearPendingCoordinatorBubble()
         if (activeMode() == TeamDotMode.COORDINATOR) {
             ensureActiveBackendConversation(forceFresh = convStore.activeBoundBackendConversationId() == null)
         }
@@ -200,7 +215,7 @@ internal class TeamDotController(
         coordinatorLastActiveByThread.remove(threadId)
         if (!wasActive) return
         dispatchThreadId = null
-        coordinatorTyping.value = false
+        clearPendingCoordinatorBubble()
         if (activeMode() != TeamDotMode.COORDINATOR) return
         val nextBound = convStore.activeBoundBackendConversationId()
         if (nextBound != null && viewModel.conversationFor(nextBound) != null) {
@@ -308,7 +323,23 @@ internal class TeamDotController(
             )
         )
 
-        // Show clean in-bubble 3-dot typing indicator instead of a robotic ack text bubble.
+        // Insert an ephemeral 3-dot waiting bubble so the first streamed token morphs it in-place.
+        clearPendingCoordinatorBubble()
+        val pendingId = "dot-pending-${UUID.randomUUID()}"
+        pendingCoordinatorBubbleId = pendingId
+        pendingCoordinatorThreadId = threadId
+        convStore.upsertMessage(
+            threadId,
+            TeamDotThreadItem.DotBubble(
+                id = pendingId,
+                text = "",
+                timestampMs = now + 1L,
+                isAck = false,
+                groupStatus = GroupBubbleStatus.STREAMING,
+                stableKey = pendingId,
+            ),
+            persist = false,
+        )
         coordinatorTyping.value = true
         sending.value = true
         scope.launch(Dispatchers.IO) {
@@ -343,13 +374,13 @@ internal class TeamDotController(
                     if (dispatchThreadId != threadId ||
                         !origin.matchesDestination(viewModel.currentSendOrigin().snapshot())
                     ) {
-                        coordinatorTyping.value = false
+                        clearPendingCoordinatorBubble()
                         return@withContext
                     }
                     val result = viewModel.sendMessage(
                         content = text,
                         onUndelivered = { _, reason ->
-                            coordinatorTyping.value = false
+                            clearPendingCoordinatorBubble()
                             convStore.appendMessage(
                                 threadId,
                                 TeamDotThreadItem.DotBubble(
@@ -364,7 +395,7 @@ internal class TeamDotController(
                     )
                     if (result == SendMessageResult.REJECTED) {
                         dispatchThreadId = null
-                        coordinatorTyping.value = false
+                        clearPendingCoordinatorBubble()
                     } else {
                         dispatched = true
                     }
@@ -372,7 +403,7 @@ internal class TeamDotController(
             } finally {
                 sending.value = false
                 if (!dispatched) {
-                    coordinatorTyping.value = false
+                    clearPendingCoordinatorBubble()
                     if (dispatchThreadId == threadId) dispatchThreadId = null
                 }
             }
@@ -399,27 +430,42 @@ internal class TeamDotController(
             it.conversationId == conversationId && it.role == MessageRole.ASSISTANT && it.content.isNotBlank()
         }
         if (latestAssistant == null) {
-            if (!isRunning && !sending.value) coordinatorTyping.value = false
+            if (!isRunning && !sending.value) clearPendingCoordinatorBubble()
             return
         }
         val cleaned = cleanDotReplyText(latestAssistant.content)
         if (cleaned.isEmpty()) {
-            if (!isRunning && !sending.value) coordinatorTyping.value = false
+            if (!isRunning && !sending.value) clearPendingCoordinatorBubble()
             return
         }
         val itemId = "dot-${latestAssistant.id}"
-        if (itemId != lastAssistantBubbleIdBeforeSend || (!isRunning && !sending.value)) {
-            coordinatorTyping.value = false
+        val isNewReply = itemId != lastAssistantBubbleIdBeforeSend
+        val activePendingId = pendingCoordinatorBubbleId?.takeIf {
+            isNewReply && pendingCoordinatorThreadId == threadId
         }
+        if (activePendingId != null) {
+            mirroredStableKeys[itemId] = activePendingId
+            pendingCoordinatorBubbleId = null
+            pendingCoordinatorThreadId = null
+            coordinatorTyping.value = false
+        } else if (isNewReply || (!isRunning && !sending.value)) {
+            clearPendingCoordinatorBubble()
+        }
+        val stableKey = mirroredStableKeys[itemId] ?: itemId
         val bubble = TeamDotThreadItem.DotBubble(
             id = itemId,
             text = cleaned,
             timestampMs = latestAssistant.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
             isAck = false,
             groupStatus = if (latestAssistant.isStreaming) GroupBubbleStatus.STREAMING else GroupBubbleStatus.COMPLETED,
+            stableKey = stableKey,
         )
         val persist = !latestAssistant.isStreaming && !isRunning
-        convStore.upsertMessage(threadId, bubble, persist)
+        if (activePendingId != null) {
+            convStore.promoteMessage(threadId, activePendingId, bubble, persist)
+        } else {
+            convStore.upsertMessage(threadId, bubble, persist)
+        }
     }
 
     fun cancelNode(node: TeamControlNode) {
@@ -512,7 +558,7 @@ internal class TeamDotController(
             convStore.clearThreadMessages(threadId)
             return
         }
-        coordinatorTyping.value = false
+        clearPendingCoordinatorBubble()
         coordinatorTopicEffortByThread.remove(threadId)
         coordinatorTurnCountByThread.remove(threadId)
         coordinatorLastActiveByThread.remove(threadId)

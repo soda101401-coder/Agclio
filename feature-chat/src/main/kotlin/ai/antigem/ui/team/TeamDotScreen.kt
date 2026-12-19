@@ -144,13 +144,14 @@ internal fun TeamDotScreen(
     var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
-    // Seed seen IDs per thread so history never re-animates, while newly arriving messages animate in.
+    // Seed seen keys per thread so history never re-animates, while newly arriving messages animate in.
     val animatedIds = remember(state.activeThreadId) {
-        state.timeline.mapTo(hashSetOf()) { it.id }
+        state.timeline.mapTo(hashSetOf()) { item ->
+            (item as? TeamDotThreadItem.DotBubble)?.stableKey ?: item.id
+        }
     }
 
-    val showCoordinatorTyping = !inGroup && state.coordinatorTyping
-    val visibleItemCount = state.timeline.size + if (showCoordinatorTyping) 1 else 0
+    val visibleItemCount = state.timeline.size
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)
     val isNearBottom by remember {
@@ -266,7 +267,7 @@ internal fun TeamDotScreen(
             ) {
                 itemsIndexed(
                     items = state.timeline,
-                    key = { _, it -> it.id },
+                    key = { _, it -> (it as? TeamDotThreadItem.DotBubble)?.stableKey ?: it.id },
                 ) { index, item ->
                     val prev = state.timeline.getOrNull(index - 1)
                     val sameSenderAsPrev = isSameBubbleSender(prev, item)
@@ -275,31 +276,25 @@ internal fun TeamDotScreen(
                         sameSenderAsPrev -> 3.dp
                         else -> 10.dp
                     }
-                    val shouldAnimate = remember(item.id) { item.id !in animatedIds }
+                    val stableKey = (item as? TeamDotThreadItem.DotBubble)?.stableKey ?: item.id
+                    val shouldAnimate = remember(stableKey) { stableKey !in animatedIds }
                     val itemModifier = dsObjectItemMotion().padding(top = topGap)
                     when (item) {
                         is TeamDotThreadItem.UserBubble -> TeamDotUserBubble(
                             item = item,
                             animateEnter = shouldAnimate,
-                            onEnterFinished = { animatedIds.add(item.id) },
+                            onEnterFinished = { animatedIds.add(stableKey) },
                             modifier = itemModifier,
                         )
                         is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(
                             item = item,
                             showSenderHeader = !sameSenderAsPrev,
                             animateEnter = shouldAnimate,
-                            onEnterFinished = { animatedIds.add(item.id) },
+                            onEnterFinished = { animatedIds.add(stableKey) },
                             modifier = itemModifier,
                         )
                         is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
                             modifier = itemModifier,
-                        )
-                    }
-                }
-                if (showCoordinatorTyping) {
-                    item(key = "coordinator-typing-bubble") {
-                        TeamDotTypingBubble(
-                            modifier = dsObjectItemMotion().padding(top = if (state.timeline.isEmpty()) 0.dp else 10.dp),
                         )
                     }
                 }
@@ -594,7 +589,7 @@ private fun TeamDotLeftBubble(
     val reducedMotion = AgclioDesign.reducedMotion
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
+    val shape = RoundedCornerShape(20.dp)
     val isLiveStreaming = item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED
     val isTypingOnly = isLiveStreaming && item.text.isBlank()
     val isFailed = item.failed || item.groupStatus == GroupBubbleStatus.FAILED
@@ -615,24 +610,26 @@ private fun TeamDotLeftBubble(
         else -> MaterialTheme.colorScheme.onSurface
     }
     val renderMarkdown = !isFailed && !isPlaceholder && hasMarkdownFormatting(displayText)
+    val bodyTextStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .dsAgentStatusEnter(
                 animate = animateEnter,
-                enterKey = item.id,
+                enterKey = item.stableKey,
                 onFinished = onEnterFinished,
             ),
         horizontalAlignment = Alignment.Start,
     ) {
         Box(
             modifier = Modifier
+                .defaultMinSize(minWidth = 72.dp, minHeight = 41.dp)
                 .widthIn(max = 310.dp)
                 .clip(shape)
                 .background(dsGroupedCardColor())
                 .combinedClickable(
-                    interactionSource = remember(item.id) { MutableInteractionSource() },
+                    interactionSource = remember(item.stableKey) { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                     onLongClick = {
@@ -645,6 +642,11 @@ private fun TeamDotLeftBubble(
                 )
                 .animateContentSize(animationSpec = AppMotion.Springs.gentle(reducedMotion))
                 .padding(horizontal = 16.dp, vertical = 11.dp),
+            contentAlignment = if (isTypingOnly && !(showSenderHeader && item.senderName != null)) {
+                Alignment.Center
+            } else {
+                Alignment.CenterStart
+            },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (showSenderHeader) item.senderName?.let { name ->
@@ -681,47 +683,31 @@ private fun TeamDotLeftBubble(
                         )
                     }
                 }
-                if (isTypingOnly) {
-                    DsTypingDotsIndicator(
-                        modifier = Modifier.padding(vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else if (renderMarkdown) {
-                    MarkdownContent(content = displayText)
-                } else {
-                    Text(
-                        text = displayText,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
-                        color = textColor,
-                    )
+                DsMorphingContent(
+                    targetState = isTypingOnly,
+                    contentAlignment = Alignment.CenterStart,
+                    label = "team_dot_bubble_body",
+                ) { typing ->
+                    if (typing) {
+                        Box(
+                            modifier = Modifier.defaultMinSize(minWidth = 40.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            DsTypingDotsIndicator(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    } else if (renderMarkdown) {
+                        MarkdownContent(content = displayText)
+                    } else {
+                        Text(
+                            text = displayText,
+                            style = bodyTextStyle,
+                            color = textColor,
+                        )
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun TeamDotTypingBubble(modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .dsAgentStatusEnter(
-                animate = true,
-                enterKey = "coordinator-typing",
-            ),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Box(
-            modifier = Modifier
-                .clip(shape)
-                .background(dsGroupedCardColor())
-                .padding(horizontal = 16.dp, vertical = 13.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            DsTypingDotsIndicator(
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
