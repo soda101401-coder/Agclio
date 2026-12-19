@@ -301,13 +301,11 @@ internal fun ChatHistoryV5WorkbenchCard(
     expanded: Boolean,
     paseoEnabled: Boolean,
     teamsOnly: Boolean,
-    showArchived: Boolean,
     onProjects: () -> Unit,
     onTerminal: () -> Unit,
     onFiles: (() -> Unit)?,
     onToggleTeams: () -> Unit,
     onOpenUnifiedHistory: (() -> Unit)?,
-    onToggleShowArchived: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     DsExpandableContent(
@@ -326,14 +324,6 @@ internal fun ChatHistoryV5WorkbenchCard(
             onOpenUnifiedHistory?.let {
                 add(WorkbenchTileItem(DsRoundedIcons.History, stringResource(R.string.thread_history_title), false, it))
             }
-            add(
-                WorkbenchTileItem(
-                    icon = if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
-                    label = stringResource(R.string.chat_history_drawer_archived_title),
-                    selected = showArchived,
-                    onClick = onToggleShowArchived,
-                )
-            )
         }
         val rows = tiles.chunked(3)
         val colors = MaterialTheme.colorScheme

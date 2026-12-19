@@ -1,7 +1,5 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.ThemeColorStyle
-import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -17,9 +15,9 @@ import androidx.compose.ui.unit.Dp
 /**
  * Agclio's signature 2-layer folder silhouette (back tab + front body + subtle top specular rim).
  *
- * - Formal workspaces use the iconic mist-blue palette across light & dark themes.
+ * - Formal workspaces and file explorer folders always use the iconic mist-blue palette across
+ *   light, dark, and monochrome themes.
  * - [muted] = true renders desaturated mist-slate for secondary system/temp directories (e.g. `/root`, `/tmp`).
- * - Under [ThemeColorStyle.MONOCHROME], shifts to 2-layer graphite-slate so volume is preserved without color.
  */
 @Composable
 fun DsFolderIcon(
@@ -28,26 +26,17 @@ fun DsFolderIcon(
     muted: Boolean = false,
 ) {
     val dark = isAppInDarkTheme()
-    val monochrome = ThemeManager.colorStyle == ThemeColorStyle.MONOCHROME
     val tabColor: Color
     val bodyColor: Color
     val highlight: Color
-    when {
-        muted -> {
-            tabColor = if (dark) Color(0xFF4B5565) else Color(0xFF64748B)
-            bodyColor = if (dark) Color(0xFF6B7588) else Color(0xFF94A3B8)
-            highlight = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.26f)
-        }
-        monochrome -> {
-            tabColor = if (dark) Color(0xFF5E6575) else Color(0xFF525866)
-            bodyColor = if (dark) Color(0xFF828B9E) else Color(0xFF7C8494)
-            highlight = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.26f)
-        }
-        else -> {
-            tabColor = if (dark) Color(0xFF3E74A8) else Color(0xFF2563EB)
-            bodyColor = if (dark) Color(0xFF5B9BD5) else Color(0xFF4A90E2)
-            highlight = if (dark) Color(0xFF8CC2F2).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.26f)
-        }
+    if (muted) {
+        tabColor = if (dark) Color(0xFF4B5565) else Color(0xFF64748B)
+        bodyColor = if (dark) Color(0xFF6B7588) else Color(0xFF94A3B8)
+        highlight = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.26f)
+    } else {
+        tabColor = if (dark) Color(0xFF3E74A8) else Color(0xFF2563EB)
+        bodyColor = if (dark) Color(0xFF5B9BD5) else Color(0xFF4A90E2)
+        highlight = if (dark) Color(0xFF8CC2F2).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.26f)
     }
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width

@@ -497,7 +497,6 @@ fun ChatHistoryDrawer(
                                                 expanded = workbenchOpen && !searchActive,
                                                 paseoEnabled = paseoEnabled,
                                                 teamsOnly = teamsOnly,
-                                                showArchived = showArchived,
                                                 onProjects = {
                                                     workbenchOpen = false
                                                     dismissKeyboard()
@@ -532,12 +531,6 @@ fun ChatHistoryDrawer(
                                                         openUnified()
                                                     }
                                                 },
-                                                onToggleShowArchived = {
-                                                    workbenchOpen = false
-                                                    workspaceHistory = null
-                                                    teamsOnly = false
-                                                    onToggleShowArchived(!showArchived)
-                                                }
                                             )
                                         }
 
