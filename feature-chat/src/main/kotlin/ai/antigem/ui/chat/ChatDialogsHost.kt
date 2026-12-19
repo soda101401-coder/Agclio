@@ -303,8 +303,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     }
 
     // Raw Request Payload Inspector Dialog (Developer Mode / Debug Builds)
-    val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsStateWithLifecycle()
-    if (showRawPayloadDialog != null && (isDevModeEnabled || ai.antigem.data.preferences.AppBuildConfig.isDebug)) {
+    if (showRawPayloadDialog != null && ai.antigem.data.preferences.AppBuildConfig.isDebug) {
         RawPayloadDialog(
             payloadJson = showRawPayloadDialog,
             onDismiss = { onDismissRawPayload() }

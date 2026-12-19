@@ -14,7 +14,7 @@
     <string name="app_permissions_dialog_welcome_to_agclio">"欢迎来到 Agclio"</string>
     <string name="app_permissions_dialog_allow_a_few_things_so_agclio_can">"按需要授予 Agclio 以下可选权限。"</string>
     <string name="app_permissions_dialog_permissions">"权限"</string>
-    <string name="app_permissions_dialog_of_3_allowed">"%1$s 允许 2 个"</string>
+    <string name="app_permissions_dialog_of_3_allowed">"已允许 %1$s / 2"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"你可以随时在 Android 设置中更改这些设置。"</string>
     <string name="app_permissions_dialog_continue">"继续"</string>
     <string name="app_permissions_dialog_required">"必填"</string>

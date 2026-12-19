@@ -180,7 +180,6 @@ internal fun ChatTimeline(
     val isReadOnlyChat = state.isReadOnlyChat
     val forkAgyReply = rememberAgyReplyFork(viewModel, currentConv?.takeUnless { isReadOnlyChat || it.acpProvider == null }?.id, messages)
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
-    val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsStateWithLifecycle()
     val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsStateWithLifecycle()
     val conversationError = state.conversationError
     val paseoSubmissions = state.paseoSubmissions
@@ -373,7 +372,7 @@ internal fun ChatTimeline(
                                             UserMessageBubble(
                                                 message = feedItem.message,
                                                 isLastUserMessage = true,
-                                                isDevModeEnabled = isDevModeEnabled,
+                                                isDevModeEnabled = ai.antigem.data.preferences.AppBuildConfig.isDebug,
                                                 canEdit = !feedItem.message.isSupplement && !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false) && submission == null,
                                                 onEdit = { targetMsg ->
                                                     if (willDeleteOutput) {

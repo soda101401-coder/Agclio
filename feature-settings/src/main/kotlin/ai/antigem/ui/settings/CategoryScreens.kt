@@ -1,12 +1,9 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-import ai.antigem.ui.designsystem.SettingsRowItem
-import ai.antigem.ui.designsystem.SettingsRowList
 import ai.antigem.ui.designsystem.SettingsRowGroup
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -28,7 +25,6 @@ import ai.antigem.domain.model.QuotaPillWindow
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.SettingsGlyphTone
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -42,11 +38,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
@@ -54,13 +48,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Icon
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.MaterialTheme
@@ -509,98 +501,4 @@ internal fun ExtensionsMenuScreen(
             )
         }
     }
-}
-
-/** Settings → 数据与安全：备份恢复、项目检查点、旧版聊天副本及数据保护。 */
-@Composable
-internal fun DataAndSecurityMenuScreen(
-    isLocalToolsInstalled: Boolean,
-    cardBg: Color,
-    onNavigate: (SettingsSection) -> Unit
-) {
-    val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
-    val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
-    val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsStateWithLifecycle()
-    var hasLegacyHistory by remember(storageScope) { mutableStateOf(false) }
-    LaunchedEffect(storageScope, historyChanges) {
-        hasLegacyHistory = ai.antigem.data.memory.MemoryBridgeClient.historyList(storageScope)
-            .getOrNull()
-            ?.isNotEmpty() == true
-    }
-    val c = AppColors
-
-    val groupLabels = buildList {
-        add(stringResource(R.string.settings_group_backup))
-        if (hasLegacyHistory) add(stringResource(R.string.settings_group_legacy_archive))
-        add(stringResource(R.string.settings_group_protection))
-    }
-    val groups = buildList {
-        add(
-            listOfNotNull(
-                if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
-                    SettingsRowItem(
-                        DsRoundedIcons.BackupRestore,
-                        c.info,
-                        stringResource(SettingsSection.BACKUPS.titleRes),
-                        glyphTone = SettingsGlyphTone.DATA
-                    ) { onNavigate(SettingsSection.BACKUPS) }
-                } else null,
-                SettingsRowItem(
-                    DsRoundedIcons.History,
-                    c.info,
-                    stringResource(SettingsSection.PROJECT_CHECKPOINTS.titleRes),
-                    value = when (checkpointSettings?.mode) {
-                        ai.antigem.data.checkpoint.CheckpointSettings.MODE_SELECTED -> stringResource(R.string.settings_chosen_projects)
-                        ai.antigem.data.checkpoint.CheckpointSettings.MODE_ALL -> stringResource(R.string.claude_settings_screen_all_projects)
-                        null -> null
-                        else -> stringResource(R.string.settings_off)
-                    },
-                    valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null,
-                    glyphTone = SettingsGlyphTone.DATA
-                ) { onNavigate(SettingsSection.PROJECT_CHECKPOINTS) }
-            )
-        )
-        if (hasLegacyHistory) {
-            add(
-                listOf(
-                    SettingsRowItem(
-                        DsRoundedIcons.History,
-                        c.accentAlt,
-                        stringResource(SettingsSection.AGENT_HISTORY.titleRes),
-                        glyphTone = SettingsGlyphTone.DATA
-                    ) { onNavigate(SettingsSection.AGENT_HISTORY) }
-                )
-            )
-        }
-        add(
-            listOf(
-                SettingsRowItem(
-                    DsRoundedIcons.Storage,
-                    c.info,
-                    stringResource(SettingsSection.STORAGE_MANAGEMENT.titleRes),
-                    glyphTone = SettingsGlyphTone.DATA
-                ) { onNavigate(SettingsSection.STORAGE_MANAGEMENT) },
-                SettingsRowItem(
-                    DsRoundedIcons.Security,
-                    c.success,
-                    stringResource(SettingsSection.DATA_PROTECTION.titleRes),
-                    glyphTone = SettingsGlyphTone.SYSTEM
-                ) { onNavigate(SettingsSection.DATA_PROTECTION) }
-            )
-        )
-    }
-    val headerHeight = LocalPageHeaderHeight.current
-    val groupSpacing = SettingsDesign.GroupSpacing
-    SettingsRowList(
-        cardBg = cardBg,
-        horizontalPadding = AgclioDesign.spacing.screenHorizontal,
-        verticalPadding = AgclioDesign.spacing.md,
-        groupSpacing = groupSpacing,
-        groupLabels = groupLabels,
-        groups = groups,
-        header = if (headerHeight > 0.dp) {
-            { Spacer(Modifier.height((headerHeight - groupSpacing).coerceAtLeast(0.dp))) }
-        } else null
-    )
 }

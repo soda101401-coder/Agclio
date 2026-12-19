@@ -5,7 +5,6 @@ import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.core.voice.OpenAiAudioClient
 import ai.antigem.core.voice.VoiceCredentialSlot
 import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.launch
@@ -17,7 +16,10 @@ import ai.antigem.core.voice.VoiceSettings
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -30,6 +32,8 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,7 +49,6 @@ import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -443,60 +446,30 @@ private fun VoiceExternalApiCard(
                     color = c.onSurfaceVariant
                 )
                 Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                val normalizedSttUrl = settings.dictationBaseUrl.trim().trimEnd('/')
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            VoicePreferences.update(context) {
-                                it.copy(
-                                    dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
-                                    voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE
-                                )
+                    val presets = listOf(
+                        Triple(R.string.voice_ext_preset_siliconflow, "https://api.siliconflow.cn/v1", "FunAudioLLM/SenseVoiceSmall"),
+                        Triple(R.string.voice_ext_preset_groq, "https://api.groq.com/openai/v1", "whisper-large-v3-turbo"),
+                        Triple(R.string.voice_ext_preset_openai, "https://api.openai.com/v1", "gpt-4o-mini-transcribe")
+                    )
+                    presets.forEach { (label, url, model) ->
+                        DsPresetChip(
+                            label = stringResource(label),
+                            selected = normalizedSttUrl == url,
+                            onClick = {
+                                VoicePreferences.update(context) {
+                                    it.copy(
+                                        dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
+                                        voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE
+                                    )
+                                }
+                                saveSttUrlAndKey(newUrl = url, newModel = model)
                             }
-                            saveSttUrlAndKey(
-                                newUrl = "https://api.siliconflow.cn/v1",
-                                newModel = "FunAudioLLM/SenseVoiceSmall"
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.voice_ext_preset_siliconflow), maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            VoicePreferences.update(context) {
-                                it.copy(
-                                    dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
-                                    voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE
-                                )
-                            }
-                            saveSttUrlAndKey(
-                                newUrl = "https://api.groq.com/openai/v1",
-                                newModel = "whisper-large-v3-turbo"
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.voice_ext_preset_groq), maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            VoicePreferences.update(context) {
-                                it.copy(
-                                    dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
-                                    voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE
-                                )
-                            }
-                            saveSttUrlAndKey(
-                                newUrl = "https://api.openai.com/v1",
-                                newModel = "gpt-4o-mini-transcribe"
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.voice_ext_preset_openai), maxLines = 1)
+                        )
                     }
                 }
 
@@ -530,49 +503,50 @@ private fun VoiceExternalApiCard(
                     }
                 )
                 Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        enabled = !testingStt && settings.dictationBaseUrl.isNotBlank(),
-                        onClick = {
-                            testingStt = true
-                            scope.launch {
-                                val res = audioClient.testTranscriptionConnection(
+                val testAction = DsAction(
+                    label = stringResource(if (testingStt) R.string.voice_ext_testing else R.string.voice_ext_test_stt),
+                    enabled = !testingStt && settings.dictationBaseUrl.isNotBlank(),
+                    loading = testingStt,
+                    onClick = {
+                        testingStt = true
+                        scope.launch {
+                            try {
+                                audioClient.testTranscriptionConnection(
                                     baseUrl = settings.dictationBaseUrl,
                                     apiKey = sttApiKey,
                                     model = settings.dictationModel
-                                )
-                                testingStt = false
-                                res.onSuccess {
+                                ).onSuccess {
                                     AppToastHelper.showToast(sttOkMsg, ChatToastType.SUCCESS)
-                                }.onFailure { err ->
-                                    AppToastHelper.showToast(
-                                        err.message ?: "STT test failed",
-                                        ChatToastType.ERROR
-                                    )
+                                }.onFailure { error ->
+                                    AppToastHelper.showToast(error.message ?: "STT test failed", ChatToastType.ERROR)
                                 }
+                            } finally {
+                                testingStt = false
                             }
                         }
-                    ) {
-                        Text(
-                            if (testingStt) stringResource(R.string.voice_ext_testing)
-                            else stringResource(R.string.voice_ext_test_stt)
-                        )
                     }
-                    if (sttApiKey.isNotBlank()) {
-                        TextButton(
+                )
+                if (sttApiKey.isNotBlank()) {
+                    DsJoinedActionPair(
+                        first = testAction,
+                        second = DsAction(
+                            label = stringResource(R.string.voice_ext_clear_key),
                             onClick = {
                                 sttApiKey = ""
                                 VoicePreferences.setApiKey(context, VoiceCredentialSlot.DICTATION_STT, "")
                                 VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_STT, "")
                             }
-                        ) {
-                            Text(stringResource(R.string.voice_ext_clear_key))
-                        }
-                    }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    DsButton(
+                        text = testAction.label,
+                        kind = DsButtonKind.TEXT,
+                        enabled = testAction.enabled,
+                        loading = testAction.loading,
+                        onClick = testAction.onClick
+                    )
                 }
             }
 
@@ -595,17 +569,14 @@ private fun VoiceExternalApiCard(
 
             if (settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE) {
                 Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                TextButton(
+                DsButton(
+                    text = stringResource(R.string.voice_ext_tts_reuse_stt),
+                    kind = DsButtonKind.TEXT,
                     onClick = {
                         ttsApiKey = sttApiKey
-                        saveTtsUrlAndKey(
-                            newUrl = settings.dictationBaseUrl,
-                            key = sttApiKey
-                        )
+                        saveTtsUrlAndKey(newUrl = settings.dictationBaseUrl, key = sttApiKey)
                     }
-                ) {
-                    Text(stringResource(R.string.voice_ext_tts_reuse_stt))
-                }
+                )
                 DsTextField(
                     label = stringResource(R.string.voice_ext_tts_base_url),
                     value = settings.ttsBaseUrl,
@@ -642,49 +613,50 @@ private fun VoiceExternalApiCard(
                     }
                 )
                 Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        enabled = !testingTts && settings.ttsBaseUrl.isNotBlank(),
-                        onClick = {
-                            testingTts = true
-                            scope.launch {
-                                val res = audioClient.testSpeechConnection(
+                val testAction = DsAction(
+                    label = stringResource(if (testingTts) R.string.voice_ext_testing else R.string.voice_ext_test_tts),
+                    enabled = !testingTts && settings.ttsBaseUrl.isNotBlank(),
+                    loading = testingTts,
+                    onClick = {
+                        testingTts = true
+                        scope.launch {
+                            try {
+                                audioClient.testSpeechConnection(
                                     baseUrl = settings.ttsBaseUrl,
                                     apiKey = ttsApiKey,
                                     model = settings.ttsModel,
                                     voice = settings.ttsVoice
-                                )
-                                testingTts = false
-                                res.onSuccess {
+                                ).onSuccess {
                                     AppToastHelper.showToast(ttsOkMsg, ChatToastType.SUCCESS)
-                                }.onFailure { err ->
-                                    AppToastHelper.showToast(
-                                        err.message ?: "TTS test failed",
-                                        ChatToastType.ERROR
-                                    )
+                                }.onFailure { error ->
+                                    AppToastHelper.showToast(error.message ?: "TTS test failed", ChatToastType.ERROR)
                                 }
+                            } finally {
+                                testingTts = false
                             }
                         }
-                    ) {
-                        Text(
-                            if (testingTts) stringResource(R.string.voice_ext_testing)
-                            else stringResource(R.string.voice_ext_test_tts)
-                        )
                     }
-                    if (ttsApiKey.isNotBlank()) {
-                        TextButton(
+                )
+                if (ttsApiKey.isNotBlank()) {
+                    DsJoinedActionPair(
+                        first = testAction,
+                        second = DsAction(
+                            label = stringResource(R.string.voice_ext_clear_key),
                             onClick = {
                                 ttsApiKey = ""
                                 VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS, "")
                             }
-                        ) {
-                            Text(stringResource(R.string.voice_ext_clear_key))
-                        }
-                    }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    DsButton(
+                        text = testAction.label,
+                        kind = DsButtonKind.TEXT,
+                        enabled = testAction.enabled,
+                        loading = testAction.loading,
+                        onClick = testAction.onClick
+                    )
                 }
             }
         }

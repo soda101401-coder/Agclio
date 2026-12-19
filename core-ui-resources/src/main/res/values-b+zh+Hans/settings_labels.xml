@@ -12,8 +12,6 @@
     <string name="settings_section_notifications_title">"通知与反馈"</string>
     <string name="settings_section_extensions_title">"共享扩展"</string>
     <string name="settings_section_extensions_subtitle">跨 Agent 复用的共享 MCP 与技能（各 Agent 专属配置独立管理）</string>
-    <string name="settings_section_data_security_title">"数据与安全"</string>
-    <string name="settings_section_data_security_subtitle">备份恢复、项目检查点、旧版聊天副本及数据保护</string>
     <string name="settings_section_stem_rendering_title">"内容渲染"</string>
     <string name="settings_section_stem_rendering_subtitle">数据卡片与图表、流程图、交互演示与化学方程式</string>
     <string name="settings_section_servers_title">"运行环境"</string>
@@ -138,11 +136,8 @@
     <string name="settings_group_extensions">"扩展与记忆"</string>
     <string name="settings_group_cloud">"云端与连接"</string>
     <string name="settings_group_advanced">"高级"</string>
-    <string name="settings_group_backup">"备份与恢复"</string>
-    <string name="settings_group_protection">"数据保护"</string>
     <string name="settings_group_configuration">"配置"</string>
     <string name="settings_group_service">"服务"</string>
-    <string name="settings_group_legacy_archive">兼容档案</string>
     <string name="settings_section_local_automations_title">定时任务</string>
     <string name="settings_section_local_automations_subtitle">纯本机定时唤醒 Agent，无需云端与电脑联动</string>
     <string name="local_automations_perms_title">后台唤醒权限</string>

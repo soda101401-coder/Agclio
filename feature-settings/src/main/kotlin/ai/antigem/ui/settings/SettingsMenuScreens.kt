@@ -433,7 +433,7 @@ private fun MainSettingsMenu(
                 deviceTools.automation,
                 deviceTools.adb
             ),
-            // 6. Storage & System (flattened — DATA_SECURITY pure shell dismantled)
+            // 6. Storage & System
             listOfNotNull(
                 row(
                     SettingsSection.PROJECT_CHECKPOINTS,
@@ -547,12 +547,12 @@ internal fun AntigravitySettingsMenu(
                 SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
                     glyphTone = SettingsGlyphTone.SETTINGS
                 ) { onNavigate(SettingsSection.SKILLS_PLUGINS) },
-                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !nativeSettings) {
                     SettingsRowItem(DsRoundedIcons.Code, c.accentTeal, stringResource(SettingsSection.AGY_HOOKS_RULES.titleRes),
                         glyphTone = SettingsGlyphTone.SYSTEM
                     ) { onNavigate(SettingsSection.AGY_HOOKS_RULES) }
                 } else null,
-                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !nativeSettings) {
                     SettingsRowItem(DsRoundedIcons.Account, c.accentAlt, stringResource(SettingsSection.AGY_AGENTS.titleRes),
                         glyphTone = SettingsGlyphTone.SETTINGS
                     ) { onNavigate(SettingsSection.AGY_AGENTS) }

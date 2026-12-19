@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.components.isVisibleInChat
 import androidx.compose.runtime.Immutable
 import ai.antigem.domain.model.ChatDisplayPolicy
 import ai.antigem.domain.model.ChatMessage
@@ -366,8 +367,8 @@ object ChatFeedCache {
                     )
                 }
                 is StructuredBlock.RawEventFallback -> {
-                    if (sb.status == ExecutionState.FAILED || sb.status == ExecutionState.WAITING_APPROVAL ||
-                        sb.status == ExecutionState.WAITING_INPUT
+                    if (sb.isVisibleInChat() && (sb.status == ExecutionState.FAILED ||
+                            sb.status == ExecutionState.WAITING_APPROVAL || sb.status == ExecutionState.WAITING_INPUT)
                     ) {
                         out.add(ChatFeedItem.Structured(messageId = msg.id, block = sb))
                     }

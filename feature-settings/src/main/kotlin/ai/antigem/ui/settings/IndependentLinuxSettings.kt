@@ -27,9 +27,6 @@ import kotlinx.coroutines.withTimeout
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.RuntimeToolCompatibility
-import ai.antigem.data.local.RuntimeToolReport
-import ai.antigem.data.local.ToolProbeState
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -672,74 +669,13 @@ private fun IndependentLinuxDetail(
                         onClick = { confirmation = Triple(selected, operation, inspected?.identity) })
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(stringResource(R.string.linux_settings_diagnostics))
-            val scope = rememberCoroutineScope()
-            var running by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxExecPolicy>?>(null) }
-            var last by remember { mutableStateOf<Pair<Pair<LinuxTerminalRuntime, LinuxExecPolicy>, RuntimeToolReport>?>(null) }
-            val targets = if (LinuxEnvironmentManager.installed(context, selected) &&
-                selectedStatus?.phase?.busy != true)
-                LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.map { selected to it }
-                else emptyList()
-            inspected?.let { info ->
-                Text(stringResource(R.string.linux_maintenance_image, info.installedImage ?: "—", info.catalogImage),
-                    style = AgclioDesign.typography.rowSubtitle)
-                (ticketDiagnostics ?: info.tickets).forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
-            }
-            if (targets.isNotEmpty()) {
-                Text(stringResource(R.string.linux_tool_probe_title),
-                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                DsSettingsGroup(targets.size, containerColor = cardBg) { index ->
-                    val target = targets[index]
-                    val (distro, policy) = target
-                    val backend = when (policy) {
-                        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
-                        LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
-                        LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
-                        LinuxExecPolicy.DEFAULT -> "Crest"
-                    }
-                    DsSettingsRow(title = backend,
-                        subtitle = stringResource(if (running == target) R.string.linux_tool_probe_running else R.string.linux_tool_probe_start),
-                        icon = DsRoundedIcons.Terminal, enabled = running == null, showChevron = false,
-                        onClick = {
-                            if (running == null) {
-                                running = target
-                                last = null
-                                scope.launch {
-                                    try {
-                                        val runtime = RuntimeEnvironments.independentLinux(context, distro, policy)
-                                        last = target to RuntimeToolCompatibility.inspect(runtime)
-                                    } finally { running = null }
-                                }
-                            }
-                        })
-                }
-                last?.let { (target, report) ->
-                    val backend = when (target.second) {
-                        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
-                        LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
-                        LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
-                        LinuxExecPolicy.DEFAULT -> "Crest"
-                    }
-                    Text("${target.first.title} · $backend",
-                        style = AgclioDesign.typography.rowSubtitle)
-                    Text(stringResource(if (report.complete) R.string.linux_tool_probe_complete else R.string.linux_tool_probe_incomplete),
-                        style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    report.checks.forEach { (name, result) ->
-                        val label = stringResource(when (result) {
-                            ToolProbeState.PASSED -> R.string.linux_tool_probe_passed
-                            ToolProbeState.FAILED -> R.string.linux_tool_probe_failed
-                            ToolProbeState.MISSING -> R.string.linux_tool_probe_missing
-                            ToolProbeState.PRESENT -> R.string.linux_tool_probe_present
-                            ToolProbeState.SKIPPED -> R.string.linux_tool_probe_skipped
-                            ToolProbeState.UNKNOWN -> R.string.linux_tool_probe_unknown
-                        })
-                        Text("$name · $label", style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            }
+            IndependentLinuxDiagnostics(
+                cardBg = cardBg,
+                selected = selected,
+                busy = selectedStatus?.phase?.busy == true,
+                report = inspected,
+                ticketDiagnostics = ticketDiagnostics
+            )
         }
             }
         }

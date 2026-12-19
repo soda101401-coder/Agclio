@@ -8,7 +8,7 @@
 - 工作区、模型、加号锚定卡片首次有效定位后再启动 M05/M06；键盘收放时持续跟随胶囊，不重复入场、不等待固定时长，不改原有焦点策略。
 - 快捷面板放可直接选择的模式和一键切换的功能，同时显示额度与当前模型。输入框加号保留需要选择附件、目标或配置的入口，例如 ACP 会话设置、目标、技能和 MCP。权限不猜当前值、不预选高权限；明确单轮范围并按能力提供撤销。AGY 的完整权限须提示自动命令和工作区外访问。
 - 顶栏默认放历史导航、中央 Agent 胶囊（`ChatTopBarGestureSwipeCapsule`）和新建会话；切至「右上工作区 + 悬浮状态卡」布局时，右上角替换为 `ChatTopBarWorkspaceButton`（含本地运行态角标及 `Projects / Git / Runtime` 弹窗），新建对话仍可从历史抽屉或上拉手势进入。
-- 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、会话用量、可折叠会话级 MCP 状态 `HudMcpSection` 及 Diff/终端/服务日志入口）；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭；原生 CLI 入口留在输入框加号菜单。
+- 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、会话用量、可折叠会话级 MCP 状态 `HudMcpSection` 及 Diff/终端/服务日志入口）；服务日志入口在调试版本或当前错误、中断时显示；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭；原生 CLI 入口留在输入框加号菜单。
 - 单条回复底栏（`AssistantMessageFooter`）统一使用 `onSurface` 72% 不透明度的公共图标（复制、全文选择、朗读、二次确认重新生成、原始载荷与产物入口），右侧仅通过 `ReplyUsageLink` 露实际耗时，金额、额度和估算放二级详情。
 - 两种工作区布局都在输入框上方右侧使用同一个计划/子任务短胶囊（`ChatComposerExecutionPlanSlot`），点击向上展开实底浮层，正文共用 `UnifiedExecutionStatusBody`。工作区按钮按偏好留在底栏左侧（`ChatComposerWorkspaceControl`）或右上角，不在中间另放状态胶囊。
 - **滚动折叠液态玻璃胶囊（`ChatInputCollapsedCapsule`）**：仅在无草稿、无附件、无排队消息、无菜单/听写及无阻塞性审批/离线态时允许随滚动收起，并同步收起上方工作区行、运行状态入口与 `PlanModeStatusBar`。胶囊复用 `DsMaterial` 液态玻璃背板（无背板时回退 `dsSubtleSpecularHighlight`）+ `dsFloatingControlBorder()` + `dsFloatingControlElevation()`。运行时显示共用的阶段图标和文案，文案带 `agentLabelShimmer` 扫光，缺少活动阶段时显示「正在运行…」。胶囊可显示最多 2 项精简元信息（计划进度 / 活跃子任务数 / 计划模式），停止按钮为独立的 `42.dp` 圆钮。等待审批、等待输入、限流、重试和重连时显示对应的警告文案，暂停扫光并隐藏停止按钮。空闲时显示「回复」。

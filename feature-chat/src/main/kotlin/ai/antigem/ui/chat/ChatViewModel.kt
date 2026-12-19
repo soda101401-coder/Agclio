@@ -704,11 +704,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun addAttachmentsFromUris(uris: List<android.net.Uri>, context: android.content.Context) = addAttachmentsFromUrisImpl(uris, context)
     fun addExplorerFiles(entries: List<ai.antigem.data.files.ExplorerEntry>) = addExplorerFilesImpl(entries)
     fun removeAttachment(attachmentId: String) = removeAttachmentImpl(attachmentId)
-    val isDevModeEnabled: StateFlow<Boolean> = run {
-        ai.antigem.data.preferences.DeveloperDebugPrefs.ensureInit(getApplication())
-        ai.antigem.data.preferences.DeveloperDebugPrefs.enabled
-    }
-
     internal val _terminatedToolDialog = store.terminatedToolDialog
     val terminatedToolDialog: StateFlow<Pair<ai.antigem.domain.model.ToolCall, String>?> = _terminatedToolDialog.asStateFlow()
 

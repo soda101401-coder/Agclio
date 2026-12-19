@@ -15,7 +15,7 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | **GitHub** | [CLI sign-in, repositories and Git identity](08-github-integration.md). |
 | **ADB & Shizuku / Android Automation** | [Use Shizuku from Linux](05-terminal-and-shell.md#run-android-commands-with-shizuku), connect ADB or authorize accessibility separately. Accessibility is the only phone MCP switch: every enabled local model gets the same Android MCP tools automatically ([details](09-mcp-servers-and-tools.md#control-this-phone)). For manual pairing, distinguish the pairing port from the connection port. |
 | **Local Automations** | Schedule a local CLI task. Android may delay wake-ups. Each run is limited to eight minutes. Verify the selected directory and account before saving. If credentials rotate, edit and save again. An interrupted run is paused for review: stopping cannot undo external changes. |
-| **Data & Security** | Backups, project checkpoints, preserved legacy chats, storage cleanup and data protection. |
+| **Settings home** | Open backups, project checkpoints, preserved legacy chats, Space Manager and data protection directly when available. |
 | **About** | Version, updates and repository. |
 
 In **Components & tools → Git**, **Check and update** refreshes the current Linux environment's configured repositories and applies the latest Git package they offer. It does not switch repositories, clear the shared Git cache, or install the GitHub CLI (`gh`). A distribution can patch the package without changing `git --version`; Ubuntu 24.04, for example, may still show `2.43.0` after installing a newer package revision. On Ubuntu, compare the installed and candidate revisions with `apt-cache policy git`.

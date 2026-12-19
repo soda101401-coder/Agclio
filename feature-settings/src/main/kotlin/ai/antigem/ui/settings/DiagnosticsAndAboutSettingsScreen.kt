@@ -21,8 +21,6 @@ import ai.antigem.ui.updater.AppUpdateDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +29,6 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,26 +54,6 @@ internal fun AboutSubScreen(
     var updateError by remember { mutableStateOf<String?>(null) }
     var showBuild by remember { mutableStateOf(false) }
     var showLicense by remember { mutableStateOf(false) }
-    LaunchedEffect(context) { ai.antigem.data.preferences.DeveloperDebugPrefs.ensureInit(context) }
-    val devDebug by ai.antigem.data.preferences.DeveloperDebugPrefs.enabled.collectAsState()
-    var developerUnlocked by rememberSaveable { mutableStateOf(false) }
-    var versionTapCount by remember { mutableIntStateOf(0) }
-    var lastVersionTapAt by remember { mutableLongStateOf(0L) }
-    val onVersionTap: () -> Unit = {
-        if (!AppBuildConfig.isDebug) {
-            val now = android.os.SystemClock.elapsedRealtime()
-            versionTapCount = if (now - lastVersionTapAt > 2500L) 1 else versionTapCount + 1
-            lastVersionTapAt = now
-            if (versionTapCount >= 7) {
-                versionTapCount = 0
-                developerUnlocked = !developerUnlocked
-                AppToastHelper.showToast(
-                    if (developerUnlocked) "已解锁开发者调试选项" else "已隐藏开发者调试选项",
-                    ChatToastType.INFO
-                )
-            }
-        }
-    }
     val buildTitle = stringResource(R.string.agclio_about_build)
     val licenseTitle = stringResource(R.string.agclio_about_license)
     fun openUrl(url: String) {
@@ -97,12 +74,7 @@ internal fun AboutSubScreen(
             Text(
                 "v${AppBuildConfig.versionName} (${AppBuildConfig.versionCode})",
                 style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onVersionTap
-                )
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
@@ -125,7 +97,10 @@ internal fun AboutSubScreen(
                                     AppUpdateManager(context).checkForUpdates(forceCheck = true).onSuccess { info ->
                                         if (info != null) updateInfo = info
                                         else updateStatus = context.getString(R.string.settings_up_to_date)
-                                    }.onFailure { error -> updateError = error.localizedMessage ?: error.toString() }
+                                    }.onFailure { error ->
+                                        android.util.Log.w("AboutSubScreen", "Update check failed", error)
+                                        updateError = context.getString(R.string.cli_panel_check_failed)
+                                    }
                                 } finally { checking = false }
                             }
                         }
@@ -150,23 +125,6 @@ internal fun AboutSubScreen(
                         onClick = { openUrl(AGCLIO_PROJECT_URL) })
                     2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, onClick = { openUrl("$AGCLIO_PROJECT_URL/releases") })
                     else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, onClick = { showLicense = true })
-                }
-            }
-        }
-        if (AppBuildConfig.isDebug || developerUnlocked || devDebug) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(title = stringResource(R.string.settings_group_advanced))
-                DsSettingsGroup(1, containerColor = cardBg) {
-                    DsSettingsRow(
-                        title = stringResource(R.string.agclio_about_developer_debug),
-                        subtitle = stringResource(R.string.agclio_about_developer_debug_hint),
-                        icon = DsRoundedIcons.Code,
-                        trailing = {
-                            SettingsSwitch(devDebug, onCheckedChange = {
-                                ai.antigem.data.preferences.DeveloperDebugPrefs.setEnabled(context, it)
-                            })
-                        }
-                    )
                 }
             }
         }

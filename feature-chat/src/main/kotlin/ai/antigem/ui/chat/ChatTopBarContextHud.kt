@@ -1,5 +1,10 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.local.LocalServerStatus
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.data.preferences.AppBuildConfig
+import androidx.compose.runtime.collectAsState
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexSessionMcpServer
@@ -217,9 +222,6 @@ internal fun TopBarMorphingContextHudOverlay(
                                 )
                                 HudMcpSection(state, dismiss)
                             }
-                            DsHairlineDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                            )
                             HudActions(state, dismiss)
                         }
                         Box(
@@ -733,7 +735,15 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
     val inputEnabled = state.pull.interactive
     val review = state.onOpenNativeReview
     val terminals = state.onOpenNativeTerminals
-    if (review != null || terminals != null) {
+    val hasPrimaryActions = review != null || terminals != null
+    val localServerStatus by LocalServerManager.status.collectAsState()
+    val phase = state.liveRunSnapshot?.phase
+    val showServerLogs = AppBuildConfig.isDebug || state.agentStatus?.color == AppColors.danger ||
+        phase == AgentRunPhase.FAILED || phase == AgentRunPhase.INTERRUPTED ||
+        localServerStatus is LocalServerStatus.Error
+    if (!hasPrimaryActions && !showServerLogs) return
+    DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+    if (hasPrimaryActions) {
         val actions = buildList<DsAction> {
             if (review != null) {
                 val baseDiff = stringResource(R.string.agclio_capsule_hud_diff)
@@ -746,10 +756,10 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
         }
         DsActionGroup(actions, size = DsButtonSize.COMPACT, inputEnabled = inputEnabled)
     }
-    Column {
-        DsHairlineDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-        )
+    if (showServerLogs) {
+        if (hasPrimaryActions) {
+            DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+        }
         DsCompactRow(
             title = stringResource(R.string.agent_status_ui_server_logs),
             leading = { Icon(DsRoundedIcons.Server, null) },

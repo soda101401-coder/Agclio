@@ -15,6 +15,8 @@ Before troubleshooting, check the status indicators across the app:
 
 ## 🔌 1. Connection & Server Issues
 
+In a release build, **Server logs** appears in the chat header panel when a relevant failure or interruption is reported, and on the server settings card when the server reports an error. Debug builds show the log entry and additional developer diagnostics. For Linux tool compatibility checks, open the installed distribution’s **Maintenance** tab and expand **Diagnostics**.
+
 ### ❌ Symptom: Red status dot or "Failed to connect to daemon".
 - **What to check**: Check whether the background Android service is active.
 - **How to fix**:

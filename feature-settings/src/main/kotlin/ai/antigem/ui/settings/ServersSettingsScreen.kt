@@ -10,7 +10,7 @@ import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.RuntimeEnvironmentHealth
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.preferences.DeveloperDebugPrefs
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.data.ssh.SshSessionFactory
 import ai.antigem.theme.AgclioDesign
@@ -443,8 +443,7 @@ internal fun ServersSubScreen(
             }
             IndependentLinuxSettings(cardBg = cardBg, onOpenTerminal = onOpenLocalTerminal)
         }
-        LaunchedEffect(context) { DeveloperDebugPrefs.ensureInit(context) }
-        val devDebug by DeveloperDebugPrefs.enabled.collectAsState()
+        val devDebug = AppBuildConfig.isDebug
         val hasAllFilesRow = !remote
         val allFilesGranted = if (hasAllFilesRow) rememberStoragePermission().value else false
         val servicePages = buildList {

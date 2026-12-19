@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.VoiceModeEngine
 import ai.antigem.core.voice.VoiceSessionPhase
@@ -52,12 +54,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -336,23 +335,16 @@ internal fun ChatVoiceOverlayHost(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TextButton(onClick = onEnd) {
-                                        Text(text = stringResource(R.string.voice_model_guide_dismiss))
-                                    }
-                                    Button(
-                                        onClick = {
-                                            onEnd()
-                                            onOpenVoiceSettings()
-                                        }
-                                    ) {
-                                        Text(text = stringResource(R.string.voice_model_guide_action))
-                                    }
-                                }
+                                DsActionPair(
+                                    secondaryLabel = stringResource(R.string.voice_model_guide_dismiss),
+                                    primaryLabel = stringResource(R.string.voice_model_guide_action),
+                                    onSecondary = onEnd,
+                                    onPrimary = {
+                                        onEnd()
+                                        onOpenVoiceSettings()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     } else if (!state.error.isNullOrBlank()) {
@@ -919,31 +911,12 @@ internal fun VoiceModelSetupGuideDialog(
     onDismiss: () -> Unit
 ) {
     if (!visible) return
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.voice_model_guide_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.voice_model_guide_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        confirmButton = {
-            Button(onClick = onOpenVoiceSettings) {
-                Text(text = stringResource(R.string.voice_model_guide_action))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.voice_model_guide_dismiss))
-            }
-        }
+    DsConfirmDialog(
+        title = stringResource(R.string.voice_model_guide_title),
+        message = stringResource(R.string.voice_model_guide_body),
+        confirmLabel = stringResource(R.string.voice_model_guide_action),
+        dismissLabel = stringResource(R.string.voice_model_guide_dismiss),
+        onConfirm = onOpenVoiceSettings,
+        onDismiss = onDismiss
     )
 }

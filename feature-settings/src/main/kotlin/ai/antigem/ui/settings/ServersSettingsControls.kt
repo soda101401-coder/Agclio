@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
@@ -549,13 +550,15 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
             enabled = !busy,
             onClick = { LocalServerManager.restartServer(context) },
         )
-        DsInsetDivider()
-        DsSettingsRow(
-            title = stringResource(R.string.servers_settings_screen_server_log),
-            icon = DsRoundedIcons.Terminal,
-            showChevron = true,
-            onClick = onShowLog,
-        )
+        if (status is LocalServerStatus.Error || AppBuildConfig.isDebug) {
+            DsInsetDivider()
+            DsSettingsRow(
+                title = stringResource(R.string.servers_settings_screen_server_log),
+                icon = DsRoundedIcons.Terminal,
+                showChevron = true,
+                onClick = onShowLog,
+            )
+        }
         if (running || status is LocalServerStatus.Error || status is LocalServerStatus.Starting) {
             var confirmStopServer by remember { mutableStateOf(false) }
             DsInsetDivider()

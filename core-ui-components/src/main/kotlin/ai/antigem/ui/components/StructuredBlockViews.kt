@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ExecutionState
@@ -291,12 +292,16 @@ fun StructuredBlock.RawEventFallback.diagnosticText(): String {
         .filter { it.isNotBlank() }.distinct().joinToString("\n\n").ifBlank { label }
 }
 
+fun StructuredBlock.RawEventFallback.isVisibleInChat(): Boolean =
+    AppBuildConfig.isDebug || status == ExecutionState.FAILED
+
 /** Technical events use the same compact disclosure as diagnostics. */
 @Composable
 fun RawEventFallbackCard(
     block: StructuredBlock.RawEventFallback,
     modifier: Modifier = Modifier
 ) {
+    if (!block.isVisibleInChat()) return
     var expanded by remember(block.id) { mutableStateOf(false) }
     val title = shortDiagnosticTitle("${block.provider} · ${block.eventType}")
         ?: executionStateLabel(block.status)

@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.*
@@ -151,25 +152,31 @@ internal fun ExecutionRecordDetails(
     renderRecord: @Composable (ChatFeedItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val visibleRecords = remember(records) {
+        records.filter { item ->
+            val block = (item as? ChatFeedItem.Structured)?.block as? StructuredBlock.RawEventFallback
+            block?.isVisibleInChat() != false
+        }
+    }
     val spacing = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     when {
-        records.isEmpty() -> Text(
+        visibleRecords.isEmpty() -> Text(
             stringResource(R.string.agclio_execution_no_records),
             modifier = modifier,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        records.size > 8 -> LazyColumn(
+        visibleRecords.size > 8 -> LazyColumn(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = spacing
         ) {
-            items(records, key = { it.key }, contentType = { it.contentType }) { renderRecord(it) }
+            items(visibleRecords, key = { it.key }, contentType = { it.contentType }) { renderRecord(it) }
         }
         else -> Column(
             modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = spacing
         ) {
-            records.forEach { record -> key(record.key) { renderRecord(record) } }
+            visibleRecords.forEach { record -> key(record.key) { renderRecord(record) } }
         }
     }
 }

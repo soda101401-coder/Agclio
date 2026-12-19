@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.data.preferences.AppBuildConfig
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
 import ai.antigem.theme.pressScaleFeedback
@@ -47,7 +48,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -63,7 +63,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -124,11 +123,7 @@ fun A2UiBlockView(
         return
     }
 
-    val context = LocalContext.current
-    val devDebugEnabled by remember(context) {
-        ai.antigem.data.preferences.DeveloperDebugPrefs.ensureInit(context)
-        ai.antigem.data.preferences.DeveloperDebugPrefs.enabled
-    }.collectAsState()
+    val devDebugEnabled = AppBuildConfig.isDebug
     val actionHandler = LocalA2UiActionHandler.current
     var showRaw by remember(json) { mutableStateOf(false) }
     val formValues = remember(json) { mutableStateMapOf<String, Any>() }

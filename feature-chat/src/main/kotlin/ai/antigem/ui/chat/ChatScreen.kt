@@ -74,8 +74,7 @@ fun ChatScreen(
     val agyHubUrl by viewModel.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val showModelQuota by viewModel.authPreferences.showModelQuota.collectAsStateWithLifecycle(initialValue = true)
     val showContextUsage by viewModel.authPreferences.showContextUsage.collectAsStateWithLifecycle(initialValue = true)
-    val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsStateWithLifecycle()
-    val canInspectRawPayload = isDevModeEnabled || ai.antigem.data.preferences.AppBuildConfig.isDebug
+    val canInspectRawPayload = ai.antigem.data.preferences.AppBuildConfig.isDebug
     val defaultFoldMinimum by viewModel.authPreferences.completedToolFoldMinimum.collectAsStateWithLifecycle(initialValue = 0)
     remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val contextNavStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsStateWithLifecycle()

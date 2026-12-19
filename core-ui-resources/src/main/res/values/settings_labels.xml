@@ -12,8 +12,6 @@
     <string name="settings_section_notifications_title">"Notifications &amp; Feedback"</string>
     <string name="settings_section_extensions_title">"Shared extensions"</string>
     <string name="settings_section_extensions_subtitle">Shared MCP servers &amp; skills assigned across agents (per-agent configs stay separate)</string>
-    <string name="settings_section_data_security_title">"Data &amp; Security"</string>
-    <string name="settings_section_data_security_subtitle">Backups, project checkpoints, legacy chat archive &amp; data protection</string>
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
     <string name="settings_section_stem_rendering_subtitle">Data cards &amp; charts, flowcharts, interactive demos and chemical equations</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>
@@ -138,11 +136,8 @@
     <string name="settings_group_extensions">"Extensions &amp; memory"</string>
     <string name="settings_group_cloud">"Cloud &amp; connections"</string>
     <string name="settings_group_advanced">"Advanced"</string>
-    <string name="settings_group_backup">"Backup &amp; recovery"</string>
-    <string name="settings_group_protection">"Protection"</string>
     <string name="settings_group_configuration">"Configuration"</string>
     <string name="settings_group_service">"Service"</string>
-    <string name="settings_group_legacy_archive">Legacy archive</string>
     <string name="settings_section_local_automations_title">Scheduled tasks</string>
     <string name="settings_section_local_automations_subtitle">On-device scheduled agent tasks without cloud servers</string>
     <string name="local_automations_perms_title">Background wake-up permissions</string>
