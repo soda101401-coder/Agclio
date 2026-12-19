@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
@@ -17,6 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsModalDialog
@@ -337,6 +341,7 @@ fun WorkspaceFolderBrowserDialog(
     }
 
     if (showNewFolderDialog) {
+        val haptic = LocalHapticFeedback.current
         val scopeHint = if (isLocalMode) {
             stringResource(
                 if (useExternalStorage) R.string.workspace_storage_external_hint
@@ -437,14 +442,25 @@ fun WorkspaceFolderBrowserDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                        .clickable(enabled = !isCreatingFolder) { createAgentsMd = !createAgentsMd }
+                        .toggleable(
+                            value = createAgentsMd,
+                            enabled = !isCreatingFolder,
+                            role = Role.Checkbox,
+                            onValueChange = { checked ->
+                                if (!isCreatingFolder) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    createAgentsMd = checked
+                                }
+                            }
+                        )
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DsCheckbox(
                         checked = createAgentsMd,
-                        onCheckedChange = { if (!isCreatingFolder) createAgentsMd = it }
+                        onCheckedChange = null,
+                        modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
                     )
                     Text(
                         text = stringResource(R.string.workspace_folder_create_agents_md),
