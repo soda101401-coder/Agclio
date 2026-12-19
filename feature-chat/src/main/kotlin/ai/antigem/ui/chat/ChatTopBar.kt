@@ -267,16 +267,6 @@ internal fun ChatTopBar(
             }
 
 
-            val recentWorkspaces = remember(conversations, currentConv?.workspaceUri) {
-                val paths = linkedSetOf<String>()
-                currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { paths.add(it) }
-                conversations.forEach { c ->
-                    c.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { paths.add(it) }
-                }
-                paths.take(6).map { p -> p to (File(p).name.ifBlank { p }) }
-            }
-            val currentWorkspacePath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/').orEmpty()
-
             val handlePickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent ->
                 if (agent == ai.antigem.domain.model.AgentKind.DSH && agent !in enabledAgents && dshAcpProvider != null) {
                     if (dshAcpProvider.id != currentConv?.acpProvider) {
