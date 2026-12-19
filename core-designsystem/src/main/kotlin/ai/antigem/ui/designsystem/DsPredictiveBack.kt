@@ -72,10 +72,12 @@ fun DsPredictiveBackOverlay(
     val animJob = remember { arrayOfNulls<Job>(1) }
     val gestureToken = remember { longArrayOf(0L) }
     val gestureActive = remember { booleanArrayOf(false) }
+    val commitInFlight = remember { booleanArrayOf(false) }
 
     fun resetProgress(preserveHeldOffscreen: Boolean = false) {
         gestureActive[0] = false
         gestureToken[0]++
+        commitInFlight[0] = false
         animJob[0]?.cancel()
         animJob[0] = null
         if (!preserveHeldOffscreen || !heldOffscreen) {
@@ -119,7 +121,7 @@ fun DsPredictiveBackOverlay(
         } else {
             val callback = object : OnBackAnimationCallback {
                 override fun onBackStarted(backEvent: BackEvent) {
-                    if (!latestEnabled || heldOffscreen) return
+                    if (!latestEnabled || heldOffscreen || commitInFlight[0]) return
                     gestureActive[0] = true
                     gestureToken[0]++
                     animJob[0]?.cancel()
@@ -142,7 +144,7 @@ fun DsPredictiveBackOverlay(
 
                 override fun onBackCancelled() {
                     gestureActive[0] = false
-                    if (heldOffscreen) return
+                    if (heldOffscreen || commitInFlight[0]) return
                     if (!latestEnabled) {
                         resetProgress(preserveHeldOffscreen = true)
                         return
@@ -180,7 +182,7 @@ fun DsPredictiveBackOverlay(
 
                 override fun onBackInvoked() {
                     gestureActive[0] = false
-                    if (!latestEnabled || heldOffscreen) return
+                    if (!latestEnabled || heldOffscreen || commitInFlight[0]) return
                     val token = ++gestureToken[0]
                     animJob[0]?.cancel()
                     if (reducedMotion) {
@@ -189,6 +191,8 @@ fun DsPredictiveBackOverlay(
                         latestOnDismiss()
                         return
                     }
+                    // Later gestures may cancel their own preview, not this committed dismissal.
+                    commitInFlight[0] = true
                     animJob[0] = scope.launch {
                         try {
                             animate(
@@ -214,6 +218,8 @@ fun DsPredictiveBackOverlay(
                                 commitProgress = 0f
                             }
                             throw cancelled
+                        } finally {
+                            if (gestureToken[0] == token) commitInFlight[0] = false
                         }
                     }
                 }
