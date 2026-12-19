@@ -104,6 +104,8 @@ internal fun ChatScreenScaffold(
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
+    onOpenTeamDot: (() -> Unit)? = null,
+    teamDotActiveCount: Int = 0,
 ) {
     val density = LocalDensity.current
     val petEnabled by ChatDisplayPrefs.chatPet.collectAsStateWithLifecycle()
@@ -252,6 +254,8 @@ internal fun ChatScreenScaffold(
                                 showLocalRuntime = topBarShowLocalRuntime,
                                 workspaceRuntimeId = topBarWorkspaceRuntimeId,
                                 onOpenTerminal = composerCallbacks.onOpenTerminal,
+                                onOpenTeamDot = onOpenTeamDot,
+                                teamDotActiveCount = teamDotActiveCount,
                                 workspacePicker = if (isTopWorkspaceCard) {
                                     { close ->
                                         ChatWorkspacePicker(

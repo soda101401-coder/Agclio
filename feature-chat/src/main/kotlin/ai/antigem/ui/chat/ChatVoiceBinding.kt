@@ -51,6 +51,7 @@ internal class ChatVoiceBinding(
     val toggleSpeech: (ChatMessage, String) -> Unit,
     val toggleDictation: (() -> Unit)?,
     val startSession: (() -> Unit)?,
+    val startCascadedSession: (() -> Unit)? = null,
     val minimized: Boolean,
     val setMinimized: (Boolean) -> Unit,
     val activeVoiceName: String,
@@ -73,7 +74,8 @@ internal fun rememberChatVoiceBinding(
     readOnly: Boolean,
     messages: List<ChatMessage>,
     running: Boolean,
-    onSubmitted: () -> Unit
+    onSubmitted: () -> Unit,
+    onCascadedCallEnded: ((ai.antigem.core.voice.CascadedCallSummarySnapshot) -> Unit)? = null,
 ): ChatVoiceBinding {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -428,7 +430,8 @@ internal fun rememberChatVoiceBinding(
             resolveAutoSttConfig = ::resolveAutoSttConfig,
             resolveFallbackSttConfig = ::resolveFallbackSttConfig,
             resolveAutoTtsConfig = ::resolveAutoTtsConfig,
-            canFallbackToCascaded = { canSendVoice() }
+            canFallbackToCascaded = { canSendVoice() },
+            onCascadedCallEnded = { snap -> onCascadedCallEnded?.invoke(snap) },
         )
     }
     val session by controller.state.collectAsStateWithLifecycle()
@@ -689,6 +692,20 @@ internal fun rememberChatVoiceBinding(
             }
         }
     }
+    fun startCascadedSession() {
+        if (!settings.voiceEnabled) return
+        withMicrophone {
+            if (!canSendVoice()) {
+                AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
+            } else {
+                pauseChatMediaForVoice()
+                dictation.cancel()
+                reader.stop()
+                beforeTurn = null
+                controller.start(engineOverride = VoiceModeEngine.AGENT_CASCADED)
+            }
+        }
+    }
     LaunchedEffect(readState.error) {
         readState.error?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
     }
@@ -815,6 +832,7 @@ internal fun rememberChatVoiceBinding(
         },
         toggleDictation = if (dictationSupported) ::toggleDictation else null,
         startSession = if (settings.voiceEnabled && !readOnly) ::startSession else null,
+        startCascadedSession = if (settings.voiceEnabled && !readOnly) ::startCascadedSession else null,
         minimized = minimized,
         setMinimized = { minimized = it },
         activeVoiceName = session.activeVoiceName,

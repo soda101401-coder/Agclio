@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +39,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -50,6 +53,7 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
@@ -359,14 +363,38 @@ fun ChatScreen(
         { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
     } else openAgyBackgroundTerminals
 
+    val teamDotPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    var pendingCallSummaryHandler by remember { mutableStateOf<((ai.antigem.core.voice.CascadedCallSummarySnapshot) -> Unit)?>(null) }
     val voice = key(viewModel, currentConv?.agent ?: newChatAgent) {
         rememberChatVoiceBinding(
             viewModel, currentConv?.id, draftState,
             visible = isVisible && dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&
                 !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open,
             readOnly = isReadOnlyChat, messages = canonicalMessages,
-            running = isActivelyRunning, onSubmitted = scrollState.onUserSentMessage
+            running = isActivelyRunning,
+            onSubmitted = scrollState.onUserSentMessage,
+            onCascadedCallEnded = { snap ->
+                if (teamDotPagerState.currentPage == 1) {
+                    pendingCallSummaryHandler?.invoke(snap)
+                }
+            },
         )
+    }
+    val teamDotController = ai.antigem.ui.team.rememberTeamDotController(
+        viewModel = viewModel,
+        voiceController = voice.controller,
+        conversationId = currentConv?.id,
+        messages = messages,
+        isRunning = isActivelyRunning,
+    )
+    val teamDotState by teamDotController.uiState.collectAsStateWithLifecycle()
+    pendingCallSummaryHandler = teamDotController::recordCallSummary
+    BackHandler(
+        enabled = isVisible && teamDotPagerState.currentPage == 1 &&
+            dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&
+            voice.session.phase == VoiceSessionPhase.IDLE
+    ) {
+        scope.launch { teamDotPagerState.animateScrollToPage(0) }
     }
     val timelineUiState = ChatTimelineUiState(
         currentConv = currentConv,
@@ -573,7 +601,7 @@ fun ChatScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             ChatHistoryNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = isVisible && dialogs.settingsRequest == null,
+                gesturesEnabled = isVisible && dialogs.settingsRequest == null && teamDotPagerState.currentPage == 0,
                 drawerContent = {
                     ChatHistoryDrawerHost(
                         viewModel = viewModel,
@@ -600,6 +628,17 @@ fun ChatScreen(
                     )
                 }
             ) {
+                HorizontalPager(
+                    state = teamDotPagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = isVisible && dialogs.settingsRequest == null &&
+                        !dialogs.showArtifactsDrawer &&
+                        !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open &&
+                        voice.session.phase == VoiceSessionPhase.IDLE,
+                    beyondViewportPageCount = 0,
+                ) { page ->
+                    if (page == 0) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                 ChatNativeOverlaysHost(
                     viewModel = viewModel,
                     currentConv = currentConv,
@@ -700,7 +739,18 @@ fun ChatScreen(
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
                     onDockedQuestionChanged = { dockedQuestionId = it },
+                    onOpenTeamDot = { scope.launch { teamDotPagerState.animateScrollToPage(1) } },
+                    teamDotActiveCount = teamDotState.activeNodes.size + teamDotState.waitingApprovalNodes.size,
                 )
+                        }
+                    } else {
+                        ai.antigem.ui.team.TeamDotScreen(
+                            controller = teamDotController,
+                            onBackToChat = { scope.launch { teamDotPagerState.animateScrollToPage(0) } },
+                            onStartVoiceCall = if (voice.voiceEnabled) voice.startCascadedSession else null,
+                        )
+                    }
+                }
             }
 
             ChatBtwSideQuestionCard(

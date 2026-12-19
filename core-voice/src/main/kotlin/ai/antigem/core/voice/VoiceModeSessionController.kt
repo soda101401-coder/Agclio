@@ -23,6 +23,13 @@ import kotlinx.coroutines.launch
  * - OPENAI_REALTIME: GA OpenAI Realtime 24kHz PCM WebSocket with server_vad barge-in
  * - GEMINI_LIVE: Gemini Live BidiGenerateContent 16kHz-in / 24kHz-out WebSocket
  */
+data class CascadedCallSummarySnapshot(
+    val durationMs: Long,
+    val lastUserTranscript: String,
+    val lastAssistantTranscript: String,
+    val activeVoiceName: String,
+)
+
 class VoiceModeSessionController(
     private val context: Context,
     internal val scope: CoroutineScope,
@@ -43,7 +50,8 @@ class VoiceModeSessionController(
     private val resolveAutoSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveFallbackSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveAutoTtsConfig: ((VoiceSettings) -> TtsRequestConfig)? = null,
-    private val canFallbackToCascaded: () -> Boolean = { true }
+    private val canFallbackToCascaded: () -> Boolean = { true },
+    private val onCascadedCallEnded: ((CascadedCallSummarySnapshot) -> Unit)? = null,
 ) {
     private val appContext = context.applicationContext
     private val dictationController = VoiceDictationController(
@@ -80,6 +88,7 @@ class VoiceModeSessionController(
     private var activeSettings: VoiceSettings = VoiceSettings()
     private var activeEngine: VoiceModeEngine = VoiceModeEngine.AGENT_CASCADED
     private var spokenSentenceCount = 0
+    private var cascadedStartedAtMs = 0L
     @Volatile internal var sessionActive = false
     @Volatile internal var generation = 0L
     @Volatile internal var liveReady = false
@@ -101,7 +110,7 @@ class VoiceModeSessionController(
         VoiceModeEngine.AUTO -> ""
     }
 
-    fun start() {
+    fun start(engineOverride: VoiceModeEngine? = null) {
         stop()
         VoicePreferences.init(appContext)
         val settings = VoicePreferences.settings.value
@@ -109,12 +118,14 @@ class VoiceModeSessionController(
         sessionActive = true
         spokenSentenceCount = 0
 
-        val resolvedEngine = when (settings.voiceModeEngine) {
-            VoiceModeEngine.AUTO -> resolveAutoEngine().takeIf { it != VoiceModeEngine.AUTO }
+        val resolvedEngine = when {
+            engineOverride != null && engineOverride != VoiceModeEngine.AUTO -> engineOverride
+            settings.voiceModeEngine == VoiceModeEngine.AUTO -> resolveAutoEngine().takeIf { it != VoiceModeEngine.AUTO }
                 ?: VoiceModeEngine.AGENT_CASCADED
             else -> settings.voiceModeEngine
         }
         activeEngine = resolvedEngine
+        cascadedStartedAtMs = if (resolvedEngine == VoiceModeEngine.AGENT_CASCADED) System.currentTimeMillis() else 0L
 
         _state.value = VoiceSessionState(
             phase = VoiceSessionPhase.CONNECTING,
@@ -174,6 +185,20 @@ class VoiceModeSessionController(
     }
 
     fun stop() {
+        val endedSnapshot = if (
+            sessionActive &&
+            activeEngine == VoiceModeEngine.AGENT_CASCADED &&
+            cascadedStartedAtMs > 0L
+        ) {
+            val cur = _state.value
+            CascadedCallSummarySnapshot(
+                durationMs = (System.currentTimeMillis() - cascadedStartedAtMs).coerceAtLeast(0L),
+                lastUserTranscript = cur.userTranscript,
+                lastAssistantTranscript = cur.assistantTranscript,
+                activeVoiceName = cur.activeVoiceName,
+            )
+        } else null
+        cascadedStartedAtMs = 0L
         reconnectJob?.cancel()
         reconnectJob = null
         reconnectAttempts = 0
@@ -184,6 +209,9 @@ class VoiceModeSessionController(
             liveReady = false
             engineToStop = duplexEngine
             duplexEngine = null
+        }
+        if (endedSnapshot != null) {
+            onCascadedCallEnded?.invoke(endedSnapshot)
         }
         pendingTranscript = null
         awaitingAnswer = false

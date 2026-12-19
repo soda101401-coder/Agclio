@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerState
@@ -61,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -124,6 +126,8 @@ internal fun ChatTopBar(
     workspaceRuntimeId: String? = null,
     onOpenTerminal: () -> Unit = {},
     workspacePicker: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
+    onOpenTeamDot: (() -> Unit)? = null,
+    teamDotActiveCount: Int = 0,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -440,6 +444,37 @@ internal fun ChatTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (onOpenTeamDot != null) {
+                    Box {
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.Hub,
+                            contentDescription = stringResource(R.string.team_dot_open_cd),
+                            onClick = onOpenTeamDot,
+                            containerColor = topControlBase,
+                            border = topControlBorder,
+                            shadowElevation = topControlShadow,
+                            separatedSurface = true,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (teamDotActiveCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 2.dp, y = (-2).dp)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(AppColors.warning),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (teamDotActiveCount > 9) "9+" else teamDotActiveCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
                 AnimatedContent(
                     targetState = showTopWorkspaceButton && workspacePicker != null,
                     transitionSpec = {
