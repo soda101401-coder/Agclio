@@ -242,7 +242,11 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
         private var started = false
         private var canceled = false
 
-        override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome =
+        override suspend fun run(
+            prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome =
             withContext(Dispatchers.Main.immediate) {
                 if (canceled) return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
                 check(binding.isLive()) { "The original runtime is unavailable." }
@@ -261,13 +265,16 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
                         backend.send(id, "Task delegated by the local team:\n\n$prompt", emptyList())) {
                         "ACP did not accept the team task in its original scope."
                     }
-                    observeTurn(update)
+                    observeTurn(update, onText)
                 } finally {
                     localTeamOwners.remove(id, owner)
                 }
             }
 
-        override suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? =
+        override suspend fun awaitNextTurn(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? =
             withContext(Dispatchers.Main.immediate) {
                 if (!started || canceled || !binding.isLive()) return@withContext null
                 owner.permissionRejected = false
@@ -282,20 +289,34 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
                         }
                     }.first { it != null } ?: false
                     if (!becameActive || canceled || !binding.isLive()) return@withContext null
-                    observeTurn(update)
+                    observeTurn(update, onText)
                 } finally {
                     localTeamOwners.remove(id, owner)
                 }
             }
 
-        private suspend fun observeTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome =
-            backend.sessions.map { it[id] }.map { state ->
+        private suspend fun observeTurn(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome {
+            var lastEmitted = ""
+            return backend.sessions.map { it[id] }.map { state ->
                 if (state == null) return@map NativeTeamOutcome(TeamSessionStatus.FAILED)
                 val phase = state.runSnapshot().phase
                 when (phase) {
                     AgentRunPhase.WAITING_APPROVAL -> update(TeamSessionStatus.WAITING_APPROVAL)
                     AgentRunPhase.WAITING_INPUT -> update(TeamSessionStatus.WAITING_INPUT)
                     else -> if (state.busy || phase.isActive) update(TeamSessionStatus.RUNNING)
+                }
+                val msgs = state.transcript.messages
+                val lastUserIdx = msgs.indexOfLast { it.role == MessageRole.USER }
+                val lastAssistantIdx = msgs.indexOfLast { it.role == MessageRole.ASSISTANT }
+                if (lastAssistantIdx > lastUserIdx) {
+                    val partial = msgs[lastAssistantIdx].content
+                    if (partial.isNotBlank() && partial != lastEmitted) {
+                        lastEmitted = partial
+                        onText(partial)
+                    }
                 }
                 if (state.busy || phase.isActive) return@map null
                 val status = when {
@@ -309,6 +330,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
                 else ""
                 NativeTeamOutcome(status, summary)
             }.first { it != null }!!
+        }
 
         private suspend fun selectModel(): Boolean {
             backend.connect(id)

@@ -10,6 +10,8 @@ internal enum class TeamDotMode { COORDINATOR, GROUP_CHAT }
 
 internal enum class GroupRoutingPolicy { MENTION_ONLY, AUTO_RELAY, ROUND_ROBIN }
 
+internal enum class GroupBubbleStatus { QUEUED, STREAMING, COMPLETED, ABORTED, FAILED }
+
 @Immutable
 internal data class GroupMemberConfig(
     val memberId: String,
@@ -54,6 +56,7 @@ sealed interface TeamDotThreadItem {
         val text: String,
         override val timestampMs: Long,
         val fromVoice: Boolean = false,
+        val seq: Long = 0L,
     ) : TeamDotThreadItem
 
     @Immutable
@@ -65,8 +68,12 @@ sealed interface TeamDotThreadItem {
         val isCallSummary: Boolean = false,
         val callDurationSec: Int = 0,
         val groupMemberId: String? = null,
+        val senderAgent: AgentKind? = null,
         val senderName: String? = null,
+        val groupStatus: GroupBubbleStatus = GroupBubbleStatus.COMPLETED,
+        val errorReason: String? = null,
         val failed: Boolean = false,
+        val seq: Long = 0L,
     ) : TeamDotThreadItem
 }
 

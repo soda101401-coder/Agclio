@@ -173,7 +173,11 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         @Volatile private var autoExecutionPolicy = DEFAULT_POLICY
         @Volatile private var mcpServerName: String? = null
 
-        override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome =
+        override suspend fun run(
+            prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome =
             withContext(Dispatchers.IO + pinned) {
                 if (canceled) return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
                 check(binding.isLive()) { "The original runtime is unavailable." }
@@ -234,7 +238,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                 }
 
                 update(TeamSessionStatus.RUNNING)
-                observeTurn(waitForNewActivity = false, update = update)
+                observeTurn(waitForNewActivity = false, update = update, onText = onText)
                     ?: NativeTeamOutcome(if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED)
             }
 
@@ -261,10 +265,13 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                 }.getOrDefault(false)
             }
 
-        override suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? =
+        override suspend fun awaitNextTurn(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? =
             withContext(Dispatchers.IO + pinned) {
                 if (!started || canceled || !binding.isLive()) return@withContext null
-                observeTurn(waitForNewActivity = true, update = update)
+                observeTurn(waitForNewActivity = true, update = update, onText = onText)
             }
 
         override suspend fun cancel(): Boolean = withContext(Dispatchers.IO + pinned) {
@@ -288,9 +295,11 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         private suspend fun observeTurn(
             waitForNewActivity: Boolean,
             update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
         ): NativeTeamOutcome? {
             val initialUserCount = engine.toChatMessages(id).count { it.role == MessageRole.USER }
             var sawActivity = false
+            var lastEmitted = ""
             var backoffMs = 500L
 
             while (currentCoroutineContext().isActive && binding.isLive()) {
@@ -321,6 +330,15 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                             AgentRunPhase.WAITING_APPROVAL -> update(TeamSessionStatus.WAITING_APPROVAL)
                             AgentRunPhase.WAITING_INPUT -> update(TeamSessionStatus.WAITING_INPUT)
                             else -> if (active) update(TeamSessionStatus.RUNNING)
+                        }
+                        val lastUserIdx = messages.indexOfLast { it.role == MessageRole.USER }
+                        val lastAssistantIdx = messages.indexOfLast { it.role == MessageRole.ASSISTANT }
+                        if (lastAssistantIdx > lastUserIdx) {
+                            val partial = messages[lastAssistantIdx].content
+                            if (partial.isNotBlank() && partial != lastEmitted) {
+                                lastEmitted = partial
+                                onText(partial)
+                            }
                         }
 
                         if (!active) {

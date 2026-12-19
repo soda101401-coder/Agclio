@@ -171,12 +171,13 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         override suspend fun run(
             prompt: String,
             update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
         ): NativeTeamOutcome {
             if (canceled) {
                 cleanupTeamMcp()
                 return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             }
-            return observeTurn(waitForStart = false, update = update) {
+            return observeTurn(waitForStart = false, update = update, onText = onText) {
                 rpc.prompt(sessionId = childId, text = prompt, mode = "queue")
                 update(TeamSessionStatus.RUNNING)
             }
@@ -195,6 +196,7 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
 
         override suspend fun awaitNextTurn(
             update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
         ): NativeTeamOutcome? {
             if (canceled || !binding.isLive()) return null
             request.teamMcpEndpoint?.let { endpoint ->
@@ -202,7 +204,7 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                     .onFailure { if (it is CancellationException) throw it }
             }
             return try {
-                observeTurn(waitForStart = true, update = update)
+                observeTurn(waitForStart = true, update = update, onText = onText)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -230,18 +232,32 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         private suspend fun observeTurn(
             waitForStart: Boolean,
             update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
             beforeCollect: (suspend () -> Unit)? = null,
         ): NativeTeamOutcome {
-            val handle = rpc.openSessionFollow(childId, assistantStream = false, activate = false)
+            val handle = rpc.openSessionFollow(childId, assistantStream = true, activate = false)
             try {
                 return coroutineScope {
                     val outcome = CompletableDeferred<NativeTeamOutcome>()
                     var turnSeen = !waitForStart
+                    var lastEmitted = ""
 
                     val followJob = launch(start = CoroutineStart.UNDISPATCHED) {
                         try {
                             handle.asFlow().collect { frame ->
                                 transcript.applyFollowFrame(frame)
+                                if (turnSeen) {
+                                    val msgs = transcript.toChatMessages()
+                                    val lastUserIdx = msgs.indexOfLast { it.role == MessageRole.USER }
+                                    val lastAssistantIdx = msgs.indexOfLast { it.role == MessageRole.ASSISTANT }
+                                    if (lastAssistantIdx > lastUserIdx) {
+                                        val partial = msgs[lastAssistantIdx].content
+                                        if (partial.isNotBlank() && partial != lastEmitted) {
+                                            lastEmitted = partial
+                                            onText(partial)
+                                        }
+                                    }
+                                }
                                 val obj = frame as? JsonObject ?: return@collect
                                 if (obj.str("type") != "event") return@collect
                                 val event = (obj["event"] as? JsonObject) ?: obj

@@ -173,12 +173,16 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         @Volatile private var lastEventSeq = -1L
         private val sendMutex = Mutex()
 
-        override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome {
+        override suspend fun run(
+            prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome {
             if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             if (!binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
                 return NativeTeamOutcome(TeamSessionStatus.FAILED, "Codex runtime binding is unavailable.")
             }
-            return observeTurn(update) {
+            return observeTurn(update, onText) {
                 val startResult = client.rpc(
                     "turn/start",
                     buildJsonObject {
@@ -205,18 +209,23 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             }
         }
 
-        override suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? {
+        override suspend fun awaitNextTurn(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? {
             if (canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
                 return null
             }
-            return observeTurn(update, onOpened = null)
+            return observeTurn(update, onText, onOpened = null)
         }
 
         private suspend fun observeTurn(
             update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
             onOpened: (suspend () -> Unit)?,
         ): NativeTeamOutcome {
             var lastSummary = ""
+            val streamBuf = StringBuilder()
             var triggered = onOpened == null
             var backoffMs = 1_000L
 
@@ -251,10 +260,24 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                                         running = true
                                         update(TeamSessionStatus.RUNNING)
                                     }
+                                    "item/agentMessage/delta" -> {
+                                        val delta = p.str("delta").orEmpty()
+                                        if (delta.isNotEmpty()) {
+                                            streamBuf.append(delta)
+                                            val partial = streamBuf.toString()
+                                            if (partial.isNotBlank()) {
+                                                lastSummary = partial
+                                                onText(partial)
+                                            }
+                                        }
+                                    }
                                     "item/completed" -> {
                                         val item = p.o("item")
                                         if (item.str("type") == "agentMessage") {
-                                            item.str("text")?.takeIf { it.isNotBlank() }?.let { lastSummary = it }
+                                            item.str("text")?.takeIf { it.isNotBlank() }?.let {
+                                                lastSummary = it
+                                                onText(it)
+                                            }
                                         }
                                     }
                                     "thread/status/changed" -> {

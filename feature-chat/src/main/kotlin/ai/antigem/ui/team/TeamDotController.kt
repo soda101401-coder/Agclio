@@ -18,6 +18,7 @@ import ai.antigem.ui.chat.ChatViewModel
 import ai.antigem.ui.chat.currentSendOrigin
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
@@ -116,10 +117,18 @@ internal class TeamDotController(
         if (thread == null) createThread(mode) else switchThread(thread.id)
     }
 
-    fun toggleGroupMember(option: TeamDotModelOption) = prefs.toggleGroupMember(option)
+    fun toggleGroupMember(option: TeamDotModelOption) {
+        val wasSelected = prefs.config.value.groupMembers.any { it.memberId == option.groupMemberId }
+        prefs.toggleGroupMember(option)
+        if (wasSelected) {
+            group.onMemberRemoved(convStore.activeThreadId.value, option.groupMemberId)
+        }
+    }
     fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) = prefs.setGroupRoutingPolicy(policy)
     fun setMaxRelayRounds(rounds: Int) = prefs.setMaxRelayRounds(rounds)
     fun pauseGroupChat() = group.pause()
+
+    fun dispose() = group.dispose()
 
     fun createNewThread() = createThread(activeMode())
 
@@ -397,6 +406,11 @@ internal class TeamDotController(
     fun resetRootState() {
         val rootId = _uiState.value.rootSessionId
         val threadId = convStore.activeThreadId.value
+        if (activeMode() == TeamDotMode.GROUP_CHAT) {
+            group.clearRoom(threadId)
+            convStore.clearThreadMessages(threadId)
+            return
+        }
         scope.launch(Dispatchers.IO) {
             client.closeRoot(rootId)
             convStore.clearThreadMessages(threadId)
@@ -430,6 +444,10 @@ internal class TeamDotController(
     }
 
     private fun onControlEvent(event: TeamControlEvent) {
+        if (event.kind.startsWith("room_")) {
+            group.onRoomControlEvent(event)
+            return
+        }
         if (event.kind == "wakeup_batch_flushed") {
             val rootId = event.rootSessionId ?: return
             val threadId = convStore.threadIdForBackend(rootId) ?: return
@@ -680,6 +698,9 @@ internal fun rememberTeamDotController(
             viewModel = viewModel,
             scope = scope,
         )
+    }
+    DisposableEffect(controller) {
+        onDispose { controller.dispose() }
     }
     LaunchedEffect(conversationId, messages, isRunning) {
         controller.mirrorConversationMessages(conversationId, messages, isRunning)

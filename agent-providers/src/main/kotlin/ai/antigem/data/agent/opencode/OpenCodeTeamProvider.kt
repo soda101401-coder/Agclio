@@ -129,6 +129,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
         override suspend fun run(
             prompt: String,
             update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
         ): NativeTeamOutcome {
             if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             check(binding.isLive()) { "The original OpenCode runtime is unavailable." }
@@ -159,7 +160,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
             sessionCreated = true
             backend.client.rememberSessionRuntime(childId, scope.runtimeId)
 
-            return observeTurn(waitForStart = false, update = update) {
+            return observeTurn(waitForStart = false, update = update, onText = onText) {
                 val msgId = OpenCodeChatBackend.newId("msg", descending = false)
                 val promptBody = buildJsonObject {
                     put("id", msgId)
@@ -193,10 +194,11 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
 
         override suspend fun awaitNextTurn(
             update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
         ): NativeTeamOutcome? {
             if (!sessionCreated || canceled || !binding.isLive()) return null
             return try {
-                observeTurn(waitForStart = true, update = update)
+                observeTurn(waitForStart = true, update = update, onText = onText)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -222,6 +224,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
         private suspend fun observeTurn(
             waitForStart: Boolean,
             update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
             beforeCollect: (suspend () -> Unit)? = null,
         ): NativeTeamOutcome = coroutineScope {
             val events = Channel<OpenCodeTeamEvent>(Channel.UNLIMITED)
@@ -250,6 +253,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
                         }
                         "session.execution.succeeded" -> if (sawStart) {
                             val summary = fetchLastAssistantSummary()
+                            if (summary.isNotBlank()) onText(summary)
                             return@coroutineScope NativeTeamOutcome(TeamSessionStatus.COMPLETED, summary)
                         }
                         "session.execution.failed" -> if (sawStart) {

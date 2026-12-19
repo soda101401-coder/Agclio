@@ -154,7 +154,11 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
         @Volatile private var canceled = false
         private val cleanedUp = AtomicBoolean(false)
 
-        override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome {
+        override suspend fun run(
+            prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome {
             if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             if (!binding.isLive() || !RustClaudeRuntime.managesLocal()) {
                 return NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude runtime is unavailable.")
@@ -193,19 +197,22 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
                 return NativeTeamOutcome(TeamSessionStatus.FAILED, "Failed to send prompt to Claude child.")
             }
             update(TeamSessionStatus.RUNNING)
-            val outcome = awaitTurnOutcome(update)
+            val outcome = awaitTurnOutcome(update, onText)
             if (outcome.status != TeamSessionStatus.COMPLETED || canceled) {
                 cleanup()
             }
             return outcome
         }
 
-        override suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? {
+        override suspend fun awaitNextTurn(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? {
             if (canceled || !binding.isLive() || socketJob?.isActive != true) {
                 cleanup()
                 return null
             }
-            val outcome = awaitTurnOutcome(update)
+            val outcome = awaitTurnOutcome(update, onText)
             if (outcome.status != TeamSessionStatus.COMPLETED || canceled) {
                 cleanup()
             }
@@ -258,8 +265,12 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             }
         }
 
-        private suspend fun awaitTurnOutcome(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome {
+        private suspend fun awaitTurnOutcome(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome {
             var lastAssistantText = ""
+            val streamBuf = StringBuilder()
             while (true) {
                 val next = events.receiveCatching().getOrNull()
                     ?: return NativeTeamOutcome(
@@ -279,6 +290,24 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
                             "bridge_line" -> {
                                 val data = frame.data ?: continue
                                 when (data["type"]?.jsonPrimitive?.contentOrNull) {
+                                    "stream_event" -> {
+                                        val ev = data["event"] as? kotlinx.serialization.json.JsonObject
+                                        if (ev?.get("type")?.jsonPrimitive?.contentOrNull == "content_block_delta") {
+                                            val delta = ev["delta"] as? kotlinx.serialization.json.JsonObject
+                                            if (delta?.get("type")?.jsonPrimitive?.contentOrNull == "text_delta") {
+                                                val piece = delta["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                                if (piece.isNotEmpty()) {
+                                                    streamBuf.append(piece)
+                                                    val partial = streamBuf.toString()
+                                                    if (partial.isNotBlank()) {
+                                                        lastAssistantText = partial
+                                                        onText(partial)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        update(TeamSessionStatus.RUNNING)
+                                    }
                                     "assistant" -> {
                                         val decoded = runCatching {
                                             ClaudeJson.decodeFromJsonElement<ClaudeAssistantEvent>(data)
@@ -288,7 +317,10 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
                                             .mapNotNull { it.text }
                                             .joinToString("")
                                             .trim()
-                                        if (text.isNotBlank()) lastAssistantText = text
+                                        if (text.isNotBlank()) {
+                                            lastAssistantText = text
+                                            onText(text)
+                                        }
                                         update(TeamSessionStatus.RUNNING)
                                     }
                                     "control_request" -> {

@@ -351,11 +351,19 @@ private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item.senderName?.let { name ->
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        item.senderAgent?.let { agent ->
+                            AgentBrandLogo(agent = agent, size = 14.dp)
+                        }
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (item.isCallSummary) {
                     Row(
@@ -376,11 +384,26 @@ private fun TeamDotLeftBubble(item: TeamDotThreadItem.DotBubble) {
                         )
                     }
                 }
+                val displayText = when {
+                    item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED ->
+                        item.text.ifBlank { stringResource(R.string.team_dot_group_member_replying) }
+                    item.failed || item.groupStatus == GroupBubbleStatus.FAILED ->
+                        item.errorReason?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.team_dot_group_member_unavailable)
+                    item.groupStatus == GroupBubbleStatus.ABORTED ->
+                        item.text.ifBlank { stringResource(R.string.team_dot_group_member_aborted) }
+                    else -> item.text.ifBlank { stringResource(R.string.team_dot_call_summary_empty) }
+                }
+                val textColor = when {
+                    item.failed || item.groupStatus == GroupBubbleStatus.FAILED -> MaterialTheme.colorScheme.error
+                    item.groupStatus == GroupBubbleStatus.STREAMING && item.text.isBlank() -> MaterialTheme.colorScheme.onSurfaceVariant
+                    item.groupStatus == GroupBubbleStatus.ABORTED && item.text.isBlank() -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
                 Text(
-                    text = if (item.failed) stringResource(R.string.team_dot_group_member_unavailable)
-                    else item.text.ifBlank { stringResource(R.string.team_dot_call_summary_empty) },
+                    text = displayText,
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = textColor,
                 )
             }
         }

@@ -83,4 +83,6 @@
     <string name="team_dot_group_pause_cd">Stop group replies</string>
     <string name="team_dot_group_composer_placeholder">Message or @mention a member</string>
     <string name="team_dot_group_member_unavailable">This member is currently unable to reply.</string>
+    <string name="team_dot_group_member_replying">Replying…</string>
+    <string name="team_dot_group_member_aborted">Reply stopped.</string>
 </resources>
