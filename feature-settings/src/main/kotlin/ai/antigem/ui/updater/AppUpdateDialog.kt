@@ -6,6 +6,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.dsSheetContainerColor
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsProgress
@@ -71,7 +72,7 @@ fun AppUpdateDialog(
     val unknownDownloadError = stringResource(R.string.main_ui_unknown_error)
 
     val primaryColor = DsRoundedIcons.foreground()
-    val surfaceColor = MaterialTheme.colorScheme.background
+    val sheetColor = dsSheetContainerColor()
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
     val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
@@ -110,7 +111,8 @@ fun AppUpdateDialog(
             }
         },
         skipPartiallyExpanded = true,
-        dismissible = !(updateInfo.isCritical || downloadState is DownloadState.Downloading)
+        dismissible = !(updateInfo.isCritical || downloadState is DownloadState.Downloading),
+        containerColor = sheetColor
     ) {
             Column(
                 modifier = Modifier
@@ -215,7 +217,7 @@ fun AppUpdateDialog(
                 // fade out the bottom edge while there is more below, so it's clear the changelog scrolls
                 val changelogScroll = rememberScrollState()
                 val changelogBg = surfaceVariantColor.copy(alpha = 0.35f)
-                val changelogFade = changelogBg.compositeOver(surfaceColor)
+                val changelogFade = changelogBg.compositeOver(sheetColor)
                 val thumbColor = onSurfaceColor.copy(alpha = 0.35f)
                 Box(
                     modifier = Modifier
