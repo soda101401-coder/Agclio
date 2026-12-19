@@ -6,10 +6,10 @@ on:
       build_type:
         description: APK build profile (private-dev uses signed-fast and uploads only an encrypted APK; signed-release enables R8 + audit)
         type: choice
-        default: signed-fast
+        default: signed-release
         options:
-          - signed-fast
           - signed-release
+          - signed-fast
           - debug
           - isolated-preview
           - private-dev
@@ -74,7 +74,7 @@ jobs:
 
       - name: Validate release ancestry and publish rules
         env:
-          BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
+          BUILD_TYPE: ${{ inputs.build_type }}
           SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
           PUBLISH: ${{ inputs.publish }}
           PRIVATE_APK_CERTIFICATE: ${{ inputs.private_apk_certificate }}
@@ -121,14 +121,12 @@ jobs:
       - name: Read and validate APK version metadata
         id: version
         env:
-          BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
+          BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           set -euo pipefail
           args=(--github-output --notes-file "$RUNNER_TEMP/apk-release-notes.md")
           if [[ "$BUILD_TYPE" == signed-release ]]; then
             args+=(--check-ancestor FETCH_HEAD)
-          elif [[ "$BUILD_TYPE" == private-dev ]]; then
-            export AGCLIO_PRIVATE_DEV=true
           fi
           cargo xtask version "${args[@]}"
 
@@ -186,7 +184,7 @@ jobs:
 
       - name: Build and verify ARM64 APK
         env:
-          BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
+          BUILD_TYPE: ${{ inputs.build_type }}
           APK_VERSION: ${{ steps.version.outputs.name }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_KEYSTORE_BASE64: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast' || inputs.build_type == 'private-dev') && secrets.RELEASE_KEYSTORE_BASE64 || '' }}
@@ -233,7 +231,7 @@ jobs:
       - name: Record build provenance
         env:
           APK_CODE: ${{ steps.version.outputs.code }}
-          BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
+          BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           printf 'commit=%s\nbranch=%s\nversionCode=%s\nbuildType=%s\n' \
             "$(git rev-parse HEAD)" "$GITHUB_REF_NAME" "$APK_CODE" "$BUILD_TYPE" > output/build-info.txt
@@ -265,7 +263,7 @@ jobs:
         if: ${{ inputs.build_type != 'private-dev' }}
         uses: actions/upload-artifact@v4
         with:
-          name: agclio-arm64-apk-${{ inputs.build_type || 'signed-fast' }}
+          name: agclio-arm64-apk-${{ inputs.build_type }}
           path: output/
           retention-days: 7
           if-no-files-found: error

@@ -7,8 +7,7 @@ import org.gradle.process.ExecOperations
 import javax.inject.Inject
 
 val privateDev = providers.environmentVariable("AGCLIO_PRIVATE_DEV").orNull == "true"
-val versionFile = rootProject.file(if (privateDev) "version-dev.json" else "version.json")
-require(!privateDev || versionFile.isFile) { "Missing private Dev version-dev.json" }
+val versionFile = rootProject.file("version.json")
 val parsedVersion = if (versionFile.exists()) {
     @Suppress("UNCHECKED_CAST")
     JsonSlurper().parseText(versionFile.readText()) as Map<String, Any>

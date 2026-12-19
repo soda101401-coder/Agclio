@@ -74,8 +74,8 @@ cargo xtask apk --mode release-fast \
 
 ## CI 与正式发布
 
-也可手动运行 [Android ARM64 APK Build & Release](../.github/workflows/android-apk.yml) 并固定来源提交。通常保持 `publish=false`；明确批准公开发布后才使用 `signed-release` 和 `publish=true`。版本更新按 `version.json`，公开发布记录与实际构建提交对应。
+手动运行 [Android ARM64 APK Build & Release](../.github/workflows/android-apk.yml) 时固定来源提交。默认使用 `signed-release` 生成正式签名候选包，`publish=false`。收到公开发布指令后才设置 `publish=true`。各构建模式统一读取 `version.json`，公开发布记录与实际构建提交对应。
 
 ### 私测 Dev APK
 
-`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建和现有证书 (`ai.antigcn`)，从 `version-dev.json` 读取私测版本，并使用 `Agclio Dev` 显示名。它不更新公开的 `version.json`，不能启用 `publish`。运行时只传接收端一次性的 X.509 **公有证书**；工作流用系统 OpenSSL 生成标准 CMS 密文，只上传 `.apk.cms`，成功或失败都不上传明文 APK。私钥保存在接收端，不进入仓库、工作流或日志；解密后复核签名及应用信息。已有授权但无法手动 dispatch 时，可通过 `main` 的 `.github/private-dev-apk/request.json` 显式触发一次，文件只含公开证书与一次性请求编号。
+`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建、同一份版本元数据和现有证书 (`ai.antigcn`)，显示名为 `Agclio Dev`，固定 `publish=false`。运行时只传接收端一次性的 X.509 **公有证书**。工作流用系统 OpenSSL 生成标准 CMS 密文，只上传 `.apk.cms`。私钥留在接收端，解密后复核签名及应用信息。已有授权但无法手动 dispatch 时，可通过 `main` 的 `.github/private-dev-apk/request.json` 显式触发一次，文件只含公开证书与一次性请求编号。

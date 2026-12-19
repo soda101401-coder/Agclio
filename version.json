@@ -1,10 +1,11 @@
 {
-  "version_code": 164,
-  "version_name": "2.0.2",
-  "release_tag": "v2.0.2-zh-cn.31",
+  "version_code": 166,
+  "version_name": "1.01",
+  "release_tag": "v1.01-zh-cn.2",
   "min_supported_version_code": 2,
   "changelog": [
-    "拆分聊天顶部栏的状态捕获，修复正式包启动时的 DEX 校验错误。"
+    "统一 Dot 群聊消息记录，连续发送和多成员点名按顺序处理。",
+    "修复聊天、设置和本地运行组件的 Release 编译问题。"
   ],
   "is_critical": false
 }
