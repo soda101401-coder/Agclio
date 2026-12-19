@@ -425,7 +425,10 @@ internal class FileExplorerState(
                     home = l.home
                     loadError = null
                     loaded = true
-                    selected.keys.retainAll(keep.intersect(l.entries.map { it.path }.toSet()))
+                    val retained = if (keep.isEmpty()) emptySet() else {
+                        l.entries.mapNotNullTo(hashSetOf<String>()) { entry -> entry.path.takeIf { it in keep } }
+                    }
+                    selected.keys.retainAll(retained)
                 }.onFailure {
                     val message = it.message?.takeIf { detail -> detail.isNotBlank() }
                         ?: context.getString(R.string.workspace_file_refresh_failed)
