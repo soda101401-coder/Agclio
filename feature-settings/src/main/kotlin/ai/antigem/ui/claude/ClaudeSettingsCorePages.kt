@@ -101,13 +101,14 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val managedVersion = if (managed) ai.antigem.ui.settings.managedCliVersion("claude", runtime.id,
         nativeJob?.inventoryRevision ?: 0L) else null
     val installed = status?.installed == true || managedVersion != null
-    val showCliAction = managed || status?.installed == true || (!installed && state == ClaudeStatus.NOT_INSTALLED)
+    val cliMissing = !installed && state == ClaudeStatus.NOT_INSTALLED
+    val showCliAction = managed || status?.installed == true || cliMissing
     val hasJobFeedback = nativeJob != null || job != null
     val cliVersion = managedVersion?.takeUnless { it == "已安装" } ?: status?.version
     val statusColor = agentStatusColor(state)
 
-    // 1. Primary user task: Account at top
-    SettingsSection(title = stringResource(R.string.claude_settings_screen_account)) {
+    // Account is the first step once the CLI is installed or its status is still unknown.
+    if (!cliMissing) SettingsSection(title = stringResource(R.string.claude_settings_screen_account)) {
         val auth = status?.auth
         if (auth?.loggedIn == true) {
             DsSettingsGroup(1) {
@@ -153,7 +154,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val usageRefreshing by deps.account.isRefreshingUsage.collectAsState()
     val usageError by deps.account.usageError.collectAsState()
     val usageUpdatedAt by deps.account.usageUpdatedAt.collectAsState()
-    if (usage != null || usageRefreshing || usageError != null) {
+    if (!cliMissing && (usage != null || usageRefreshing || usageError != null)) {
         val usageSubtitle = when {
             usageRefreshing -> stringResource(R.string.claude_settings_screen_updating)
             usageUpdatedAt > 0 -> stringResource(
