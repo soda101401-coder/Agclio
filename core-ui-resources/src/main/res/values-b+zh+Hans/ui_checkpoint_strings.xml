@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="checkpoint_restore_sheet_try_again">"再试一次"</string>
-    <string name="checkpoint_restore_sheet_what_goes_back">"什么回去"</string>
+    <string name="checkpoint_restore_sheet_what_goes_back">"将被还原的内容"</string>
     <string name="checkpoint_restore_sheet_restore_chat_files">"恢复聊天和文件"</string>
     <string name="checkpoint_restore_sheet_restore_files">"恢复文件"</string>
     <string name="checkpoint_restore_sheet_restore_chat">"恢复聊天"</string>
@@ -27,11 +27,11 @@
     <string name="project_checkpoints_screen_turn_checkpoints_on_above_then_start_a">"打开上面的检查点，然后在项目中开始聊天。"</string>
     <string name="project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear">"还没有项目有检查点。它们出现在项目中第一条消息之后。"</string>
     <string name="project_checkpoints_screen_delete_all_checkpoints">"删除所有检查点吗？"</string>
-    <string name="project_checkpoints_screen_also_forget_my_answer_for_this_project">"也忘记了我对这个项目的回答"</string>
+    <string name="project_checkpoints_screen_also_forget_my_answer_for_this_project">"同时重置此项目的询问记录"</string>
     <string name="project_checkpoints_screen_run_git_init_in_this_folder_to">"在此文件夹中运行 git init 以启动检查点。"</string>
     <string name="project_checkpoints_screen_history">"历史记录"</string>
-    <string name="project_checkpoints_screen_clean_old">"干净旧"</string>
-    <string name="project_checkpoints_screen_clean_old_checkpoints">"干净旧检查点"</string>
+    <string name="project_checkpoints_screen_clean_old">"清理旧记录"</string>
+    <string name="project_checkpoints_screen_clean_old_checkpoints">"清理旧检查点"</string>
     <string name="project_checkpoints_screen_delete_the_checkpoints_of_older_than">"删除 %1$s 中早于以下内容的检查点："</string>
     <string name="project_checkpoints_screen_newer_checkpoints_stay_and_keep_working">"较新的检查点保留并继续工作。"</string>
     <string name="project_checkpoints_screen_checkpoints">"%1$s 检查点· %2$s"</string>

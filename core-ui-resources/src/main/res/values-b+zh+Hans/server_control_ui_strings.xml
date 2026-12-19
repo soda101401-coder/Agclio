@@ -13,9 +13,9 @@
     <string name="agclio_hub_controls_exit_code">退出码</string>
     <string name="agclio_hub_controls_exited_at">退出时间</string>
     <string name="agclio_hub_controls_hub_cli_path">Hub CLI 路径</string>
-    <string name="agclio_hub_controls_restart">重启 Rust Hub</string>
-    <string name="agclio_hub_controls_start">启动 Rust Hub</string>
-    <string name="agclio_hub_controls_stop">停止 Rust Hub</string>
+    <string name="agclio_hub_controls_restart">重启本地服务</string>
+    <string name="agclio_hub_controls_start">启动本地服务</string>
+    <string name="agclio_hub_controls_stop">停止本地服务</string>
     <string name="agclio_hub_controls_confirmation_required">需确认</string>
     <string name="agclio_hub_controls_wait_confirmation">等待原生服务确认…</string>
     <string name="agclio_hub_controls_continue">继续</string>

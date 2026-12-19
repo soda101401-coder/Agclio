@@ -7,7 +7,7 @@
     <string name="thread_history_reference_title">引用历史对话</string>
     <string name="thread_history_search_reference">搜索对话标题或内容</string>
     <string name="thread_history_loading_reference">正在检索可引用对话…</string>
-    <string name="thread_history_empty_reference">暂无可引用的历史对话。完成任意一轮对话后会自动镜像到跨引擎历史库。</string>
+    <string name="thread_history_empty_reference">暂无可引用的历史对话。完成任意一轮对话后将自动保存在这里。</string>
     <string name="thread_history_dsh_section">当前引擎的会话</string>
     <string name="thread_history_saved_section">其他对话</string>
     <string name="thread_history_untitled">未命名对话</string>
@@ -28,8 +28,8 @@
     <string name="thread_history_empty_detail">暂无可展示的消息内容。</string>
     <string name="thread_history_you">你</string>
     <string name="thread_history_search">离线搜索所有引擎的历史对话…</string>
-    <string name="thread_history_loading">正在读取跨环境镜像…</string>
-    <string name="thread_history_empty">当前还没有镜像记录。任意引擎完成一轮对话后，都会自动保存在跨环境历史库中，切换不同 Linux 环境也能离线查看和接力。</string>
+    <string name="thread_history_loading">正在加载历史对话…</string>
+    <string name="thread_history_empty">暂无历史对话。完成任意一轮对话后将自动保存在这里，方便随时查看与继续。</string>
     <string name="thread_history_handoff_ready">已准备接力到 %1$s，发送下一条消息即可继续。</string>
     <string name="thread_history_handoff_failed">无法准备对话接力。</string>
     <string name="thread_history_reference_attached">已引用到当前对话：%1$s</string>

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_native_chat_opencode_sync_pending">状态待同步</string>
-    <string name="agclio_native_chat_opencode_revert_pending">会话回退边界待处理</string>
+    <string name="agclio_native_chat_opencode_revert_pending">撤销更改待确认</string>
     <string name="agclio_native_chat_opencode_revert_title">OpenCode 待确认回退</string>
     <string name="agclio_native_chat_view">查看</string>
     <string name="agclio_native_chat_opencode_native_revert">原生回退状态</string>
-    <string name="agclio_native_chat_opencode_revert_detail">文件回退可能已经应用到工作区。确认会保留回退并提交会话边界；撤销会尝试还原暂存回退前的文件。请先检查后续编辑。</string>
+    <string name="agclio_native_chat_opencode_revert_detail">文件更改已撤销。点「确认」将保留当前文件状态并移除后续对话；点「取消」将尝试恢复撤销前的文件，建议先检查改动。</string>
     <string name="agclio_native_chat_opencode_revert_no_files">服务未返回文件变更记录</string>
     <string name="agclio_native_chat_opencode_undo_pending">撤销暂存回退</string>
     <string name="agclio_native_chat_opencode_confirm_revert">确认回退</string>
@@ -13,7 +13,7 @@
     <string name="agclio_native_chat_opencode_undo_native">撤销原生回退</string>
     <string name="agclio_native_chat_confirm">确认</string>
     <string name="agclio_native_chat_opencode_undo">撤销回退</string>
-    <string name="agclio_native_chat_opencode_confirm_warning">提交会话回退边界，后续历史可能被移除。</string>
+    <string name="agclio_native_chat_opencode_confirm_warning">确认后将保留本次撤销，后续对话历史会被移除。</string>
     <string name="agclio_native_chat_opencode_undo_warning">将尝试恢复暂存前的文件，可能覆盖回退后的编辑。</string>
     <string name="agclio_native_chat_opencode_context_loading">正在读取原生上下文…</string>
     <string name="agclio_native_chat_opencode_native_context">原生上下文</string>

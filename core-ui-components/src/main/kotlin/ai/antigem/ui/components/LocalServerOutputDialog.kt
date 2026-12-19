@@ -177,11 +177,11 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                                 val hostSubtitle = connection.generation?.let { resources.getString(R.string.local_server_output_dialog_host_generation, it) } ?: resources.getString(R.string.local_server_output_dialog_host_unknown)
                                 val showBridgeSection = status is LocalServerStatus.Error || hub.selected
                                 if (showBridgeSection) {
-                                    DsSectionHeader("Rust Bridge", subtitle = hostSubtitle)
+                                    DsSectionHeader(resources.getString(R.string.local_server_output_dialog_bridge_section), subtitle = hostSubtitle)
                                     if (status is LocalServerStatus.Error) DsHintBanner(text = statusText, tone = DsStatusTone.DANGER)
                                     if (hub.selected) {
                                         DsSettingsGroup(1) {
-                                            DsSettingsRow(title = "AGY Hub", subtitle = when (hub.phase.name) {
+                                            DsSettingsRow(title = resources.getString(R.string.local_server_output_dialog_core_service), subtitle = when (hub.phase.name) {
                                                 "READY" -> if (hub.loggedIn == true) resources.getString(R.string.local_server_output_dialog_authenticated) else resources.getString(R.string.local_server_output_dialog_login_pending)
                                                 "STARTING" -> resources.getString(R.string.local_server_output_dialog_phase_starting)
                                                 "FAILED", "UNREACHABLE" -> hub.error?.takeIf { it.isNotBlank() } ?: resources.getString(R.string.local_server_output_dialog_connection_unknown)

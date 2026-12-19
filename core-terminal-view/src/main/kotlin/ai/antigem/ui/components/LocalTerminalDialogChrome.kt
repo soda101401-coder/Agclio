@@ -408,7 +408,7 @@ internal fun LocalTerminalFloatingTabPill(
                     val hasExtraOptions = hasIndependent || hasAndroidShell || (hasIndependent && hasTermux) || legacy.isNotEmpty()
                     if (hasExtraOptions) {
                         DsActionItem(
-                            text = { Text(if (showAdvancedTerminals) "收起其他环境与调试" else "其他环境与调试") },
+                            text = { Text(if (showAdvancedTerminals) "收起更多终端环境" else "更多终端环境") },
                             onClick = { showAdvancedTerminals = !showAdvancedTerminals }
                         )
                         if (showAdvancedTerminals) {

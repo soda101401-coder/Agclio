@@ -1,11 +1,11 @@
 <resources>
     <string name="fixed_termux_title">可选 Termux 终端</string>
     <string name="fixed_termux_open">打开 Termux</string>
-    <string name="fixed_termux_import">导入原版 Termux ZIP</string>
+    <string name="fixed_termux_import">导入 Termux 运行包</string>
     <string name="fixed_termux_unsupported">需要 Android 17 或更高版本及 Agclio ARM64 正式版</string>
-    <string name="fixed_termux_importing">正在校验并导入原版 Termux 压缩包…</string>
-    <string name="fixed_termux_failed">导入失败，请检查原版 ZIP、剩余空间和已有 Termux 数据。</string>
+    <string name="fixed_termux_importing">正在校验并导入 Termux 运行包…</string>
+    <string name="fixed_termux_failed">导入失败，请确认安装包完整、空间充足后重试。</string>
     <string name="fixed_termux_startup_failed">Termux 未通过启动检查，本次导入已撤回，可以重试。</string>
-    <string name="fixed_termux_cleanup_unconfirmed">未能确认 Termux 已退出，文件已保留，不会覆盖。</string>
-    <string name="fixed_termux_description">使用 12 月 7 日发布的 Android 17 ARM64 运行包。仅用于终端，不作为 Agent 环境。</string>
+    <string name="fixed_termux_cleanup_unconfirmed">未能确认 Termux 已退出，现有文件已保留。</string>
+    <string name="fixed_termux_description">导入独立 Termux 运行包，仅用于终端使用。</string>
 </resources>

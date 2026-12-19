@@ -5,10 +5,10 @@
     <string name="workspace_tab_git_loading">正在读取 Git 状态…</string>
     <string name="workspace_tab_git_changes">%1$d 处改动</string>
     <string name="workspace_tab_git_clean">干净</string>
-    <string name="workspace_tab_git_worktrees">Worktree 并行分支（%1$s）</string>
+    <string name="workspace_tab_git_worktrees">并行分支（%1$s）</string>
     <string name="workspace_tab_git_primary">主仓</string>
     <string name="workspace_tab_git_linked">隔离</string>
-    <string name="workspace_tab_git_create">新建 Worktree</string>
+    <string name="workspace_tab_git_create">新建并行分支</string>
     <string name="workspace_tab_git_review">审核改动 (%1$d)</string>
     <string name="workspace_tab_git_open">打开 Git 工作台</string>
     <string name="composer_finish_draft">请先清空或发送当前草稿，再切换运行方式。</string>
@@ -85,7 +85,7 @@
     <string name="composer_scroll_pill_attention">需处理</string>
     <string name="composer_scroll_pill_retrying">重试中</string>
     <string name="composer_scroll_pill_subagents">%1$d 子任务</string>
-    <string name="composer_scroll_pill_plan_mode">Plan</string>
+    <string name="composer_scroll_pill_plan_mode">计划</string>
     <string name="composer_scroll_pill_reply">继续输入</string>
     <string name="drawer_running_session_view">查看</string>
     <string name="drawer_session_needs_you">等你处理</string>

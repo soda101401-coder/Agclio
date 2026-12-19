@@ -68,7 +68,7 @@
     <string name="agclio_chat_tool_input_cas">CAS 表达式：%1$s</string>
     <string name="agclio_chat_tool_input_file">文件：%1$s</string>
     <string name="agclio_chat_tool_input_directory">目录：%1$s</string>
-    <string name="agclio_chat_tool_input_grep">Grep：%1$s</string>
+    <string name="agclio_chat_tool_input_grep">搜索：%1$s</string>
     <string name="agclio_chat_tool_input_find">查找：%1$s</string>
     <string name="agclio_chat_tool_input_prompt">提示词：%1$s</string>
     <string name="agclio_chat_tool_input_mcp">MCP：%1$s</string>

@@ -146,7 +146,7 @@
     <string name="local_server_output_dialog_empty_ssh">"SSH: %1$s\n\nNo logs yet."</string>
     <string name="local_server_output_dialog_external_notice">"Local host controls are unavailable for an external service."</string>
     <string name="local_server_output_dialog_host_generation">"Host generation: %1$s"</string>
-    <string name="local_server_output_dialog_hub_phase">"AGY Hub: %1$s"</string>
+    <string name="local_server_output_dialog_hub_phase">"Core service: %1$s"</string>
     <string name="local_server_output_dialog_unverified">"Native service list not verified"</string>
     <string name="local_server_output_dialog_generation">"Generation %1$s"</string>
     <string name="local_server_output_dialog_exit_code">"Exit code %1$s"</string>
@@ -171,7 +171,7 @@
     <string name="local_server_output_dialog_stop_remote">"Stop remote service"</string>
     <string name="local_server_output_dialog_stop_local">"Stop local services"</string>
     <string name="local_server_output_dialog_stop_remote_warning">"Stopping the remote service may interrupt active tasks. Finish them first."</string>
-    <string name="local_server_output_dialog_stop_local_warning">"Stopping the Rust host and its managed services may interrupt active tasks. Finish them first."</string>
+    <string name="local_server_output_dialog_stop_local_warning">"Stopping the local service may interrupt running tasks. Wait for them to finish first."</string>
     <string name="local_server_output_dialog_stop">"Stop"</string>
     <string name="local_server_output_dialog_cancel">"Cancel"</string>
     <string name="local_server_output_dialog_unsupported">"Unsupported"</string>
@@ -327,4 +327,6 @@
     <string name="notice_log_copied">Copied</string>
     <string name="notice_expand_details">Expand details</string>
     <string name="notice_collapse_details">Collapse details</string>
+    <string name="local_server_output_dialog_bridge_section">Local runtime service</string>
+    <string name="local_server_output_dialog_core_service">Core service</string>
 </resources>

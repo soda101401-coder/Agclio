@@ -13,9 +13,9 @@
     <string name="agclio_hub_controls_exit_code">Exit code</string>
     <string name="agclio_hub_controls_exited_at">Exit time</string>
     <string name="agclio_hub_controls_hub_cli_path">Hub CLI path</string>
-    <string name="agclio_hub_controls_restart">Restart Rust Hub</string>
-    <string name="agclio_hub_controls_start">Start Rust Hub</string>
-    <string name="agclio_hub_controls_stop">Stop Rust Hub</string>
+    <string name="agclio_hub_controls_restart">Restart local service</string>
+    <string name="agclio_hub_controls_start">Start local service</string>
+    <string name="agclio_hub_controls_stop">Stop local service</string>
     <string name="agclio_hub_controls_confirmation_required">Confirmation required</string>
     <string name="agclio_hub_controls_wait_confirmation">Waiting for native service confirmation…</string>
     <string name="agclio_hub_controls_continue">Continue</string>

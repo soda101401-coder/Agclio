@@ -16,7 +16,7 @@
     <string name="linux_independent_no_root">ARM64 · No root</string>
     <string name="linux_independent_recommended_tag">%1$s · Recommended</string>
     <string name="linux_independent_setup_description">Install Ubuntu as the local environment for the terminal and compatible agents.</string>
-    <string name="rust_host_title">Local Rust host</string>
+    <string name="rust_host_title">Local runtime service</string>
     <string name="rust_host_running">Running</string>
     <string name="rust_host_starting">Starting</string>
     <string name="rust_host_stopping">Stopping</string>
@@ -115,8 +115,8 @@
     <string name="linux_guide_package_queries">Query packages</string>
     <string name="linux_guide_package_actions">Package operations</string>
     <string name="linux_guide_dns_modes">DNS configuration</string>
-    <string name="linux_guide_host_connected">Rust connected</string>
-    <string name="linux_guide_host_disconnected">Rust disconnected</string>
+    <string name="linux_guide_host_connected">Connected</string>
+    <string name="linux_guide_host_disconnected">Disconnected</string>
     <string name="linux_apply_default_runtime">Apply default runtime</string>
     <string name="linux_save_runtime_settings">Save runtime settings</string>
     <string name="linux_guide_guest_cli">Independent Linux resolves CLIs directly inside the selected distribution without manual path configuration.</string>

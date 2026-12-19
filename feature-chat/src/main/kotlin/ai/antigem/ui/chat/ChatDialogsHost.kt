@@ -724,14 +724,14 @@ internal fun ChatWorkspacePicker(
             if (activeLocalGitPath != null) {
                 item(key = "workspace_git_workbench_header") {
                     ai.antigem.ui.designsystem.DsSectionHeader(
-                        title = "Git 与 Worktree",
+                        title = "Git 与并行分支",
                         modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
                 item(key = "workspace_git_workbench_row") {
                     ai.antigem.ui.components.WorkspacePickerRow(
                         title = "Git 工作台",
-                        description = "审核变更 Diff、提交推送、创建或切换隔离 Worktree",
+                        description = "查看变更、提交推送、创建或切换并行分支",
                         icon = ai.antigem.ui.designsystem.DsRoundedIcons.Code,
                         selected = false,
                         index = 0,

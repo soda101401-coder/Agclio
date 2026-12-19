@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="git_source_control_view_create_new_branch">"+ 创建新分支"</string>
-    <string name="git_source_control_view_git_control">"git 控制"</string>
+    <string name="git_source_control_view_git_control">"Git"</string>
     <string name="git_source_control_view_pull">"拉取"</string>
     <string name="git_source_control_view_push">"推送"</string>
     <string name="git_source_control_view_stash">"贮藏"</string>
@@ -16,7 +16,7 @@
     <string name="git_source_control_view_unstage_all">"全部取消暂存"</string>
     <string name="git_source_control_view_discard_all">"全部丢弃"</string>
     <string name="git_source_control_view_stage_all">"全部暂存"</string>
-    <string name="git_source_control_view_discard_all_untracked">"丢弃所有未跟踪的"</string>
+    <string name="git_source_control_view_discard_all_untracked">"丢弃所有未跟踪文件"</string>
     <string name="git_source_control_view_stage_all_untracked">"暂存全部未跟踪"</string>
     <string name="git_source_control_view_working_tree_is_clean">"工作区干净"</string>
     <string name="git_source_control_view_git_author_setup">"Git 作者设置"</string>
@@ -25,12 +25,12 @@
     <string name="git_source_control_view_e_g_john_doe">"例如 John Doe"</string>
     <string name="git_source_control_view_author_email_user_email">"作者电子邮件 (user.email)"</string>
     <string name="git_source_control_view_e_g_john_example_com">"例如 john@example.com"</string>
-    <string name="git_source_control_view_pull_rebase_strategy_pull_rebase">"拉变基策略（pull.rebase）"</string>
+    <string name="git_source_control_view_pull_rebase_strategy_pull_rebase">"拉取策略（pull.rebase）"</string>
     <string name="git_source_control_view_merge_default_false">"合并 / 默认（false）"</string>
     <string name="git_source_control_view_rebase_true">"变基（true）"</string>
-    <string name="git_source_control_view_preserve_merges_merges">"保留合并（合并）"</string>
+    <string name="git_source_control_view_preserve_merges_merges">"保留合并（merges）"</string>
     <string name="git_source_control_view_remote_origin_url">"远程 origin URL"</string>
-    <string name="git_source_control_view_save_as_global_config_global">另存为全局配置（--global）</string>
+    <string name="git_source_control_view_save_as_global_config_global">设为全局默认（--global）</string>
     <string name="git_source_control_view_applies_across_all_repositories_in_termux">"适用于当前运行环境中的所有仓库"</string>
     <string name="git_source_control_view_save_continue">"保存并继续"</string>
     <string name="git_source_control_view_create_checkout_branch">"创建并检出分支"</string>
@@ -44,7 +44,7 @@
     <string name="git_source_control_view_are_you_sure_you_want_to_discard_2">"你确定要放弃所有未暂存的更改吗？所有未提交的编辑都将永久丢失。"</string>
     <string name="git_source_control_view_discard_untracked_files">"丢弃未跟踪的文件"</string>
     <string name="git_source_control_view_are_you_sure_you_want_to_delete">"你确定要删除所有未跟踪的文件吗？此操作无法撤销。"</string>
-    <string name="git_source_control_view_discard_untracked">"丢弃未追踪的"</string>
+    <string name="git_source_control_view_discard_untracked">"丢弃未跟踪文件"</string>
     <string name="git_source_control_view_unstage_all_changes">"取消暂存所有更改"</string>
     <string name="git_source_control_view_are_you_sure_you_want_to_unstage">"你确定要从暂存区域取消暂存所有文件吗？"</string>
     <string name="git_source_control_view_git_pull">"Git 拉取"</string>
@@ -54,7 +54,7 @@
     <string name="git_source_control_view_push_committed_changes_on_branch_to_the">"将分支“%1$s”上已提交的更改推送到远程仓库？"</string>
     <string name="git_source_control_view_push_2">"推送（%1$s）"</string>
     <string name="git_source_control_view_confirm_commit">"确认提交"</string>
-    <string name="git_source_control_view_are_you_sure_you_want_to_commit">"你确定要提交带有以下消息的分阶段更改吗？"</string>
+    <string name="git_source_control_view_are_you_sure_you_want_to_commit">"确认提交以下已暂存的更改？"</string>
     <string name="git_source_control_view_not_pushed">"未推送"</string>
     <string name="git_source_control_view_changed_files">"更改的文件（%1$s）"</string>
     <string name="git_source_control_view_no_changed_files_in_this_commit">"本次提交中没有更改文件"</string>
@@ -86,7 +86,7 @@
     <string name="ide_screen_next_match">"下一个匹配项"</string>
     <string name="ide_screen_close_find">"关闭查找"</string>
     <string name="ide_screen_historical_revision_read_only">"历史修订 • 只读"</string>
-    <string name="ide_screen_file_modified_on_disk_externally">"磁盘上的文件被外部修改"</string>
+    <string name="ide_screen_file_modified_on_disk_externally">"文件已在外部修改"</string>
     <string name="ide_screen_resolve">"解决"</string>
     <string name="ide_screen_select_a_file_from_the_sidebar_to">"从侧边栏中选择一个文件以开始编辑"</string>
     <string name="ide_screen_unsaved_changes">"未保存的更改"</string>
@@ -96,8 +96,8 @@
     <string name="ide_screen_file_conflict_detected">"检测到文件冲突"</string>
     <string name="ide_screen_the_file_has_been_modified_on_disk">"文件“%1$s”已在磁盘上或被 AI 修改。"</string>
     <string name="ide_screen_choose_whether_to_overwrite_the_disk_version">"选择是用编辑器更改覆盖磁盘版本还是从磁盘重新加载版本。"</string>
-    <string name="ide_screen_overwrite_disk_keep_mine">"覆盖磁盘（保留我的）"</string>
-    <string name="ide_screen_revert_to_disk">"恢复到磁盘"</string>
+    <string name="ide_screen_overwrite_disk_keep_mine">"保留我的更改"</string>
+    <string name="ide_screen_revert_to_disk">"重新加载文件"</string>
     <string name="ide_screen_non_text_file_warning">"非文本文件警告"</string>
     <string name="ide_screen_appears_to_be_a_non_text_binary">"“%1$s”似乎是一个非文本/二进制文件（%2$s）。"</string>
     <string name="ide_screen_opening_it_in_the_text_editor_may">"在文本编辑器中打开它可能会显示乱码、导致延迟或损坏文件（如果保存）。"</string>
@@ -105,7 +105,7 @@
     <string name="ide_screen_add_run_configuration_2">"添加运行配置"</string>
     <string name="ide_screen_saved_into_agclio_run_json_in_your">"保存到工作区根目录下的 .agclio/run.json 中。"</string>
     <string name="ide_screen_quick_presets">"快速预设："</string>
-    <string name="ide_screen_profile_name">"个人资料名称"</string>
+    <string name="ide_screen_profile_name">"配置名称"</string>
     <string name="ide_screen_command_to_execute">"执行命令"</string>
     <string name="ide_screen_python3_file">python3 \"${file}\"</string>
     <string name="ide_screen_working_directory_cwd">"工作目录（CWD）"</string>
@@ -113,7 +113,7 @@
     <string name="ide_screen_set_as_default_run_profile">"设置为默认运行配置文件"</string>
     <string name="ide_screen_supported_variables">"支持的变量："</string>
     <string name="ide_screen_file_filebasename_filebasenamenoextension_filedirname">${file} • ${fileBasename} • ${fileBasenameNoExtension} • ${fileDirname} • ${workspaceFolder}</string>
-    <string name="ide_screen_save_profile">"保存个人资料"</string>
+    <string name="ide_screen_save_profile">"保存配置"</string>
     <string name="image_asset_viewer_could_not_preview_image_asset">"无法预览图像资源"</string>
     <string name="image_asset_viewer_toggle_background">"切换背景"</string>
     <string name="image_asset_viewer_vector_svg">"SVG 矢量图"</string>

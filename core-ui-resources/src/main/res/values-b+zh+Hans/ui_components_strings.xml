@@ -146,7 +146,7 @@
     <string name="local_server_output_dialog_empty_ssh">"SSH：%1$s\n\n还没有日志。"</string>
     <string name="local_server_output_dialog_external_notice">"当前连接为外部服务，不能使用本地宿主控制。"</string>
     <string name="local_server_output_dialog_host_generation">"宿主代次：%1$s"</string>
-    <string name="local_server_output_dialog_hub_phase">"AGY Hub：%1$s"</string>
+    <string name="local_server_output_dialog_hub_phase">"核心服务：%1$s"</string>
     <string name="local_server_output_dialog_unverified">"原生服务清单未确认"</string>
     <string name="local_server_output_dialog_generation">"代次 %1$s"</string>
     <string name="local_server_output_dialog_exit_code">"退出码 %1$s"</string>
@@ -171,7 +171,7 @@
     <string name="local_server_output_dialog_stop_remote">"停止远程服务"</string>
     <string name="local_server_output_dialog_stop_local">"停止本地运行服务"</string>
     <string name="local_server_output_dialog_stop_remote_warning">"停止远程服务可能中断正在运行的任务，请先结束任务。"</string>
-    <string name="local_server_output_dialog_stop_local_warning">"停止 Rust 宿主及其受管服务可能中断正在运行的任务，请先结束任务。"</string>
+    <string name="local_server_output_dialog_stop_local_warning">"停止本地服务可能中断正在进行的任务，请先等待任务结束。"</string>
     <string name="local_server_output_dialog_stop">"停止"</string>
     <string name="local_server_output_dialog_cancel">"取消"</string>
     <string name="local_server_output_dialog_unsupported">"不支持"</string>
@@ -327,4 +327,6 @@
     <string name="notice_log_copied">已复制</string>
     <string name="notice_expand_details">展开详情</string>
     <string name="notice_collapse_details">收起详情</string>
+    <string name="local_server_output_dialog_bridge_section">本地运行服务</string>
+    <string name="local_server_output_dialog_core_service">核心服务</string>
 </resources>
