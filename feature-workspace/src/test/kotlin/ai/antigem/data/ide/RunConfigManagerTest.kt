@@ -51,6 +51,22 @@ class RunConfigManagerTest {
     }
 
     @Test
+    fun relativeWorkingDirectoryIsWorkspaceRelativeInBothRunEntries() {
+        val workspace = "/work/demo"
+        val activeFile = "$workspace/src/main.py"
+        for (file in listOf(null, activeFile)) {
+            assertEquals("$workspace/backend", RunConfigManager.resolveWorkingDir("backend", file, workspace))
+            assertEquals("$workspace/backend", RunConfigManager.resolveWorkingDir(" ./backend ", file, "$workspace/"))
+            assertEquals("/opt/tools", RunConfigManager.resolveWorkingDir("/opt/tools", file, workspace))
+            assertEquals("$workspace/backend", RunConfigManager.resolveWorkingDir("\${workspaceFolder}/backend", file, workspace))
+        }
+        assertEquals("$workspace/src", RunConfigManager.resolveWorkingDir("\${fileDirname}", activeFile, workspace))
+        assertEquals("$workspace/src", RunConfigManager.resolveWorkingDir(null, activeFile, workspace))
+        assertEquals(workspace, RunConfigManager.resolveWorkingDir(null, null, workspace))
+        assertEquals("backend", RunConfigManager.resolveWorkingDir("backend", null, null))
+    }
+
+    @Test
     fun commandOptionsPreserveLiteralArgumentsAndEnvironment() {
         assertEquals("echo", RunConfigManager.commandWithOptions("echo", null, null))
         assertEquals(

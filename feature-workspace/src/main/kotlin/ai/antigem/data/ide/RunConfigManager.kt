@@ -200,10 +200,15 @@ object RunConfigManager {
     }
 
     fun resolveWorkingDir(cwdTemplate: String?, activeFilePath: String?, projectPath: String?): String? {
-        if (cwdTemplate.isNullOrBlank()) {
+        val cwd = cwdTemplate?.trim().orEmpty()
+        if (cwd.isEmpty()) {
             return activeFilePath?.let { File(it).parentFile?.absolutePath } ?: projectPath
         }
-        return resolveVariables(cwdTemplate, activeFilePath, projectPath)
+        val resolved = resolveVariables(cwd, activeFilePath, projectPath)
+        return when {
+            projectPath.isNullOrBlank() || resolved.startsWith("/") || resolved.startsWith("~") -> resolved
+            else -> projectPath.trimEnd('/') + "/" + resolved.removePrefix("./")
+        }
     }
 
     private val SUPPORTED_EXTENSIONS = setOf(

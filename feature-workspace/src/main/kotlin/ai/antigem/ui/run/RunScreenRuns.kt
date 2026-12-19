@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.core.resources.R
-import ai.antigem.data.ide.RunConfigManager
 import ai.antigem.data.run.RunEntry
 import ai.antigem.data.run.RunManager
 import ai.antigem.data.run.RunPanel
@@ -348,18 +347,6 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
 }
 
 // ---------------------------------------------------------------- helpers
-
-/** A command's folder: the project folder, a sub-folder of it, or an absolute / ~ path. */
-internal fun resolveCwd(cwd: String?, folder: String): String {
-    val c = cwd?.trim().orEmpty()
-    if (c.isBlank()) return folder
-    val resolved = RunConfigManager.resolveVariables(c, null, folder)
-    return when {
-        resolved.startsWith("/") || resolved.startsWith("~") -> resolved
-        folder.isBlank() -> resolved
-        else -> folder.trimEnd('/') + "/" + resolved.removePrefix("./")
-    }
-}
 
 internal fun shortPath(path: String): String =
     path.replace(Regex("^/data/(data|user/0)/[^/]+/files/home"), "~")

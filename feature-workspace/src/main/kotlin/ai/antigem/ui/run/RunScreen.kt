@@ -158,7 +158,8 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     fun start(name: String, command: String, cwd: String?, env: Map<String, String>? = null, args: List<String>? = null) {
         if (!readyToRun()) return
         val resolved = RunConfigManager.resolveVariables(command, null, folder)
-        val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), resolveCwd(cwd, folder))
+        val workingDir = RunConfigManager.resolveWorkingDir(cwd, null, folder).orEmpty()
+        val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), workingDir)
         if (folder.isNotBlank()) prefs.remember(folder)
         RunPanel.selectedRunId.value = run.id
         showRuns = true

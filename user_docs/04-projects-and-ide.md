@@ -147,7 +147,7 @@ To run code directly inside the IDE:
 - **Quick Presets:**: One-tap chips for *Python*, *Node.js*, *C Program*, *C++*, *TypeScript*, *PHP*, *Bash Shell*, *Rust*, *Go*, and *Dev Server*.
 - **Profile Name**: Descriptive label for the profile.
 - **Command to Execute**: Command line string with variable substitution.
-- **Working Directory (CWD)**: Defaults to `${workspaceFolder}`.
+- **Working Directory (CWD)**: Relative paths such as `./backend` are resolved from the workspace root in both the IDE and the Run panel. If unset, the IDE uses the active file’s folder when available, otherwise the workspace root. The Run panel uses the selected workspace folder.
 - **Set as default run profile**: Checkbox to make this profile the primary one-tap runner.
 - **Supported Variables**: `${file}`, `${fileBasename}`, `${fileBasenameNoExtension}`, `${fileDirname}`, `${workspaceFolder}`.
 - Button: **Save Profile** (or **Add Run Configuration**).
