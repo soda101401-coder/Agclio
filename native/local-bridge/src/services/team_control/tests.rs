@@ -26,6 +26,7 @@ fn sample_node(session_id: &str, root: &str, parent: Option<&str>, status: TeamN
         worktree_path: None,
         binding_epoch: "ep-1".to_owned(),
         last_summary: String::new(),
+        error: None,
         capabilities: TeamProviderCapabilities {
             read_only: true,
             worktree: true,
@@ -342,4 +343,22 @@ fn resolve_dispatching_rejects_non_dispatching_and_wakeup_retains_on_full_mailbo
     );
     assert!(flushed.is_empty());
     assert!(wakeups.contains_key("parent"));
+}
+
+#[test]
+fn recovery_sets_error_on_interrupted_nodes() {
+    let dir = TempDir::new().unwrap();
+    let store = ControlStore::new(dir.path());
+    let mut state = PersistedControlState::default();
+    state.nodes.insert(
+        "child-1".to_owned(),
+        sample_node("child-1", "root-1", Some("root-1"), TeamNodeStatus::Running),
+    );
+    store.save(&state).unwrap();
+
+    let (recovered, stats) = store.load_and_recover(2_000).unwrap();
+    assert_eq!(stats.recovered_nodes, 1);
+    let node = recovered.nodes.get("child-1").unwrap();
+    assert_eq!(node.status, TeamNodeStatus::Interrupted);
+    assert_eq!(node.error.as_deref(), Some("Interrupted by bridge restart"));
 }

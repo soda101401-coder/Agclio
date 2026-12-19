@@ -94,7 +94,6 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
                                 agentKind = AgentKind.CLAUDE,
                                 modelId = ref,
                                 roleDescription = "Custom Anthropic-compatible provider ($providerLabel).",
-                                backendId = "claude-provider:${provider.id}",
                             )
                         }
                 }

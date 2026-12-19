@@ -120,7 +120,6 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
                                     agentKind = AgentKind.AGY,
                                     modelId = "",
                                     acpProviderId = provider.id,
-                                    backendId = "acp:${provider.id}",
                                 )
                             )
                         } else {
@@ -132,8 +131,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
                                         agentKind = AgentKind.AGY,
                                         modelId = model.id,
                                         acpProviderId = provider.id,
-                                        backendId = "acp:${provider.id}",
-                                    )
+                                        )
                                 )
                             }
                         }

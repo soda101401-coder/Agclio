@@ -493,6 +493,9 @@ enum NodeAction {
     CloseRoot {
         root_session_id: String,
     },
+    Dismiss {
+        session_id: String,
+    },
 }
 
 fn default_running() -> TeamNodeStatus {
@@ -545,6 +548,7 @@ async fn handle_nodes(
                 worktree_path: worktree_path.or_else(|| existing.as_ref().and_then(|n| n.worktree_path.clone())),
                 binding_epoch,
                 last_summary: existing.as_ref().map(|e| e.last_summary.clone()).unwrap_or_default(),
+                error: existing.as_ref().and_then(|e| e.error.clone()),
                 capabilities,
                 checkpoints: existing.as_ref().map(|e| e.checkpoints.clone()).unwrap_or_default(),
                 last_triggered_by: existing.as_ref().and_then(|e| e.last_triggered_by.clone()),
@@ -748,11 +752,41 @@ async fn handle_nodes(
 
         NodeAction::CloseRoot { root_session_id } => {
             let mut closed = 0usize;
+            let mut root_sessions = std::collections::HashSet::new();
+            root_sessions.insert(root_session_id.clone());
             for node in inner.state.nodes.values_mut() {
-                if node.root_session_id == root_session_id && node.status.is_active() {
-                    node.status = TeamNodeStatus::Cancelled;
-                    node.updated_at_ms = ts;
-                    closed += 1;
+                if node.root_session_id == root_session_id {
+                    root_sessions.insert(node.session_id.clone());
+                    if node.status.is_active() {
+                        node.status = TeamNodeStatus::Cancelled;
+                        node.updated_at_ms = ts;
+                        closed += 1;
+                    }
+                }
+            }
+            // Purge subscriptions, buffered wakeups, and undelivered mail for the closed root so
+            // tick_supervisor never flushes stale wakes after a team closes.
+            inner.state.subscriptions.retain(|s| {
+                !root_sessions.contains(&s.subscriber_session_id)
+                    && !root_sessions.contains(&s.target_session_id)
+            });
+            inner.state.pending_wakeups.retain(|parent_id, batch| {
+                if root_sessions.contains(parent_id) {
+                    return false;
+                }
+                batch.notices.retain(|n| !root_sessions.contains(&n.child_session_id));
+                !batch.notices.is_empty()
+            });
+            for msg in &mut inner.state.mailbox {
+                if (root_sessions.contains(&msg.recipient_session_id)
+                    || root_sessions.contains(&msg.sender_session_id))
+                    && matches!(
+                        msg.status,
+                        MailboxStatus::Queued | MailboxStatus::Held | MailboxStatus::Dispatching
+                    )
+                {
+                    msg.status = MailboxStatus::Cancelled;
+                    msg.updated_at_ms = ts;
                 }
             }
             inner.mark_dirty();
@@ -767,6 +801,36 @@ async fn handle_nodes(
                 "epoch": ev.epoch,
                 "seq": ev.seq,
                 "closed_nodes": closed,
+            }))
+        }
+
+        NodeAction::Dismiss { session_id } => {
+            let Some(removed) = inner.state.nodes.remove(&session_id) else {
+                return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
+            };
+            inner.state.subscriptions.retain(|s| {
+                s.subscriber_session_id != session_id && s.target_session_id != session_id
+            });
+            inner.state.pending_wakeups.remove(&session_id);
+            for batch in inner.state.pending_wakeups.values_mut() {
+                batch.notices.retain(|n| n.child_session_id != session_id);
+            }
+            inner.state.pending_wakeups.retain(|_, batch| !batch.notices.is_empty());
+            inner.state.mailbox.retain(|m| {
+                m.recipient_session_id != session_id && m.sender_session_id != session_id
+            });
+            inner.mark_dirty();
+            let ev = inner.events.emit(
+                "node_dismissed",
+                Some(removed.root_session_id),
+                json!({ "session_id": session_id }),
+                ts,
+                Some(&plane.ws_hub),
+            );
+            ok_json(json!({
+                "epoch": ev.epoch,
+                "seq": ev.seq,
+                "dismissed": true,
             }))
         }
     }

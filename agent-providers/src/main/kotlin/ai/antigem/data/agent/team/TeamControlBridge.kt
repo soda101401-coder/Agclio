@@ -60,12 +60,22 @@ data class TeamControlNodeRecord(
     val worktreePath: String?,
     val bindingEpoch: String,
     val lastSummary: String,
+    val error: String? = null,
     val createdAtMs: Long,
     val updatedAtMs: Long,
 ) {
     val isInterrupted: Boolean
         get() = rustStatus.equals("INTERRUPTED", ignoreCase = true)
 }
+
+data class TeamControlMailboxMessage(
+    val messageId: String,
+    val recipientSessionId: String,
+    val senderSessionId: String,
+    val effectiveMode: TeamDeliveryMode,
+    val body: String,
+    val fromSubscription: Boolean,
+)
 
 data class TeamControlSnapshot(
     val epoch: String,
@@ -79,6 +89,8 @@ data class TeamControlSnapshot(
  * Implementations must preserve FIFO write ordering and never throw into orchestration callers.
  */
 internal interface TeamControlBridge {
+    fun isActive(): Boolean = false
+
     fun mirrorUpsertNode(node: TeamSessionNode)
     fun mirrorNodePhase(
         sessionId: String,
@@ -116,6 +128,17 @@ internal interface TeamControlBridge {
         rootSessionId: String? = null,
         expectedHost: RustLocalBridge.Session? = null,
     ): JSONObject? = null
+
+    suspend fun claimNextMailboxMessage(
+        recipientSessionId: String,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): TeamControlMailboxMessage? = null
+
+    suspend fun ackMailboxMessage(
+        messageId: String,
+        delivered: Boolean,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Boolean = false
 }
 
 internal fun TeamSessionStatus.toControlPlaneStatus(): String = when (this) {
@@ -217,8 +240,27 @@ internal fun parseControlNodeRecord(json: JsonObject?): TeamControlNodeRecord? {
         worktreePath = worktreePath,
         bindingEpoch = json.str("binding_epoch").orEmpty(),
         lastSummary = json.str("last_summary").orEmpty(),
+        error = json.str("error")?.trim()?.takeIf { it.isNotEmpty() },
         createdAtMs = json.longVal("created_at_ms", 0L),
         updatedAtMs = json.longVal("updated_at_ms", 0L),
+    )
+}
+
+internal fun parseControlMailboxMessage(json: JsonObject?): TeamControlMailboxMessage? {
+    val body = json?.obj("message") ?: json ?: return null
+    val messageId = body.str("message_id")?.trim().orEmpty()
+    val recipientSessionId = body.str("recipient_session_id")?.trim().orEmpty()
+    if (messageId.isEmpty() || recipientSessionId.isEmpty()) return null
+    val rawMode = body.str("effective_mode")?.trim().orEmpty()
+    val mode = TeamDeliveryMode.entries.firstOrNull { it.name.equals(rawMode, ignoreCase = true) }
+        ?: TeamDeliveryMode.QUEUE
+    return TeamControlMailboxMessage(
+        messageId = messageId,
+        recipientSessionId = recipientSessionId,
+        senderSessionId = body.str("sender_session_id").orEmpty(),
+        effectiveMode = mode,
+        body = body.str("body").orEmpty(),
+        fromSubscription = body.bool("from_subscription", false),
     )
 }
 
@@ -329,6 +371,8 @@ internal class RustTeamControlBridge(
         return host.takeIf { it.isAlive && CAPABILITY_TEAM_CONTROL in it.capabilities }
     }
 
+    override fun isActive(): Boolean = currentControlHost() != null
+
     override fun mirrorUpsertNode(node: TeamSessionNode) {
         val body = JSONObject().apply {
             put("action", "upsert")
@@ -375,10 +419,10 @@ internal class RustTeamControlBridge(
             put("session_id", sessionId)
             put("status", status.toControlPlaneStatus())
             put("summary", summary)
-            // Kotlin TeamOrchestrator.onChildTurnFinished delivers the parent wake-up directly;
-            // suppress Rust wakeup buffering so queued_messages never accumulates unacked wakes.
+            // Rust team-control-v1 is the single source of truth for local wakeup coalescing:
+            // let the supervisor batch child completions (2s quiet / 10s max) and emit wakeup_batch_flushed.
             put("immediate_wake", false)
-            put("suppress_wakeup", true)
+            put("suppress_wakeup", false)
         }
         queue.trySend(WriteOp.Nodes(body))
     }
@@ -442,6 +486,34 @@ internal class RustTeamControlBridge(
             rootSessionId = rootSessionId,
             expectedHost = host,
         )
+    }
+
+    override suspend fun claimNextMailboxMessage(
+        recipientSessionId: String,
+        expectedHost: RustLocalBridge.Session?,
+    ): TeamControlMailboxMessage? {
+        val host = currentControlHost(expectedHost) ?: return null
+        val body = JSONObject().apply {
+            put("action", "claim")
+            put("recipient_session_id", recipientSessionId)
+        }
+        val response = RustPublicServices.teamControlMailbox(app, body, expectedHost = host)
+        return parseControlMailboxMessage(response.toKotlinJsonObject())
+    }
+
+    override suspend fun ackMailboxMessage(
+        messageId: String,
+        delivered: Boolean,
+        expectedHost: RustLocalBridge.Session?,
+    ): Boolean {
+        val host = currentControlHost(expectedHost) ?: return false
+        val body = JSONObject().apply {
+            put("action", "ack")
+            put("message_id", messageId)
+            put("delivered", delivered)
+        }
+        val response = RustPublicServices.teamControlMailbox(app, body, expectedHost = host)
+        return response?.optBoolean("ok", false) == true
     }
 
     companion object {

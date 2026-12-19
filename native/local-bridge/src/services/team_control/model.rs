@@ -142,6 +142,8 @@ pub struct TeamNodeRecord {
     pub binding_epoch: String,
     #[serde(default)]
     pub last_summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(default)]
     pub capabilities: TeamProviderCapabilities,
     #[serde(default)]

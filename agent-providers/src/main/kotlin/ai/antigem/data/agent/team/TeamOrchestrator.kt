@@ -57,7 +57,6 @@ data class TeamMemberProfile(
     val roleInstructions: String = "",
     val acpProviderId: String? = null,
     val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
-    val backendId: String? = null,
 )
 
 enum class TeamSessionStatus {
@@ -176,6 +175,9 @@ internal class TeamOrchestrator(
     private val maxDepthProvider: () -> Int = { guardrails.maxDepth },
     private val controlPlane: TeamControlBridge? = null,
 ) {
+    private val isControlPlaneActive: Boolean
+        get() = controlPlane?.isActive() == true
+
     private val registryMutex = Mutex()
     private val sessionLanes = ConcurrentHashMap<String, Mutex>()
     private val nodes = LinkedHashMap<String, TeamSessionNode>()
@@ -415,7 +417,9 @@ internal class TeamOrchestrator(
         mirroredFinished?.let { (terminalStatus, summary) ->
             controlPlane?.mirrorTurnFinished(sessionId, terminalStatus, summary)
         }
-        if (wakeTarget != null) {
+        // When Rust team-control-v1 is active, Rust coalesces child completions (2s/10s) and
+        // delivers via wakeup_batch_flushed -> claim -> deliverCoalescedWakeup -> ack.
+        if (wakeTarget != null && !isControlPlaneActive) {
             val (parentId, child) = wakeTarget
             laneFor(parentId).withLock {
                 val parentStillActive = registryMutex.withLock {
@@ -454,6 +458,40 @@ internal class TeamOrchestrator(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Delivers a Rust-coalesced wakeup batch to [recipientSessionId] under the recipient's lane lock
+     * and marks any settled children's receipts as [TeamResultDelivery.QUEUED].
+     */
+    suspend fun deliverCoalescedWakeup(
+        recipientSessionId: String,
+        body: String,
+    ): Boolean {
+        if (recipientSessionId.isBlank() || body.isBlank()) return false
+        return laneFor(recipientSessionId).withLock {
+            val parent = registryMutex.withLock {
+                nodes[recipientSessionId]?.takeUnless { it.status.isTerminal }
+            } ?: return@withLock false
+            val delivered = driver.deliverResult(recipientSessionId, body, parent.bindingEpoch)
+            if (delivered) {
+                registryMutex.withLock {
+                    var changed = false
+                    for ((id, node) in nodes.entries.toList()) {
+                        if (node.parentSessionId == recipientSessionId &&
+                            node.bindingEpoch == parent.bindingEpoch &&
+                            node.status.isTerminal &&
+                            node.attempt?.delivery == TeamResultDelivery.UNCONFIRMED
+                        ) {
+                            nodes[id] = node.observeReceipt(node.status, node.updatedAtMs, TeamResultDelivery.QUEUED)
+                            changed = true
+                        }
+                    }
+                    if (changed) publishSnapshotLocked()
+                }
+            }
+            delivered
         }
     }
 
@@ -582,7 +620,9 @@ internal class TeamOrchestrator(
                     return unsavedDispatch()
                 }
                 if (reserved.attemptId != intent.attemptId) return replayResult(reserved)
-            } else if (journal != null && (scope == null || !journal.save(scope, intent))) return unsavedDispatch()
+            } else if (!isControlPlaneActive && journal != null && (scope == null || !journal.save(scope, intent))) {
+                return unsavedDispatch()
+            }
             unconfirmedDispatches += key
             preparing[key] = Preparation(caller, intent.attemptId)
         }
@@ -608,7 +648,9 @@ internal class TeamOrchestrator(
             registryMutex.withLock {
                 removePreparationLocked(key, intent.attemptId)
                 unconfirmedDispatches -= key
-                scope?.let { journal?.save(it, intent.copy(status = TeamSessionStatus.REJECTED, observedAtMs = clockMs())) }
+                if (!isControlPlaneActive || requestKey != null) {
+                    scope?.let { journal?.save(it, intent.copy(status = TeamSessionStatus.REJECTED, observedAtMs = clockMs())) }
+                }
             }
             return TeamToolResult(false, e.message.orEmpty())
         } catch (_: Exception) {
@@ -974,7 +1016,9 @@ internal class TeamOrchestrator(
     ): TeamSessionNode {
         val evidence = attempt?.copy(status = phase, observedAtMs = time, delivery = delivery ?: attempt.delivery)
             ?: return this
-        receiptScope?.let { journal?.save(it, evidence) } // If saving fails, recovery retains the last durable fact.
+        if (!isControlPlaneActive || evidence.dispatchKey != null) {
+            receiptScope?.let { journal?.save(it, evidence) } // If saving fails, recovery retains the last durable fact.
+        }
         return copy(attempt = evidence)
     }
 
@@ -1121,7 +1165,6 @@ internal class TeamOrchestrator(
         put("capabilities", capabilities.toJson())
         if (roleInstructions.isNotBlank()) put("has_role_instructions", true)
         if (!acpProviderId.isNullOrBlank()) put("acp_provider_id", acpProviderId)
-        if (!backendId.isNullOrBlank()) put("backend_id", backendId)
     }
 
     private fun TeamSessionNode.toJson(): JsonObject = buildJsonObject {

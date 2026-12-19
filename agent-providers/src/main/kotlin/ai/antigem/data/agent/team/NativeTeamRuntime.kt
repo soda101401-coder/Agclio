@@ -108,6 +108,10 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
 
     private val _recoveredNodes = MutableStateFlow<List<TeamControlNodeRecord>>(emptyList())
     val recoveredNodes: StateFlow<List<TeamControlNodeRecord>> = _recoveredNodes.asStateFlow()
+    private val _isControlPlaneActive = MutableStateFlow(false)
+    val isControlPlaneActive: StateFlow<Boolean> = _isControlPlaneActive.asStateFlow()
+    private val inFlightWakeRecipients = ConcurrentHashMap.newKeySet<String>()
+    private val pendingWakeRecipients = ConcurrentHashMap.newKeySet<String>()
 
     fun refreshControlHealth() {
         jobScope.launch {
@@ -148,7 +152,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         scope != null && node.receiptScope == scope
 
     suspend fun recoveredAttempts(scope: String): List<TeamAttemptReceipt> = withContext(Dispatchers.IO) {
-        attemptJournal.read(scope)
+        if (controlBridge.isActive()) emptyList() else attemptJournal.read(scope)
     }
     val sessions = orchestrator.sessions
     val statusFeedReady = ready.map { it != null }
@@ -205,13 +209,59 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                 if (host == null || AuthPreferences.isRemoteEndpoint() ||
                     RustTeamControlBridge.CAPABILITY_TEAM_CONTROL !in host.capabilities
                 ) {
+                    _isControlPlaneActive.value = false
                     _controlHealth.value = null
                     _recoveredNodes.value = emptyList()
                     return@collectLatest
                 }
+                _isControlPlaneActive.value = true
                 val syncMutex = Mutex()
                 var cursorEpoch: String? = null
                 var cursorSeq: Long? = null
+
+                suspend fun drainMailboxForRecipient(recipientSessionId: String) {
+                    if (recipientSessionId.isBlank()) return
+                    pendingWakeRecipients.add(recipientSessionId)
+                    if (!inFlightWakeRecipients.add(recipientSessionId)) return
+                    var abortedOnDeliveryFailure = false
+                    try {
+                        while (pendingWakeRecipients.remove(recipientSessionId) &&
+                            host.isAlive && !AuthPreferences.isRemoteEndpoint()
+                        ) {
+                            while (host.isAlive && !AuthPreferences.isRemoteEndpoint()) {
+                                val message = controlBridge.claimNextMailboxMessage(
+                                    recipientSessionId = recipientSessionId,
+                                    expectedHost = host,
+                                ) ?: break
+                                // Only subscription/wakeup batches need live delivery here; direct send_to_agent
+                                // mirrors are already delivered synchronously by TeamOrchestrator.
+                                val delivered = if (message.fromSubscription) {
+                                    orchestrator.deliverCoalescedWakeup(recipientSessionId, message.body)
+                                } else {
+                                    true
+                                }
+                                controlBridge.ackMailboxMessage(
+                                    messageId = message.messageId,
+                                    delivered = delivered,
+                                    expectedHost = host,
+                                )
+                                if (!delivered) {
+                                    abortedOnDeliveryFailure = true
+                                    break
+                                }
+                            }
+                            if (abortedOnDeliveryFailure) break
+                        }
+                    } finally {
+                        inFlightWakeRecipients.remove(recipientSessionId)
+                        if (!abortedOnDeliveryFailure &&
+                            pendingWakeRecipients.contains(recipientSessionId) &&
+                            host.isAlive && !AuthPreferences.isRemoteEndpoint()
+                        ) {
+                            jobScope.launch { drainMailboxForRecipient(recipientSessionId) }
+                        }
+                    }
+                }
 
                 suspend fun syncFullSnapshotLocked() {
                     val snapshot = controlBridge.fetchSnapshot(expectedHost = host)
@@ -225,36 +275,50 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     }
                 }
 
-                suspend fun syncControlPlane() = syncMutex.withLock {
-                    val epoch = cursorEpoch
-                    val seq = cursorSeq
-                    if (epoch == null || seq == null) {
-                        syncFullSnapshotLocked()
-                        return@withLock
-                    }
-                    val replay = controlBridge.fetchEventsSince(epoch = epoch, afterSeq = seq, expectedHost = host)
-                    when (replay?.optString("status")) {
-                        "current" -> {
-                            cursorEpoch = replay.optString("epoch").takeIf { it.isNotBlank() } ?: epoch
-                            cursorSeq = replay.optLong("seq", seq)
-                            controlBridge.fetchHealth(expectedHost = host, previous = _controlHealth.value)?.let {
-                                _controlHealth.value = it
-                            }
+                suspend fun syncControlPlane() {
+                    var resynced = false
+                    syncMutex.withLock {
+                        val epoch = cursorEpoch
+                        val seq = cursorSeq
+                        if (epoch == null || seq == null) {
+                            syncFullSnapshotLocked()
+                            resynced = true
+                            return@withLock
                         }
-                        "replay" -> {
-                            cursorEpoch = replay.optString("epoch").takeIf { it.isNotBlank() } ?: epoch
-                            cursorSeq = replay.optLong("seq", seq)
-                            val events = replay.optJSONArray("events")
-                            if (events != null && events.length() > 0) {
-                                // Refresh recovered snapshot whenever lifecycle events occurred while disconnected.
-                                syncFullSnapshotLocked()
-                            } else {
+                        val replay = controlBridge.fetchEventsSince(epoch = epoch, afterSeq = seq, expectedHost = host)
+                        when (replay?.optString("status")) {
+                            "current" -> {
+                                cursorEpoch = replay.optString("epoch").takeIf { it.isNotBlank() } ?: epoch
+                                cursorSeq = replay.optLong("seq", seq)
                                 controlBridge.fetchHealth(expectedHost = host, previous = _controlHealth.value)?.let {
                                     _controlHealth.value = it
                                 }
                             }
+                            "replay" -> {
+                                cursorEpoch = replay.optString("epoch").takeIf { it.isNotBlank() } ?: epoch
+                                cursorSeq = replay.optLong("seq", seq)
+                                val events = replay.optJSONArray("events")
+                                if (events != null && events.length() > 0) {
+                                    syncFullSnapshotLocked()
+                                    resynced = true
+                                } else {
+                                    controlBridge.fetchHealth(expectedHost = host, previous = _controlHealth.value)?.let {
+                                        _controlHealth.value = it
+                                    }
+                                }
+                            }
+                            else -> {
+                                syncFullSnapshotLocked()
+                                resynced = true
+                            }
                         }
-                        else -> syncFullSnapshotLocked()
+                    }
+                    // After reconnect/resync, drain any wakeups that flushed while WS was disconnected.
+                    if (resynced) {
+                        val activeRecipients = (roots.keys + children.keys).distinct()
+                        for (recipientId in activeRecipients) {
+                            jobScope.launch { drainMailboxForRecipient(recipientId) }
+                        }
                     }
                 }
 
@@ -266,6 +330,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                                 "team_control_event" -> launch {
                                     val evEpoch = event.optString("epoch").takeIf { it.isNotBlank() }
                                     val evSeq = event.optLong("seq", -1L)
+                                    val evKind = event.optString("kind")
                                     val needsResync = syncMutex.withLock {
                                         val prevEpoch = cursorEpoch
                                         val prevSeq = cursorSeq
@@ -277,6 +342,14 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                                             if (evSeq >= 0L) cursorSeq = evSeq
                                         }
                                         gap
+                                    }
+                                    if (evKind == "wakeup_batch_flushed") {
+                                        val recipientId = event.optJSONObject("payload")
+                                            ?.optString("recipient_session_id")
+                                            ?.takeIf { it.isNotBlank() }
+                                        if (recipientId != null) {
+                                            launch { drainMailboxForRecipient(recipientId) }
+                                        }
                                     }
                                     if (needsResync) {
                                         syncControlPlane()
@@ -295,6 +368,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     }
                     delay(500)
                 }
+                _isControlPlaneActive.value = false
             }
         }
     }
@@ -493,7 +567,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     agentKind = it.agentKind,
                     modelId = resolvedModelId,
                     capabilities = it.capabilities,
-                    backendId = it.backendId ?: role.backendId,
                 )
             }
         }

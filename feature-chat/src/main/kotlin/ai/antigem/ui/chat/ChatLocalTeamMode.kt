@@ -107,25 +107,28 @@ internal fun ChatLocalTeamStatus(
         ordered
     }
 
-    // Pair each result with its requested scope so recomposition never flashes another project's rows.
+    // Single source of truth for crash recovery: Rust team-control-v1 when active in local mode,
+    // falling back to legacy team-attempts.json only when remote or on older bridges.
+    val controlPlaneActive by team.isControlPlaneActive.collectAsStateWithLifecycle()
     val receiptRevision by team.attemptReceiptChanges.collectAsStateWithLifecycle()
-    val loaded by produceState<Pair<String, List<TeamAttemptReceipt>>?>(null, scope, receiptRevision) {
-        value = scope?.let { it to team.recoveredAttempts(it) }
+    val loaded by produceState<Pair<String, List<TeamAttemptReceipt>>?>(null, scope, receiptRevision, controlPlaneActive) {
+        value = if (controlPlaneActive) null else scope?.let { it to team.recoveredAttempts(it) }
     }
     val controlRecovered by team.recoveredNodes.collectAsStateWithLifecycle()
-    val recovered = remember(loaded, scope, treeRows) {
+    val recovered = remember(loaded, scope, treeRows, controlPlaneActive) {
+        if (controlPlaneActive) return@remember emptyList()
         val liveAttempts = treeRows.mapNotNull { it.node.attempt?.attemptId }.toSet()
         val liveSessionIds = treeRows.map { it.node.sessionId }.toSet()
         loaded?.takeIf { it.first == scope }?.second.orEmpty()
             .filterNot { it.attemptId in liveAttempts || (it.sessionId != null && it.sessionId in liveSessionIds) }
             .asReversed()
     }
-    val controlInterrupted = remember(controlRecovered, currentId, treeRows, recovered) {
-        val knownSessionIds = treeRows.map { it.node.sessionId }.toSet() +
-            recovered.mapNotNull { it.sessionId }.toSet()
+    val controlInterrupted = remember(controlRecovered, currentId, treeRows, controlPlaneActive) {
+        if (!controlPlaneActive) return@remember emptyList()
+        val liveSessionIds = treeRows.map { it.node.sessionId }.toSet()
         controlRecovered
             .filter { it.rootSessionId == currentId && it.parentSessionId != null && it.isInterrupted }
-            .filterNot { it.sessionId in knownSessionIds }
+            .filterNot { it.sessionId in liveSessionIds }
             .sortedByDescending { it.updatedAtMs }
     }
     if (treeRows.isEmpty() && recovered.isEmpty() && controlInterrupted.isEmpty()) return

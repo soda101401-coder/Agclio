@@ -137,6 +137,9 @@ impl ControlStore {
                 if node.last_summary.trim().is_empty() {
                     node.last_summary = "Interrupted by bridge restart".to_owned();
                 }
+                if node.error.is_none() {
+                    node.error = Some("Interrupted by bridge restart".to_owned());
+                }
                 stats.recovered_nodes += 1;
             }
         }

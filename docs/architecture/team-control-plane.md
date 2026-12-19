@@ -78,16 +78,21 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
 4. **Bump `SCHEMA_VERSION` only for breaking persisted layout changes**; additive fields must carry `#[serde(default)]` so existing `state.json` files load cleanly across upgrades.
 ---
 
-## 6. Kotlin Runtime & UI Integration (`TeamControlBridge`)
+## 6. Kotlin Runtime & UI Integration (`TeamControlBridge` — Single Source of Truth Cutover)
 
-- **`TeamControlBridge.kt`** (`agent-providers/.../team/TeamControlBridge.kt`):
-  - Provides capability-gated (`"team-control-v1"`) non-blocking FIFO write mirroring via `RustTeamControlBridge` (`Channel.UNLIMITED` single consumer) so `TeamOrchestrator` never holds `registryMutex` or `rootLifecycleMutex` across IPC/HTTP calls.
-  - Maps `TeamSessionStatus` <-> Rust `TeamNodeStatus` (`UNCONFIRMED <-> INTERRUPTED`, `REJECTED -> FAILED`) without mutating the `team-attempts.json` enum schema.
-  - Mirrors `upsertNode`, `nodePhase`, `turnFinished` (`immediate_wake = false` while Kotlin delivers parent wake-ups directly), `deliveredMessage` (`enqueue` + `ack`), and `closeRoot`.
+- **Clean Layering (Zero Duplicate Management)**:
+  - **APP / Kotlin owns model providers**: Model catalogs, custom Anthropic-compatible `@provider/model` endpoints (`ClaudeTeamProvider`), built-in ACP, and custom ACP backends (`AcpTeamAdapter`) live solely in the app layer. Rust `team_control` maintains zero provider registries and treats `agent_kind` / `model_id` as opaque labels.
+  - **Rust `team-control-v1` owns local team state**: When active on a local bridge, Rust is the sole durable source of truth for node lifecycle, crash recovery (`INTERRUPTED`), and wakeup coalescing.
+- **`TeamControlBridge.kt` & `TeamOrchestrator.kt`**:
+  - Provides capability-gated (`"team-control-v1"`) non-blocking FIFO writes via `RustTeamControlBridge` (`Channel.UNLIMITED` single consumer) outside `registryMutex` / `rootLifecycleMutex`.
+  - When `controlPlane.isActive()`:
+    - `mirrorTurnFinished` sends `immediate_wake = false, suppress_wakeup = false`, letting Rust's supervisor coalesce child completions (2s quiet / 10s max wait) and emit `wakeup_batch_flushed`.
+    - `TeamOrchestrator.onChildTurnFinished` skips direct parent wake-ups (preventing double-wakes) and skips unkeyed `team-attempts.json` dual-writes (retaining `TeamAttemptJournal` only for explicit `idempotency_key` claims or remote/legacy fallback).
+    - `TeamOrchestrator.deliverCoalescedWakeup` delivers Rust-flushed wakeup batches under `laneFor(recipientSessionId)` and updates settled children's receipts to `QUEUED`.
 - **`NativeTeamRuntime.kt`**:
-  - Maintains a sibling `localTeamControlEvents(host)` collector with `{epoch, seq}` cursor replay (`eventsSince` -> fallback to `snapshot` on `resync_required` or sequence gap) and exposes `controlHealth` + read-only `recoveredNodes`.
+  - Exposes `isControlPlaneActive`, `controlHealth`, and `recoveredNodes`.
+  - Handles `wakeup_batch_flushed` WS events (and reconnect resyncs) with per-recipient deduplication and two-phase `claim` -> `deliverCoalescedWakeup` (for `fromSubscription = true`) -> `ack(delivered)`.
+  - Returns `emptyList()` from `recoveredAttempts(scope)` when `team-control-v1` is active.
 - **UI Surfacing**:
   - `AgentTeamManagementScreen`: displays live `team-control-v1` engine status (`Active`/`Standby`, active/queued/recovered counts) in the Guardrails section.
-  - `ChatLocalTeamMode`: merges read-only Rust-recovered `INTERRUPTED` child sessions into the Local Team panel alongside live sessions and `TeamAttemptJournal` receipts with full deduplication.
-- **Provider & Model Extensibility**:
-  - `TeamMemberProfile` carries optional `backendId: String? = null` so future direct API or ACP drivers can register cleanly without overloading `AgentKind`.
+  - `ChatLocalTeamMode`: strictly single-source recovery — renders only Rust `recoveredNodes` when `isControlPlaneActive` is true, falling back to `team-attempts.json` only on remote/legacy bridges.

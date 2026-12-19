@@ -13,7 +13,9 @@ import org.junit.Test
 
 class TeamControlBridgeTest {
 
-    private class RecordingControlBridge : TeamControlBridge {
+    private class RecordingControlBridge(private val active: Boolean = false) : TeamControlBridge {
+        override fun isActive(): Boolean = active
+
         val events = mutableListOf<String>()
 
         override fun mirrorUpsertNode(node: TeamSessionNode) {
@@ -163,7 +165,6 @@ class TeamControlBridgeTest {
             displayName = "Gemma 4 · OpenRouter",
             agentKind = AgentKind.CLAUDE,
             modelId = "@openrouter/gemma-4",
-            backendId = "claude-provider:openrouter",
         )
         val directory = object : TeamProfileDirectory {
             override suspend fun listProfiles(providerFilter: AgentKind?): List<TeamMemberProfile> = listOf(profile)
@@ -219,5 +220,102 @@ class TeamControlBridgeTest {
             bridge.events,
         )
         assertFalse(orchestrator.hasActiveDescendants("root-1"))
+    }
+
+    @Test
+    fun parseControlMailboxMessageReadsSubscriptionWakeup() {
+        val payload = buildJsonObject {
+            put("ok", true)
+            put(
+                "message",
+                buildJsonObject {
+                    put("message_id", "msg-42")
+                    put("recipient_session_id", "root-1")
+                    put("sender_session_id", "team-control-batch")
+                    put("effective_mode", "QUEUE")
+                    put("body", "[Team Child Update] done")
+                    put("from_subscription", true)
+                },
+            )
+        }
+        val msg = parseControlMailboxMessage(payload)
+        assertNotNull(msg)
+        assertEquals("msg-42", msg!!.messageId)
+        assertEquals("root-1", msg.recipientSessionId)
+        assertEquals(TeamDeliveryMode.QUEUE, msg.effectiveMode)
+        assertTrue(msg.fromSubscription)
+        assertEquals("[Team Child Update] done", msg.body)
+    }
+
+    @Test
+    fun activeControlPlaneDelegatesWakeupAndSkipsUnkeyedJournalWrite() = runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("team-ssot-test").toFile()
+        try {
+            val journal = TeamAttemptJournal(tempDir)
+            val bridge = RecordingControlBridge(active = true)
+            val profile = TeamMemberProfile(
+                id = "codex:gpt-5",
+                displayName = "Codex",
+                agentKind = AgentKind.CODEX,
+                modelId = "gpt-5",
+            )
+            val deliveredResults = mutableListOf<Pair<String, String>>()
+            val driver = object : TeamSessionDriver {
+                override suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession =
+                    TeamSpawnedSession(sessionId = "child-1", initialStatus = TeamSessionStatus.RUNNING)
+
+                override suspend fun deliverMessage(sessionId: String, message: String, mode: TeamDeliveryMode): Boolean = true
+                override suspend fun deliverResult(sessionId: String, message: String, bindingEpoch: String?): Boolean {
+                    deliveredResults += sessionId to message
+                    return true
+                }
+
+                override suspend fun cancelSession(sessionId: String, reason: String?): Boolean = true
+            }
+            val orchestrator = TeamOrchestrator(
+                directory = object : TeamProfileDirectory {
+                    override suspend fun listProfiles(providerFilter: AgentKind?): List<TeamMemberProfile> = listOf(profile)
+                },
+                driver = driver,
+                journal = journal,
+                controlPlane = bridge,
+            )
+
+            orchestrator.registerRootSession(
+                sessionId = "root-1",
+                agentKind = AgentKind.CLAUDE,
+                modelId = "sonnet",
+                title = "Main",
+                bindingEpoch = "ep-1",
+                receiptScope = "scope-1",
+            )
+            val created = orchestrator.handleMcpToolCall(
+                callerSessionId = "root-1",
+                toolName = TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+                arguments = buildJsonObject {
+                    put("profile_id", profile.id)
+                    put("prompt", "Run tests")
+                },
+            )
+            assertTrue(created.ok)
+            // Unkeyed dispatch must not dual-write to team-attempts.json when Rust control plane is active.
+            assertTrue(journal.read("scope-1").isEmpty())
+
+            // Child finishes -> Rust receives turn_finished, Kotlin skips direct deliverResult.
+            orchestrator.onChildTurnFinished("child-1", TeamSessionStatus.COMPLETED, "All green")
+            assertTrue(deliveredResults.isEmpty())
+            assertTrue(bridge.events.contains("finished:child-1:COMPLETED:All green"))
+
+            // When Rust flushes wakeup_batch_flushed, deliverCoalescedWakeup delivers once and marks child QUEUED.
+            val delivered = orchestrator.deliverCoalescedWakeup("root-1", "[Coalesced] child-1 done")
+            assertTrue(delivered)
+            assertEquals(1, deliveredResults.size)
+            assertEquals("root-1", deliveredResults.single().first)
+            val childNode = orchestrator.sessions.value.first { it.sessionId == "child-1" }
+            assertEquals(TeamResultDelivery.QUEUED, childNode.attempt?.delivery)
+            assertTrue(journal.read("scope-1").isEmpty())
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }
