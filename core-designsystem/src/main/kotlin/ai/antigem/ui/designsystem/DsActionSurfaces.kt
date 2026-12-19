@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -84,7 +86,8 @@ fun DsActionItem(
     enabled: Boolean = true,
     destructive: Boolean = false,
     selected: Boolean? = null,
-    leadingIconSize: Dp = DsRoundedIcons.popoverSize
+    leadingIconSize: Dp = DsRoundedIcons.popoverSize,
+    modifier: Modifier = Modifier
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AgclioDesign.alpha.disabled)
@@ -100,7 +103,7 @@ fun DsActionItem(
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
             Row(
-                modifier = Modifier.fillMaxWidth()
+                modifier = modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(AgclioDesign.radii.md))
                     .background(rowFill)
                     .then(action)
@@ -200,6 +203,7 @@ fun DsGestureMenuActionItem(
         },
         leadingIconSize = leadingIconSize,
         trailingIcon = trailingIcon,
+        modifier = if (current) Modifier.semantics { selected = true } else Modifier,
         onClick = onClick
     )
 }
