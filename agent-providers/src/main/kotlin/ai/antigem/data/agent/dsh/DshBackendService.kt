@@ -277,6 +277,9 @@ class DshBackendService(
     internal val hydratedImagePaths = ConcurrentHashMap<String, String>()
     internal val pendingLocalSentImages = ConcurrentHashMap<String, ArrayDeque<List<DshPromptImage>>>()
     internal val inFlightImageFetches = ConcurrentHashMap.newKeySet<String>()
+    internal val preferredLocalizedTitles = ConcurrentHashMap<String, String>()
+    internal val autoRenamedRemoteTitles = ConcurrentHashMap<String, String>()
+    internal val manuallyRenamedSessions = ConcurrentHashMap.newKeySet<String>()
 
     internal val lastBalanceRefreshAtMs = AtomicLong(0L)
 
@@ -336,9 +339,24 @@ class DshBackendService(
 
     internal fun DshSessionSummary.toConversation(): Conversation {
         val isSubagent = !parentSessionId.isNullOrBlank() || origin == "subagent"
+        val resolvedTitle = run {
+            val remoteTitle = title?.trim()?.takeIf { it.isNotBlank() }
+            val appLang = ai.antigem.data.agent.resolveAppTitleLanguage(context)
+            val cachedZh = if (!isSubagent && appLang == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS) {
+                preferredLocalizedTitles[sessionId]?.takeIf { ai.antigem.data.agent.containsCjk(it) }
+            } else null
+            when {
+                remoteTitle != null && (cachedZh == null || ai.antigem.data.agent.titleMatchesAppLanguage(remoteTitle, appLang)) ->
+                    remoteTitle
+                cachedZh != null -> cachedZh
+                remoteTitle != null -> remoteTitle
+                isSubagent -> "DSH 子任务"
+                else -> DEFAULT_SESSION_TITLE
+            }
+        }
         return Conversation(
             id = sessionId,
-            title = title ?: if (isSubagent) "DSH 子任务" else DEFAULT_SESSION_TITLE,
+            title = resolvedTitle,
             sessionId = sessionId,
             createdAt = createdAtMs,
             updatedAt = updatedAtMs,

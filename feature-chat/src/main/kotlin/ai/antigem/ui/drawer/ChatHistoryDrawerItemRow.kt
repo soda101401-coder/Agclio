@@ -72,17 +72,19 @@ import java.util.Date
 @Composable
 internal fun historyDate(timestamp: Long): String {
     val context = LocalContext.current
-    val date = Date(timestamp)
-    return if (android.text.format.DateUtils.isToday(timestamp)) {
-        android.text.format.DateFormat.getTimeFormat(context).format(date)
-    } else {
-        android.text.format.DateUtils.formatDateTime(
-            context,
-            timestamp,
-            android.text.format.DateUtils.FORMAT_SHOW_DATE or
-                android.text.format.DateUtils.FORMAT_NUMERIC_DATE or
-                android.text.format.DateUtils.FORMAT_SHOW_TIME,
-        )
+    return remember(timestamp, context) {
+        val date = Date(timestamp)
+        if (android.text.format.DateUtils.isToday(timestamp)) {
+            android.text.format.DateFormat.getTimeFormat(context).format(date)
+        } else {
+            android.text.format.DateUtils.formatDateTime(
+                context,
+                timestamp,
+                android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                    android.text.format.DateUtils.FORMAT_NUMERIC_DATE or
+                    android.text.format.DateUtils.FORMAT_SHOW_TIME,
+            )
+        }
     }
 }
 
@@ -116,6 +118,7 @@ internal fun ChatHistoryItemRow(
     onStopConversation: ((String) -> Unit)? = null
 ) {
     var menuExpanded by remember(conv.id) { mutableStateOf(false) }
+    var menuMounted by remember(conv.id) { mutableStateOf(false) }
     var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
     val isDark = isAppInDarkTheme()
     val statusDotColor = when {
@@ -144,7 +147,12 @@ internal fun ChatHistoryItemRow(
                     onClick = { onSelectConversation(conv.id) },
                     onLongClickLabel = if (conv.readOnly) null else stringResource(R.string.chat_history_drawer_options),
                     onLongClick = if (conv.readOnly) null else {
-                        { if (pendingMenuAction == null) menuExpanded = true }
+                        {
+                            if (pendingMenuAction == null) {
+                                menuMounted = true
+                                menuExpanded = true
+                            }
+                        }
                     }
                 )
                 .padding(horizontal = 11.dp, vertical = AgclioDesign.spacing.sm),
@@ -334,7 +342,7 @@ internal fun ChatHistoryItemRow(
         }
 
         // a read-only chat (a Claude Code subagent) has nothing to do but open it
-        if (!conv.readOnly) Box {
+        if (!conv.readOnly && menuMounted) Box {
             // Keep a trailing anchor for the shared popup without reserving a menu button.
             Spacer(Modifier.width(1.dp).height(44.dp))
 
@@ -344,6 +352,7 @@ internal fun ChatHistoryItemRow(
                 maxMenuWidth = 260.dp,
                 fitContent = true,
                 onClosed = {
+                    menuMounted = false
                     val action = pendingMenuAction
                     pendingMenuAction = null
                     action?.invoke()

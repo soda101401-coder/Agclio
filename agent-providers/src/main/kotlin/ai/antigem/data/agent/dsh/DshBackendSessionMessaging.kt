@@ -508,6 +508,7 @@ internal suspend fun DshBackendService.sendMessageImpl(
         }
         throw e
     }
+    seedLocalizedTitleFromPrompt(sessionId, text)
     if (sessionId != _currentConversation.value?.id) return@withRpc reqId
     val now = System.currentTimeMillis()
     _isStreaming.value = true
@@ -688,8 +689,61 @@ internal suspend fun DshBackendService.rejectQuestionImpl(request: DshUserQuesti
     if (rpc === client) removePendingInteraction(request.eventId)
 }
 
+internal fun isDshPlaceholderTitle(title: String?): Boolean {
+    val trimmed = title?.trim()
+    return trimmed.isNullOrEmpty() ||
+        trimmed.equals(DEFAULT_SESSION_TITLE, ignoreCase = true) ||
+        trimmed.equals("New Chat", ignoreCase = true)
+}
+
+internal fun DshBackendService.seedLocalizedTitleFromPrompt(sessionId: String, promptText: String) {
+    if (ai.antigem.data.agent.resolveAppTitleLanguage(context) != ai.antigem.data.agent.AppTitleLanguage.ZH_HANS) return
+    val existingTitle = _currentConversation.value?.takeIf { it.id == sessionId }?.title
+        ?: _conversations.value.firstOrNull { it.id == sessionId }?.title
+    if (!isDshPlaceholderTitle(existingTitle)) return
+    val candidate = ai.antigem.data.agent.fallbackFirstMessageTitle(promptText)
+        ?.takeIf { ai.antigem.data.agent.containsCjk(it) }
+        ?: return
+    preferredLocalizedTitles[sessionId] = candidate
+    _currentConversation.value?.takeIf { it.id == sessionId && isDshPlaceholderTitle(it.title) }?.let { cur ->
+        _currentConversation.value = cur.copy(title = candidate)
+    }
+    val list = _conversations.value
+    val idx = list.indexOfFirst { it.id == sessionId }
+    if (idx >= 0 && isDshPlaceholderTitle(list[idx].title)) {
+        _conversations.value = list.toMutableList().also {
+            it[idx] = list[idx].copy(title = candidate)
+        }
+    }
+}
+
+internal fun DshBackendService.scheduleAutoRenameLocalizedTitle(
+    sessionId: String,
+    targetTitle: String,
+    rejectedRemoteTitle: String,
+) {
+    val dedupeKey = "$rejectedRemoteTitle->$targetTitle"
+    if (autoRenamedRemoteTitles.put(sessionId, dedupeKey) == dedupeKey) return
+    scope.launch {
+        runCatching {
+            rpc?.renameSession(sessionId, targetTitle)
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            autoRenamedRemoteTitles.remove(sessionId, dedupeKey)
+            Log.w(TAG, "auto-rename DSH session($sessionId) to localized title failed: ${err.message}")
+        }
+    }
+}
+
 internal suspend fun DshBackendService.renameSessionImpl(sessionId: String, title: String): Result<String> = withRpc { client ->
     val updated = client.renameSession(sessionId, title)
+    if (ai.antigem.data.agent.containsCjk(updated)) {
+        preferredLocalizedTitles[sessionId] = updated
+    } else {
+        preferredLocalizedTitles.remove(sessionId)
+    }
+    autoRenamedRemoteTitles.remove(sessionId)
+    manuallyRenamedSessions.add(sessionId)
     refreshCatalogAndSessions()
     updated
 }

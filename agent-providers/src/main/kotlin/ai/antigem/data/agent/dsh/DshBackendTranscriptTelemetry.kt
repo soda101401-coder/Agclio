@@ -253,15 +253,38 @@ internal fun DshBackendService.publishFollowTranscript(
     }
     updateTelemetry(sessionId, msgs)
     _trajectory.value = transcript.buildTrajectorySnapshot()
-    val rawUpdatedTitle = transcript.sessionTitle
+    val rawUpdatedTitle = transcript.sessionTitle?.trim()?.takeIf { it.isNotBlank() }
     val existingTitle = _currentConversation.value?.takeIf { it.id == sessionId }?.title
         ?: _conversations.value.firstOrNull { it.id == sessionId }?.title
-    val updatedTitle = rawUpdatedTitle?.takeUnless { incoming ->
-        val lang = ai.antigem.data.agent.resolveAppTitleLanguage(context)
-        lang == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS &&
-            existingTitle != null &&
-            ai.antigem.data.agent.containsCjk(existingTitle) &&
-            !ai.antigem.data.agent.titleMatchesAppLanguage(incoming, lang)
+    val appTitleLang = ai.antigem.data.agent.resolveAppTitleLanguage(context)
+    val updatedTitle = if (appTitleLang == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS && sessionId !in manuallyRenamedSessions) {
+        if (rawUpdatedTitle != null && ai.antigem.data.agent.titleMatchesAppLanguage(rawUpdatedTitle, appTitleLang)) {
+            preferredLocalizedTitles[sessionId] = rawUpdatedTitle
+            rawUpdatedTitle
+        } else {
+            val localizedFallback = preferredLocalizedTitles[sessionId]
+                ?.takeIf { ai.antigem.data.agent.containsCjk(it) }
+                ?: existingTitle?.takeIf { !isDshPlaceholderTitle(it) && ai.antigem.data.agent.containsCjk(it) }
+                ?: msgs.firstOrNull { it.role == ai.antigem.domain.model.MessageRole.USER }
+                    ?.content
+                    ?.let { ai.antigem.data.agent.fallbackFirstMessageTitle(it) }
+                    ?.takeIf { ai.antigem.data.agent.containsCjk(it) }
+            if (localizedFallback != null) {
+                preferredLocalizedTitles[sessionId] = localizedFallback
+                if (rawUpdatedTitle != null || justFinished) {
+                    scheduleAutoRenameLocalizedTitle(
+                        sessionId = sessionId,
+                        targetTitle = localizedFallback,
+                        rejectedRemoteTitle = rawUpdatedTitle.orEmpty(),
+                    )
+                }
+                localizedFallback
+            } else {
+                rawUpdatedTitle
+            }
+        }
+    } else {
+        rawUpdatedTitle
     }
     if (updatedTitle != null) {
         _currentConversation.value = _currentConversation.value?.copy(

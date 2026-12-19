@@ -495,7 +495,7 @@ internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
     bottomEdgeHeight: Dp,
     statusBarTop: Dp,
     bottomControlInsets: Modifier,
-    drawerDockCollapseProgress: Float,
+    drawerDockCollapseProgress: () -> Float,
     reducedMotion: Boolean,
     canvas: Color,
     card: Color,
@@ -597,7 +597,7 @@ internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
                 .then(bottomControlInsets)
                 .padding(start = 16.dp, bottom = 10.dp)
                 .dsDockCollapseLowerLayer(
-                    progress = { drawerDockCollapseProgress },
+                    progress = drawerDockCollapseProgress,
                     slideDistanceDp = 64.dp
                 )
         )
@@ -606,7 +606,7 @@ internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
     ChatHistoryV5NewChatButton(
         card = card,
         colors = colors,
-        dockProgress = { drawerDockCollapseProgress },
+        dockProgress = drawerDockCollapseProgress,
         onNewChat = onNewChat,
         modifier = Modifier
             .align(Alignment.BottomEnd)

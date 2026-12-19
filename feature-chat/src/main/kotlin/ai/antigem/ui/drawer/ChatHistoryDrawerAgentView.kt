@@ -113,59 +113,66 @@ private fun LazyListScope.agentViewSectionContent(
     )
     if (visibleTree.isEmpty()) return
 
-    item(key = "agent-view-section-${day?.name ?: group.section.name}") {
+    val sectionKey = day?.name ?: group.section.name
+    item(
+        key = "agent-view-header-$sectionKey",
+        contentType = "agent_view_section_header",
+    ) {
         val accent = agentViewSectionAccent(group.section, colors)
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp),
+                .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            if (group.section == AgentViewSection.NEEDS_YOU ||
+                group.section == AgentViewSection.WORKING ||
+                group.section == AgentViewSection.UNREAD
             ) {
-                if (group.section == AgentViewSection.NEEDS_YOU ||
-                    group.section == AgentViewSection.WORKING ||
-                    group.section == AgentViewSection.UNREAD
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .background(accent, CircleShape)
-                    )
-                } else if (group.section == AgentViewSection.PINNED) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Pin,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-                Text(
-                    text = if (day == null) agentViewSectionTitle(group.section) else stringResource(day.titleRes),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(accent, CircleShape)
                 )
-                Text(
-                    text = group.conversations.size.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = accent.copy(alpha = 0.72f),
-                    maxLines = 1,
+            } else if (group.section == AgentViewSection.PINNED) {
+                Icon(
+                    imageVector = DsRoundedIcons.Pin,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(12.dp),
                 )
             }
+            Text(
+                text = if (day == null) agentViewSectionTitle(group.section) else stringResource(day.titleRes),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = group.conversations.size.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = accent.copy(alpha = 0.72f),
+                maxLines = 1,
+            )
+        }
+    }
 
-            visibleTree.forEach { item ->
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    historyRow(item, showAgentLogo)
-                }
-            }
+    val lastIndex = visibleTree.lastIndex
+    itemsIndexed(
+        items = visibleTree,
+        key = { _, item -> "agent-view-row-$sectionKey-${item.conv.id}" },
+        contentType = { _, _ -> "history_row" },
+    ) { index, item ->
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = if (index == lastIndex) 14.dp else 0.dp)
+        ) {
+            historyRow(item, showAgentLogo)
         }
     }
 }
@@ -464,17 +471,18 @@ internal fun LazyListScope.flatChatsCardContent(
     historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
 ) {
     val visibleTree = buildVisibleChatTree(topLevelChats, subagentsByParent, emptySet())
-    item("v6-recent-chats-card") {
-        Column(
+    val lastIndex = visibleTree.lastIndex
+    itemsIndexed(
+        items = visibleTree,
+        key = { _, item -> "flat-chat-row-${item.conv.id}" },
+        contentType = { _, _ -> "history_row" },
+    ) { index, item ->
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp),
+                .padding(bottom = if (index == lastIndex) 16.dp else 0.dp)
         ) {
-            visibleTree.forEach { item ->
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    historyRow(item, showAgentLogo)
-                }
-            }
+            historyRow(item, showAgentLogo)
         }
     }
 }

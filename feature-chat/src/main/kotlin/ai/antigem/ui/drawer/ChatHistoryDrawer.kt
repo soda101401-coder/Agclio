@@ -399,7 +399,7 @@ fun ChatHistoryDrawer(
                         ) && conversations.isEmpty()
                     val drawerDockLocked = searchActive || !drawerVisible || !topBarVisible
                     val drawerDockCollapse = rememberDsScrollDockCollapseState(lockedExpanded = drawerDockLocked)
-                    val drawerDockCollapseProgress by drawerDockCollapse.animatedProgress(lockedExpanded = drawerDockLocked)
+                    val drawerDockCollapseProgressState = drawerDockCollapse.animatedProgress(lockedExpanded = drawerDockLocked)
 
                     val latestAgentFilter by rememberUpdatedState(agentFilter)
 
@@ -480,6 +480,30 @@ fun ChatHistoryDrawer(
                                             pageListState.firstVisibleItemIndex == 0 && pageListState.firstVisibleItemScrollOffset == 0
                                         }.collect { atTop ->
                                             if (atTop && activeAgent?.key == latestAgentFilter?.key) drawerDockCollapse.expand()
+                                        }
+                                    }
+                                    val agentSections = remember(
+                                        page.topLevelChats,
+                                        pinnedIds,
+                                        runStates,
+                                        currentConversationId,
+                                        systemConnectionState.isHubOnline,
+                                        openCodeChildWaits,
+                                        showProjectsTab,
+                                        showArchived,
+                                        searching,
+                                    ) {
+                                        if (!showProjectsTab && !showArchived && !searching) {
+                                            buildAgentViewSections(
+                                                conversations = page.topLevelChats,
+                                                localPinnedIds = pinnedIds,
+                                                runStates = runStates,
+                                                currentConversationId = currentConversationId,
+                                                isHubOnline = systemConnectionState.isHubOnline,
+                                                openCodeChildWaits = openCodeChildWaits,
+                                            )
+                                        } else {
+                                            emptyList()
                                         }
                                     }
                                     LazyColumn(
@@ -589,14 +613,6 @@ fun ChatHistoryDrawer(
                                         } else {
                                             if (!showProjectsTab) {
                                                 if (!showArchived && !searching) {
-                                                    val agentSections = buildAgentViewSections(
-                                                        conversations = page.topLevelChats,
-                                                        localPinnedIds = pinnedIds,
-                                                        runStates = runStates,
-                                                        currentConversationId = currentConversationId,
-                                                        isHubOnline = systemConnectionState.isHubOnline,
-                                                        openCodeChildWaits = openCodeChildWaits,
-                                                    )
                                                     agentViewSectionsContent(
                                                         sections = agentSections,
                                                         subagentsByParent = page.subagentsByParent,
@@ -714,7 +730,7 @@ fun ChatHistoryDrawer(
                         bottomEdgeHeight = bottomEdgeHeight,
                         statusBarTop = statusBarTop,
                         bottomControlInsets = bottomControlInsets,
-                        drawerDockCollapseProgress = drawerDockCollapseProgress,
+                        drawerDockCollapseProgress = { drawerDockCollapseProgressState.value },
                         reducedMotion = reducedMotion,
                         canvas = canvas,
                         card = card,
