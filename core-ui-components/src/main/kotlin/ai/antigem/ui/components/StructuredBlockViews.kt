@@ -86,20 +86,47 @@ fun CompactionEventBanner(
     val before = block.beforeTokens
     val after = block.afterTokens
     val delta = when {
-        before != null && after != null -> " · ${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
-        before != null -> " · 压缩前 ${formatTelemetryTokens(before)}"
-        after != null -> " · 压缩后 ${formatTelemetryTokens(after)}"
-        else -> ""
+        before != null && after != null -> "${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
+        before != null -> stringResource(R.string.agclio_execution_compaction_before, formatTelemetryTokens(before))
+        after != null -> stringResource(R.string.agclio_execution_compaction_after, formatTelemetryTokens(after))
+        else -> null
     }
-    val label = when (block.status) {
-        ExecutionState.RUNNING, ExecutionState.QUEUED -> "正在压缩上下文"
-        ExecutionState.FAILED -> "上下文压缩失败"
-        ExecutionState.CANCELED, ExecutionState.TERMINATED -> "上下文压缩已中断"
-        else -> block.summary.ifBlank { "上下文压缩" }
-    }
+    val label = stringResource(when (block.status) {
+        ExecutionState.RUNNING, ExecutionState.QUEUED -> R.string.agclio_chat_run_phase_compacting
+        ExecutionState.FAILED -> R.string.agclio_execution_compaction_failed
+        ExecutionState.CANCELED, ExecutionState.TERMINATED -> R.string.agclio_execution_compaction_interrupted
+        else -> R.string.agclio_execution_compaction_completed
+    })
     val icon = if (block.status == ExecutionState.FAILED) DsRoundedIcons.Error else DsRoundedIcons.Context
-
-    ExecutionNoticeRow(label = "$label$delta", icon = icon, modifier = modifier, state = block.status)
+    val detail = block.summary.trim().takeUnless { it.isBlank() || it == "上下文已压缩" || it == label }
+    if (detail == null) {
+        ExecutionNoticeRow(
+            label = listOfNotNull(label, delta).joinToString(" · "),
+            icon = icon,
+            modifier = modifier,
+            state = block.status
+        )
+        return
+    }
+    var expanded by remember(block.id) { mutableStateOf(false) }
+    val color = if (block.status == ExecutionState.SUCCESS) agentThinkingForeground() else executionStateColor(block.status)
+    AgentExecutionGroup(
+        title = label,
+        summary = delta,
+        expanded = expanded,
+        onToggle = { expanded = !expanded },
+        modifier = modifier,
+        compact = true,
+        inlineRow = true,
+        headerContentColor = color,
+        leading = {
+            Icon(icon, null, tint = color, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
+        }
+    ) {
+        SelectionContainer {
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /**

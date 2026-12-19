@@ -67,7 +67,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
         val parentUuid: String?
     ) : Turn()
 
-    internal class SummaryTurn(val id: String, val text: String) : Turn()
+    internal class SummaryTurn(val id: String, var text: String) : Turn()
 
     internal class AssistantTurn(val id: String) : Turn() {
         val parts = mutableListOf<Part>()
@@ -138,7 +138,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
     internal var activeTurn: AssistantTurn? = null
     internal var currentStreamMessageId: String? = null
     internal var stepCounter = 0
-    internal var afterCompactBoundary = false
+    internal var pendingCompaction: SummaryTurn? = null
     internal var lastEventUuid: String? = null
     internal var lastResultCost = 0.0
     internal var terminalPhase = AgentRunPhase.IDLE
@@ -156,7 +156,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
         activeTurn = null
         currentStreamMessageId = null
         stepCounter = 0
-        afterCompactBoundary = false
+        pendingCompaction = null
         lastEventUuid = null
         lastResultCost = 0.0
         terminalPhase = AgentRunPhase.IDLE

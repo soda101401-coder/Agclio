@@ -434,6 +434,12 @@ class DshTranscriptTest {
         assertEquals(96000, thread.lastContextCompaction?.beforeTokens)
         assertEquals(24000, thread.lastContextCompaction?.afterTokens)
         assertEquals("保留核心变更", thread.lastContextCompaction?.summary)
+        val compacted = thread.toChatMessages().flatMap { it.structuredBlocks }
+            .filterIsInstance<StructuredBlock.CompactionEvent>().single()
+        assertEquals(ExecutionState.SUCCESS, compacted.status)
+        assertEquals(96000, compacted.beforeTokens)
+        assertEquals(24000, compacted.afterTokens)
+        assertEquals("保留核心变更", compacted.summary)
         assertEquals(
             AgentRunPhase.COMPACTING,
             thread.runSnapshot(
@@ -761,7 +767,9 @@ class DshTranscriptTest {
         val updated = transcript.toChatMessages()
         assertEquals(1, updated.size)
         assertEquals("dsh-turn-1", updated[0].id)
-        assertEquals(ExecutionState.SUCCESS, (updated[0].structuredBlocks[0] as StructuredBlock.SubagentActivity).status)
+        val completed = updated[0].structuredBlocks[0] as StructuredBlock.SubagentActivity
+        assertEquals(ExecutionState.SUCCESS, completed.status)
+        assertEquals(30L, completed.durationMs)
     }
 
     @Test

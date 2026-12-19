@@ -207,7 +207,7 @@ internal fun DshTranscript.buildTrajectorySnapshotImpl(): DshTrajectorySnapshot 
                 )
                 if (ts != null) lastStepStartMs = ts
             }
-            "context/compacted", "compaction/applied", "session/compacted" -> {
+            in DSH_COMPACTION_COMPLETED_EVENTS -> {
                 val summary = data.str("summary")?.trim().orEmpty()
                 records += DshTrajectoryRecord(
                     index = nextIdx(),

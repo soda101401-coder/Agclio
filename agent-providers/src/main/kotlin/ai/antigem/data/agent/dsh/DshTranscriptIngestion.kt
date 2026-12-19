@@ -7,7 +7,7 @@ import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ContextCompactionRecord
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.QueuedMessageDelivery
-import ai.antigem.domain.model.ToolType
+import ai.antigem.domain.model.toSemanticCategory
 import ai.antigem.protocol.dsh.DshExtensionsProtocol
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -154,7 +154,7 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
     }
 
     val data = (event["data"] as? JsonObject) ?: event
-    when (event.str("type")) {
+    when (event.str("type").orEmpty()) {
         "request/context" -> {
             compacting = false
             data.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
@@ -172,19 +172,11 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
         "context/compacting", "compaction/start", "compaction/started", "session/compacting" -> {
             compacting = true
         }
-        "context/compacted", "compaction/applied", "session/compacted",
-        "compaction/end", "compaction/completed", "compaction/done",
-        "context/compaction-completed", "context/compaction-done" -> {
+        in DSH_COMPACTION_COMPLETED_EVENTS -> {
             compacting = false
             if (isNewEvent) compactionCount += 1
-            val beforeTokens = data.int("beforeTokens")
-                ?: data.int("tokensBefore")
-                ?: data.int("previousTokens")
-                ?: contextOccupancyTokens
-            val afterTokens = data.int("afterTokens")
-                ?: data.int("tokensAfter")
-                ?: data.int("newTokens")
-                ?: data.int("remainingTokens")
+            val beforeTokens = data.dshCompactionBeforeTokens() ?: contextOccupancyTokens
+            val afterTokens = data.dshCompactionAfterTokens()
             if (afterTokens != null && afterTokens >= 0) {
                 contextProjectedTokens = afterTokens
             }
@@ -196,7 +188,7 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
                 summary = data.str("summary")?.trim().orEmpty()
             )
         }
-        "compaction/failed", "compaction/error", "compaction/cancelled", "compaction/canceled", "context/compaction-failed" -> {
+        in DSH_COMPACTION_INTERRUPTED_EVENTS -> {
             compacting = false
         }
         "turn/end" -> {
@@ -433,13 +425,7 @@ internal fun DshTranscript.runSnapshotImpl(
         hasPendingQuestion -> AgentRunPhase.WAITING_INPUT
         isCompactingOverride || compacting -> AgentRunPhase.COMPACTING
         !running -> terminalPhase
-        activeTool != null -> when (classifyToolType(activeTool)) {
-            ToolType.MCP -> AgentRunPhase.CALLING_MCP
-            ToolType.VIEW_FILE, ToolType.LIST_DIR -> AgentRunPhase.READING
-            ToolType.GREP_SEARCH, ToolType.FIND -> AgentRunPhase.SEARCHING
-            ToolType.EDIT_FILE -> AgentRunPhase.EDITING
-            else -> AgentRunPhase.RUNNING_COMMAND
-        }
+        activeTool != null -> AgentRunPhase.fromToolCategory(classifyToolType(activeTool).toSemanticCategory(activeTool))
         lastDraftPart is DraftPart.Reasoning -> AgentRunPhase.THINKING
         lastDraftPart is DraftPart.Text -> AgentRunPhase.GENERATING
         else -> AgentRunPhase.WAITING_MODEL

@@ -31,4 +31,9 @@
     <string name="agclio_execution_state_terminated">Terminated</string>
     <string name="agclio_execution_state_canceled">Canceled</string>
     <string name="agclio_execution_state_unknown">Unknown</string>
+    <string name="agclio_execution_compaction_completed">Context compacted</string>
+    <string name="agclio_execution_compaction_failed">Context compaction failed</string>
+    <string name="agclio_execution_compaction_interrupted">Context compaction interrupted</string>
+    <string name="agclio_execution_compaction_before">Before %1$s</string>
+    <string name="agclio_execution_compaction_after">After %1$s</string>
 </resources>

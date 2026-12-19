@@ -242,6 +242,7 @@ data class ClaudeResultEvent(
 @Serializable
 data class ClaudeSystemEvent(
     val subtype: String = "",
+    val uuid: String? = null,
     val session_id: String? = null,
     val model: String? = null,
     val permissionMode: String? = null,

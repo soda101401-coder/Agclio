@@ -74,7 +74,7 @@ internal fun applyDisplayPolicyAndFolding(
                             }
                         }
                         is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> {
-                            if (!item.isFoldableStep() || sb.status.isActive || policy.showToolCalls) add(item)
+                            if (!item.isFoldableStep() || sb.status.isActive || sb.status == ExecutionState.FAILED || policy.showToolCalls) add(item)
                         }
                         else -> add(item)
                     }

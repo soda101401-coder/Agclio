@@ -56,7 +56,7 @@ internal fun ClaudeTranscript.applyHistoryImpl(entry: JsonObject) {
             when (sys.subtype) {
                 "local_command" -> sys.content?.let { addLocalCommandOutput(it) }
                 "compact_boundary" -> {
-                    afterCompactBoundary = true
+                    recordCompactionBoundary(sys)
                     cacheInfo = cacheInfo?.copy(compacted = true)
                 }
                 "task_started", "task_progress", "task_updated", "task_notification" -> onSystem(sys)
@@ -200,10 +200,18 @@ private fun ClaudeTranscript.onUser(e: ClaudeUserEvent, live: Boolean) {
     e.uuid?.let { seenUuids.add(it) }
     val content = e.message.content ?: return
     // transcripts flag the compaction summary; the live stream sends it as a synthetic message after the boundary
-    if (e.isCompactSummary || (e.isSynthetic && afterCompactBoundary)) {
-        afterCompactBoundary = false
+    if (e.isCompactSummary || (e.isSynthetic && pendingCompaction != null)) {
+        val summary = pendingCompaction
+        pendingCompaction = null
         val text = contentText(content).trim()
-        if (text.isNotBlank()) turns.add(SummaryTurn("summary_${e.uuid ?: turns.size}", text))
+        if (text.isNotBlank()) {
+            if (summary != null && summary in turns) {
+                summary.text = text
+                touch(summary)
+            } else {
+                turns.add(SummaryTurn("summary_${e.uuid ?: turns.size}", text))
+            }
+        }
         e.uuid?.let { lastEventUuid = it }
         return
     }
@@ -247,6 +255,7 @@ private fun ClaudeTranscript.onUser(e: ClaudeUserEvent, live: Boolean) {
     val attachments = nativeAttachments + savedFiles
     val displayText = commandDisplay(promptText) ?: stripContextTags(promptText)
     if (displayText.isBlank() && attachments.isEmpty()) return
+    pendingCompaction = null
     val createdAt = parseTime(e.timestamp) ?: System.currentTimeMillis()
     // a message sent while Claude was replying arrives inside that turn (at a tool boundary): the reply so far
     // stops streaming and continues in a new turn below the message
@@ -298,6 +307,12 @@ private fun ClaudeTranscript.onResult(r: ClaudeResultEvent) {
     activeTurn = null
 }
 
+private fun ClaudeTranscript.recordCompactionBoundary(event: ClaudeSystemEvent) {
+    val id = "compaction_${event.uuid ?: turns.size}"
+    if (turns.any { it is SummaryTurn && it.id == id }) return
+    pendingCompaction = SummaryTurn(id, "").also { turns.add(it) }
+}
+
 private fun ClaudeTranscript.onSystem(s: ClaudeSystemEvent) {
     when (s.subtype) {
         "init" -> {
@@ -306,7 +321,7 @@ private fun ClaudeTranscript.onSystem(s: ClaudeSystemEvent) {
         }
         "status" -> s.permissionMode?.let { permissionMode = it }
         "compact_boundary" -> {
-            afterCompactBoundary = true
+            recordCompactionBoundary(s)
             cacheInfo = cacheInfo?.copy(compacted = true) ?: CacheInfo(System.currentTimeMillis(), 0, 0, compacted = true)
         }
         "permission_denied" -> {

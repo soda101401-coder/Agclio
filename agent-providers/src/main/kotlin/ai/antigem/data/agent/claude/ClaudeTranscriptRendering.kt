@@ -115,9 +115,12 @@ internal fun ClaudeTranscript.toChatMessagesImpl(): List<ChatMessage> {
             is SummaryTurn -> ChatMessage(
                 id = turn.id,
                 conversationId = conversationId,
-                role = MessageRole.SUMMARY,
+                role = if (turn.text.isEmpty()) MessageRole.ASSISTANT else MessageRole.SUMMARY,
                 content = turn.text,
-                contextSummary = turn.text
+                contextSummary = turn.text.takeIf { it.isNotEmpty() },
+                structuredBlocks = if (turn.text.isEmpty()) listOf(StructuredBlock.CompactionEvent(
+                    id = turn.id, nativeEventId = turn.id
+                )) else emptyList()
             )
         }
         turn.cached = msg
