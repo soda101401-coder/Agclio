@@ -4,6 +4,8 @@ import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsReadableForeground
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import java.io.File
@@ -836,7 +839,7 @@ private fun PluginIcon(p: CxPlugin) {
             Text(
                 text = initial,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = fg
+                color = dsReadableForeground(bg.compositeOver(dsGroupedCardColor()), fg)
             )
         }
     }
