@@ -15,5 +15,6 @@
 - 折叠用旋转的 `Right`，导航与折叠箭头不混用；方向适配 RTL。侧栏共用外框，读屏名称表达下一动作。
 - 仅文件管理列表和网格用双层雾蓝文件夹。失败用 `ExecutionFailed`，风险用 `Warning`。MCP、网络节点、运行环境和物理服务器各用对应图标。
 - 聊天执行与思考明细行采用 `16dp` 动作语义图标：思考用 `Reasoning`，改代码用 `Edit`，命令用 `Terminal`，读文件用 `File`，列目录用 `FolderOpen`，搜索用 `Search`，网页用 `Globe` / `Link`，生图用 `Image`，MCP 用 `Mcp`，系统通知用 `Notifications`，兜底工具用 `Wrench`；运行中与成功态保留动作图标并以语义色区分结果，仅失败/终止/取消/等待态切换为 `ExecutionFailed` / `Stop` / `Close` / `Clock`。
+- Markdown 正文中由状态 Emoji 转换的行内矢量图标使用 `1em` 方形占位，随该处字号缩放，并与所在行居中对齐。复制和读屏保留原字符。
 - 指南用 Skills，环境修复用 AutoFix，自动模式用 Bolt。上传/下载、全屏/退出全屏及快进/快退保持同族。
 - 系统通知可用同几何的专用 XML，品牌及专业状态保留专用矢量。补充 Lucide 沿用[许可](../licenses/lucide.txt)，不引入运行时图标库。

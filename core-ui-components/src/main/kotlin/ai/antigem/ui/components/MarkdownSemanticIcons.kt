@@ -2,21 +2,17 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.chatContentColors
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 
 /** Chat message hosts opt in; shared Markdown outside the conversation keeps theme status colors. */
 val LocalChatMarkdownStatusPalette = compositionLocalOf { false }
@@ -74,9 +70,9 @@ internal fun appendPlainTextWithSemanticIcons(
             builder.appendInlineContent(iconId, alternateText = raw)
             inlineContentMap[iconId] = InlineTextContent(
                 placeholder = Placeholder(
-                    width = 17.sp,
-                    height = 17.sp,
-                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                    width = 1.em,
+                    height = 1.em,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center
                 )
             ) {
                 // Inline content can come from a shared text cache. Read the scope and current
@@ -91,14 +87,12 @@ internal fun appendPlainTextWithSemanticIcons(
                     SemanticEmojiTone.MUTED -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 val tint = if (muted) baseTint.copy(alpha = 0.65f) else baseTint
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = spec.icon,
-                        contentDescription = raw,
-                        tint = tint,
-                        modifier = Modifier.size(15.5.dp)
-                    )
-                }
+                Icon(
+                    imageVector = spec.icon,
+                    contentDescription = raw,
+                    tint = tint,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         } else {
             builder.append(raw)
