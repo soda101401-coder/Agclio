@@ -479,7 +479,8 @@ fun DsChoiceSurface(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(
+                    .selectable(
+                        selected = selected,
                         interactionSource = interaction,
                         indication = null,
                         enabled = enabled,
@@ -514,7 +515,8 @@ fun DsChoiceSurface(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .clickable(
+                .selectable(
+                    selected = selected,
                     interactionSource = interaction,
                     indication = null,
                     enabled = enabled,
