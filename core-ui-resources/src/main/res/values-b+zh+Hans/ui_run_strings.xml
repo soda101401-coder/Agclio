@@ -39,4 +39,5 @@
     <string name="run_screen_a_run_failed">"运行失败"</string>
     <string name="run_screen_runs_finished">"运行完成"</string>
     <string name="run_screen_template_added">已把「%1$s」添加到项目</string>
+    <string name="run_screen_command_move_unconfirmed">已保存到新位置，但未确认从原位置移除。请核对两个列表。</string>
 </resources>

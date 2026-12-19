@@ -39,4 +39,5 @@
     <string name="run_screen_a_run_failed">"A run failed"</string>
     <string name="run_screen_runs_finished">"Runs finished"</string>
     <string name="run_screen_template_added">Added “%1$s” to the project</string>
+    <string name="run_screen_command_move_unconfirmed">Saved in the new location, but removal from the original location was not confirmed. Check both lists.</string>
 </resources>

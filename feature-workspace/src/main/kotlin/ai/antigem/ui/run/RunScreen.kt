@@ -172,12 +172,21 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                 val list = projectConfigs.filterNot { it.name.equals(edit.originalName ?: config.name, ignoreCase = true) || it.name.equals(config.name, ignoreCase = true) }
                 RunConfigManager.saveProject(folder, list + config)
             }
-            // moved between Project and Global: drop it from where it was
-            if (ok && edit.originalName != null && edit.wasGlobal != global) {
-                if (edit.wasGlobal) RunConfigManager.saveGlobal(context, globalConfigs.filterNot { it.name == edit.originalName })
-                else RunConfigManager.saveProject(folder, projectConfigs.filterNot { it.name == edit.originalName })
+            val errorMessage = when {
+                !ok -> "无法保存命令"
+                edit.originalName != null && edit.wasGlobal != global -> {
+                    val removed = if (edit.wasGlobal) {
+                        RunConfigManager.saveGlobal(context, globalConfigs.filterNot { it.name == edit.originalName })
+                    } else {
+                        RunConfigManager.saveProject(folder, projectConfigs.filterNot { it.name == edit.originalName })
+                    }
+                    if (removed) null else context.getString(R.string.run_screen_command_move_unconfirmed)
+                }
+                else -> null
             }
-            if (!ok) ai.antigem.ui.components.AppToastHelper.showToast("无法保存命令", ai.antigem.ui.components.ChatToastType.ERROR)
+            if (errorMessage != null) {
+                ai.antigem.ui.components.AppToastHelper.showToast(errorMessage, ai.antigem.ui.components.ChatToastType.ERROR)
+            }
             filter = if (global) CommandFilter.GLOBAL else CommandFilter.PROJECT
             refreshKey++
         }
