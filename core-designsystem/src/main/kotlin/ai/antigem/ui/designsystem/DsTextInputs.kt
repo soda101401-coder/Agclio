@@ -63,7 +63,7 @@ private fun dsFocusedFieldFill(fill: Color): Color =
     lerp(fill, MaterialTheme.colorScheme.onSurface, AgclioDesign.alpha.subtleBg)
 
 @Composable
-private fun dsKeyboardFocusBorder(): Color =
+internal fun dsKeyboardFocusBorder(): Color =
     if (LocalInputModeManager.current.inputMode == InputMode.Touch) Color.Transparent
     else dsHighContrastFill()
 

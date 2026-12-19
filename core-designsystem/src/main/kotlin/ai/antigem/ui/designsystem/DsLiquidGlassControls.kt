@@ -36,10 +36,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -99,6 +101,12 @@ internal fun DsLiquidSwitchImpl(
         }
     }
 
+    fun activate() {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        triggerTapLift()
+        currentOnChange?.invoke(!currentChecked)
+    }
+
     LaunchedEffect(checked, dragging, reducedMotion) {
         if (dragging) return@LaunchedEffect
         val target = if (checked) 1f else 0f
@@ -142,13 +150,12 @@ internal fun DsLiquidSwitchImpl(
                     disabled()
                 } else {
                     onClick {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        triggerTapLift()
-                        currentOnChange?.invoke(!currentChecked)
+                        activate()
                         true
                     }
                 }
             }
+            .dsLiquidSwitchKeyboard(interactive, ::activate)
             .pointerInput(interactive, rtl, reducedMotion) {
                 if (!interactive) return@pointerInput
                 val travelPx = with(density) { (trackW - trackH).toPx() }.coerceAtLeast(1f)
@@ -388,19 +395,26 @@ internal fun DsLiquidSliderImpl(
             .semantics(mergeDescendants = true) {
                 accessibilityLabel?.let { contentDescription = it }
                 stateDescription = "${(normalized * 100).roundToInt()}%"
+                progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(valueRange), valueRange, steps)
                 if (!enabled) {
                     disabled()
                 } else {
                     setProgress { target ->
                         val next = snapToRange(((target - valueRange.start) / rangeSpan).coerceIn(0f, 1f))
-                        if (next != currentValue) {
+                        if (next == currentValue) false else {
                             currentOnValueChange(next)
                             currentOnFinished?.invoke()
+                            true
                         }
-                        true
                     }
                 }
             }
+            .dsLiquidSliderKeyboard(
+                enabled, rtl, valueRange, steps,
+                value = { currentValue },
+                change = { currentOnValueChange(it) },
+                finish = { currentOnFinished?.invoke() },
+            )
             .pointerInput(enabled, valueRange, steps, rtl, reducedMotion) {
                 if (!enabled) return@pointerInput
                 val touchSlop = viewConfiguration.touchSlop
