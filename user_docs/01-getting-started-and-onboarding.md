@@ -1,7 +1,7 @@
 # First Launch
 
 1. Install the ARM64 Agclio APK on a supported Android device. To keep your data when updating, use an APK signed for the installed Agclio package.
-2. Choose where to work. On **This phone**, follow the prompt to install Linux. If you skipped setup, use **Install environment** in chat or the empty terminal. For a server, skip phone setup and follow [Remote access](12-server-mode-and-remote-access.md).
+2. Choose where to work from Chat. If this phone needs Linux, open the installation prompt in Chat or the empty terminal. To work on a server instead, open **Connect remotely** from the Chat prompt or follow [Remote access](12-server-mode-and-remote-access.md).
 3. Choose an Agent. If its tool is missing, open the installer from chat and confirm the installation. Go back to the same conversation and sign in if prompted. If a check fails, retry before reinstalling. See [Agents & models](03-agents-and-models.md).
 4. Grant permissions only when you need the related feature. Notifications show background work, microphone access enables voice input, and shared files use Android's file picker or storage access. A separate terminal launcher icon is optional.
 

@@ -6,7 +6,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -51,6 +50,7 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.rememberReducedMotion
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import ai.antigem.ui.ide.IdeScreen
 
 class MainActivity : ComponentActivity() {
@@ -358,14 +358,9 @@ class MainActivity : ComponentActivity() {
                 .collectAsState(initial = remember(context) { RuntimeEnvironments.current(context).isInstalled })
             val remoteMode by remember { appAuthPrefs.observeRemoteMode() }
                 .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-            var hasSkippedInstaller by rememberSaveable { mutableStateOf(false) }
-
-            var installerPresented by rememberSaveable { mutableStateOf(false) }
-            // Let an installer already on screen finish its success flow after readiness becomes true.
-            val showFullScreenInstaller = (!isInstalledState || installerPresented) && !hasSkippedInstaller &&
-                !remoteMode && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
 
             var resumeInstaller by rememberSaveable { mutableStateOf(false) }
+            val runtimeInstallerState = rememberSaveableStateHolder()
             val appNavigator = remember {
                 object : ai.antigem.navigation.AppNavigator {
                     override fun navigateTo(route: AppRoute) = navigateToRoute(route)
@@ -377,14 +372,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val installRuntime = if (!isInstalledState && !remoteMode && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint())
-                appNavigator::openRuntimeSetup else null
+            val canSetUpLocalRuntime = !remoteMode &&
+                !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+            val installRuntime = if (!isInstalledState && canSetUpLocalRuntime) appNavigator::openRuntimeSetup else null
 
             Box(modifier = Modifier.fillMaxSize()) {
                 GeminiTheme(
                     darkTheme = displayedDarkTheme,
-                    terminalSystemBars = currentViewMode == AppViewMode.TERMINAL && !showFullScreenInstaller,
-                    groupedSystemBars = showFullScreenInstaller || currentViewMode == AppViewMode.RUN
+                    terminalSystemBars = currentViewMode == AppViewMode.TERMINAL,
+                    groupedSystemBars = currentViewMode == AppViewMode.RUN
                 ) {
                     ai.antigem.ui.components.AppNotificationHost {
                     CompositionLocalProvider(ai.antigem.navigation.LocalAppNavigator provides appNavigator) {
@@ -399,37 +395,23 @@ class MainActivity : ComponentActivity() {
                                     showPermissionsDialog = false
                                 }
                             )
-                        } else if (showFullScreenInstaller) {
-                            SideEffect { installerPresented = true }
-                            BackHandler {
-                                installerPresented = false
-                                hasSkippedInstaller = true
-                            }
-                            ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
-                                authPreferences = appAuthPrefs,
-                                onSkip = {
-                                    installerPresented = false
-                                    hasSkippedInstaller = true
-                                },
-                                onComplete = {
-                                    installerPresented = false
-                                    hasSkippedInstaller = true
-                                    chatViewModel.paseoBackend.startOnAppLaunch()
-                                    ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
-                                }
-                            )
                         } else {
-                            if (resumeInstaller && !remoteMode && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                            // Readiness may become true before the installer has shown its final step.
+                            if (resumeInstaller && canSetUpLocalRuntime) {
+                                val setupKey = remember(context) { RuntimeEnvironments.current(context).id }
                                 ai.antigem.ui.designsystem.DsFullScreenDialog(onDismissRequest = { resumeInstaller = false }) {
-                                    ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
-                                        authPreferences = appAuthPrefs,
-                                        onSkip = { resumeInstaller = false },
-                                        onComplete = {
-                                            resumeInstaller = false
-                                            chatViewModel.paseoBackend.startOnAppLaunch()
-                                            ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
-                                        }
-                                    )
+                                    runtimeInstallerState.SaveableStateProvider(setupKey) {
+                                        ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
+                                            authPreferences = appAuthPrefs,
+                                            onSkip = { resumeInstaller = false },
+                                            onComplete = {
+                                                runtimeInstallerState.removeState(setupKey)
+                                                resumeInstaller = false
+                                                chatViewModel.paseoBackend.startOnAppLaunch()
+                                                ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                             var skipNextRouteFade by remember { mutableStateOf(false) }
