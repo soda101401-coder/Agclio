@@ -12,6 +12,8 @@ internal enum class GroupRoutingPolicy { MENTION_ONLY, AUTO_RELAY, ROUND_ROBIN }
 
 internal enum class GroupBubbleStatus { QUEUED, STREAMING, COMPLETED, ABORTED, FAILED }
 
+internal enum class DotChatStyle { NATURAL_CHAT, CONCISE_DIRECT, PLAYFUL_BUDDY }
+
 @Immutable
 internal data class GroupMemberConfig(
     val memberId: String,
@@ -101,6 +103,8 @@ internal data class TeamDotUiState(
     val modelOptions: List<TeamDotModelOption> = emptyList(),
     val reasoningOption: TeamDotReasoningOption? = null,
     val isAutoReasoning: Boolean = true,
+    val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
+    val dotCustomInstructions: String = "",
     val fastVoiceTarget: TeamDotFastVoiceTarget? = null,
     val roster: List<TeamDotRosterMember> = emptyList(),
     val timeline: List<TeamDotThreadItem> = emptyList(),

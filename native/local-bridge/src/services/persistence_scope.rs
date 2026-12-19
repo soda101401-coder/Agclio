@@ -63,11 +63,22 @@ pub(in crate::services) fn with_scope<T>(
     headers: &HeaderMap,
     action: impl FnOnce(&SharedStoreState) -> io::Result<T>,
 ) -> io::Result<T> {
+    let header_ns = super::sanitize_memory_namespace(
+        headers.get(super::MEMORY_NAMESPACE_HEADER).and_then(|v| v.to_str().ok()),
+    );
+    let ns = header_ns.or_else(|| state.memory_namespace.clone());
     let Some(id) = headers.get(HEADER).and_then(|v| v.to_str().ok()) else {
-        return action(state);
+        if ns == state.memory_namespace {
+            return action(state);
+        }
+        let scoped = SharedStoreState {
+            home_dir: state.home_dir.clone(),
+            memory_namespace: ns,
+        };
+        return action(&scoped);
     };
     let home = resolve_home(&state.home_dir, id)?;
-    let scoped = SharedStoreState { home_dir: home };
+    let scoped = SharedStoreState { home_dir: home, memory_namespace: ns };
     action(&scoped)
 }
 

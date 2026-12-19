@@ -24,16 +24,25 @@ object MemorySync {
         val storage: String,
         val startedAt: Long,
         val previousIds: Set<String>,
+        val namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
     )
 
     private val pending = LinkedHashMap<String, Pending>()
 
     @Synchronized
-    fun arm(chatId: String, agent: AgentKind, storage: String, startedAt: Long, previousIds: Set<String>) {
+    fun arm(
+        chatId: String,
+        agent: AgentKind,
+        storage: String,
+        startedAt: Long,
+        previousIds: Set<String>,
+        namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
+    ) {
         if (!AgentMemory.enabled.value || !AgentMemory.canWrite(agent)) return
         if (chatId.isBlank() || storage.endsWith(":unavailable")) return
+        val ns = MemoryBridgeClient.normalizeNamespace(namespace)
         // Supplemental input must not replace the original turn's baseline.
-        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds))
+        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds, ns))
         while (pending.size > 128) pending.remove(pending.keys.first())
     }
 
@@ -70,14 +79,16 @@ object MemorySync {
         if (fresh.isEmpty()) return
         val blocks = fresh.filter { it.content.contains("antigem-memory") || it.content.contains("agclio-memory") }
         if (blocks.isNotEmpty()) {
+            val isDot = turn.namespace == MemoryBridgeClient.DOT_NAMESPACE
             val applied = MemoryBridgeClient.sync(
                 chatId = conversation.id,
                 agent = turn.agent.name.lowercase(),
-                project = conversation.workspaceUri.takeIf { it.isNotBlank() },
+                project = if (isDot) null else conversation.workspaceUri.takeIf { it.isNotBlank() },
                 title = PromptExpansion.cleanTitle(conversation.title),
                 turns = blocks.map { MemoryBridgeClient.Turn("assistant", it.content, it.createdAt) },
                 history = false,
                 scope = turn.storage,
+                namespace = turn.namespace,
             ).getOrThrow()
             if (applied.isNotEmpty()) {
                 AgentMemory.changed()
@@ -99,8 +110,15 @@ object MemorySync {
                         else -> null
                     }
                 }
-            MemoryAutoExtractor.extractAndSave(conversation.id, turn.agent.name.lowercase(),
-                conversation.workspaceUri.takeIf { it.isNotBlank() }, turns, scope = turn.storage)
+            val isDot = turn.namespace == MemoryBridgeClient.DOT_NAMESPACE
+            MemoryAutoExtractor.extractAndSave(
+                conversation.id,
+                turn.agent.name.lowercase(),
+                if (isDot) null else conversation.workspaceUri.takeIf { it.isNotBlank() },
+                turns,
+                scope = turn.storage,
+                namespace = turn.namespace,
+            )
         }
     }
 

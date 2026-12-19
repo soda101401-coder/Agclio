@@ -367,7 +367,7 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
         .map_err(|_| invalid("Invalid Skills environment"))?);
     headers.insert("x-agclio-persistence-home-identity", HeaderValue::from_str(&request.home_identity)
         .map_err(|_| invalid("Invalid Skills HOME identity"))?);
-    let shared = SharedStoreState { home_dir: state.home.clone() };
+    let shared = SharedStoreState { home_dir: state.home.clone(), memory_namespace: None };
     persistence_scope::with_scope(&shared, &headers, |scope| {
         scoped_operation(state, Layout::independent(&scope.home_dir), request)
     })

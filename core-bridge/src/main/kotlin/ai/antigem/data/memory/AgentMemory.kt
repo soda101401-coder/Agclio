@@ -151,6 +151,12 @@ object AgentMemory {
     private data class RecallKey(val chatId: String, val storage: String)
     private val recalled = LinkedHashMap<RecallKey, String>()
 
+    /** Qualify cache keys by memory namespace so default dev memory and Dot chat memory never collide. */
+    fun scopedKey(base: String, namespace: String): String {
+        val ns = MemoryBridgeClient.normalizeNamespace(namespace)
+        return if (ns == MemoryBridgeClient.DEFAULT_NAMESPACE) base else "$base#$ns"
+    }
+
     /** Suppress the last accepted recall for this chat and storage. Compaction clears the receipt. */
     fun recallText(chatId: String?, storage: String, text: String?, force: Boolean = false): String? {
         if (text.isNullOrBlank() || force || chatId.isNullOrBlank()) return text

@@ -50,19 +50,26 @@ import ai.antigem.ui.designsystem.DsMorphingContent
  * Native Agents own learning; explicitly distributed shared notes are read on demand.
  */
 @Composable
-fun AgentMemoryScreen(onOpenClaudeMemory: (() -> Unit)? = null, onOpenCodexMemory: (() -> Unit)? = null) {
+fun AgentMemoryScreen(
+    onOpenClaudeMemory: (() -> Unit)? = null,
+    onOpenCodexMemory: (() -> Unit)? = null,
+    namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
+) {
     val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
-    key(storageScope) {
-        AgentMemoryScopedScreen(storageScope, onOpenClaudeMemory, onOpenCodexMemory)
+    val cleanNs = MemoryBridgeClient.normalizeNamespace(namespace)
+    key(storageScope, cleanNs) {
+        AgentMemoryScopedScreen(storageScope, cleanNs, onOpenClaudeMemory, onOpenCodexMemory)
     }
 }
 
 @Composable
 private fun AgentMemoryScopedScreen(
     storageScope: String,
+    namespace: String,
     onOpenClaudeMemory: (() -> Unit)?,
     onOpenCodexMemory: (() -> Unit)?
 ) {
+    val isDotNamespace = namespace == MemoryBridgeClient.DOT_NAMESPACE
     val resources = LocalResources.current
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -82,7 +89,7 @@ private fun AgentMemoryScopedScreen(
 
     LaunchedEffect(changes, reload) {
         loading = true
-        val r = MemoryBridgeClient.list(storageScope)
+        val r = MemoryBridgeClient.list(storageScope, namespace = namespace)
         ensureActive()
         r.onSuccess { (_, list) -> memories = list; loadError = null }
             .onFailure {
@@ -96,7 +103,7 @@ private fun AgentMemoryScopedScreen(
         if (query.isEmpty() || search.query != query) return@LaunchedEffect
         search = search.copy(response = null)
         delay(300)
-        val response = MemoryBridgeClient.search(query, scope = storageScope)
+        val response = MemoryBridgeClient.search(query, scope = storageScope, namespace = namespace)
         ensureActive()
         search = search.finish(query, response)
     }
@@ -144,22 +151,14 @@ private fun AgentMemoryScopedScreen(
     DsSettingsSubPage {
         DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
         val permissionToggle = { showPermissions = !showPermissions }
-        DsSettingsGroup(if (memEnabled) 3 else 1) { index ->
-            when (index) {
-                0 -> DsSettingsRow(
-                    title = stringResource(R.string.memory_manage_enabled),
-                    subtitle = stringResource(R.string.memory_manage_enabled_detail),
-                    icon = DsRoundedIcons.Memory,
-                    trailing = { DsSwitch(checked = memEnabled, onCheckedChange = AgentMemory::setEnabled) }
-                )
-                1 -> DsSettingsRow(
-                    title = stringResource(R.string.memory_manage_agent_access),
-                    subtitle = stringResource(R.string.agent_memory_screen_access_does_not_attach),
-                    icon = DsRoundedIcons.Security,
-                    expanded = showPermissions,
-                    onClick = permissionToggle
-                )
-                else -> DsSettingsRow(
+        val headerRowCount = when {
+            !memEnabled -> 1
+            isDotNamespace -> 2
+            else -> 3
+        }
+        DsSettingsGroup(headerRowCount) { index ->
+            val previewRow = {
+                DsSettingsRow(
                     title = stringResource(R.string.agent_memory_screen_preview_title),
                     icon = DsRoundedIcons.Eye,
                     showChevron = true,
@@ -171,7 +170,7 @@ private fun AgentMemoryScopedScreen(
                         uiScope.launch {
                             MemoryBridgeClient.context(
                                 project = null, agent = "preview", message = "",
-                                limit = memLimit, scope = storageScope
+                                limit = memLimit, scope = storageScope, namespace = namespace
                             ).onSuccess {
                                 previewContext = it
                             }.onFailure {
@@ -182,8 +181,24 @@ private fun AgentMemoryScopedScreen(
                     }
                 )
             }
+            when {
+                index == 0 -> DsSettingsRow(
+                    title = stringResource(R.string.memory_manage_enabled),
+                    subtitle = stringResource(R.string.memory_manage_enabled_detail),
+                    icon = DsRoundedIcons.Memory,
+                    trailing = { DsSwitch(checked = memEnabled, onCheckedChange = AgentMemory::setEnabled) }
+                )
+                !isDotNamespace && index == 1 -> DsSettingsRow(
+                    title = stringResource(R.string.memory_manage_agent_access),
+                    subtitle = stringResource(R.string.agent_memory_screen_access_does_not_attach),
+                    icon = DsRoundedIcons.Security,
+                    expanded = showPermissions,
+                    onClick = permissionToggle
+                )
+                else -> previewRow()
+            }
         }
-        DsExpandableContent(expanded = memEnabled && showPermissions) {
+        DsExpandableContent(expanded = !isDotNamespace && memEnabled && showPermissions) {
             Spacer(Modifier.height(AgclioDesign.spacing.sm))
             val options = listOf(
                 DsSegmentOption(AgentMemory.Permission.READ_WRITE, stringResource(R.string.memory_manage_allow_read_write)),
@@ -310,16 +325,18 @@ private fun AgentMemoryScopedScreen(
 
         }
 
-        AgentMemoryAdvancedSection(
-            memEnabled = memEnabled,
-            memLimit = memLimit,
-            loading = loading,
-            loadError = loadError,
-            knownProjects = knownProjects,
-            onOpenClaudeMemory = onOpenClaudeMemory,
-            onOpenCodexMemory = onOpenCodexMemory,
-            onPublishProject = { publishProject = it }
-        )
+        if (!isDotNamespace) {
+            AgentMemoryAdvancedSection(
+                memEnabled = memEnabled,
+                memLimit = memLimit,
+                loading = loading,
+                loadError = loadError,
+                knownProjects = knownProjects,
+                onOpenClaudeMemory = onOpenClaudeMemory,
+                onOpenCodexMemory = onOpenCodexMemory,
+                onPublishProject = { publishProject = it }
+            )
+        }
     }
 
     if (showPreview) {
@@ -384,11 +401,13 @@ private fun AgentMemoryScopedScreen(
     }
 
     editing?.let { m ->
-        MemoryEditor(storageScope = storageScope, 
+        MemoryEditor(
+            storageScope = storageScope,
             memory = m,
-            knownProjects = knownProjects,
+            knownProjects = if (isDotNamespace) emptyList() else knownProjects,
+            namespace = namespace,
             onDone = { editing = null },
-            onOpenDistribution = if (m.id.isNotBlank() && (!m.isProject || m.project.isNotBlank()) &&
+            onOpenDistribution = if (!isDotNamespace && m.id.isNotBlank() && (!m.isProject || m.project.isNotBlank()) &&
                 !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
                 !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
                 { editing = null; publishProject = if (m.isProject) m.project else "" }

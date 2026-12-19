@@ -45,7 +45,7 @@ object RustPublicServices {
         if (scope.scope != gitConnectionScope()) throw IOException("Git 所属连接或运行环境已切换，请刷新仓库。")
     }
     object ExplorerRequest
-    data class MemoryRequest(val scope: String)
+    data class MemoryRequest(val scope: String, val namespace: String = "default")
     data class ConversationRequest(val scope: String)
     data class CheckpointRequest(val scope: String)
     data class MemoryMcpEndpoint(
@@ -90,7 +90,8 @@ object RustPublicServices {
         context: Context,
         runtimeId: String? = null,
         readOnly: Boolean = false,
-    ): MemoryMcpEndpoint? = localMemoryMcpEndpointImpl(context, runtimeId, readOnly)
+        namespace: String = "default",
+    ): MemoryMcpEndpoint? = localMemoryMcpEndpointImpl(context, runtimeId, readOnly, namespace)
 
     /** Resolves the loopback `/api/mcp/team` endpoint and caller auth headers for local agents. */
     suspend fun localTeamMcpEndpoint(

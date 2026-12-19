@@ -89,6 +89,8 @@ internal fun ChatViewModel.sendMessageImpl(
     onOutcome: ((SendMessageResult) -> Unit)? = null,
     allowAcpConnectionWait: Boolean = false,
     voiceTurn: PhoneCallTurn? = null,
+    contextMode: ChatContextMode = ChatContextMode.STANDARD,
+    dotSystemContext: String? = null,
 ): SendMessageResult {
     if (nativeTerminalOpen) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_terminal))
@@ -101,7 +103,10 @@ internal fun ChatViewModel.sendMessageImpl(
             pendingAcpFirstSend.value?.conversationId?.let { it == origin.conversationId } == true) {
             return SendMessageResult.REJECTED
         }
-        return sendNow(content, paseoTurnBehavior, origin, onUndelivered, voiceTurn = voiceTurn)
+        return sendNow(
+            content, paseoTurnBehavior, origin, onUndelivered,
+            voiceTurn = voiceTurn, contextMode = contextMode, dotSystemContext = dotSystemContext,
+        )
     }
     val focus = attachmentFocus()
     val app = getApplication<Application>()
@@ -117,7 +122,10 @@ internal fun ChatViewModel.sendMessageImpl(
         return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     }
     if (pending.isEmpty() && !_isUploadingAttachment.value) {
-        return submitPreparedMessage(content, paseoTurnBehavior, origin, onUndelivered, onOutcome, allowAcpConnectionWait, opening)
+        return submitPreparedMessage(
+            content, paseoTurnBehavior, origin, onUndelivered, onOutcome,
+            allowAcpConnectionWait, opening, contextMode, dotSystemContext,
+        )
     }
     if (acpUploadKey != null) pendingAcpUploads.add(acpUploadKey)
     viewModelScope.launch {
@@ -137,7 +145,10 @@ internal fun ChatViewModel.sendMessageImpl(
                 onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
                 return@launch
             }
-            submitPreparedMessage(content, paseoTurnBehavior, origin, onUndelivered, onOutcome, allowAcpConnectionWait, opening)
+            submitPreparedMessage(
+                content, paseoTurnBehavior, origin, onUndelivered, onOutcome,
+                allowAcpConnectionWait, opening, contextMode, dotSystemContext,
+            )
         } finally {
             if (acpUploadKey != null) pendingAcpUploads.remove(acpUploadKey)
         }
@@ -154,6 +165,8 @@ private fun ChatViewModel.submitPreparedMessage(
     onOutcome: ((SendMessageResult) -> Unit)?,
     allowAcpConnectionWait: Boolean,
     opening: AcpOpeningSession?,
+    contextMode: ChatContextMode = ChatContextMode.STANDARD,
+    dotSystemContext: String? = null,
 ): SendMessageResult {
     val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
     if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
@@ -172,7 +185,10 @@ private fun ChatViewModel.submitPreparedMessage(
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
     }
-    return sendNow(content, paseoTurnBehavior, origin, onUndelivered).also { onOutcome?.invoke(it) }
+    return sendNow(
+        content, paseoTurnBehavior, origin, onUndelivered,
+        contextMode = contextMode, dotSystemContext = dotSystemContext,
+    ).also { onOutcome?.invoke(it) }
 }
 
 internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubmitted: (() -> Unit)? = null) {
@@ -223,8 +239,16 @@ internal fun ChatViewModel.sendNow(
     firstAcpPrompt: AcpFirstPrompt? = null,
     onDeferredOutcome: ((SendMessageResult) -> Unit)? = null,
     voiceTurn: PhoneCallTurn? = null,
+    contextMode: ChatContextMode = ChatContextMode.STANDARD,
+    dotSystemContext: String? = null,
 ): SendMessageResult {
     checkSendOrigin(origin)?.let { return it }
+    val isDotMode = contextMode == ChatContextMode.DOT_IM
+    val memoryNamespace = if (isDotMode) {
+        ai.antigem.data.memory.MemoryBridgeClient.DOT_NAMESPACE
+    } else {
+        ai.antigem.data.memory.MemoryBridgeClient.DEFAULT_NAMESPACE
+    }
     val sendBackend = nativeChatOptionsBackend(store.currentConversation.value, newChatAgent.value)
     val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
     val stagedThreadContexts = _pendingThreadContexts.value
@@ -234,9 +258,10 @@ internal fun ChatViewModel.sendNow(
         .joinToString("\n\n")
         .takeIf { it.isNotEmpty() }
     val voiceBlock = voiceTurn?.directive?.let(PromptExpansion::hidden)
+    val dotContextBlock = dotSystemContext?.trim()?.takeIf { isDotMode && it.isNotEmpty() }?.let(PromptExpansion::hidden)
     fun withTurnContext(prompt: String, nativeCommand: Boolean, append: Boolean = false): String {
         if (nativeCommand) return prompt
-        val context = listOfNotNull(stagedThreadBlock, voiceBlock)
+        val context = listOfNotNull(stagedThreadBlock, voiceBlock, dotContextBlock)
         if (context.isEmpty()) return prompt
         return (if (append) listOf(prompt) + context else context.asReversed() + prompt).joinToString("\n\n")
     }
@@ -264,7 +289,10 @@ internal fun ChatViewModel.sendNow(
         .map { it.id }.toSet()
     fun armMemory(id: String) {
         if (memoryScope != null && !content.trimStart().startsWith("/")) {
-            ai.antigem.data.agent.MemorySync.arm(id, memoryAgent, memoryScope, memoryStartedAt, memoryPreviousIds)
+            ai.antigem.data.agent.MemorySync.arm(
+                id, memoryAgent, memoryScope, memoryStartedAt, memoryPreviousIds,
+                namespace = memoryNamespace,
+            )
         }
     }
     val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -354,7 +382,7 @@ internal fun ChatViewModel.sendNow(
                 val ctxModel = selectedModelId.value.takeIf { it.isNotBlank() }
                 val ctxWorkspace = currentConversation.value?.workspaceUri
                 val paseoMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
-                val (basePrompt, fp) = if (voiceTurn != null) content to null else gc.prepare(
+                val (basePrompt, fp) = if (voiceTurn != null || isDotMode) content to null else gc.prepare(
                     "paseo:$server:$id", hasEarlier, content, includeBuiltIn = false,
                     agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
                     includeMemoryWrite = paseoMemoryWrite,
@@ -432,7 +460,7 @@ internal fun ChatViewModel.sendNow(
     val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
     val ctxWorkspace = currentConversation.value?.workspaceUri
     val allowMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
-    val (basePrompt, fp) = if (nativeSlash || voiceTurn != null) expanded to null else
+    val (basePrompt, fp) = if (nativeSlash || voiceTurn != null || isDotMode) expanded to null else
         gc.prepare(
             chatId, messages.value.any { it.role == MessageRole.USER }, expanded,
             includeBuiltIn = localFacts, facts = facts,
@@ -459,7 +487,11 @@ internal fun ChatViewModel.sendNow(
                     kotlinx.coroutines.withContext(Dispatchers.IO) {
                         kotlinx.coroutines.withTimeoutOrNull(2_000L) {
                             ai.antigem.data.memory.MemoryBridgeClient.recall(
-                                ctxWorkspace, content, memoryScope, ai.antigem.data.memory.AgentMemory.listLimit.value
+                                project = if (isDotMode) null else ctxWorkspace,
+                                message = content,
+                                scope = memoryScope,
+                                limit = ai.antigem.data.memory.AgentMemory.listLimit.value,
+                                namespace = memoryNamespace,
                             )
                         }
                     }
@@ -472,7 +504,8 @@ internal fun ChatViewModel.sendNow(
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
                 }
-                val memText = ai.antigem.data.memory.AgentMemory.recallText(chatId, memoryScope, recall)
+                val scopedRecallStorage = ai.antigem.data.memory.AgentMemory.scopedKey(memoryScope, memoryNamespace)
+                val memText = ai.antigem.data.memory.AgentMemory.recallText(chatId, scopedRecallStorage, recall)
                     .takeIf { !isCurrentChatActivelyRunning.value && ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent) }
                 val finalPrompt = if (memText != null) {
                     val hidden = PromptExpansion.hidden(memText)
@@ -485,7 +518,7 @@ internal fun ChatViewModel.sendNow(
                             gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
                                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
                                 includeMemoryWrite = allowMemoryWrite)
-                        ai.antigem.data.memory.AgentMemory.markRecall(acceptedId, memoryScope, memText)
+                        ai.antigem.data.memory.AgentMemory.markRecall(acceptedId, scopedRecallStorage, memText)
                     }
                 }.getOrDefault(false)
                 if (ok) rememberCopies(chatId, refs, origin, batchAttachments)
@@ -494,8 +527,9 @@ internal fun ChatViewModel.sendNow(
         }
         return SendMessageResult.SUBMITTED
     }
+    val scopedSentChatId = chatId?.let { ai.antigem.data.memory.AgentMemory.scopedKey(it, memoryNamespace) }
     val wantsMemory = voiceTurn == null && AuthPreferences.isRemoteEndpoint() && !nativeSlash && origin.agent != null &&
-        ai.antigem.data.memory.AgentMemory.wants(chatId, origin.agent)
+        ai.antigem.data.memory.AgentMemory.wants(scopedSentChatId, origin.agent)
     if (wantsMemory) {
         val agent = origin.agent!!
         viewModelScope.launch(Dispatchers.Main) {
@@ -508,10 +542,11 @@ internal fun ChatViewModel.sendNow(
                 val memText = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     kotlinx.coroutines.withTimeoutOrNull(2_000L) {
                         ai.antigem.data.memory.MemoryBridgeClient.context(
-                            project = ctxWorkspace,
+                            project = if (isDotMode) null else ctxWorkspace,
                             agent = agent.name.lowercase(),
                             message = content,
-                            limit = ai.antigem.data.memory.AgentMemory.listLimit.value
+                            limit = ai.antigem.data.memory.AgentMemory.listLimit.value,
+                            namespace = memoryNamespace,
                         ).getOrNull()?.text?.takeIf { it.isNotBlank() }
                     }
                 }
@@ -536,7 +571,11 @@ internal fun ChatViewModel.sendNow(
                                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
                                 includeMemoryWrite = allowMemoryWrite,
                             )
-                        if (memText != null) ai.antigem.data.memory.AgentMemory.markSent(acceptedId)
+                        if (memText != null) {
+                            ai.antigem.data.memory.AgentMemory.markSent(
+                                ai.antigem.data.memory.AgentMemory.scopedKey(acceptedId, memoryNamespace)
+                            )
+                        }
                     }
                 }.getOrDefault(false)
                 if (ok) rememberCopies(chatId, refs, origin, batchAttachments)

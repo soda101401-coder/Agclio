@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn automatic_recall_uses_late_body_hits_and_keeps_pinned_prefix() {
         let tmp = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: tmp.path().into() };
+        let state = SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         for (file, mode) in [("passive", "passive"), ("pinned", "always")] {
             memory_write(&state, "save", &json!({"file":file, "scope":"global","mode":mode,
                 "description":"规则","text":format!("{file}-start{}\n\n## 版本\n\n编译版本锁定", "长".repeat(1000))})).unwrap();
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn legacy_first_pin_stays_in_byte_budget_and_index_remains_passive() {
         let tmp = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: tmp.path().into() };
+        let state = SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         memory_write(&state, "save", &json!({"file":"first", "scope":"global","mode":"always",
             "description":"大文件","text":"中文".repeat(2000)})).unwrap();
         memory_write(&state, "save", &json!({"file":"rule", "scope":"global",

@@ -62,6 +62,7 @@ impl PublicServices {
         };
         let shared_state = mcp_memory::SharedStoreState {
             home_dir: self.home_dir.clone(),
+            memory_namespace: None,
         };
         let acp_history_router = acp_history::routes(shared_state.clone());
         let unified_history_router = unified_history::routes(shared_state.clone());

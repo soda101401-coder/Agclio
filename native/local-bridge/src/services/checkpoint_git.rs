@@ -1089,7 +1089,7 @@ mod tests{
         fs::create_dir(p.join("nested")).unwrap();
         fs::write(p.join("nested/old.txt"),"old").unwrap();
         fs::write(p.join("a.txt"),"first").unwrap();
-        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        let state=SharedStoreState { home_dir: home.path().canonicalize().unwrap(), memory_namespace: None };
         write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all"}"#)).unwrap();
         let first=dispatch(&state,"turn",&json!({"project":p,"key":"first"})).unwrap();
         let id=first["result"]["checkpoint"]["id"].as_str().unwrap();
@@ -1120,7 +1120,7 @@ mod tests{
         let p=project.path().canonicalize().unwrap();
         assert!(Command::new("git").args(["init","-q"]).current_dir(&p).status().unwrap().success());
         fs::write(p.join("known.txt"),"before").unwrap();
-        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        let state=SharedStoreState { home_dir: home.path().canonicalize().unwrap(), memory_namespace: None };
         write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all"}"#)).unwrap();
         let first=dispatch(&state,"turn",&json!({"project":p})).unwrap();
         let id=first["result"]["checkpoint"]["id"].as_str().unwrap();
@@ -1156,7 +1156,7 @@ mod tests{
         let p=project.path().canonicalize().unwrap();
         assert!(Command::new("git").args(["init","-q"]).current_dir(&p).status().unwrap().success());
         fs::write(p.join("a.txt"),"first").unwrap();
-        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        let state=SharedStoreState { home_dir: home.path().canonicalize().unwrap(), memory_namespace: None };
         write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all"}"#)).unwrap();
         dispatch(&state,"turn",&json!({"project":p,"chat_id":"c"})).unwrap();
         let store=Store::open(&state,p.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).unwrap();
@@ -1177,7 +1177,7 @@ mod tests{
         let p=project.path().canonicalize().unwrap();
         assert!(Command::new("git").args(["init","-q"]).current_dir(&p).status().unwrap().success());
         fs::write(p.join("a.txt"),"before").unwrap();
-        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        let state=SharedStoreState { home_dir: home.path().canonicalize().unwrap(), memory_namespace: None };
         write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all","retention_days":1}"#)).unwrap();
         let first=dispatch(&state,"turn",&json!({"project":p})).unwrap();
         let id=first["result"]["checkpoint"]["id"].as_str().unwrap();
@@ -1203,7 +1203,7 @@ mod tests{
         let p=project.path().canonicalize().unwrap();
         assert!(Command::new("git").args(["init","-q"]).current_dir(&p).status().unwrap().success());
         fs::write(p.join("a.txt"),"first").unwrap();
-        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        let state=SharedStoreState { home_dir: home.path().canonicalize().unwrap(), memory_namespace: None };
         write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all","max_per_chat":0}"#)).unwrap();
         let first=dispatch(&state,"turn",&json!({"project":p,"agent":"codex","chat_id":"c"})).unwrap();
         let first_id=first["result"]["checkpoint"]["id"].as_str().unwrap();
@@ -1238,7 +1238,7 @@ mod tests{
         fs::write(p.join("a.txt"),"before\n").unwrap();
         fs::write(p.join(".gitignore"),"ignored.txt\n").unwrap();
         fs::write(p.join("ignored.txt"),"private").unwrap();
-        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        let state=SharedStoreState { home_dir: home.path().canonicalize().unwrap(), memory_namespace: None };
         write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all"}"#)).unwrap();
         let project=p.canonicalize().unwrap();
         let result=dispatch(&state,"turn",&json!({"project":project,"agent":"codex","chat_id":"c","key":"k"})).unwrap();

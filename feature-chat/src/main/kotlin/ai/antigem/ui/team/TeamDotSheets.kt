@@ -24,7 +24,10 @@ import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSheetHeightCap
+import ai.antigem.ui.designsystem.dsTextFieldColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +36,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -53,6 +60,9 @@ internal fun TeamDotHubSheet(
     onSelectModel: (TeamDotModelOption) -> Unit,
     onSelectReasoningTier: (String, String) -> Unit,
     onSelectAutoReasoning: () -> Unit,
+    onSelectChatStyle: (DotChatStyle) -> Unit,
+    onUpdateCustomInstructions: (String) -> Unit,
+    onOpenDotMemory: () -> Unit,
     onStartNewTopic: () -> Unit,
     onCancelNode: (TeamControlNode) -> Unit,
     onDismissNode: (TeamControlNode) -> Unit,
@@ -169,6 +179,67 @@ internal fun TeamDotHubSheet(
                     }
                 }
             }
+            // Isolated Dot Memory & Context (separate from Workspace/Dev memory & instructions)
+            DsSectionHeader(
+                title = stringResource(R.string.team_dot_context_memory_section),
+                leadingIcon = DsRoundedIcons.Memory,
+            )
+            DsSettingsGroup(count = 1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.team_dot_memory_title),
+                    subtitle = stringResource(R.string.team_dot_memory_subtitle),
+                    icon = DsRoundedIcons.Memory,
+                    showChevron = true,
+                    onClick = onOpenDotMemory,
+                )
+            }
+
+            val styleOptions = listOf(
+                Triple(
+                    DotChatStyle.NATURAL_CHAT,
+                    stringResource(R.string.team_dot_style_natural),
+                    stringResource(R.string.team_dot_style_natural_subtitle),
+                ),
+                Triple(
+                    DotChatStyle.CONCISE_DIRECT,
+                    stringResource(R.string.team_dot_style_concise),
+                    stringResource(R.string.team_dot_style_concise_subtitle),
+                ),
+                Triple(
+                    DotChatStyle.PLAYFUL_BUDDY,
+                    stringResource(R.string.team_dot_style_playful),
+                    stringResource(R.string.team_dot_style_playful_subtitle),
+                ),
+            )
+            DsSectionHeader(title = stringResource(R.string.team_dot_style_section))
+            DsSettingsGroup(count = styleOptions.size) { index ->
+                val (style, title, subtitle) = styleOptions[index]
+                DsChoiceRow(
+                    title = title,
+                    subtitle = subtitle,
+                    selected = state.dotChatStyle == style,
+                    onClick = { onSelectChatStyle(style) },
+                )
+            }
+
+            var customContextDraft by remember(state.dotCustomInstructions) {
+                mutableStateOf(state.dotCustomInstructions)
+            }
+            DsTextField(
+                value = customContextDraft,
+                onValueChange = { next ->
+                    customContextDraft = next
+                    onUpdateCustomInstructions(next)
+                },
+                label = stringResource(R.string.team_dot_custom_context_label),
+                placeholder = stringResource(R.string.team_dot_custom_context_placeholder),
+                singleLine = false,
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth(),
+                colors = dsTextFieldColors(dsGroupedCardColor()),
+            )
+
             DsSettingsGroup(count = 1) {
                 DsSettingsRow(
                     title = stringResource(R.string.team_dot_new_topic),

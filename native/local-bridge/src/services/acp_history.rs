@@ -337,7 +337,7 @@ mod tests {
         fs::create_dir_all(&root_logs).unwrap();
         fs::write(root_logs.join("transcript_full.jsonl"), b"{\"decoupled\":true}\n").unwrap();
 
-        let state = SharedStoreState { home_dir: files_dir.path().to_path_buf() };
+        let state = SharedStoreState { home_dir: files_dir.path().to_path_buf(), memory_namespace: None };
         let mut headers = HeaderMap::new();
         headers.insert("x-agclio-persistence-environment", "agclio-ubuntu".parse().unwrap());
         let request = Request { root: ROOT.into(), selected: None, tasks: true };

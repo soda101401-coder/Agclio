@@ -37,10 +37,12 @@ internal fun MemoryEditor(
     storageScope: String,
     memory: MemoryBridgeClient.Memory,
     knownProjects: List<String>,
+    namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
     onDone: () -> Unit,
     onOpenDistribution: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val isDotNamespace = namespace == MemoryBridgeClient.DOT_NAMESPACE
     val resources = LocalResources.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val distributor = remember(context) { ai.antigem.data.memory.ProjectMemoryDistributor(context) }
@@ -58,10 +60,10 @@ internal fun MemoryEditor(
 
     suspend fun verifyCurrent(pathChanging: Boolean) {
         if (isNew) return
-        val before = MemoryBridgeClient.list(storageScope).getOrThrow().second.singleOrNull { it.id == memory.id }
+        val before = MemoryBridgeClient.list(storageScope, namespace = namespace).getOrThrow().second.singleOrNull { it.id == memory.id }
         check(before == memory) { resources.getString(R.string.agclio_memory_ui_changed_before_read) }
-        if (pathChanging) distributor.requireUnpublished(memory, storageScope)
-        val after = MemoryBridgeClient.list(storageScope).getOrThrow().second.singleOrNull { it.id == memory.id }
+        if (pathChanging && !isDotNamespace) distributor.requireUnpublished(memory, storageScope)
+        val after = MemoryBridgeClient.list(storageScope, namespace = namespace).getOrThrow().second.singleOrNull { it.id == memory.id }
         check(after == memory) { resources.getString(R.string.agclio_memory_ui_changed_during_read) }
     }
 
@@ -81,16 +83,18 @@ internal fun MemoryEditor(
                     saving = false
                     return@launch
                 }
+                val effectiveProject = !isDotNamespace && oneProject
                 MemoryBridgeClient.save(
                     id = memory.id.ifBlank { null },
                     file = name.trim(),
-                    scope = if (oneProject) "project" else "global",
-                    project = if (oneProject) project.trim() else null,
+                    scope = if (effectiveProject) "project" else "global",
+                    project = if (effectiveProject) project.trim() else null,
                     mode = if (always) "always" else "passive",
                     description = description.trim(),
                     text = text.trim(),
                     storageScope = storageScope,
-                    expected = memory.takeUnless { isNew }
+                    expected = memory.takeUnless { isNew },
+                    namespace = namespace,
                 ).onSuccess {
                     AgentMemory.changed()
                     onDone()
@@ -101,7 +105,7 @@ internal fun MemoryEditor(
             }
         },
         onBack = { if (!saving) onDismiss() },
-        canSave = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank())
+        canSave = !saving && name.isNotBlank() && text.isNotBlank() && (isDotNamespace || !oneProject || project.isNotBlank())
     ) {
         Column(Modifier.fillMaxWidth()) {
             memory.nativeOrigin?.let { origin ->
@@ -158,39 +162,41 @@ internal fun MemoryEditor(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(10.dp))
-            Text(stringResource(R.string.agent_memory_screen_scope), style = MaterialTheme.typography.titleSmall)
-            SettingsSegments(
-                listOf(false to stringResource(R.string.agclio_memory_all), true to stringResource(R.string.agclio_memory_project)),
-                oneProject, { oneProject = it }
-            )
-            DsMorphingContent(
-                targetState = oneProject,
-                modifier = Modifier.fillMaxWidth(),
-                direction = { from, to -> (if (to) 1 else 0).compareTo(if (from) 1 else 0) },
-                label = "agent_memory_scope_desc"
-            ) { isOneProject ->
-                Text(stringResource(if (isOneProject) R.string.agclio_memory_project_desc else R.string.agclio_memory_all_desc),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            DsExpandableContent(expanded = oneProject) {
-                Spacer(Modifier.height(6.dp))
-                DsTextField(
-                    value = project,
-                    onValueChange = { project = it },
-                    singleLine = true,
-                    label = stringResource(R.string.agent_memory_screen_project_folder),
-                    placeholder = "/path/to/project",
-                    modifier = Modifier.fillMaxWidth()
+            if (!isDotNamespace) {
+                Text(stringResource(R.string.agent_memory_screen_scope), style = MaterialTheme.typography.titleSmall)
+                SettingsSegments(
+                    listOf(false to stringResource(R.string.agclio_memory_all), true to stringResource(R.string.agclio_memory_project)),
+                    oneProject, { oneProject = it }
                 )
-                if (knownProjects.isNotEmpty()) {
+                DsMorphingContent(
+                    targetState = oneProject,
+                    modifier = Modifier.fillMaxWidth(),
+                    direction = { from, to -> (if (to) 1 else 0).compareTo(if (from) 1 else 0) },
+                    label = "agent_memory_scope_desc"
+                ) { isOneProject ->
+                    Text(stringResource(if (isOneProject) R.string.agclio_memory_project_desc else R.string.agclio_memory_all_desc),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DsExpandableContent(expanded = oneProject) {
                     Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        knownProjects.forEach { p ->
-                            ai.antigem.ui.designsystem.DsPresetChip(
-                                label = p.trimEnd('/').substringAfterLast('/').ifBlank { p },
-                                selected = p == project.trim(),
-                                onClick = { project = p }
-                            )
+                    DsTextField(
+                        value = project,
+                        onValueChange = { project = it },
+                        singleLine = true,
+                        label = stringResource(R.string.agent_memory_screen_project_folder),
+                        placeholder = "/path/to/project",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (knownProjects.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            knownProjects.forEach { p ->
+                                ai.antigem.ui.designsystem.DsPresetChip(
+                                    label = p.trimEnd('/').substringAfterLast('/').ifBlank { p },
+                                    selected = p == project.trim(),
+                                    onClick = { project = p }
+                                )
+                            }
                         }
                     }
                 }
@@ -243,7 +249,7 @@ internal fun MemoryEditor(
                         saving = false
                         return@launch
                     }
-                    MemoryBridgeClient.delete(memory.id, storageScope, expected = memory).onSuccess {
+                    MemoryBridgeClient.delete(memory.id, storageScope, expected = memory, namespace = namespace).onSuccess {
                         AgentMemory.changed()
                         onDone()
                     }.onFailure {

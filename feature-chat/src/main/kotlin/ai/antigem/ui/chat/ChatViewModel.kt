@@ -554,13 +554,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val recallSendGate = Mutex()
     internal val pendingAcpUploads = mutableSetOf<String>()
     internal val pendingAcpFirstSend = MutableStateFlow<PendingAcpFirstSend?>(null)
+    enum class ChatContextMode { STANDARD, DOT_IM }
+
     fun sendMessage(
         content: String,
         paseoTurnBehavior: String? = null,
         onUndelivered: ((String, String) -> Unit)? = null,
         allowAcpConnectionWait: Boolean = false,
-        onOutcome: ((SendMessageResult) -> Unit)? = null
-    ): SendMessageResult = sendMessageImpl(content, paseoTurnBehavior, onUndelivered, onOutcome, allowAcpConnectionWait)
+        onOutcome: ((SendMessageResult) -> Unit)? = null,
+        contextMode: ChatContextMode = ChatContextMode.STANDARD,
+        dotSystemContext: String? = null,
+    ): SendMessageResult = sendMessageImpl(
+        content = content,
+        paseoTurnBehavior = paseoTurnBehavior,
+        onUndelivered = onUndelivered,
+        onOutcome = onOutcome,
+        allowAcpConnectionWait = allowAcpConnectionWait,
+        contextMode = contextMode,
+        dotSystemContext = dotSystemContext,
+    )
     fun retryMessage(target: ChatMessage) = retryMessageImpl(target)
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) = revertAndEditLastUserMessageImpl(targetMsg, onRestored)
     /** Sidebar export / share of a Claude chat that is not open. */

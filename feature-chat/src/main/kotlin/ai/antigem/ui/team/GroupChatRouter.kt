@@ -9,6 +9,8 @@ import ai.antigem.data.local.TeamControlRoomMessage
 import ai.antigem.data.local.TeamControlRoomMessageStatus
 import ai.antigem.data.local.TeamControlRoomMode
 import ai.antigem.data.local.TeamControlRoutingPolicy
+import ai.antigem.data.memory.AgentMemory
+import ai.antigem.data.memory.MemoryBridgeClient
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -173,13 +175,13 @@ internal class GroupChatRouter(
                 val targets = mentioned.ifEmpty { listOf(members.first()) }
                 if (targets.size <= 1) {
                     targets.forEachIndexed { idx, member ->
-                        runMember(roomId, member, members, policy, idx + 1)
+                        runMember(roomId, member, members, config, policy, idx + 1)
                     }
                 } else {
                     // Concurrent execution for multi-@mention: each member owns an isolated persistent session.
                     coroutineScope {
                         targets.mapIndexed { idx, member ->
-                            async { runMember(roomId, member, members, policy, idx + 1) }
+                            async { runMember(roomId, member, members, config, policy, idx + 1) }
                         }.awaitAll()
                     }
                 }
@@ -188,7 +190,7 @@ internal class GroupChatRouter(
             GroupRoutingPolicy.ROUND_ROBIN -> {
                 for ((index, member) in ordered.withIndex()) {
                     currentCoroutineContext().ensureActive()
-                    runMember(roomId, member, members, policy, index + 1)
+                    runMember(roomId, member, members, config, policy, index + 1)
                     // If user interjected mid-round, yield immediately so outer loop handles the fresh wave.
                     if (pendingInterjection.get()?.roomId == roomId) return
                 }
@@ -199,7 +201,7 @@ internal class GroupChatRouter(
                 var speaker = mentioned.firstOrNull() ?: ordered.first()
                 for (round in 1..maxRounds) {
                     currentCoroutineContext().ensureActive()
-                    val reply = runMember(roomId, speaker, members, policy, round) ?: return
+                    val reply = runMember(roomId, speaker, members, config, policy, round) ?: return
                     if (reply.stop) return
                     // If user interjected mid-relay, let the outer loop pivot cleanly on the next baton.
                     if (pendingInterjection.get()?.roomId == roomId) return
@@ -303,6 +305,7 @@ internal class GroupChatRouter(
         roomId: String,
         member: GroupMemberConfig,
         members: List<GroupMemberConfig>,
+        config: TeamDotConfig,
         policy: GroupRoutingPolicy,
     ): UnreadContext {
         val boundarySeq = store.topicBoundarySeq(roomId)
@@ -347,11 +350,33 @@ internal class GroupChatRouter(
         val readUpToSeq = maxOf(cursorSeq, maxSeqFromRemote, maxSeqFromLocal)
         val topicEffort = resolveTopicEffort(roomId, localCompleted)
 
+        val latestUserText = localCompleted
+            .filterIsInstance<TeamDotThreadItem.UserBubble>()
+            .lastOrNull()
+            ?.text
+            .orEmpty()
+        val dotMemoryBlock = if (AgentMemory.enabled.value && AgentMemory.canRecall(member.agentKind) && latestUserText.isNotBlank()) {
+            withTimeoutOrNull(1_500L) {
+                MemoryBridgeClient.recall(
+                    project = null,
+                    message = latestUserText,
+                    scope = MemoryBridgeClient.storageScope(),
+                    limit = AgentMemory.listLimit.value,
+                    namespace = MemoryBridgeClient.DOT_NAMESPACE,
+                )
+            }?.trim()?.takeIf { it.isNotEmpty() }
+        } else null
+
         val peerList = members.filter { it != member }.joinToString { "@${it.mentionHandle}" }
         val header = buildString {
-            appendLine("You are ${member.displayName} in a casual IM group chat. Reply in the user's language.")
+            appendLine("You are ${member.displayName} in a casual IM group chat (isolated from workspace/coding sessions). Reply in the user's language.")
             if (peerList.isNotBlank()) appendLine("Other members: $peerList")
-            appendLine("STYLE (STRICT): Talk like a real person texting on WeChat/iMessage—natural, warm, spoken tone, zero engineering-report phrasing. Keep every reply short: 1 to 3 short sentences (under ~100 Chinese chars or ~60 English words). Never write long essays, markdown headings (#), bullet-point walls, or unrequested file-path dumps. For complex tasks, give the crisp takeaway in 2 to 3 short sentences and only expand into code/details if the user explicitly asks.")
+            appendLine(dotStylePromptDirective(config.dotChatStyle, isComplex = topicEffort == TeamDotEffortPolicy.EFFORT_HIGH))
+            val custom = config.dotCustomInstructions.trim()
+            if (custom.isNotEmpty()) {
+                appendLine("User's Dot persona / context instructions:")
+                appendLine(custom)
+            }
             appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
             if (policy == GroupRoutingPolicy.AUTO_RELAY) {
                 appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
@@ -361,6 +386,11 @@ internal class GroupChatRouter(
         // Bounded cold-start bootstrap prompt (only post-divider messages, capped by count & total chars).
         val initialPrompt = buildString {
             append(header)
+            if (dotMemoryBlock != null) {
+                appendLine()
+                appendLine("Dot personal memory:")
+                appendLine(dotMemoryBlock)
+            }
             appendLine()
             appendLine("Recent group transcript:")
             val recent = localCompleted.takeLast(COLD_START_WINDOW)
@@ -420,11 +450,12 @@ internal class GroupChatRouter(
         roomId: String,
         member: GroupMemberConfig,
         members: List<GroupMemberConfig>,
+        config: TeamDotConfig,
         policy: GroupRoutingPolicy,
         round: Int,
     ): Reply? {
         currentCoroutineContext().ensureActive()
-        val unread = buildUnreadContext(roomId, member, members, policy)
+        val unread = buildUnreadContext(roomId, member, members, config, policy)
         val messageId = "group-${UUID.randomUUID()}"
         val now = System.currentTimeMillis()
 

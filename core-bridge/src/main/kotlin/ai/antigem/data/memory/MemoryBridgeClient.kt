@@ -146,15 +146,35 @@ object MemoryBridgeClient {
         }.onFailure { if (it is CancellationException) throw it }
     }
 
+    const val DEFAULT_NAMESPACE = "default"
+    const val DOT_NAMESPACE = "dot"
+
+    fun normalizeNamespace(raw: String?): String {
+        val clean = raw?.trim()?.lowercase().orEmpty()
+        if (clean.isEmpty() || clean == DEFAULT_NAMESPACE || clean.length > 24) return DEFAULT_NAMESPACE
+        return if (clean.all { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' }) clean else DEFAULT_NAMESPACE
+    }
+
     fun storageScope(): String = RustPublicServices.sharedMemoryScope()
 
-    private fun request(path: String, scope: String): Request.Builder = Request.Builder()
-        .url(baseUrl + path).tag(RustPublicServices.MemoryRequest::class.java, RustPublicServices.MemoryRequest(scope))
+    private fun request(path: String, scope: String, namespace: String = DEFAULT_NAMESPACE): Request.Builder {
+        val ns = normalizeNamespace(namespace)
+        return Request.Builder()
+            .url(baseUrl + path)
+            .tag(RustPublicServices.MemoryRequest::class.java, RustPublicServices.MemoryRequest(scope, ns))
+            .apply { if (ns != DEFAULT_NAMESPACE) header("X-Memory-Namespace", ns) }
+    }
 
-    private suspend fun get(path: String, scope: String = storageScope()) = call(request(path, scope).get().build())
+    private suspend fun get(path: String, scope: String = storageScope(), namespace: String = DEFAULT_NAMESPACE) =
+        call(request(path, scope, namespace).get().build())
 
-    private suspend fun post(path: String, body: JSONObject, http: OkHttpClient = client, scope: String = storageScope()) =
-        call(request(path, scope).post(body.toString().toRequestBody(jsonType)).build(), http)
+    private suspend fun post(
+        path: String,
+        body: JSONObject,
+        http: OkHttpClient = client,
+        scope: String = storageScope(),
+        namespace: String = DEFAULT_NAMESPACE,
+    ) = call(request(path, scope, namespace).post(body.toString().toRequestBody(jsonType)).build(), http)
 
     private inline fun <reified T> JsonObject.field(name: String): T? =
         this[name]?.let { el: JsonElement -> runCatching { json.decodeFromJsonElement<T>(el) }.getOrNull() }
@@ -170,7 +190,8 @@ object MemoryBridgeClient {
         message: String,
         limit: Int = 10,
         history: Boolean = false,
-        scope: String = storageScope()
+        scope: String = storageScope(),
+        namespace: String = DEFAULT_NAMESPACE,
     ): Result<MemoryContext> {
         val body = JSONObject()
             .put("project", project.orEmpty())
@@ -178,7 +199,7 @@ object MemoryBridgeClient {
             .put("message", message)
             .put("limit", limit)
             .put("history", history)
-        return post("/context", body, scope = scope).mapCatching { obj ->
+        return post("/context", body, scope = scope, namespace = namespace).mapCatching { obj ->
             MemoryContext(
                 text = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 always = obj["always"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
@@ -189,13 +210,19 @@ object MemoryBridgeClient {
     }
 
     /** Optional local recall: the native turn must proceed even if storage is slow or unavailable. */
-    suspend fun recall(project: String?, message: String, scope: String, limit: Int): String? {
+    suspend fun recall(
+        project: String?,
+        message: String,
+        scope: String,
+        limit: Int,
+        namespace: String = DEFAULT_NAMESPACE,
+    ): String? {
         if (AuthPreferences.isRemoteEndpoint() || !isLocalRecallScope(scope) || message.isBlank()) return null
         return try {
             val body = JSONObject().put("project", project.orEmpty())
                 .put("message", message.take(4000)).put("limit", limit.coerceIn(0, 3))
                 .put("recall_only", true)
-            val req = request("/context", scope).post(body.toString().toRequestBody(jsonType)).build()
+            val req = request("/context", scope, namespace).post(body.toString().toRequestBody(jsonType)).build()
             withTimeoutOrNull(500L) {
                 suspendCancellableCoroutine<String?> { continuation ->
                     val call = client.newCall(req)
@@ -236,7 +263,8 @@ object MemoryBridgeClient {
         title: String,
         turns: List<Turn>,
         history: Boolean = false,
-        scope: String = storageScope()
+        scope: String = storageScope(),
+        namespace: String = DEFAULT_NAMESPACE,
     ): Result<List<Applied>> {
         val arr = JSONArray()
         turns.forEach { t ->
@@ -250,7 +278,7 @@ object MemoryBridgeClient {
             .put("turns", arr)
             .put("history", history)
             .put("write_only", true)
-        return post("/sync", body, syncClient, scope).mapCatching { obj ->
+        return post("/sync", body, syncClient, scope, namespace).mapCatching { obj ->
             obj.field<List<Applied>>("applied").orEmpty()
         }
     }
@@ -448,8 +476,11 @@ object MemoryBridgeClient {
         return root to notes
     }
 
-    suspend fun list(scope: String = storageScope()): Result<Pair<String, List<Memory>>> =
-        get("/list", scope).mapCatching(::decodeInventory)
+    suspend fun list(
+        scope: String = storageScope(),
+        namespace: String = DEFAULT_NAMESPACE,
+    ): Result<Pair<String, List<Memory>>> =
+        get("/list", scope, namespace).mapCatching(::decodeInventory)
 
     private fun expectedRevision(memory: Memory): JSONObject = JSONObject()
         .put("id", memory.id).put("file", memory.file).put("scope", memory.scope)
@@ -459,7 +490,19 @@ object MemoryBridgeClient {
         .put("text_sha256", MessageDigest.getInstance("SHA-256").digest(memory.text.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 255) })
 
-    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String, storageScope: String = storageScope(), origin: NativeMemoryOrigin? = null, expected: Memory? = null): Result<Memory> {
+    suspend fun save(
+        id: String?,
+        file: String,
+        scope: String,
+        project: String?,
+        mode: String,
+        description: String,
+        text: String,
+        storageScope: String = storageScope(),
+        origin: NativeMemoryOrigin? = null,
+        expected: Memory? = null,
+        namespace: String = DEFAULT_NAMESPACE,
+    ): Result<Memory> {
         val body = JSONObject()
             .put("id", id.orEmpty()).put("file", file).put("scope", scope).put("project", project.orEmpty())
             .put("mode", mode).put("description", description).put("text", text)
@@ -468,20 +511,30 @@ object MemoryBridgeClient {
             require(expected.id == id && !id.isNullOrBlank())
             body.put("expected", expectedRevision(expected))
         }
-        return post("/save", body, scope = storageScope).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
+        return post("/save", body, scope = storageScope, namespace = namespace).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
     }
 
-    suspend fun delete(id: String, storageScope: String = storageScope(), expected: Memory? = null): Result<Unit> {
+    suspend fun delete(
+        id: String,
+        storageScope: String = storageScope(),
+        expected: Memory? = null,
+        namespace: String = DEFAULT_NAMESPACE,
+    ): Result<Unit> {
         val body = JSONObject().put("id", id)
         if (expected != null) {
             require(expected.id == id)
             body.put("expected", expectedRevision(expected))
         }
-        return post("/delete", body, scope = storageScope).map { }
+        return post("/delete", body, scope = storageScope, namespace = namespace).map { }
     }
 
-    suspend fun search(query: String, project: String? = null, scope: String = storageScope()): Result<SearchResult> =
-        get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: ""), scope).mapCatching {
+    suspend fun search(
+        query: String,
+        project: String? = null,
+        scope: String = storageScope(),
+        namespace: String = DEFAULT_NAMESPACE,
+    ): Result<SearchResult> =
+        get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: ""), scope, namespace).mapCatching {
             val memories = it.field<List<Memory>>("memories") ?: error("Missing memory search results")
             val history = it.field<List<HistoryHit>>("history") ?: error("Missing history search results")
             require(memories.all { memory -> memory.id.isNotBlank() } &&

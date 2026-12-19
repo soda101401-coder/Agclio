@@ -15,12 +15,20 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
+internal fun sanitizeMemoryNamespaceHeader(raw: String?): String? {
+    val clean = raw?.trim()?.lowercase().orEmpty()
+    if (clean.isEmpty() || clean == "default" || clean.length > 24) return null
+    return clean.takeIf { it.all { ch -> ch in 'a'..'z' || ch in '0'..'9' || ch == '_' || ch == '-' } }
+}
+
 internal suspend fun RustPublicServices.localMemoryMcpEndpointImpl(
     context: Context,
     runtimeId: String? = null,
     readOnly: Boolean = false,
+    namespace: String = "default",
 ): RustPublicServices.MemoryMcpEndpoint? {
     if (AuthPreferences.isRemoteEndpoint()) return null
+    val nsHeader = sanitizeMemoryNamespaceHeader(namespace)
     val appContext = context.applicationContext
     if (LocalServerManager.rustHostAvailable(appContext)) {
         val profile = AgentPersistentStorage.activeProfile(appContext)
@@ -33,13 +41,19 @@ internal suspend fun RustPublicServices.localMemoryMcpEndpointImpl(
             if (readOnly) {
                 put("X-Agclio-Memory-Access", "read-only")
             }
+            if (nsHeader != null) {
+                put("X-Memory-Namespace", nsHeader)
+            }
         }
         return RustPublicServices.MemoryMcpEndpoint(
             url = session.baseUrl.trimEnd('/') + "/api/mcp/memory",
             headers = headers,
         )
     }
-    val fallbackHeaders = if (readOnly) mapOf("X-Agclio-Memory-Access" to "read-only") else emptyMap()
+    val fallbackHeaders = buildMap {
+        if (readOnly) put("X-Agclio-Memory-Access", "read-only")
+        if (nsHeader != null) put("X-Memory-Namespace", nsHeader)
+    }
     return RustPublicServices.MemoryMcpEndpoint(
         url = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/memory",
         headers = fallbackHeaders,
@@ -182,12 +196,15 @@ private fun RustPublicServices.sharedMemoryRoute(
     if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("记忆存储配置已切换，请重试。")
     val address = session.baseUrl.toHttpUrl()
     val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+    val nsHeader = sanitizeMemoryNamespaceHeader(tag.namespace)
     return request.newBuilder().url(target.build())
         .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
         .removeHeader("Authorization").removeHeader("Cookie")
         .header(session.authHeaderName, "1")
         .header("X-Agclio-Persistence-Environment", "shared:$profile")
-        .header("X-Agclio-Persistence-Home-Identity", homeIdentity).build()
+        .header("X-Agclio-Persistence-Home-Identity", homeIdentity)
+        .apply { if (nsHeader != null) header("X-Memory-Namespace", nsHeader) }
+        .build()
 }
 
 internal fun RustPublicServices.sharedConversationsRoute(

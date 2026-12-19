@@ -25,6 +25,8 @@ internal data class TeamDotConfig(
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.MENTION_ONLY,
     val maxRelayRounds: Int = 3,
+    val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
+    val dotCustomInstructions: String = "",
 )
 
 internal class TeamDotPreferences private constructor(appContext: Context) {
@@ -83,6 +85,15 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         update { prev -> prev.copy(maxRelayRounds = rounds.coerceIn(3, 5)) }
     }
 
+    fun setDotChatStyle(style: DotChatStyle) {
+        update { prev -> prev.copy(dotChatStyle = style) }
+    }
+
+    fun setDotCustomInstructions(instructions: String) {
+        val bounded = instructions.take(1_200)
+        update { prev -> prev.copy(dotCustomInstructions = bounded) }
+    }
+
     fun toggleGroupMember(option: TeamDotModelOption) {
         update { prev ->
             val memberId = option.groupMemberId
@@ -128,6 +139,10 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.MENTION_ONLY)
                 },
                 maxRelayRounds = obj.optInt("maxRelayRounds", 3).coerceIn(3, 5),
+                dotChatStyle = obj.optString("dotChatStyle", "").let { raw ->
+                    runCatching { DotChatStyle.valueOf(raw) }.getOrDefault(DotChatStyle.NATURAL_CHAT)
+                },
+                dotCustomInstructions = obj.optString("dotCustomInstructions", "").take(1_200),
                 groupMembers = buildList {
                     val arr = obj.optJSONArray("groupMembers") ?: return@buildList
                     for (i in 0 until minOf(arr.length(), MAX_GROUP_MEMBERS)) {
@@ -163,6 +178,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("voiceModelId", cfg.voiceModelId)
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
+                put("dotChatStyle", cfg.dotChatStyle.name)
+                put("dotCustomInstructions", cfg.dotCustomInstructions.take(1_200))
                 val membersArr = JSONArray()
                 cfg.groupMembers.forEach { m ->
                     membersArr.put(

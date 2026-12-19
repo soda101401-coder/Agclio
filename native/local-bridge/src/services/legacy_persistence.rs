@@ -64,7 +64,7 @@ struct ChatEntry {
     edited: bool,
 }
 fn history_state(state: &SharedStoreState) -> Result<HistoryState> {
-    let saved = json_file(&state.home_dir, Path::new(".antigem_bridge/memory/state.json"))?;
+    let saved = json_file(&state.home_dir, Path::new(&state.state_rel()))?;
     if saved.is_none() {
         // An existing archive without its mapping cannot safely be assigned chat IDs.
         let directory = state.memory_root().join("history");
@@ -85,7 +85,7 @@ fn chat_file(state: &SharedStoreState, entry: &ChatEntry) -> Result<PathBuf> {
         !segments[2].ends_with(".md") || segments[2].eq_ignore_ascii_case("INDEX.md") {
         return Err(invalid("invalid legacy history file"));
     }
-    regular(&state.home_dir, &Path::new(".antigem/memory").join(&entry.file))
+    regular(&state.home_dir, &Path::new(&state.memory_rel()).join(&entry.file))
 }
 fn chat_value(state: &SharedStoreState, id: &str, entry: &ChatEntry) -> Result<Value> {
     let path = chat_file(state, entry)?;
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn reads_existing_history_without_changing_state() {
         let home = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: home.path().into() };
+        let state = SharedStoreState { home_dir: home.path().into(), memory_namespace: None };
         let file = home.path().join(".antigem/memory/history/no-project/chat.md");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "# preserved\n\n中文 searchable text").unwrap();
@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn checkpoint_lookup_keeps_newest_turn_and_legacy_counts() {
         let home = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: home.path().into() };
+        let state = SharedStoreState { home_dir: home.path().into(), memory_namespace: None };
         let project = home.path().canonicalize().unwrap().join("gone");
         let project = project.to_str().unwrap();
         let hash = hex::encode(Sha1::digest(project.as_bytes()));
@@ -356,7 +356,7 @@ mod tests {
     #[test]
     fn rejects_traversal_and_symlink_in_saved_history() {
         let home = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: home.path().into() };
+        let state = SharedStoreState { home_dir: home.path().into(), memory_namespace: None };
         let entry = ChatEntry {file:"history/../private.md".into(), title:"".into(),agent:"".into(),
             project:"".into(),started:0,updated:0,edited:false};
         assert!(chat_file(&state,&entry).is_err());

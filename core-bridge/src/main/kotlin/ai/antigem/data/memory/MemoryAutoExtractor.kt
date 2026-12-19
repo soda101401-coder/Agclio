@@ -118,7 +118,8 @@ object MemoryAutoExtractor {
         agent: String,
         project: String?,
         turns: List<MemoryBridgeClient.Turn>,
-        scope: String = MemoryBridgeClient.storageScope()
+        scope: String = MemoryBridgeClient.storageScope(),
+        namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
     ) = withContext(Dispatchers.IO) {
         val mode = AgentMemory.extractMode.value
         if (mode != "cloud" && mode != "opencode") return@withContext
@@ -137,19 +138,22 @@ object MemoryAutoExtractor {
         val lastAssistant = recent.lastOrNull { it.role == "assistant" } ?: return@withContext
         if (lastUser.text.trim().length < 12 && lastAssistant.text.trim().length < 40) return@withContext
 
-        val fp = sha1("$chatId\n${lastUser.text.take(400)}\n${lastAssistant.text.take(400)}")
-        if (lastFingerprint[chatId] == fp) return@withContext
+        val ns = MemoryBridgeClient.normalizeNamespace(namespace)
+        val isDot = ns == MemoryBridgeClient.DOT_NAMESPACE
+        val trackingKey = AgentMemory.scopedKey(chatId, ns)
+        val fp = sha1("$trackingKey\n${lastUser.text.take(400)}\n${lastAssistant.text.take(400)}")
+        if (lastFingerprint[trackingKey] == fp) return@withContext
         val interval = AgentMemory.extractIntervalTurns.value.coerceAtLeast(1)
-        val seenCount = (turnCounter[chatId] ?: 0) + 1
+        val seenCount = (turnCounter[trackingKey] ?: 0) + 1
         if (seenCount < interval) {
-            turnCounter[chatId] = seenCount
+            turnCounter[trackingKey] = seenCount
             return@withContext
         }
-        if (!inFlight.add(chatId)) return@withContext
-        turnCounter[chatId] = 0
+        if (!inFlight.add(trackingKey)) return@withContext
+        turnCounter[trackingKey] = 0
 
         try {
-            val existing = MemoryBridgeClient.list(scope).getOrNull()?.second.orEmpty()
+            val existing = MemoryBridgeClient.list(scope, namespace = ns).getOrNull()?.second.orEmpty()
             val existingSummary = if (existing.isEmpty()) {
                 "(none)"
             } else {
@@ -161,32 +165,57 @@ object MemoryAutoExtractor {
                 val roleLabel = if (t.role == "user") "User" else "Assistant"
                 "$roleLabel:\n${t.text.take(1500)}"
             }
-            val systemPrompt = """
-                You are a background memory curator for a personal AI coding assistant.
-                Analyze the recent conversation turns and decide if there is ANY genuinely durable, reusable knowledge worth remembering in future chats:
-                - Lasting user preferences, communication style, tool/workflow choices
-                - Explicit user corrections ("don't do X", "always do Y")
-                - Stable project architecture facts, build/deploy conventions, or recurring constraints
+            val systemPrompt = if (isDot) {
+                """
+                    You are a background memory curator for a personal IM chat companion (Dot).
+                    Analyze the recent conversation turns and decide if there is ANY genuinely durable personal fact or conversational preference worth remembering in future chats:
+                    - How the user likes to be addressed, personal background, hobbies, routines, or ongoing life/creative topics
+                    - Conversational style preferences ("be more direct", "less formal", "talk like a friend")
+                    - Explicit recurring personal facts or agreements the user wants Dot to remember
 
-                DO NOT save one-off task details, temporary debugging steps, generic knowledge, or anything already covered by existing memories unless updating it with new info.
-                Most casual turns need NO memory — return `[]` if nothing durable should be saved.
+                    DO NOT save coding/repository conventions, one-off questions, temporary chatter, generic knowledge, or anything already covered by existing memories unless updating it with new info.
+                    Most casual turns need NO memory — return `[]` if nothing durable should be saved.
 
-                Output ONLY a valid JSON array (no prose, no markdown outside JSON) with 0 to 3 objects:
-                [
-                  {
-                    "id": "existing id if updating, or empty string if creating new",
-                    "file": "short-kebab-name.md",
-                    "scope": "global or project",
-                    "mode": "passive or always (use always ONLY for short universal rules)",
-                    "description": "Concise 1-line summary in the user's language",
-                    "text": "Clear, concise Markdown content"
-                  }
-                ]
-            """.trimIndent()
+                    Output ONLY a valid JSON array (no prose, no markdown outside JSON) with 0 to 3 objects:
+                    [
+                      {
+                        "id": "existing id if updating, or empty string if creating new",
+                        "file": "short-kebab-name.md",
+                        "scope": "global",
+                        "mode": "passive or always (use always ONLY for short core personal facts or tone rules)",
+                        "description": "Concise 1-line summary in the user's language",
+                        "text": "Clear, concise Markdown content"
+                      }
+                    ]
+                """.trimIndent()
+            } else {
+                """
+                    You are a background memory curator for a personal AI coding assistant.
+                    Analyze the recent conversation turns and decide if there is ANY genuinely durable, reusable knowledge worth remembering in future chats:
+                    - Lasting user preferences, communication style, tool/workflow choices
+                    - Explicit user corrections ("don't do X", "always do Y")
+                    - Stable project architecture facts, build/deploy conventions, or recurring constraints
+
+                    DO NOT save one-off task details, temporary debugging steps, generic knowledge, or anything already covered by existing memories unless updating it with new info.
+                    Most casual turns need NO memory — return `[]` if nothing durable should be saved.
+
+                    Output ONLY a valid JSON array (no prose, no markdown outside JSON) with 0 to 3 objects:
+                    [
+                      {
+                        "id": "existing id if updating, or empty string if creating new",
+                        "file": "short-kebab-name.md",
+                        "scope": "global or project",
+                        "mode": "passive or always (use always ONLY for short universal rules)",
+                        "description": "Concise 1-line summary in the user's language",
+                        "text": "Clear, concise Markdown content"
+                      }
+                    ]
+                """.trimIndent()
+            }
 
             val userPrompt = buildString {
                 append("Agent: ").append(agent).append('\n')
-                if (!project.isNullOrBlank()) append("Project path: ").append(project).append('\n')
+                if (!isDot && !project.isNullOrBlank()) append("Project path: ").append(project).append('\n')
                 append("\nExisting memories:\n").append(existingSummary).append("\n\n")
                 append("Recent conversation:\n").append(transcript)
             }
@@ -209,7 +238,7 @@ object MemoryAutoExtractor {
                 AgentMemory.setLastExtractStatus("自动提炼失败：${err.message?.take(60) ?: "请求异常"} · ${nowClock()}")
                 return@withContext
             }
-            lastFingerprint[chatId] = fp
+            lastFingerprint[trackingKey] = fp
 
             val items = parseJsonArray(raw)
             if (items.isEmpty()) {
@@ -224,7 +253,7 @@ object MemoryAutoExtractor {
                 if (text.isBlank()) continue
                 val existingId = obj.optString("id").trim().takeIf { it.isNotBlank() && it in existingById }
                 val rawScope = obj.optString("scope").trim().lowercase()
-                val effScope = if (rawScope == "project" && !project.isNullOrBlank()) "project" else "global"
+                val effScope = if (!isDot && rawScope == "project" && !project.isNullOrBlank()) "project" else "global"
                 val file = obj.optString("file").trim().ifBlank {
                     existingById[existingId]?.file.orEmpty()
                 }
@@ -238,7 +267,8 @@ object MemoryAutoExtractor {
                     mode = modeVal,
                     description = description,
                     text = text,
-                    storageScope = scope
+                    storageScope = scope,
+                    namespace = ns,
                 )
                 if (res.isSuccess) savedCount++
             }
@@ -251,7 +281,7 @@ object MemoryAutoExtractor {
         } catch (e: Throwable) {
             AgentMemory.setLastExtractStatus("自动提炼异常：${e.message?.take(60) ?: "未知错误"} · ${nowClock()}")
         } finally {
-            inFlight.remove(chatId)
+            inFlight.remove(trackingKey)
         }
     }
 

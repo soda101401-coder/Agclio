@@ -12,6 +12,7 @@ use std::{io::Write, os::fd::AsRawFd, os::unix::fs::{DirBuilderExt, OpenOptionsE
 const JOURNAL: &str = ".antigem_bridge/.rust-persistence-transaction.json";
 const STATE: &str = ".antigem_bridge/memory/state.json";
 const SETTINGS: &str = ".antigem_bridge/checkpoints/settings.json";
+#[cfg(test)]
 const MEM: &str = ".antigem/memory";
 static TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -100,13 +101,18 @@ fn write(root: &Path, relative: &str, text: Option<&str>) -> Result<()> {
 
 #[derive(Serialize,Deserialize)]
 struct Change { path: String, before: Option<String>, after: Option<String> }
+fn is_allowed_memory_dir(dir: &str) -> bool {
+    dir == "memory" || dir.strip_prefix("memory-").is_some_and(|ns| super::sanitize_memory_namespace(Some(ns)).is_some())
+}
 fn allowed(path: &str) -> bool {
     let parts: Vec<_>=path.split('/').collect();
     if parts.iter().any(|p| p.is_empty() || *p=="." || *p==".." || p.contains('\\')) {return false;}
     if matches!(path, STATE | SETTINGS | ".antigem/memory/INDEX.md") {return true;}
     match parts.as_slice() {
-        [".antigem","memory","global",f] => f.ends_with(".md"),
-        [".antigem","memory","projects" | "history",_,f] => f.ends_with(".md"),
+        [".antigem",mem_dir,"INDEX.md"] if is_allowed_memory_dir(mem_dir) => true,
+        [".antigem",mem_dir,"global",f] if is_allowed_memory_dir(mem_dir) => f.ends_with(".md"),
+        [".antigem",mem_dir,"projects" | "history",_,f] if is_allowed_memory_dir(mem_dir) => f.ends_with(".md"),
+        [".antigem_bridge",mem_dir,"state.json"] if is_allowed_memory_dir(mem_dir) => true,
         [".antigem_bridge","checkpoints","projects",key,"records.json" | "pending-delete.json"] =>
             key.len()==16 && key.bytes().all(|b| b.is_ascii_hexdigit()),
         _ => false
@@ -161,7 +167,7 @@ pub(in crate::services::mcp_memory) fn locked<T>(state:&SharedStoreState, action
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
     // The scanner must not follow a redirected .antigem ancestor.
-    target(&state.home_dir,Path::new(".antigem/memory/INDEX.md"),false)?;
+    target(&state.home_dir,Path::new(&format!("{}/INDEX.md", state.memory_rel())),false)?;
     recover(&state.home_dir)?;
     action()
     // Closing the file releases the lock even on error.
@@ -183,14 +189,14 @@ fn memory_name(name:&str)->String {
     let name=slug(name.rsplit(['/', '\\']).next().unwrap_or(""),60);
     if name.is_empty() || name=="index" {String::new()} else {format!("{name}.md")}
 }
-fn memory_relative(id:&str)->Result<String> {
+fn memory_relative(state:&SharedStoreState,id:&str)->Result<String> {
     let p:Vec<_>=id.split('/').collect();
     if p.iter().any(|s|s.is_empty()||*s=="."||*s==".."||s.contains('\\')) ||
        !matches!(p.as_slice(),["global",_] | ["projects",_,_]) ||
        !p.last().is_some_and(|s|s.ends_with(".md")&&!s.starts_with('.')&&!s.eq_ignore_ascii_case("INDEX.md")) {
         return Err(input("invalid memory id"));
     }
-    Ok(format!("{MEM}/{id}"))
+    Ok(format!("{}/{id}", state.memory_rel()))
 }
 fn index_text(items:&[Value])->String {
     let mut groups:BTreeMap<&str,Vec<&Value>>=BTreeMap::new();
@@ -249,25 +255,25 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     // must use this before-image, not a later reread after checking revision.
     let expected=body.get("expected");
     let original=if expected.is_some() {
-        Some(read(root,&memory_relative(id)?)?.ok_or_else(||missing("memory not found"))?)
+        Some(read(root,&memory_relative(state,id)?)?.ok_or_else(||missing("memory not found"))?)
     }else{None};
     let mut items=memory_values(state)?;
     if let Some(expected)=expected {
         let current=items.iter().find(|m|field(m,"id")==id).ok_or_else(||missing("memory not found"))?;
         if !memory_revision_matches(expected,current) ||
-            read(root,&memory_relative(id)?)? != original {
+            read(root,&memory_relative(state,id)?)? != original {
             return Err(input("memory revision conflict; reload before editing"));
         }
     }
     let mut changes=Vec::new();
     if route=="delete" {
-        let rel=memory_relative(need(body,"id")?)?;
+        let rel=memory_relative(state,need(body,"id")?)?;
         if !items.iter().any(|m|field(m,"id")==id) {return Err(missing("memory not found"));}
         let mut deletion=change(root,rel,None)?;
         if expected.is_some(){deletion.before=original.clone();}
         changes.push(deletion);
         items.retain(|m|field(m,"id")!=id);
-        changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
+        changes.push(change(root,format!("{}/INDEX.md", state.memory_rel()),Some(index_text(&items)))?);
         commit(root,changes)?;
         return Ok(json!({"success":true}));
     }
@@ -287,9 +293,9 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
         (project,dir)
     }else{(String::new(),String::new())};
     let new_id=if scope=="project"{format!("projects/{dir}/{file}")}else{format!("global/{file}")};
-    let dest=memory_relative(&new_id)?;
+    let dest=memory_relative(state,&new_id)?;
     let old=if id.is_empty(){None}else{
-        memory_relative(id)?;
+        memory_relative(state,id)?;
         Some(items.iter().find(|m|field(m,"id")==id).ok_or_else(||missing("memory not found"))?.clone())
     };
     if id!=new_id && read(root,&dest)?.is_some(){return Err(input("a memory with this name already exists"));}
@@ -318,20 +324,20 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     }else if expected.is_some(){writing.before=original.clone();}
     changes.push(writing);
     if !id.is_empty() && id!=new_id {
-        let mut deletion=change(root,memory_relative(id)?,None)?;
+        let mut deletion=change(root,memory_relative(state,id)?,None)?;
         if expected.is_some(){deletion.before=original.clone();}
         changes.push(deletion);
     }
     items.retain(|m|field(m,"id")!=id && field(m,"id")!=new_id);
     items.push(value.clone());
-    changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
+    changes.push(change(root,format!("{}/INDEX.md", state.memory_rel()),Some(index_text(&items)))?);
     commit(root,changes)?;
     Ok(json!({"success":true,"memory":value}))
 }
 
 fn raw_state(state:&SharedStoreState)->Result<Value>{
     let _=history_state(state)?;
-    let mut v=read_json(&state.home_dir,STATE)?.unwrap_or_else(||json!({}));
+    let mut v=read_json(&state.home_dir,&state.state_rel())?.unwrap_or_else(||json!({}));
     let o=object_mut(&mut v)?;
     for key in ["applied","chats","excluded"] {
         let x=o.entry(key.to_owned()).or_insert(Value::Null);
@@ -363,7 +369,7 @@ fn legacy_undo_plan(state:&SharedStoreState,raw:&Value,key:&str)->Result<(Value,
             Some(Value::String(text))=>Some(text.clone()),
             _=>return Err(invalid("invalid legacy memory before-image")),
         };
-        let planned=change(&state.home_dir,memory_relative(id)?,previous)?;
+        let planned=change(&state.home_dir,memory_relative(state,id)?,previous)?;
         total=total.saturating_add(planned.before.as_ref().map_or(0,String::len))
             .saturating_add(planned.after.as_ref().map_or(0,String::len));
         if total>2*1024*1024{return Err(input("legacy memory preview exceeds 2 MiB; review the memory files manually"));}
@@ -379,9 +385,9 @@ fn legacy_undo_plan(state:&SharedStoreState,raw:&Value,key:&str)->Result<(Value,
 fn legacy_undo(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     let key=need(body,"key")?;
     let root=&state.home_dir;
-    let raw_before=read(root,STATE)?;
+    let raw_before=read(root,&state.state_rel())?;
     let mut raw=raw_state(state)?;
-    if read(root,STATE)?!=raw_before{return Err(input("memory state changed during undo"));}
+    if read(root,&state.state_rel())?!=raw_before{return Err(input("memory state changed during undo"));}
     if route=="undo" && raw["applied"].get(key).is_some_and(|r|r["undone"].as_bool()==Some(true)){
         return memory_read(state,"applied",&HashMap::from([("key".into(),key.into())]));
     }
@@ -401,15 +407,15 @@ fn legacy_undo(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
                 ["projects",dir,file]=>("project",*dir,*file),
                 _=>return Err(invalid("invalid undo memory identity")),
             };
-            let path=root.join(memory_relative(id)?);
+            let path=root.join(memory_relative(state,id)?);
             let item=super::super::parse_memory_item(&path,file.to_owned(),scope.to_owned(),dir.to_owned(),previous,now());
             items.push(serde_json::to_value(item).map_err(io::Error::other)?);
         }
     }
     let record=object_mut(&mut raw["applied"])?.get_mut(key).ok_or_else(||missing("legacy memory record missing"))?;
     object_mut(record)?.insert("undone".into(),json!(true));
-    changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
-    let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+    changes.push(change(root,format!("{}/INDEX.md", state.memory_rel()),Some(index_text(&items)))?);
+    let mut state_change=change(root,state.state_rel(),Some(encode(&raw)?))?;
     state_change.before=raw_before;
     changes.push(state_change);
     commit(root,changes)?;
@@ -432,9 +438,9 @@ fn history_index(chats:&serde_json::Map<String,Value>,dir:&str)->Option<String>{
 }
 fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     let root=&state.home_dir;
-    let raw_before=read(root,STATE)?;
+    let raw_before=read(root,&state.state_rel())?;
     let mut raw=raw_state(state)?;
-    if read(root,STATE)?!=raw_before{return Err(input("history state changed during operation"));}
+    if read(root,&state.state_rel())?!=raw_before{return Err(input("history state changed during operation"));}
     let mut unique_files=BTreeSet::new();
     for entry in object(&raw["chats"])?.values(){
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
@@ -453,7 +459,7 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
                 let revision=expected.get(id.as_str()).ok_or_else(conflict)?;
                 let entry=&raw["chats"][id.as_str()];
                 let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
-                let relative=format!("{MEM}/{}",typed.file);
+                let relative=format!("{}/{}",state.memory_rel(),typed.file);
                 let original=read(root,&relative)?.ok_or_else(conflict)?;
                 if field(revision,"file")!=typed.file || revision["updated"].as_i64()!=Some(typed.updated) ||
                     revision["size"].as_u64()!=Some(original.len() as u64) ||
@@ -479,7 +485,7 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
         };
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
         chat_file(state,&typed)?;
-        let relative=format!("{MEM}/{}",typed.file);
+        let relative=format!("{}/{}",state.memory_rel(),typed.file);
         let dir=typed.file.split('/').nth(1).ok_or_else(||invalid("invalid history directory"))?.to_owned();
         dirs.insert(dir);
         // Bind a UI edit/removal to the exact archived revision it displayed.
@@ -523,9 +529,9 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
         }
     }
     for dir in dirs{
-        changes.push(change(root,format!("{MEM}/history/{dir}/INDEX.md"),history_index(object(&raw["chats"])?,&dir))?);
+        changes.push(change(root,format!("{}/history/{dir}/INDEX.md", state.memory_rel()),history_index(object(&raw["chats"])?,&dir))?);
     }
-    let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+    let mut state_change=change(root,state.state_rel(),Some(encode(&raw)?))?;
     state_change.before=raw_before;
     changes.push(state_change);
     commit(root,changes)?;
@@ -541,13 +547,13 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
 // or a fabricated account ID. Import does not resume Agent sessions.
 const ARCHIVE_FORMAT:&str="agclio-history-v1";
 const ARCHIVE_MAX:usize=16*1024*1024;
-fn history_archive_path(entry:&ChatEntry)->Result<String>{
+fn history_archive_path(state:&SharedStoreState,entry:&ChatEntry)->Result<String>{
     let p:Vec<_>=entry.file.split('/').collect();
     if p.len()!=3||p[0]!="history"||p.iter().any(|s|s.is_empty()||*s=="."||*s==".."||s.contains('\\')||s.chars().any(char::is_control))
         || !p[2].ends_with(".md")||p[2].eq_ignore_ascii_case("INDEX.md")||p[2].starts_with('.') {
         return Err(input("invalid archive history path"));
     }
-    Ok(format!("{MEM}/{}",entry.file))
+    Ok(format!("{}/{}",state.memory_rel(),entry.file))
 }
 fn archive_id(id:&str)->Result<()>{
     if id.is_empty()||id.len()>512||id.chars().any(char::is_control){return Err(input("invalid archive chat ID"));}
@@ -564,7 +570,7 @@ pub(in crate::services::mcp_memory) fn history_export(state:&SharedStoreState,qu
         if raw["excluded"].get(id).is_some()||requested.is_some_and(|wanted|wanted!=id){continue;}
         archive_id(id)?;
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
-        let path=history_archive_path(&typed)?;
+        let path=history_archive_path(state,&typed)?;
         if !paths.insert(path){return Err(invalid("duplicate archive history path"));}
         let file=chat_file(state,&typed)?;
         let size=fs::metadata(&file)?.len();
@@ -592,13 +598,13 @@ fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
         return Err(input("history archive exceeds size or count limit"));
     }
     let root=&state.home_dir;
-    let raw_before=read(root,STATE)?;
+    let raw_before=read(root,&state.state_rel())?;
     let mut raw=raw_state(state)?;
-    if read(root,STATE)?!=raw_before{return Err(input("history state changed during import"));}
+    if read(root,&state.state_rel())?!=raw_before{return Err(input("history state changed during import"));}
     let mut occupied=BTreeMap::new();
     for (id,entry) in object(&raw["chats"])?{
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
-        let path=history_archive_path(&typed)?;
+        let path=history_archive_path(state,&typed)?;
         chat_file(state,&typed)?;
         if occupied.insert(path,id.clone()).is_some(){return Err(invalid("multiple chat IDs share one history file"));}
     }
@@ -614,7 +620,7 @@ fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
         if !ids.insert(id){return Err(input("duplicate chat ID in archive"));}
         let entry=row.get("entry").ok_or_else(||input("missing archive history metadata"))?;
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
-        let relative=history_archive_path(&typed)?;
+        let relative=history_archive_path(state,&typed)?;
         if !paths.insert(relative.clone()){return Err(input("duplicate history file in archive"));}
         let text=row.get("text").and_then(Value::as_str).ok_or_else(||input("missing archive text"))?;
         if field(row,"sha1")!=hex::encode(Sha1::digest(text.as_bytes())){return Err(input("history archive checksum mismatch"));}
@@ -648,9 +654,9 @@ fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
     }
     if imported>0{
         for dir in dirs{
-            changes.push(change(root,format!("{MEM}/history/{dir}/INDEX.md"),history_index(object(&raw["chats"])?,&dir))?);
+            changes.push(change(root,format!("{}/history/{dir}/INDEX.md", state.memory_rel()),history_index(object(&raw["chats"])?,&dir))?);
         }
-        let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+        let mut state_change=change(root,state.state_rel(),Some(encode(&raw)?))?;
         state_change.before=raw_before;
         changes.push(state_change);
         commit(root,changes)?;
@@ -755,9 +761,9 @@ fn memory_sync(state: &SharedStoreState, body: &Value) -> Result<Value> {
         return Ok(json!({"success": true, "applied": [], "count": 0}));
     }
 
-    let raw_before = read(root, STATE)?;
+    let raw_before = read(root, &state.state_rel())?;
     let mut raw_state_val = raw_state(state)?;
-    if read(root, STATE)? != raw_before {
+    if read(root, &state.state_rel())? != raw_before {
         return Err(input("memory state changed during sync"));
     }
 
@@ -840,7 +846,7 @@ fn memory_sync(state: &SharedStoreState, body: &Value) -> Result<Value> {
         } else {
             format!("global/{file}")
         };
-        let rel = match memory_relative(&mem_id) {
+        let rel = match memory_relative(state,&mem_id) {
             Ok(r) => r,
             Err(e) => {
                 let rec = json!({
@@ -922,9 +928,9 @@ fn memory_sync(state: &SharedStoreState, body: &Value) -> Result<Value> {
             changes.push(change(root, rel, after)?);
         }
         if index_dirty {
-            changes.push(change(root, format!("{MEM}/INDEX.md"), Some(index_text(&items)))?);
+            changes.push(change(root, format!("{}/INDEX.md", state.memory_rel()), Some(index_text(&items)))?);
         }
-        let mut state_change = change(root, STATE.to_owned(), Some(encode(&raw_state_val)?))?;
+        let mut state_change = change(root, state.state_rel(), Some(encode(&raw_state_val)?))?;
         state_change.before = raw_before;
         changes.push(state_change);
         commit(root, changes)?;
@@ -1133,7 +1139,7 @@ mod tests{
     #[test]
     fn legacy_undo_requires_review_and_restores_all_files_transactionally(){
         let home=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:home.path().into()};
+        let state=SharedStoreState { home_dir: home.path().into(), memory_namespace: None };
         let dest=format!("{MEM}/global/lesson.md");
         let old=format!("{MEM}/projects/example-12345678/lesson.md");
         let original="---\nmode: always\nproject: /example\n---\noriginal\n";
@@ -1161,7 +1167,7 @@ mod tests{
     #[test]
     fn legacy_undo_rejects_missing_before_images_and_unsafe_ids(){
         let home=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:home.path().into()};
+        let state=SharedStoreState { home_dir: home.path().into(), memory_namespace: None };
         for file in [json!({"id":"global/lesson.md"}),json!({"id":"global/../secret.md","prev":null})]{
             let raw=json!({"applied":{"key":{"id":"global/lesson.md","action":"saved","changes":[file]}}});
             write(&state.home_dir,STATE,Some(&raw.to_string())).unwrap();
@@ -1172,7 +1178,7 @@ mod tests{
     #[test]
     fn history_archive_roundtrip_and_conflict_does_not_overwrite(){
         let home=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:home.path().to_path_buf()};
+        let state=SharedStoreState { home_dir: home.path().to_path_buf(), memory_namespace: None };
         let text="# Saved\n\nOriginal content\n";
         let entry=json!({"file":"history/no-project/saved.md","title":"Saved","agent":"codex",
             "project":"","started":1,"updated":2,"turns":1,"edited":false});
@@ -1192,7 +1198,7 @@ mod tests{
     #[test]
     fn history_clear_requires_the_reviewed_inventory_when_provided(){
         let home=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:home.path().into()};
+        let state=SharedStoreState { home_dir: home.path().into(), memory_namespace: None };
         let row=|id:&str,file:&str|json!({"chat_id":id,"entry":{"file":file,"title":id,"agent":"codex",
             "project":"","started":1,"updated":2,"turns":1},"text":"saved","sha1":hex::encode(Sha1::digest(b"saved"))});
         let first="history/no-project/first.md";
@@ -1217,7 +1223,7 @@ mod tests{
     fn history_revision_rejects_stale_edits_and_deletes(){
         use sha2::Digest as _;
         let home=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:home.path().to_path_buf()};
+        let state=SharedStoreState { home_dir: home.path().to_path_buf(), memory_namespace: None };
         let text="# Saved\n";
         let file="history/no-project/saved.md";
         let entry=json!({"file":file,"title":"Saved","agent":"codex","project":"",
@@ -1253,7 +1259,7 @@ mod tests{
     #[test]
     fn recall_only_injects_matching_notes_and_pinned_context() {
         let tmp = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: tmp.path().into() };
+        let state = SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         let save = |body: Value| memory_write(&state, "save", &body).unwrap();
         save(json!({"file":"ui","scope":"global","description":"聊天界面","text":"圆角使用公共组件"}));
         save(json!({"file":"music","scope":"global","description":"音乐偏好","text":"喜欢说唱"}));
@@ -1274,7 +1280,7 @@ mod tests{
     #[test]
     fn recall_stays_in_project_and_has_bounded_output() {
         let tmp = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: tmp.path().into() };
+        let state = SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         let project_a = tmp.path().join("alpha").to_string_lossy().into_owned();
         let project_b = tmp.path().join("beta").to_string_lossy().into_owned();
         for n in 0..6 {
@@ -1297,7 +1303,7 @@ mod tests{
     #[test]
     fn app_memory_output_saves_updates_and_ignores_replays() {
         let tmp=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let state=SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         let sync = |text: &str| memory_write(&state,"sync",&json!({
             "write_only":true,"agent":"codex","turns":[{"role":"assistant","text":text}]
         })).unwrap();
@@ -1316,7 +1322,7 @@ mod tests{
     fn native_import_provenance_survives_user_edits(){
         use sha2::Digest as _;
         let tmp=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let state=SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         let hash=hex::encode(sha2::Sha256::digest(b"lesson"));
         let source=format!("native-v1:agy:rule:{hash}:{hash}:{hash}");
         let saved=memory_write(&state,"save",&json!({"file":"lesson","scope":"global","text":"lesson","source":source})).unwrap();
@@ -1357,7 +1363,7 @@ mod tests{
     fn stale_memory_revision_cannot_overwrite_or_delete(){
         use sha2::Digest as _;
         let tmp=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let state=SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         memory_write(&state,"save",&json!({"file":"lesson","text":"first"})).unwrap();
         let mut expected=memory_values(&state).unwrap().remove(0);
         expected["text_sha256"]=json!(hex::encode(sha2::Sha256::digest(b"first")));
@@ -1369,7 +1375,7 @@ mod tests{
     #[test]
     fn memory_save_reply_is_the_persisted_revision(){
         let tmp=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let state=SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         let saved=memory_write(&state,"save",&json!({"file":"lesson","text":"one\r\ntwo","mode":" PINNED "})).unwrap();
         let mut expected=saved["memory"].clone();
         let inventory=memory_values(&state).unwrap().remove(0);
@@ -1382,7 +1388,7 @@ mod tests{
     #[test]
     fn manual_memory_roundtrip_retains_format_and_index(){
         let tmp=tempfile::tempdir().unwrap();
-        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let state=SharedStoreState { home_dir: tmp.path().into(), memory_namespace: None };
         let value=memory_write(&state,"save",&json!({"file":"My memory","scope":"global","text":"keep me","mode":"always"})).unwrap();
         assert_eq!(value["memory"]["id"],"global/my-memory.md");
         assert!(read(tmp.path(),".antigem/memory/INDEX.md").unwrap().unwrap().contains("global/my-memory.md"));

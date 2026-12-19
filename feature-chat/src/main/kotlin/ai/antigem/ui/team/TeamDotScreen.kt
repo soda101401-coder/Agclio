@@ -1,6 +1,7 @@
 package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
@@ -11,7 +12,11 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.copyPlainTextToClipboard
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsTypingDotsIndicator
+import ai.antigem.ui.designsystem.dsSheetHeightCap
+import ai.antigem.ui.settings.AgentMemoryScreen
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -136,6 +141,7 @@ internal fun TeamDotScreen(
     val sendEnabled = if (inGroup) members.size >= 2 else !state.isSending
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
     var showHubSheet by rememberSaveable { mutableStateOf(false) }
+    var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     // Seed seen IDs per thread so history never re-animates, while newly arriving messages animate in.
@@ -313,6 +319,12 @@ internal fun TeamDotScreen(
             },
             onSelectReasoningTier = controller::selectReasoningTier,
             onSelectAutoReasoning = controller::selectAutoReasoningTier,
+            onSelectChatStyle = controller::setDotChatStyle,
+            onUpdateCustomInstructions = controller::setDotCustomInstructions,
+            onOpenDotMemory = {
+                showHubSheet = false
+                showDotMemorySheet = true
+            },
             onStartNewTopic = controller::startNewTopic,
             onCancelNode = controller::cancelNode,
             onDismissNode = controller::dismissNode,
@@ -323,6 +335,25 @@ internal fun TeamDotScreen(
             onResetRoot = controller::resetRootState,
             onDismiss = { showHubSheet = false },
         )
+    }
+
+    if (showDotMemorySheet) {
+        DsBottomSheet(
+            onDismiss = { showDotMemorySheet = false },
+            skipPartiallyExpanded = true,
+        ) {
+            DsSheetHeader(
+                title = stringResource(R.string.team_dot_memory_title),
+                subtitle = stringResource(R.string.team_dot_memory_sheet_subtitle),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dsSheetHeightCap(0.84f),
+            ) {
+                AgentMemoryScreen(namespace = MemoryBridgeClient.DOT_NAMESPACE)
+            }
+        }
     }
 }
 

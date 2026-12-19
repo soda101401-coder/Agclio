@@ -91,4 +91,17 @@
     <string name="team_dot_new_topic">开启新话题</string>
     <string name="team_dot_new_topic_subtitle">保留全部聊天记录，仅重置模型上下文</string>
     <string name="team_dot_topic_divider_label">已开启新话题 · 以上消息不再带入模型上下文</string>
+    <string name="team_dot_context_memory_section">Dot 独立记忆与上下文</string>
+    <string name="team_dot_memory_title">Dot 记忆管理</string>
+    <string name="team_dot_memory_subtitle">独立存储，与工作区开发记忆完全隔离</string>
+    <string name="team_dot_memory_sheet_subtitle">仅用于 Dot 单聊与群聊的独立个人记忆</string>
+    <string name="team_dot_style_section">聊天风格</string>
+    <string name="team_dot_style_natural">自然闲聊</string>
+    <string name="team_dot_style_natural_subtitle">像微信好友一样自然交流，简洁口语化</string>
+    <string name="team_dot_style_concise">精简直接</string>
+    <string name="team_dot_style_concise_subtitle">直给核心结论，少客套、不展开长文</string>
+    <string name="team_dot_style_playful">轻松搭子</string>
+    <string name="team_dot_style_playful_subtitle">更放松、带点幽默感的熟人语气</string>
+    <string name="team_dot_custom_context_label">Dot 专属上下文</string>
+    <string name="team_dot_custom_context_placeholder">可选：填写仅在 Dot 生效的称呼、人设或聊天规则…</string>
 </resources>

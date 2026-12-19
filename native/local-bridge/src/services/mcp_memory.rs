@@ -21,18 +21,54 @@ use std::{
     time::UNIX_EPOCH,
 };
 
+pub(super) const MEMORY_NAMESPACE_HEADER: &str = "x-memory-namespace";
+
+pub(super) fn sanitize_memory_namespace(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed == "default" || trimmed.len() > 24 {
+        return None;
+    }
+    if trimmed.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-') {
+        Some(trimmed)
+    } else {
+        None
+    }
+}
+
 #[derive(Clone)]
 pub struct SharedStoreState {
     pub home_dir: PathBuf,
+    pub memory_namespace: Option<String>,
 }
 
 impl SharedStoreState {
+    pub(super) fn with_namespace(&self, memory_namespace: Option<String>) -> Self {
+        Self {
+            home_dir: self.home_dir.clone(),
+            memory_namespace,
+        }
+    }
+
+    pub(super) fn memory_rel(&self) -> String {
+        match self.memory_namespace.as_deref() {
+            Some(ns) => format!(".antigem/memory-{ns}"),
+            None => ".antigem/memory".to_owned(),
+        }
+    }
+
+    pub(super) fn state_rel(&self) -> String {
+        match self.memory_namespace.as_deref() {
+            Some(ns) => format!(".antigem_bridge/memory-{ns}/state.json"),
+            None => ".antigem_bridge/memory/state.json".to_owned(),
+        }
+    }
+
     fn mcp_config_paths(&self) -> [PathBuf; 2] {
         ["config", "antigravity"].map(|dir| self.home_dir.join(".gemini").join(dir).join("mcp_config.json"))
     }
 
     fn memory_root(&self) -> PathBuf {
-        self.home_dir.join(".antigem").join("memory")
+        self.home_dir.join(self.memory_rel())
     }
 
     fn checkpoints_root(&self) -> PathBuf {
@@ -168,7 +204,7 @@ mod mcp_config_tests {
     #[test]
     fn legacy_content_round_trip_and_corrupt_primary_are_safe() {
         let home = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: home.path().to_path_buf() };
+        let state = SharedStoreState { home_dir: home.path().to_path_buf(), memory_namespace: None };
         let [primary, legacy] = state.mcp_config_paths();
         let config = json!({"mcpServers": {"private": {"command": "server"}}, "other": true});
         let parsed = decode_mcp_config(json!({"content": config.to_string()})).unwrap();
@@ -187,7 +223,7 @@ mod mcp_config_tests {
     #[test]
     fn empty_primary_mcp_config_treated_as_empty_servers() {
         let home = tempfile::tempdir().unwrap();
-        let state = SharedStoreState { home_dir: home.path().to_path_buf() };
+        let state = SharedStoreState { home_dir: home.path().to_path_buf(), memory_namespace: None };
         let [primary, _legacy] = state.mcp_config_paths();
         fs::create_dir_all(primary.parent().unwrap()).unwrap();
         fs::write(&primary, "").unwrap();
@@ -384,6 +420,12 @@ pub async fn memory_dispatch(
     body: Option<Json<Value>>,
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
+    let query_ns = sanitize_memory_namespace(query.get("namespace").map(String::as_str));
+    let state = if query_ns.is_some() {
+        state.with_namespace(query_ns)
+    } else {
+        state
+    };
 
     persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_scope(&state, &headers, |state| legacy_persistence::locked(state, || {
         match (method.as_str(),route.as_str()) {

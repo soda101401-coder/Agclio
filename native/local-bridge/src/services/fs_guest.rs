@@ -76,7 +76,7 @@ fn relative(path: &Path, prefix: &Path) -> io::Result<PathBuf> {
 fn scoped<T>(state: &FsState, headers: &HeaderMap, action: impl FnOnce(&Path, &Path) -> io::Result<T>) -> io::Result<T> {
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() { return Err(bad("guest explorer requires Android runtime")); }
     let prefix = namespace(headers)?;
-    with_scope(&SharedStoreState { home_dir: state.home_dir.clone() }, headers, |scope| {
+    with_scope(&SharedStoreState { home_dir: state.home_dir.clone(), memory_namespace: None }, headers, |scope| {
         if let Some((_, directory, identity)) = system_scope(headers)? {
             let root = system_directory(&scope.home_dir, directory, identity)?;
             action(&root, &prefix)

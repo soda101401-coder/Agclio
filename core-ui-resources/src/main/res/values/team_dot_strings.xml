@@ -91,4 +91,17 @@
     <string name="team_dot_new_topic">Start new topic</string>
     <string name="team_dot_new_topic_subtitle">Keep chat history visible and reset model context</string>
     <string name="team_dot_topic_divider_label">New topic · Earlier messages excluded from model context</string>
+    <string name="team_dot_context_memory_section">Dot Memory &amp; Context</string>
+    <string name="team_dot_memory_title">Dot Memory</string>
+    <string name="team_dot_memory_subtitle">Stored separately from workspace dev memories</string>
+    <string name="team_dot_memory_sheet_subtitle">Isolated personal memories used only in Dot solo and group chats</string>
+    <string name="team_dot_style_section">Reply Style</string>
+    <string name="team_dot_style_natural">Natural Chat</string>
+    <string name="team_dot_style_natural_subtitle">Warm, conversational 1-to-3 sentence IM replies</string>
+    <string name="team_dot_style_concise">Concise &amp; Direct</string>
+    <string name="team_dot_style_concise_subtitle">Short, sharp takeaways with zero filler</string>
+    <string name="team_dot_style_playful">Playful Buddy</string>
+    <string name="team_dot_style_playful_subtitle">Witty, relaxed, friend-like tone</string>
+    <string name="team_dot_custom_context_label">Dot Custom Context</string>
+    <string name="team_dot_custom_context_placeholder">Optional persona, nickname, or chat rules used only in Dot…</string>
 </resources>
