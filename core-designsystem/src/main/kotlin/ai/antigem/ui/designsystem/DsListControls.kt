@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -202,6 +204,7 @@ fun DsSelectionToolbar(
                             onClick = action.onClick, tint = color,
                             iconSize = AgclioDesign.iconSizes.lg, enabled = action.enabled)
                         Text(action.label, style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.semantics { hideFromAccessibility() },
                             color = color.copy(alpha = if (action.enabled) 1f else AgclioDesign.alpha.disabled),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
