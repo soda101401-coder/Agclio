@@ -472,7 +472,7 @@
     <string name="agclio_chat_commands">Commands</string>
     <string name="agclio_chat_restore_commands_scope">Reset built-in commands. Custom commands are kept.</string>
     <string name="agclio_chat_render_prompt">Provide rendering rules to agents</string>
-    <string name="agclio_chat_render_scope">A2UI, Mermaid and HTML switches guide new chats; existing messages still render. Chemistry also controls local rendering.</string>
+    <string name="agclio_chat_render_scope">The first three switches only guide new chats and do not affect existing messages. Chemical equations also controls local rendering.</string>
     <string name="agclio_chat_no_prompt">No content is sent.</string>
     <string name="agclio_agent_enabled">Enabled</string>
     <string name="agclio_agent_disabled">Disabled</string>

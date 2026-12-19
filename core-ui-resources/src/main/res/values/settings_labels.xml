@@ -15,7 +15,7 @@
     <string name="settings_section_data_security_title">"Data &amp; Security"</string>
     <string name="settings_section_data_security_subtitle">Backups, project checkpoints, legacy chat archive &amp; data protection</string>
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
-    <string name="settings_section_stem_rendering_subtitle">A2UI cards, Mermaid diagrams, interactive HTML previews and chemistry</string>
+    <string name="settings_section_stem_rendering_subtitle">Data cards &amp; charts, flowcharts, interactive demos and chemical equations</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>
     <string name="settings_section_servers_subtitle">Switch runtime &amp; Linux executor, download and manage distros</string>
     <string name="settings_section_slash_commands_title">"Slash Commands"</string>

@@ -472,7 +472,7 @@
     <string name="agclio_chat_commands">命令</string>
     <string name="agclio_chat_restore_commands_scope">重置内置命令，保留自定义命令。</string>
     <string name="agclio_chat_render_prompt">向智能体提供渲染规则</string>
-    <string name="agclio_chat_render_scope">A2UI、Mermaid 和 HTML 开关只影响新对话的格式提示，不影响已有消息的显示。化学方程式开关也控制本地渲染。</string>
+    <string name="agclio_chat_render_scope">前三项仅影响新对话的回复格式，不影响已有消息的显示；化学方程式同时控制本地渲染。</string>
     <string name="agclio_chat_no_prompt">未发送任何内容。</string>
     <string name="agclio_agent_enabled">已启用</string>
     <string name="agclio_agent_disabled">未启用</string>

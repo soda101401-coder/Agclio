@@ -22,10 +22,10 @@ enum class RenderComponent(
     val summary: String,
     val version: String
 ) {
-    A2UI("a2ui", "A2UI v1.0", "```a2ui blocks: native Compose cards, metrics, charts, and tables", "1.0"),
-    MERMAID("mermaid", "Mermaid diagrams", "```mermaid blocks: flowcharts, sequences, architectures, and state diagrams", MERMAID_VERSION),
-    INTERACTIVE_UI("interactive_ui", "HTML interactive UI", "```interactive_ui blocks: interactive HTML/SVG/Canvas widgets, plots, geometry, physics, and live_preview", "built in"),
-    CHEM("chem", "Chemical equations", "\\ce{…} reactions and formulas inside \$…\$, drawn natively", "built in");
+    A2UI("a2ui", "Data cards & charts", "Native cards, metrics, charts, comparisons, and tables", "1.0"),
+    MERMAID("mermaid", "Flowcharts & diagrams", "Flowcharts, architecture, sequence, and state diagrams", MERMAID_VERSION),
+    INTERACTIVE_UI("interactive_ui", "Interactive widgets & demos", "Self-contained interactive widgets, plots, and live previews", "built in"),
+    CHEM("chem", "Chemical equations", "Chemical formulas and reactions rendered inside math", "built in");
 }
 
 /**
@@ -89,38 +89,21 @@ object RenderBundle {
         val on = _active.value
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
-        val routingHints = buildList {
-            if (RenderComponent.A2UI in on) add("a2ui for metrics/charts/tables/comparisons/status")
-            if (RenderComponent.MERMAID in on) add("mermaid for flows/architectures/sequences/states")
-            if (RenderComponent.INTERACTIVE_UI in on) {
-                add("interactive_ui for interactive widgets/demos, math plots, geometry, physics, circuits, or bespoke HTML/SVG/Canvas")
-            }
+        if (RenderComponent.A2UI in on) {
+            lines += """- Data cards & charts (```a2ui JSON): use for metrics, charts, tables, comparisons, or status. Schema: {"title?":"…","blocks":[…]} with types metrics, keyValue, status, progress, compare, timeline, steps, callout, chart(bar|line|area|pie|donut|radar), or table (in its own fence). Max 2 blocks, 6 items per card."""
         }
-        if (routingHints.isNotEmpty()) {
-            lines += "- Visual choice (use proactively when visuals clarify the answer—don't wait to be asked; skip for simple prose or without real data): " +
-                routingHints.joinToString(", ") + "."
+        if (RenderComponent.MERMAID in on) {
+            lines += "- Flowcharts & diagrams (```mermaid ${RenderComponent.MERMAID.version}): use for flows, architectures, sequences, or state diagrams."
         }
-        if (RenderComponent.A2UI in on) lines += """
-            - a2ui JSON: {"title?":"…","subtitle?":"…","blocks":[...]} (also supports A2UI v1.0). Tones: default|info|success|warning|error.
-              metrics: items[{label,value,caption?,tone?}]. keyValue: items[{label,value}] (or data:{k:v}).
-              status: items[{title,status,detail?,badge?}]. progress: items[{label,value,max?,displayText?,tone?}].
-              gauge: value, label?, min?, max?, display?, caption?, tone?. callout: text, title?, tone?.
-              compare: title?, items[{label,before,after,delta?,tone?}]. diff: title?, items[{name,added,removed}].
-              timeline: title?, items[{title,meta?,status?}]. steps: title?, items[{label,state(done|active|pending|error)}].
-              heatmap: values[], columns, rowLabels?, colLabels?, unit?, caption?.
-              chart: title?, chartType(bar|horizontal_bar|stacked_bar|line|area|pie|donut|radar), categories[], series[{name,values[],tone?}] (null for gaps).
-              table (in a separate a2ui fence): columns[], rows[][] (or rich cells {text,badge?,delta?,progress?,sparkline?,tone?}), caption?, sortable?.
-              Also: text({text,style?}), icon({name,label?,tone?}), divider.
-              Keep prose outside. Up to 2 blocks, 6 items per card, 8 chart categories.
-        """.trimIndent()
         if (RenderComponent.INTERACTIVE_UI in on) {
-            lines += "- interactive_ui: self-contained HTML/SVG/Canvas/JS (also for math plots, geometry, physics, molecules, circuits), transparent body, margin and padding 0, CSS vars --agclio-bg, --agclio-text, --agclio-surface, --agclio-accent. live_preview: file: <absolute path>."
+            lines += "- Interactive widgets & demos (```interactive_ui): self-contained HTML/SVG/Canvas/JS with transparent background, margin/padding 0, and CSS vars --agclio-bg/--agclio-text/--agclio-surface/--agclio-accent (or ```live_preview with `file: <path>`)."
         }
-        if (RenderComponent.CHEM in on) lines += "- mhchem in math: `\\ce{H2O}`, `\\pu{25 kJ/mol}`."
-        if (RenderComponent.MERMAID in on) lines += "- mermaid ${RenderComponent.MERMAID.version}"
-        lines += "- copy card: wrap ready-to-copy drafts (emails, replies, prompts) in ```copy <title> for a 1-tap readable copy card."
+        if (RenderComponent.CHEM in on) {
+            lines += "- Chemical equations: use `\\ce{H2O}` and `\\pu{25 kJ/mol}` inside math."
+        }
+        lines += "- Copyable drafts: wrap ready-to-copy text in ```copy <title>."
         return buildString {
-            append("## Chat formats (use fenced blocks for diagrams and UI)\n")
+            append("## Chat visual formats (use fenced blocks when visuals clarify the answer; skip for plain prose)\n")
             append(lines.joinToString("\n"))
         }
     }

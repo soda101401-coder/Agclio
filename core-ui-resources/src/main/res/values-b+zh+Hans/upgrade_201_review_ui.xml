@@ -24,10 +24,10 @@
     <string name="review_ui_action_mcp_description">MCP 服务器或工具匹配</string>
     <string name="review_ui_action_read_file_description">文件系统目录或文件读取路径</string>
     <string name="review_ui_action_write_file_description">文件系统目录或文件写入路径</string>
-    <string name="review_ui_stem_a2ui_title">A2UI 卡片与数据图表</string>
-    <string name="review_ui_stem_interactive_ui_title">HTML 交互界面</string>
+    <string name="review_ui_stem_a2ui_title">数据卡片与统计图表</string>
+    <string name="review_ui_stem_interactive_ui_title">交互演示与小组件</string>
     <string name="review_ui_stem_chem_title">化学方程式</string>
-    <string name="review_ui_stem_mermaid_title">Mermaid 流程图与架构图</string>
+    <string name="review_ui_stem_mermaid_title">流程图与架构图</string>
     <string name="render_section_general">常用图表与界面</string>
     <string name="chat_history_drawer_collapse_all">全部折叠</string>
     <string name="chat_history_drawer_collapse_group">收起工作区</string>

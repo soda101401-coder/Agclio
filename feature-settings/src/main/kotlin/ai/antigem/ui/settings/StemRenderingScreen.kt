@@ -100,7 +100,8 @@ fun StemRenderingScreen() {
                             onCheckedChange = { RenderBundle.setEnabled(c, it) },
                             enabled = enabled
                         )
-                    }
+                    },
+                    onClick = { if (enabled) RenderBundle.setEnabled(c, c !in active) }
                 )
             }
             DsSectionFooter(text = stringResource(R.string.agclio_chat_render_scope))

@@ -24,10 +24,10 @@
     <string name="review_ui_action_mcp_description">MCP server or tool pattern</string>
     <string name="review_ui_action_read_file_description">Filesystem directory or file read path</string>
     <string name="review_ui_action_write_file_description">Filesystem directory or file write path</string>
-    <string name="review_ui_stem_a2ui_title">A2UI cards &amp; charts</string>
-    <string name="review_ui_stem_interactive_ui_title">HTML interactive UI</string>
-    <string name="review_ui_stem_chem_title">Chemistry equations</string>
-    <string name="review_ui_stem_mermaid_title">Mermaid diagrams</string>
+    <string name="review_ui_stem_a2ui_title">Data cards &amp; charts</string>
+    <string name="review_ui_stem_interactive_ui_title">Interactive widgets &amp; demos</string>
+    <string name="review_ui_stem_chem_title">Chemical equations</string>
+    <string name="review_ui_stem_mermaid_title">Flowcharts &amp; diagrams</string>
     <string name="render_section_general">Charts &amp; interactive UI</string>
     <string name="chat_history_drawer_collapse_all">Collapse all conversations</string>
     <string name="chat_history_drawer_collapse_group">Collapse workspace</string>
