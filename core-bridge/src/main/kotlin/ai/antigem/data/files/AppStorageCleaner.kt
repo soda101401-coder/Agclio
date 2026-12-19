@@ -370,20 +370,21 @@ object AppStorageCleaner {
             DisabledAgentSpec(AgentKind.DSH, "DeepSeek Harness", listOf("dsh")),
             DisabledAgentSpec(AgentKind.AGY, "Antigravity (AGY)", listOf("agy"), listOf(File(filesDir, "agy-hub-preview"))),
         )
-        val nativePackagesRoot = File(componentsRoot, "native-packages")
+        val nativePackages by lazy {
+            val root = File(componentsRoot, "native-packages")
+            if (root.isDirectory) root.listFiles().orEmpty() else emptyArray()
+        }
         specs.forEach { spec ->
             if (spec.kind in enabledAgents) return@forEach
             val matchedDirs = mutableListOf<File>()
             spec.componentKeys.forEach { key ->
                 val compDir = File(componentsRoot, key)
                 if (compDir.exists()) matchedDirs += compDir
-                if (nativePackagesRoot.isDirectory) {
-                    nativePackagesRoot.listFiles().orEmpty().forEach { pkgDir ->
-                        if (pkgDir.name.equals(key, ignoreCase = true) ||
-                            pkgDir.name.startsWith("$key-", ignoreCase = true)
-                        ) {
-                            matchedDirs += pkgDir
-                        }
+                nativePackages.forEach { pkgDir ->
+                    if (pkgDir.name.equals(key, ignoreCase = true) ||
+                        pkgDir.name.startsWith("$key-", ignoreCase = true)
+                    ) {
+                        matchedDirs += pkgDir
                     }
                 }
             }

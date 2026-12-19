@@ -209,12 +209,12 @@ internal fun ManageSpaceScreen(
 
             if (!calculatedViaStats) {
                 try {
-                    val cache = AppStorageCleaner.safeDirSize(context.cacheDir) +
-                        AppStorageCleaner.safeDirSize(context.codeCacheDir)
                     val dataDir = context.dataDir
                     total = if (dataDir != null && dataDir.exists()) {
                         AppStorageCleaner.safeDirSize(dataDir)
                     } else {
+                        val cache = AppStorageCleaner.safeDirSize(context.cacheDir) +
+                            AppStorageCleaner.safeDirSize(context.codeCacheDir)
                         AppStorageCleaner.safeDirSize(context.filesDir) + cache
                     }
                 } catch (_: Exception) {}
