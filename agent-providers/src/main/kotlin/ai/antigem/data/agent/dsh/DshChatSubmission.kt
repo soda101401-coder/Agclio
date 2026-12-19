@@ -80,8 +80,9 @@ internal class DshChatSubmission(
         val text = content.trim()
         val atts = store?.attachments?.value.orEmpty()
         if (text.isEmpty() && atts.isEmpty()) return false
-        val targetConversationId = store?.currentConversation?.value?.id
-            ?: service.currentConversation.value?.id.orEmpty()
+        val target = store?.currentConversation?.value ?: service.currentConversation.value
+        val targetConversationId = target?.id.orEmpty()
+        val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(target)
         if (store != null && atts.isNotEmpty()) {
             store.attachments.value = emptyList()
         }
@@ -133,17 +134,22 @@ internal class DshChatSubmission(
                     return@launch
                 }
             }
-            if (owner != service.currentConversation.value?.id.orEmpty()) {
+            val current = store?.currentConversation?.value
+            if (owner != service.currentConversation.value?.id.orEmpty() ||
+                (target != null && target.id.isBlank() && store != null && current?.sessionId != target.sessionId)) {
                 failSend("SESSION_CHANGED")
                 return@launch
             }
-            val sessionId = service.ensureActiveSessionId().getOrElse { err ->
+            val sessionId = service.ensureActiveSessionId(dotProfile).getOrElse { err ->
                 failSend(err.message ?: "创建 DSH 会话失败")
                 return@launch
             }
             if (owner.isNotEmpty() && owner != sessionId) {
                 failSend("SESSION_CHANGED")
                 return@launch
+            }
+            if (dotProfile != null && target != null) {
+                ai.antigem.data.context.DotSessionProfileRegistry.bind(target, sessionId, dotProfile)
             }
             owner = sessionId
             val images = withContext(Dispatchers.IO) {

@@ -316,8 +316,10 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             onAccepted = onAccepted,
         )
     }
+    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv)
+    val pureChat = dotProfile?.disableTools == true
     // commands are read without the app's hidden notes (its global context goes in front of messages)
-    val command = content.takeIf { replayInput == null && atts.isEmpty() }
+    val command = content.takeIf { !pureChat && replayInput == null && atts.isEmpty() }
         ?.let { ai.antigem.data.remote.PromptExpansion.collapse(it).trim() }
     val planPrompt = command?.let(::codexPlanPrompt)
     if (planPrompt?.isEmpty() == true) return selectCodexMode(conv.id, "plan")
@@ -419,7 +421,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         }
         if (attachedId != conv.id) switchTo(conv.id)
         val busy = !isNew && transcript.isTurnActive
-        val requestedMode = selectedMode
+        val requestedMode = if (pureChat) CodexPreferences.MODE_READ_ONLY else selectedMode
         permissionError(conv.id)?.let {
             restoreBeforeSend(it)
             return@launch
@@ -445,7 +447,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         // "/skill-name …": the skill goes along as Codex's own skill input
         val skill = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(ai.antigem.data.remote.PromptExpansion.collapse(text).trim())?.groupValues?.get(1)?.let { n -> skillPaths[n]?.let { n to it } }
         val skillInput = skill?.let { (n, path) -> buildJsonObject { put("type", "skill"); put("name", n); put("path", path) } }
-        val extensionInputs = CodexExtensionSelection.inputs(promptText) + listOfNotNull(skillInput)
+        val extensionInputs = if (pureChat) emptyList() else CodexExtensionSelection.inputs(promptText) + listOfNotNull(skillInput)
         val input = replayInput ?: JsonArray(listOf(textInput(promptText)) + extensionInputs.distinct() + inputs)
         if (busy) {
             // Queue input has no per-message controls. Reuse the same Rust mapping
@@ -535,23 +537,23 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
             }.first
-            val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv.id, ai.antigem.domain.model.AgentKind.CODEX)
+            val dotConfig = if (pureChat) client.dotPureChatConfig(binding, cwd).getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                onNotSent(conv.id)
+                fail(clientId, "无法读取 Codex 会话配置", error)
+                return@launch
+            } else null
             val r = startThreadWithPhoneRead(conv, binding, buildJsonObject {
                 cwd?.let { put("cwd", it) }
                 selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                 threadPermParams.forEach { (k, v) -> put(k, v) }
                 put("serviceName", "Agclio")
                 dotProfile?.systemPrompt?.takeIf { it.isNotBlank() }?.let { put("developerInstructions", it) }
-                if (dotProfile?.disableTools == true) {
-                    put("config", buildJsonObject {
-                        put("features.shell_tool", false)
-                        put("web_search", "disabled")
-                    })
-                }
+                dotConfig?.let { put("config", it) }
             }) { permissionError(conv.id) }
             val started = r.getOrNull().obj()
             val tid = started.o("thread").str("id")
-            if (tid != null && dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(tid, ai.antigem.domain.model.AgentKind.CODEX)
+            if (tid != null && dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(conv, tid, dotProfile)
             if (tid == null) {
                 onNotSent(conv.id)
                 fail(clientId, "无法启动 Codex 聊天", r.exceptionOrNull())

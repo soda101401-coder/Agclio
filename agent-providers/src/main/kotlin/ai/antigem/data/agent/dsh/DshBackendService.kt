@@ -453,7 +453,8 @@ class DshBackendService(
     fun clearOptimisticUserMessage(requestId: String) = clearOptimisticUserMessageImpl(requestId)
     suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) = refreshCatalogAndSessionsImpl(coalesce)
     suspend fun refreshPresets() = refreshPresetsImpl()
-    suspend fun ensureActiveSessionId(): Result<String> = ensureActiveSessionIdImpl()
+    internal suspend fun ensureActiveSessionId(dotProfile: ai.antigem.data.context.DotSessionProfile? = null): Result<String> =
+        ensureActiveSessionIdImpl(dotProfile)
     fun setWorkspaceOfNewChat(path: String): Conversation? = setWorkspaceOfNewChatImpl(path)
     suspend fun createAndSelectSession(cwd: String? = null): Result<String> = createAndSelectSessionImpl(cwd)
     fun nativeRuntimeId(): String? = nativeRuntimeIdImpl()

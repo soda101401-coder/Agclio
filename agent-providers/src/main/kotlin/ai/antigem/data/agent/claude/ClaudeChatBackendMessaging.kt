@@ -114,12 +114,12 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
         }
         // A live, generation-pinned native socket is already the send
         // binding. Enter recovery/launch only when it is not available.
-        ensureMemoryMcpAttached().onFailure {
+        val dotDisableTools = ai.antigem.data.context.DotSessionProfileRegistry
+            .resolve(conv)?.disableTools == true
+        if (!dotDisableTools) ensureMemoryMcpAttached().onFailure {
             Log.w(TAG, "Unable to attach shared memory MCP", it)
         }
         val cwd = conv.workspaceUri.removePrefix("file://").takeIf { it.isNotBlank() }
-        val dotDisableTools = ai.antigem.data.context.DotSessionProfileRegistry
-            .resolve(conv.id, ai.antigem.domain.model.AgentKind.CLAUDE)?.disableTools == true
         val teamSetup = if (!dotDisableTools && !AuthPreferences.isRemoteEndpoint() && !processLive &&
             !localTeam.isRegistered(conv.id) && cwd != null) {
             localTeam.enrollForRoot(conv, cwd)

@@ -2,13 +2,6 @@ package ai.antigem.ui.team
 
 import ai.antigem.data.agent.team.DotGroupTurnResult
 import ai.antigem.data.agent.team.NativeTeamRuntime
-import ai.antigem.data.local.TeamControlEvent
-import ai.antigem.data.local.TeamControlRoomClient
-import ai.antigem.data.local.TeamControlRoomConfig
-import ai.antigem.data.local.TeamControlRoomMessage
-import ai.antigem.data.local.TeamControlRoomMessageStatus
-import ai.antigem.data.local.TeamControlRoomMode
-import ai.antigem.data.local.TeamControlRoutingPolicy
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
 import android.content.Context
@@ -16,7 +9,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -27,23 +19,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicReference
 
-/**
- * End-to-end group chat router backed by Rust `team-control-v1` rooms (`rooms.rs`)
- * and persistent `(roomId, memberId)` native sessions in [NativeTeamRuntime].
- *
- * Design patterns:
- * - Claude Code Agent Teams: persistent per-member sessions + cursor-based incremental unread delivery
- *   (`getCursor` -> `listMessages(afterSeq)` -> `message(delta)` -> `advanceCursor`).
- * - AutoGen v0.4: explicit `@mention` priority, hard round cap + `[PASS]`/`[DONE]` stop signal,
- *   mode-aware concurrency (`MENTION_ONLY` parallel fan-out; `ROUND_ROBIN` / `AUTO_RELAY` serial baton).
- * - LangGraph / SillyTavern: explicit message lifecycle (`STREAMING` -> `COMPLETED` / `ABORTED` / `FAILED`),
- *   graceful mid-relay user interjection without killing the active baton, and instant hard stop on Pause.
- */
+/** Routes each room through the native member sessions using the local Dot transcript. */
 internal class GroupChatRouter(
     private val context: Context,
     private val runtime: NativeTeamRuntime,
@@ -56,19 +35,16 @@ internal class GroupChatRouter(
     private val dispatch = Mutex()
     private val stateLock = Any()
     private var turn: Job? = null
-    @Volatile private var runningRoom: String? = null
+    private var runningRoom: String? = null
     private val topicEffortByRoom = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val activePostJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
-    private data class PendingInterjection(
-        val roomId: String,
+    private data class UserWave(
         val user: TeamDotThreadItem.UserBubble,
         val config: TeamDotConfig,
         val members: List<GroupMemberConfig>,
-        val postJob: Job? = null,
     )
 
-    private val pendingInterjection = AtomicReference<PendingInterjection?>(null)
+    private var pendingInterjection: UserWave? = null
 
     fun submit(
         roomId: String,
@@ -76,94 +52,52 @@ internal class GroupChatRouter(
         config: TeamDotConfig,
         members: List<GroupMemberConfig>,
     ) {
-        val mentioned = parseMentions(user.text, members)
-
-        // Persist user message to Rust room immediately so seq advances even during an active relay.
-        val postJob = scope.launch {
-            mirror {
-                TeamControlRoomClient.upsertConfig(
-                    context,
-                    TeamControlRoomConfig(
-                        rootSessionId = roomId,
-                        mode = TeamControlRoomMode.GROUP_CHAT,
-                        routingPolicy = TeamControlRoutingPolicy.valueOf(config.groupRoutingPolicy.name),
-                        maxAutoRounds = config.maxRelayRounds.coerceIn(3, 5),
-                        paused = false,
-                        memberIds = members.map { it.memberId },
-                    ),
-                )
+        store.appendGroupUserMessage(roomId, user)
+        val wave = UserWave(user, config, members)
+        val job = synchronized(stateLock) {
+            if (runningRoom == roomId && turn != null) {
+                pendingInterjection = wave
+                return
             }
-            val posted = mirrorResult {
-                TeamControlRoomClient.postMessage(
-                    context = context,
-                    rootSessionId = roomId,
-                    messageId = user.id,
-                    senderId = USER_SENDER_ID,
-                    senderName = "User",
-                    agentKind = "",
-                    modelId = "",
-                    mentions = mentioned.map { it.memberId },
-                    content = user.text,
-                    roundIndex = 0,
-                    status = TeamControlRoomMessageStatus.COMPLETED,
-                )
-            }
-            val effectiveSeq = store.allocateSeq(roomId, posted?.seq ?: 0L)
-            if (user.seq != effectiveSeq && store.messagesOfThread(roomId).any { it.id == user.id }) {
-                store.upsertMessage(roomId, user.copy(seq = effectiveSeq), persist = true)
-            }
-        }
-        activePostJobs[user.id] = postJob
-        postJob.invokeOnCompletion { activePostJobs.remove(user.id, postJob) }
-
-        val startedJob: Job? = synchronized(stateLock) {
-            // Graceful mid-relay interjection: if the same room is already running a relay,
-            // let the current baton finish cleanly and pick up this new user message on the very next baton.
-            if (runningRoom == roomId && turn?.isActive == true) {
-                pendingInterjection.set(PendingInterjection(roomId, user, config, members, postJob))
-                return@synchronized null
-            }
-
-            // Different room or idle -> start fresh room run.
             turn?.cancel()
-            pendingInterjection.set(null)
+            pendingInterjection = null
             runningRoom = roomId
             _running.value = true
-
             scope.launch(start = CoroutineStart.LAZY) {
+                val self = currentCoroutineContext()[Job]
                 try {
-                    postJob.join()
                     dispatch.withLock {
-                        var activeUser = user
-                        var activeConfig = config
-                        var activeMembers = members
-
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            runSingleUserWave(roomId, activeUser, activeConfig, activeMembers)
-                            val interjection = pendingInterjection.getAndSet(null)
-                            if (interjection != null && interjection.roomId == roomId) {
-                                interjection.postJob?.join()
-                                activeUser = interjection.user
-                                activeConfig = interjection.config
-                                activeMembers = interjection.members
-                                continue
+                        var current: UserWave? = wave
+                        while (current != null) {
+                            runSingleUserWave(roomId, current.user, current.config, current.members)
+                            current = synchronized(stateLock) {
+                                if (turn !== self) null
+                                else pendingInterjection.also {
+                                    pendingInterjection = null
+                                    if (it == null) finishRunLocked()
+                                }
                             }
-                            break
                         }
                     }
                 } finally {
-                    val selfJob = currentCoroutineContext()[Job]
                     synchronized(stateLock) {
-                        if (turn === selfJob) {
-                            runningRoom = null
-                            _running.value = false
-                        }
+                        if (turn === self) finishRunLocked()
                     }
                 }
             }.also { turn = it }
         }
-        startedJob?.start()
+        job.start()
+    }
+
+    private fun finishRunLocked() {
+        turn = null
+        runningRoom = null
+        pendingInterjection = null
+        _running.value = false
+    }
+
+    private fun hasInterjection(roomId: String): Boolean = synchronized(stateLock) {
+        runningRoom == roomId && pendingInterjection != null
     }
 
     private suspend fun runSingleUserWave(
@@ -174,9 +108,8 @@ internal class GroupChatRouter(
     ) {
         val lastSpeaker = store.messagesOfThread(roomId)
             .filterIsInstance<TeamDotThreadItem.DotBubble>()
-            .lastOrNull {
-                it.groupMemberId != null && !it.failed && it.groupStatus == GroupBubbleStatus.COMPLETED
-            }?.groupMemberId
+            .filter { it.groupMemberId != null && !it.failed && it.groupStatus == GroupBubbleStatus.COMPLETED }
+            .maxByOrNull { it.seq }?.groupMemberId
         val mentioned = parseMentions(user.text, members)
         val ordered = rotateAfter(members, lastSpeaker)
         val policy = config.groupRoutingPolicy
@@ -185,37 +118,37 @@ internal class GroupChatRouter(
             GroupRoutingPolicy.MENTION_ONLY -> {
                 val targets = mentioned.ifEmpty { listOf(members.first()) }
                 if (targets.size <= 1) {
-                    targets.forEachIndexed { idx, member ->
-                        runMember(roomId, member, members, config, policy, idx + 1)
+                    targets.forEach { member ->
+                        runMember(roomId, member, members, config, policy)
                     }
                 } else {
                     // Concurrent execution for multi-@mention: each member owns an isolated persistent session.
                     coroutineScope {
-                        targets.mapIndexed { idx, member ->
-                            async { runMember(roomId, member, members, config, policy, idx + 1) }
+                        targets.map { member ->
+                            async { runMember(roomId, member, members, config, policy) }
                         }.awaitAll()
                     }
                 }
             }
 
             GroupRoutingPolicy.ROUND_ROBIN -> {
-                for ((index, member) in ordered.withIndex()) {
+                for (member in ordered) {
                     currentCoroutineContext().ensureActive()
-                    runMember(roomId, member, members, config, policy, index + 1)
+                    runMember(roomId, member, members, config, policy)
                     // If user interjected mid-round, yield immediately so outer loop handles the fresh wave.
-                    if (pendingInterjection.get()?.roomId == roomId) return
+                    if (hasInterjection(roomId)) return
                 }
             }
 
             GroupRoutingPolicy.AUTO_RELAY -> {
                 val maxRounds = config.maxRelayRounds.coerceIn(3, 5)
                 var speaker = mentioned.firstOrNull() ?: ordered.first()
-                for (round in 1..maxRounds) {
+                repeat(maxRounds) {
                     currentCoroutineContext().ensureActive()
-                    val reply = runMember(roomId, speaker, members, config, policy, round) ?: return
+                    val reply = runMember(roomId, speaker, members, config, policy) ?: return
                     if (reply.stop) return
                     // If user interjected mid-relay, let the outer loop pivot cleanly on the next baton.
-                    if (pendingInterjection.get()?.roomId == roomId) return
+                    if (hasInterjection(roomId)) return
                     speaker = parseMentions(reply.text, members).firstOrNull { it != speaker }
                         ?: rotateAfter(members, speaker.memberId).firstOrNull { it != speaker }
                         ?: return
@@ -224,104 +157,37 @@ internal class GroupChatRouter(
         }
     }
 
-    fun pause() {
-        val (roomId, pauseJob) = synchronized(stateLock) {
-            val activeRoom = runningRoom ?: return
-            pendingInterjection.set(null)
+    fun pause(roomId: String? = null) {
+        synchronized(stateLock) {
+            if (roomId != null && runningRoom != roomId) return
             turn?.cancel()
-            runtime.cancelDotGroupRoomActiveTurns(activeRoom)
-            val job = scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    dispatch.withLock {
-                        mirror { TeamControlRoomClient.setPaused(context, activeRoom, paused = true) }
-                    }
-                } finally {
-                    val selfJob = currentCoroutineContext()[Job]
-                    synchronized(stateLock) {
-                        if (turn === selfJob) {
-                            runningRoom = null
-                            _running.value = false
-                        }
-                    }
-                }
-            }
-            turn = job
-            activeRoom to job
-        }
-        pauseJob.start()
-    }
-
-    fun delete(roomId: String) {
-        if (runningRoom == roomId) pause()
-        pendingInterjection.updateAndGet { if (it?.roomId == roomId) null else it }
-        runtime.closeDotGroupRoom(roomId)
-        scope.launch {
-            dispatch.withLock {
-                mirror { TeamControlRoomClient.clearMessages(context, roomId) }
-            }
-        }
-    }
-
-    fun clearRoom(roomId: String) {
-        if (runningRoom == roomId) pause()
-        pendingInterjection.updateAndGet { if (it?.roomId == roomId) null else it }
-        activePostJobs.values.forEach { it.cancel() }
-        activePostJobs.clear()
-        runtime.closeDotGroupRoom(roomId)
-        scope.launch {
-            dispatch.withLock {
-                mirror { TeamControlRoomClient.clearMessages(context, roomId) }
-            }
+            finishRunLocked()
         }
     }
 
     fun onMemberRemoved(roomId: String, memberId: String) {
-        runtime.closeDotGroupMember(roomId, memberId)
+        pause(roomId)
+        runtime.dotGroup.closeMember(roomId, memberId)
     }
 
     fun onTopicReset(roomId: String) {
-        if (runningRoom == roomId) pause()
+        pause(roomId)
         topicEffortByRoom.remove(roomId)
-        runtime.closeDotGroupRoom(roomId)
+        runtime.dotGroup.closeRoom(roomId)
     }
 
-    fun dispose() {
-        val roomId = runningRoom
-        pendingInterjection.set(null)
-        turn?.cancel()
-        if (roomId != null) {
-            runtime.cancelDotGroupRoomActiveTurns(roomId)
-        }
-        runningRoom = null
-        _running.value = false
-    }
-
-    fun onRoomControlEvent(event: TeamControlEvent) {
-        val roomId = event.rootSessionId ?: return
-        when (event.kind) {
-            "room_config_updated" -> {
-                val paused = event.payload.optJSONObject("config")?.optBoolean("paused", false) == true
-                if (paused && runningRoom == roomId) {
-                    pause()
-                }
-            }
-            "room_messages_cleared" -> {
-                if (runningRoom == roomId) pause()
-                runtime.closeDotGroupRoom(roomId)
-            }
-        }
-    }
+    fun dispose() = pause()
 
     private data class Reply(val text: String, val stop: Boolean)
 
     private data class UnreadContext(
-        val initialPrompt: String,
+        val initialPrompt: suspend () -> String,
         val deltaPrompt: String,
         val readUpToSeq: Long,
         val reasoningEffort: String,
     )
 
-    private suspend fun buildUnreadContext(
+    private fun buildUnreadContext(
         roomId: String,
         member: GroupMemberConfig,
         members: List<GroupMemberConfig>,
@@ -329,18 +195,7 @@ internal class GroupChatRouter(
         policy: GroupRoutingPolicy,
     ): UnreadContext {
         val boundarySeq = store.topicBoundarySeq(roomId)
-        val remoteCursor = mirrorResult { TeamControlRoomClient.getCursor(context, roomId, member.memberId) } ?: 0L
-        val localCursor = store.memberReadCursor(roomId, member.memberId)
-        val cursorSeq = maxOf(boundarySeq, remoteCursor, localCursor)
-
-        val remoteUnread = mirrorResult {
-            TeamControlRoomClient.listMessages(context, roomId, afterSeq = cursorSeq)
-        }.orEmpty().filter { msg ->
-            msg.seq > boundarySeq &&
-                msg.senderId != member.memberId &&
-                msg.status == TeamControlRoomMessageStatus.COMPLETED &&
-                msg.content.isNotBlank()
-        }
+        val cursorSeq = maxOf(boundarySeq, store.memberReadCursor(roomId, member.memberId))
 
         val allLocal = store.messagesOfThread(roomId)
         val lastDividerIdx = allLocal.indexOfLast { it is TeamDotThreadItem.TopicDivider }
@@ -359,15 +214,11 @@ internal class GroupChatRouter(
             }
         }
 
-        val maxSeqFromRemote = remoteUnread.maxOfOrNull { it.seq } ?: 0L
-        val maxSeqFromLocal = localCompleted.maxOfOrNull {
-            when (it) {
-                is TeamDotThreadItem.UserBubble -> it.seq
-                is TeamDotThreadItem.DotBubble -> it.seq
-                is TeamDotThreadItem.TopicDivider -> it.seq
-            }
-        } ?: 0L
-        val readUpToSeq = maxOf(cursorSeq, maxSeqFromRemote, maxSeqFromLocal)
+        val unread = localCompleted.filter { item ->
+            val notSelf = item !is TeamDotThreadItem.DotBubble || item.groupMemberId != member.memberId
+            notSelf && item.sequence > cursorSeq
+        }.sortedBy { it.sequence }
+        val readUpToSeq = unread.lastOrNull()?.sequence ?: cursorSeq
         val topicEffort = resolveTopicEffort(roomId, localCompleted)
 
         val latestUserText = localCompleted
@@ -375,18 +226,6 @@ internal class GroupChatRouter(
             .lastOrNull()
             ?.text
             .orEmpty()
-        val dotMemoryBlock = if (AgentMemory.enabled.value && AgentMemory.canRecall(member.agentKind) && latestUserText.isNotBlank()) {
-            withTimeoutOrNull(1_500L) {
-                MemoryBridgeClient.recall(
-                    project = null,
-                    message = latestUserText,
-                    scope = MemoryBridgeClient.storageScope(),
-                    limit = AgentMemory.listLimit.value,
-                    namespace = MemoryBridgeClient.DOT_NAMESPACE,
-                )
-            }?.trim()?.takeIf { it.isNotEmpty() }
-        } else null
-
         val peerList = members.filter { it != member }.joinToString { "@${it.mentionHandle}" }
         val header = buildDotGroupSystemHeader(
             config = config,
@@ -397,22 +236,36 @@ internal class GroupChatRouter(
         )
 
         // Bounded cold-start bootstrap prompt (only post-divider messages, capped by count & total chars).
-        val initialPrompt = buildString {
-            append(header)
-            if (dotMemoryBlock != null) {
+        val initialPrompt: suspend () -> String = {
+            val dotMemoryBlock = if (AgentMemory.enabled.value && AgentMemory.canRecall(member.agentKind) && latestUserText.isNotBlank()) {
+                withTimeoutOrNull(1_500L) {
+                    MemoryBridgeClient.recall(
+                        project = null,
+                        message = latestUserText,
+                        scope = MemoryBridgeClient.storageScope(),
+                        limit = AgentMemory.listLimit.value,
+                        namespace = MemoryBridgeClient.DOT_NAMESPACE,
+                    )
+                }?.trim()?.takeIf { it.isNotEmpty() }
+            } else null
+
+            buildString {
+                append(header)
+                if (dotMemoryBlock != null) {
+                    appendLine()
+                    appendLine("Dot personal memory:")
+                    appendLine(dotMemoryBlock)
+                }
                 appendLine()
-                appendLine("Dot personal memory:")
-                appendLine(dotMemoryBlock)
-            }
-            appendLine()
-            appendLine("Recent group transcript:")
-            val recent = localCompleted.takeLast(COLD_START_WINDOW)
-            if (recent.isEmpty()) {
-                appendLine("[User] (start of conversation)")
-            } else {
-                appendTranscriptLines(recent, MAX_COLD_START_CHARS)
-            }
-        }.trim()
+                appendLine("Recent group transcript:")
+                val recent = localCompleted.sortedBy { it.sequence }.takeLast(COLD_START_WINDOW)
+                if (recent.isEmpty()) {
+                    appendLine("[User] (start of conversation)")
+                } else {
+                    appendTranscriptLines(recent, MAX_COLD_START_CHARS)
+                }
+            }.trim()
+        }
 
         // Bounded incremental delta prompt (prevents a single verbose peer from blowing up peers' context).
         val deltaPrompt = buildString {
@@ -421,34 +274,10 @@ internal class GroupChatRouter(
             } else {
                 appendLine("New group messages since your last turn (keep reply short like a real chat bubble, 1-3 sentences, no headings or long essays):")
             }
-            if (remoteUnread.isNotEmpty()) {
-                val boundedRemote = if (remoteUnread.size > MAX_DELTA_MESSAGES) {
-                    val omitted = remoteUnread.size - MAX_DELTA_MESSAGES
-                    appendLine("[...$omitted earlier unread messages omitted...]")
-                    remoteUnread.takeLast(MAX_DELTA_MESSAGES)
-                } else remoteUnread
-                appendRemoteLines(boundedRemote, MAX_DELTA_TOTAL_CHARS)
-            } else {
-                val localDeltaAll = localCompleted.filter { item ->
-                    val itemSeq = when (item) {
-                        is TeamDotThreadItem.UserBubble -> item.seq
-                        is TeamDotThreadItem.DotBubble -> item.seq
-                        is TeamDotThreadItem.TopicDivider -> item.seq
-                    }
-                    val notSelf = item !is TeamDotThreadItem.DotBubble || item.groupMemberId != member.memberId
-                    notSelf && (itemSeq == 0L || itemSeq > cursorSeq)
-                }
-                val localDelta = if (localDeltaAll.size > MAX_DELTA_MESSAGES) {
-                    val omitted = localDeltaAll.size - MAX_DELTA_MESSAGES
-                    appendLine("[...$omitted earlier unread messages omitted...]")
-                    localDeltaAll.takeLast(MAX_DELTA_MESSAGES)
-                } else localDeltaAll
-                if (localDelta.isEmpty()) {
-                    appendTranscriptLines(localCompleted.takeLast(3), MAX_DELTA_TOTAL_CHARS)
-                } else {
-                    appendTranscriptLines(localDelta, MAX_DELTA_TOTAL_CHARS)
-                }
+            if (unread.size > MAX_DELTA_MESSAGES) {
+                appendLine("[...${unread.size - MAX_DELTA_MESSAGES} earlier unread messages omitted...]")
             }
+            appendTranscriptLines(unread.takeLast(MAX_DELTA_MESSAGES), MAX_DELTA_TOTAL_CHARS)
         }.trim()
 
         return UnreadContext(
@@ -465,237 +294,101 @@ internal class GroupChatRouter(
         members: List<GroupMemberConfig>,
         config: TeamDotConfig,
         policy: GroupRoutingPolicy,
-        round: Int,
     ): Reply? {
         currentCoroutineContext().ensureActive()
         val unread = buildUnreadContext(roomId, member, members, config, policy)
-        val messageId = "group-${UUID.randomUUID()}"
-        val now = System.currentTimeMillis()
-
-        // 1. Immediately publish durable STREAMING placeholder in UI and Rust Room.
         val streamingBubble = TeamDotThreadItem.DotBubble(
-            id = messageId,
+            id = "group-${UUID.randomUUID()}",
             text = "",
-            timestampMs = now,
+            timestampMs = System.currentTimeMillis(),
             groupMemberId = member.memberId,
             senderAgent = member.agentKind,
             senderName = member.displayName,
             groupStatus = GroupBubbleStatus.STREAMING,
-            failed = false,
         )
         store.upsertMessage(roomId, streamingBubble, persist = true)
-        mirror {
-            TeamControlRoomClient.postMessage(
-                context = context,
-                rootSessionId = roomId,
-                messageId = messageId,
-                senderId = member.memberId,
-                senderName = member.displayName,
-                agentKind = member.agentKind.name,
-                modelId = member.modelId,
-                mentions = emptyList(),
-                content = "",
-                roundIndex = round,
-                status = TeamControlRoomMessageStatus.STREAMING,
-            )
-        }
-
-        // 2. Execute member turn on persistent native session (with 120s timeout, live streaming, and typed result).
-        val latestStreamText = AtomicReference("")
+        var latestStreamText = ""
         var lastStreamEmitMs = 0L
-        val turnResult: DotGroupTurnResult = try {
-            withTimeoutOrNull(MEMBER_TURN_TIMEOUT_MS) {
-                runtime.runDotGroupMemberTurn(
-                    roomId = roomId,
-                    memberId = member.memberId,
-                    kind = member.agentKind,
-                    modelId = member.modelId,
-                    displayName = member.displayName,
-                    initialPrompt = unread.initialPrompt,
-                    deltaPrompt = unread.deltaPrompt,
-                    reasoningEffort = unread.reasoningEffort,
-                    dotImMode = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
-                    onSession = { sessionId ->
-                        store.bindMemberBackendConversation(roomId, member.memberId, sessionId)
-                    },
-                    onPhase = { /* STREAMING placeholder already visible */ },
-                    onText = { rawPartial ->
-                        val cleaned = stripSelfPrefix(rawPartial, member.displayName)
-                            .replace(stopMarker, "")
-                            .replace(partialStopTail, "")
-                            .trimEnd()
-                        if (cleaned.isNotBlank() && cleaned != latestStreamText.get()) {
-                            latestStreamText.set(cleaned)
-                            val now = System.currentTimeMillis()
-                            if (lastStreamEmitMs == 0L || now - lastStreamEmitMs >= 80L) {
-                                lastStreamEmitMs = now
-                                store.upsertMessage(
-                                    roomId,
-                                    streamingBubble.copy(text = cleaned),
-                                    persist = false,
-                                )
+        fun finish(status: GroupBubbleStatus, text: String = "", reason: String? = null) {
+            store.updateGroupReply(roomId, streamingBubble.copy(
+                text = text,
+                groupStatus = status,
+                errorReason = reason?.trim()?.take(240),
+                failed = status == GroupBubbleStatus.FAILED,
+            ), persist = true, readUpToSeq = unread.readUpToSeq)
+        }
+        try {
+            val result = try {
+                withTimeoutOrNull(MEMBER_TURN_TIMEOUT_MS) {
+                    runtime.dotGroup.runMemberTurn(
+                        roomId = roomId,
+                        memberId = member.memberId,
+                        kind = member.agentKind,
+                        modelId = member.modelId,
+                        displayName = member.displayName,
+                        initialPrompt = unread.initialPrompt,
+                        deltaPrompt = unread.deltaPrompt,
+                        reasoningEffort = unread.reasoningEffort,
+                        pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
+                        onSession = { store.bindMemberBackendConversation(roomId, member.memberId, it) },
+                        onText = { rawPartial ->
+                            val cleaned = stripSelfPrefix(rawPartial, member.displayName)
+                                .replace(stopMarker, "")
+                                .replace(partialStopTail, "")
+                                .trimEnd()
+                            if (cleaned.isNotBlank() && cleaned != latestStreamText) {
+                                latestStreamText = cleaned
+                                val now = System.currentTimeMillis()
+                                if (now - lastStreamEmitMs >= 80L) {
+                                    lastStreamEmitMs = now
+                                    store.updateGroupReply(roomId, streamingBubble.copy(text = cleaned), persist = false)
+                                }
                             }
-                        }
-                    },
-                )
-            } ?: run {
-                val partial = latestStreamText.get().orEmpty().trim()
-                if (partial.isNotEmpty()) {
-                    DotGroupTurnResult.Aborted(null, partial)
+                        },
+                    )
+                } ?: if (latestStreamText.isNotBlank()) {
+                    DotGroupTurnResult.Aborted(null, latestStreamText)
                 } else {
                     DotGroupTurnResult.Failed(null, "Reply timed out after 120s")
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("DotGroupChat", "Member turn failed", e)
+                DotGroupTurnResult.Failed(null, e.message ?: "Unexpected error while calling ${member.displayName}")
             }
-        } catch (e: CancellationException) {
-            withContext(NonCancellable) {
-                finalizeAborted(
-                    roomId,
-                    streamingBubble,
-                    member,
-                    round,
-                    partialText = latestStreamText.get().orEmpty(),
-                )
-            }
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.w("DotGroupChat", "Member turn failed", e)
-            DotGroupTurnResult.Failed(
-                null,
-                e.message?.takeIf { it.isNotBlank() } ?: "Unexpected error while calling ${member.displayName}",
-            )
-        }
-
-        currentCoroutineContext().ensureActive()
-
-        return when (turnResult) {
-            is DotGroupTurnResult.Completed -> {
-                val cleanedRaw = stripSelfPrefix(turnResult.text, member.displayName)
-                val stop = stopMarker.containsMatchIn(cleanedRaw)
-                val text = cleanedRaw.replace(stopMarker, "").trim()
-                if (text.isBlank() && !stop) {
-                    finalizeFailed(roomId, streamingBubble, member, round, "Model returned an empty reply")
-                    null
-                } else {
-                    val replyMentions = parseMentions(text, members).map { it.memberId }
-                    val posted = mirrorResult {
-                        TeamControlRoomClient.postMessage(
-                            context = context,
-                            rootSessionId = roomId,
-                            messageId = messageId,
-                            senderId = member.memberId,
-                            senderName = member.displayName,
-                            agentKind = member.agentKind.name,
-                            modelId = member.modelId,
-                            mentions = replyMentions,
-                            content = text,
-                            roundIndex = round,
-                            status = TeamControlRoomMessageStatus.COMPLETED,
-                        )
+            currentCoroutineContext().ensureActive()
+            when (result) {
+                is DotGroupTurnResult.Completed -> {
+                    val cleaned = stripSelfPrefix(result.text, member.displayName)
+                    val stop = stopMarker.containsMatchIn(cleaned)
+                    val text = cleaned.replace(stopMarker, "").trim()
+                    if (text.isBlank() && !stop) {
+                        finish(GroupBubbleStatus.FAILED, reason = "Model returned an empty reply")
+                    } else {
+                        finish(GroupBubbleStatus.COMPLETED, text)
+                        return Reply(text, stop)
                     }
-                    val finalSeq = store.allocateSeq(roomId, posted?.seq ?: 0L)
-                    store.upsertMessage(
-                        roomId,
-                        streamingBubble.copy(
-                            text = text,
-                            groupStatus = GroupBubbleStatus.COMPLETED,
-                            errorReason = null,
-                            failed = false,
-                            seq = finalSeq,
-                        ),
-                        persist = true,
-                    )
-                    // Advance cursor past both unread context AND this member's own reply seq.
-                    val nextCursor = maxOf(unread.readUpToSeq, finalSeq)
-                    store.advanceMemberReadCursor(roomId, member.memberId, nextCursor)
-                    mirror {
-                        TeamControlRoomClient.advanceCursor(context, roomId, member.memberId, nextCursor)
-                    }
-                    Reply(text, stop)
                 }
+                is DotGroupTurnResult.Aborted -> finish(
+                    GroupBubbleStatus.ABORTED,
+                    stripSelfPrefix(result.partialText, member.displayName).replace(stopMarker, "").trim(),
+                )
+                is DotGroupTurnResult.Failed -> finish(GroupBubbleStatus.FAILED, reason = result.reason)
             }
-
-            is DotGroupTurnResult.Aborted -> {
-                val partial = stripSelfPrefix(turnResult.partialText, member.displayName)
-                    .replace(stopMarker, "")
-                    .trim()
-                finalizeAborted(roomId, streamingBubble, member, round, partial)
-                null
-            }
-
-            is DotGroupTurnResult.Failed -> {
-                finalizeFailed(roomId, streamingBubble, member, round, turnResult.reason)
-                null
-            }
+            return null
+        } catch (e: CancellationException) {
+            finish(GroupBubbleStatus.ABORTED, latestStreamText)
+            throw e
         }
     }
 
-    private suspend fun finalizeAborted(
-        roomId: String,
-        placeholder: TeamDotThreadItem.DotBubble,
-        member: GroupMemberConfig,
-        round: Int,
-        partialText: String,
-    ) {
-        store.upsertMessage(
-            roomId,
-            placeholder.copy(
-                text = partialText,
-                groupStatus = GroupBubbleStatus.ABORTED,
-                failed = false,
-            ),
-            persist = true,
-        )
-        mirror {
-            TeamControlRoomClient.postMessage(
-                context = context,
-                rootSessionId = roomId,
-                messageId = placeholder.id,
-                senderId = member.memberId,
-                senderName = member.displayName,
-                agentKind = member.agentKind.name,
-                modelId = member.modelId,
-                mentions = emptyList(),
-                content = partialText,
-                roundIndex = round,
-                status = TeamControlRoomMessageStatus.ABORTED,
-            )
+    private val TeamDotThreadItem.sequence: Long
+        get() = when (this) {
+            is TeamDotThreadItem.UserBubble -> seq
+            is TeamDotThreadItem.DotBubble -> seq
+            is TeamDotThreadItem.TopicDivider -> seq
         }
-    }
-
-    private suspend fun finalizeFailed(
-        roomId: String,
-        placeholder: TeamDotThreadItem.DotBubble,
-        member: GroupMemberConfig,
-        round: Int,
-        reason: String,
-    ) {
-        val cleanReason = reason.trim().take(240)
-        store.upsertMessage(
-            roomId,
-            placeholder.copy(
-                text = "",
-                groupStatus = GroupBubbleStatus.FAILED,
-                errorReason = cleanReason.ifBlank { null },
-                failed = true,
-            ),
-            persist = true,
-        )
-        mirror {
-            TeamControlRoomClient.postMessage(
-                context = context,
-                rootSessionId = roomId,
-                messageId = placeholder.id,
-                senderId = member.memberId,
-                senderName = member.displayName,
-                agentKind = member.agentKind.name,
-                modelId = member.modelId,
-                mentions = emptyList(),
-                content = cleanReason,
-                roundIndex = round,
-                status = TeamControlRoomMessageStatus.FAILED,
-            )
-        }
-    }
 
     /**
      * Session-aware monotonic effort escalation (Bifrost / Claude Code / Codex pattern):
@@ -724,74 +417,29 @@ internal class GroupChatRouter(
     }
 
     private fun StringBuilder.appendTranscriptLines(items: List<TeamDotThreadItem>, maxTotalChars: Int) {
-        // Merge consecutive messages ONLY when from the same sender (Cherry Studio #15600).
-        var lastSender: String? = null
-        var usedChars = 0
-        items.forEach { item ->
-            if (usedChars >= maxTotalChars) return@forEach
+        var remaining = maxTotalChars
+        val lines = ArrayDeque<Pair<String, String>>()
+        for (item in items.asReversed()) {
             val (sender, body) = when (item) {
                 is TeamDotThreadItem.UserBubble -> "User" to clipPeerText(item.text)
-                is TeamDotThreadItem.DotBubble -> {
-                    val label = item.senderName?.takeIf { it.isNotBlank() } ?: "Dot"
-                    label to clipPeerText(item.text)
-                }
-                is TeamDotThreadItem.TopicDivider -> return@forEach
+                is TeamDotThreadItem.DotBubble -> (item.senderName?.takeIf { it.isNotBlank() } ?: "Dot") to clipPeerText(item.text)
+                is TeamDotThreadItem.TopicDivider -> continue
             }
-            if (body.isEmpty()) return@forEach
-            val remaining = (maxTotalChars - usedChars).coerceAtLeast(120)
-            val fitted = if (body.length > remaining) body.take(remaining) + "…" else body
-            if (sender == lastSender) {
-                appendLine(fitted)
-            } else {
-                appendLine("[$sender] $fitted")
-                lastSender = sender
-            }
-            usedChars += fitted.length
+            if (body.isEmpty()) continue
+            val available = remaining - sender.length - 4
+            if (available <= 0) break
+            val fitted = if (body.length > available) "…" + body.takeLast(available - 1) else body
+            lines.addFirst(sender to fitted)
+            remaining -= sender.length + fitted.length + 4
         }
-    }
-
-    private fun StringBuilder.appendRemoteLines(messages: List<TeamControlRoomMessage>, maxTotalChars: Int) {
         var lastSender: String? = null
-        var usedChars = 0
-        messages.forEach { msg ->
-            if (usedChars >= maxTotalChars) return@forEach
-            val sender = if (msg.senderId == USER_SENDER_ID) "User"
-            else msg.senderName.ifBlank { msg.senderId }
-            val body = clipPeerText(msg.content)
-            if (body.isEmpty()) return@forEach
-            val remaining = (maxTotalChars - usedChars).coerceAtLeast(120)
-            val fitted = if (body.length > remaining) body.take(remaining) + "…" else body
-            if (sender == lastSender) {
-                appendLine(fitted)
-            } else {
-                appendLine("[$sender] $fitted")
-                lastSender = sender
-            }
-            usedChars += fitted.length
+        for ((sender, body) in lines) {
+            if (lastSender == sender) appendLine(body) else appendLine("[$sender] $body")
+            lastSender = sender
         }
-    }
-
-    private suspend fun mirror(write: suspend () -> Unit) {
-        try {
-            withTimeoutOrNull(2_000L) { write() }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.w("DotGroupChat", "Room control write unavailable", e)
-        }
-    }
-
-    private suspend fun <T> mirrorResult(call: suspend () -> T): T? = try {
-        withTimeoutOrNull(2_000L) { call() }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        android.util.Log.w("DotGroupChat", "Room control call unavailable", e)
-        null
     }
 
     companion object {
-        private const val USER_SENDER_ID = "user"
         private const val COLD_START_WINDOW = 10
         private const val MAX_COLD_START_CHARS = 12_000
         private const val MAX_DELTA_MESSAGES = 8

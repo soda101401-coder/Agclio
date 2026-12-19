@@ -38,27 +38,33 @@ internal suspend fun CodexChatBackend.createThread(
         _toasts.tryEmit(it)
         return null
     }
-    val threadPermParams = resolveRustPermissionParams(mode, forTurn = false).getOrElse { err ->
+    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv)
+    val pureChat = dotProfile?.disableTools == true
+    val threadPermParams = resolveRustPermissionParams(if (pureChat) CodexPreferences.MODE_READ_ONLY else mode, forTurn = false).getOrElse { err ->
         Log.w(TAG, "Codex resolveRustPermissionParams failed: ${err.message}", err)
         _toasts.tryEmit("无法解析 Codex 权限参数：${conciseCodexError(err.message)}")
         return null
     }.first
-    ensureMemoryMcpAttached(newSessionBinding).onFailure {
-        Log.w("CodexChatBackend", "Unable to attach shared memory MCP", it)
+    val cwd = executionDirectory(conv, newSessionBinding?.runtime)
+    val dotConfig = if (pureChat) {
+        client.dotPureChatConfig(newSessionBinding, cwd).getOrElse { failure ->
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            _toasts.tryEmit(conciseCodexError(failure.message, "无法读取 Codex 会话配置。"))
+            return null
+        }
+    } else {
+        ensureMemoryMcpAttached(newSessionBinding).onFailure {
+            Log.w("CodexChatBackend", "Unable to attach shared memory MCP", it)
+        }
+        null
     }
-    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv.id, ai.antigem.domain.model.AgentKind.CODEX)
     val r = startThreadWithPhoneRead(conv, newSessionBinding, buildJsonObject {
-        executionDirectory(conv, newSessionBinding?.runtime)?.let { put("cwd", it) }
+        cwd?.let { put("cwd", it) }
         _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
         threadPermParams.forEach { (k, v) -> put(k, v) }
         put("serviceName", "Agclio")
         dotProfile?.systemPrompt?.takeIf { it.isNotBlank() }?.let { put("developerInstructions", it) }
-        if (dotProfile?.disableTools == true) {
-            put("config", buildJsonObject {
-                put("features.shell_tool", false)
-                put("web_search", "disabled")
-            })
-        }
+        dotConfig?.let { put("config", it) }
     }) { permissionError() }
     val tid = r.getOrNull().obj().o("thread").str("id")
     if (tid == null) {
@@ -68,7 +74,7 @@ internal suspend fun CodexChatBackend.createThread(
     }
     conversationCatalog.localRows[conv.id] = conv
     client.rememberThreadBinding(tid, newSessionBinding)
-    if (dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(tid, ai.antigem.domain.model.AgentKind.CODEX)
+    if (dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(conv, tid, dotProfile)
     onCreated(tid)
     remap(conv.id, tid)
     val started = r.getOrNull().obj()

@@ -5,7 +5,6 @@ import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.TeamControlCapabilities
-import ai.antigem.data.local.TeamControlDeliveryMode
 import ai.antigem.data.local.TeamControlEvent
 import ai.antigem.data.local.TeamControlMailboxStatus
 import ai.antigem.data.local.TeamControlNode
@@ -15,7 +14,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.chat.ChatViewModel
-import ai.antigem.ui.chat.currentSendOrigin
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -107,7 +105,6 @@ internal class TeamDotController(
         val isDotConversation = convId != null && convId in convStore.boundBackendConversationIds(threadId)
         if (isDotConversation) {
             TeamDotModelRouter.applyDotProfile(viewModel, prefs.config.value, option.agentKind, convId)
-            viewModel.currentConversation.value?.id?.let { convStore.bindBackendConversation(threadId, it) }
         }
     }
 
@@ -192,12 +189,8 @@ internal class TeamDotController(
         prefs.setDotWorkProfile(profile)
         val threadId = convStore.activeThreadId.value
         if (activeMode() == TeamDotMode.COORDINATOR) {
-            ai.antigem.data.context.DotSessionProfileRegistry.clearPending(activeAgent())
-            if (threadId.isNotBlank()) {
-                convStore.boundBackendConversationIds(threadId).forEach {
-                    ai.antigem.data.context.DotSessionProfileRegistry.clear(it)
-                }
-            }
+            dispatchThreadId = null
+            clearPendingCoordinatorBubble()
             ensureActiveBackendConversation(forceFresh = true)
         } else if (threadId.isNotBlank()) {
             group.onTopicReset(threadId)
@@ -230,14 +223,14 @@ internal class TeamDotController(
         dispatchThreadId = null
         clearPendingCoordinatorBubble()
         if (activeMode() == TeamDotMode.COORDINATOR) {
-            ensureActiveBackendConversation(forceFresh = convStore.activeBoundBackendConversationId() == null)
+            ensureActiveBackendConversation(forceFresh = false)
         }
     }
 
     fun deleteThread(threadId: String) {
         val wasActive = convStore.activeThreadId.value == threadId
         if (convStore.threads.value.any { it.id == threadId && it.mode == TeamDotMode.GROUP_CHAT }) {
-            group.delete(threadId)
+            group.onTopicReset(threadId)
         }
         convStore.deleteThread(threadId)
         coordinatorTopicEffortByThread.remove(threadId)
@@ -247,12 +240,7 @@ internal class TeamDotController(
         dispatchThreadId = null
         clearPendingCoordinatorBubble()
         if (activeMode() != TeamDotMode.COORDINATOR) return
-        val nextBound = convStore.activeBoundBackendConversationId()
-        if (nextBound != null && viewModel.conversationFor(nextBound) != null) {
-            viewModel.selectConversation(nextBound)
-        } else {
-            ensureActiveBackendConversation(forceFresh = true)
-        }
+        ensureActiveBackendConversation(forceFresh = false)
     }
 
     /** Ensures a voice call started from Dot runs inside the active isolated Dot conversation. */
@@ -286,12 +274,11 @@ internal class TeamDotController(
         if (activeMode() == TeamDotMode.GROUP_CHAT) {
             val config = prefs.config.value
             val members = config.groupMembers.filter {
-                it.agentKind in viewModel.enabledAgents.value && viewModel.teamRuntime.supportsDotGroupMember(it.agentKind)
+                it.agentKind in viewModel.enabledAgents.value && viewModel.teamRuntime.dotGroup.supports(it.agentKind, config.dotWorkProfile == DotWorkProfile.PURE_CHAT)
             }
             if (members.size < 2) return
             val roomId = convStore.activeThreadId.value
             val user = TeamDotThreadItem.UserBubble("user-${UUID.randomUUID()}", text, System.currentTimeMillis())
-            convStore.appendMessage(roomId, user)
             group.submit(roomId, user, config, members)
             return
         }
@@ -312,8 +299,6 @@ internal class TeamDotController(
             coordinatorTurnCountByThread.remove(threadId)
         }
         val backendId = ensureActiveBackendConversation(forceFresh = shouldRotate) ?: return
-        val rootId = backendId.ifBlank { threadId }
-        val origin = viewModel.currentSendOrigin().snapshot()
         dispatchThreadId = threadId
         coordinatorLastActiveByThread[threadId] = now
         coordinatorTurnCountByThread[threadId] = (coordinatorTurnCountByThread[threadId] ?: 0) + 1
@@ -372,83 +357,36 @@ internal class TeamDotController(
         )
         coordinatorTyping.value = true
         sending.value = true
-        scope.launch(Dispatchers.IO) {
-            var dispatched = false
-            try {
-                client.upsertNode(
-                    sessionId = rootId,
-                    rootSessionId = rootId,
-                    depth = 0,
-                    profileId = "dot-coordinator",
-                    agentKind = activeCoordinator.name,
-                    modelId = activeModelId(activeCoordinator).ifBlank { agentDisplayName(activeCoordinator) },
-                    title = "Dot",
-                    status = TeamControlNodeStatus.RUNNING,
-                )
-                client.enqueueMailbox(
-                    recipientSessionId = rootId,
-                    senderSessionId = "user",
-                    bodyText = text,
-                    mode = TeamControlDeliveryMode.QUEUE,
-                )
-
-                val enabledPool = viewModel.enabledAgents.value
-                    .ifEmpty { setOf(activeCoordinator) }
-                    .joinToString(", ") { agentDisplayName(it) }
-                val dotContext = buildDotSoloSystemContext(
-                    config = prefs.config.value,
-                    enabledPool = enabledPool,
-                    isComplex = desiredEffort == TeamDotEffortPolicy.EFFORT_HIGH,
-                )
-                val disableTools = prefs.config.value.dotWorkProfile == DotWorkProfile.PURE_CHAT
-                withContext(Dispatchers.Main.immediate) {
-                    if (dispatchThreadId != threadId ||
-                        !origin.matchesDestination(viewModel.currentSendOrigin().snapshot())
-                    ) {
-                        clearPendingCoordinatorBubble()
-                        return@withContext
-                    }
-                    if (disableTools) {
-                        ai.antigem.data.context.DotSessionProfileRegistry.register(
-                            backendId,
-                            activeCoordinator,
-                            ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotContext),
-                        )
-                    } else {
-                        ai.antigem.data.context.DotSessionProfileRegistry.clear(backendId)
-                        ai.antigem.data.context.DotSessionProfileRegistry.clearPending(activeCoordinator)
-                    }
-                    val result = viewModel.sendMessage(
-                        content = text,
-                        onUndelivered = { _, reason ->
-                            clearPendingCoordinatorBubble()
-                            convStore.appendMessage(
-                                threadId,
-                                TeamDotThreadItem.DotBubble(
-                                    id = "err-${UUID.randomUUID()}",
-                                    text = reason,
-                                    timestampMs = System.currentTimeMillis(),
-                                )
-                            )
-                        },
-                        contextMode = ChatViewModel.ChatContextMode.DOT_IM,
-                        dotSystemContext = dotContext,
-                        dotDisableTools = disableTools,
-                    )
-                    if (result == SendMessageResult.REJECTED) {
-                        dispatchThreadId = null
-                        clearPendingCoordinatorBubble()
-                    } else {
-                        dispatched = true
-                    }
-                }
-            } finally {
-                sending.value = false
-                if (!dispatched) {
+        try {
+            val config = prefs.config.value
+            val enabledPool = viewModel.enabledAgents.value.ifEmpty { setOf(activeCoordinator) }
+            val result = viewModel.sendMessage(
+                content = text,
+                onUndelivered = { _, reason ->
                     clearPendingCoordinatorBubble()
-                    if (dispatchThreadId == threadId) dispatchThreadId = null
-                }
+                    convStore.appendMessage(
+                        threadId,
+                        TeamDotThreadItem.DotBubble(
+                            id = "err-${UUID.randomUUID()}",
+                            text = reason,
+                            timestampMs = System.currentTimeMillis(),
+                        )
+                    )
+                },
+                contextMode = ChatViewModel.ChatContextMode.DOT_IM,
+                dotSystemContext = buildDotSoloSystemContext(
+                    config = config,
+                    enabledPool = enabledPool.joinToString { agentDisplayName(it) },
+                    isComplex = desiredEffort == TeamDotEffortPolicy.EFFORT_HIGH,
+                ),
+                dotDisableTools = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
+            )
+            if (result == SendMessageResult.REJECTED || result == SendMessageResult.CANCELLED_ORIGIN_CHANGED) {
+                dispatchThreadId = null
+                clearPendingCoordinatorBubble()
             }
+        } finally {
+            sending.value = false
         }
     }
 
@@ -465,7 +403,7 @@ internal class TeamDotController(
                 messages.none { it.conversationId == conversationId && it.role == MessageRole.USER &&
                     it.renderClientId == handoff.clientId }
             ) return
-            convStore.bindBackendConversation(threadId, conversationId)
+            convStore.bindBackendConversation(threadId, conversationId, prefs.config.value.dotWorkProfile)
         }
         coordinatorRunning.value = isRunning
         val latestAssistant = messages.lastOrNull {
@@ -596,7 +534,7 @@ internal class TeamDotController(
         val rootId = _uiState.value.rootSessionId
         val threadId = convStore.activeThreadId.value
         if (activeMode() == TeamDotMode.GROUP_CHAT) {
-            group.clearRoom(threadId)
+            group.onTopicReset(threadId)
             convStore.clearThreadMessages(threadId)
             return
         }
@@ -637,10 +575,6 @@ internal class TeamDotController(
     }
 
     private fun onControlEvent(event: TeamControlEvent) {
-        if (event.kind.startsWith("room_")) {
-            group.onRoomControlEvent(event)
-            return
-        }
         if (event.kind == "wakeup_batch_flushed") {
             val rootId = event.rootSessionId ?: return
             val threadId = convStore.threadIdForBackend(rootId) ?: return
@@ -782,7 +716,7 @@ internal class TeamDotController(
 
         val mode = conv.threads.firstOrNull { it.id == conv.activeThreadId }?.mode ?: TeamDotMode.COORDINATOR
         val groupOptions = modelOptions.filter {
-            it.modelId.isNotBlank() && viewModel.teamRuntime.supportsDotGroupMember(it.agentKind)
+            it.modelId.isNotBlank() && viewModel.teamRuntime.dotGroup.supports(it.agentKind, extras.config.dotWorkProfile == DotWorkProfile.PURE_CHAT)
         }
         return TeamDotUiState(
             mode = mode,
@@ -845,20 +779,24 @@ internal class TeamDotController(
         val agent = activeAgent()
         coordinatorAgent.value = agent
         val threadId = convStore.activeThreadId.value.ifBlank { convStore.createThread().id }
-        val owns = convStore.boundBackendConversationIds(threadId)
+        val config = prefs.config.value
+        val owns = convStore.backendIdsForProfile(threadId, config.dotWorkProfile)
         val current = viewModel.currentConversation.value
         val bound = owns.lastOrNull { id -> viewModel.conversationFor(id)?.let { it.agent == agent && !it.readOnly } == true }
+        val reused = if (forceFresh) null else {
+            current?.takeIf { it.id in owns && it.agent == agent && !it.readOnly }?.id ?: bound
+        }
         when {
-            !forceFresh && current != null && current.id in owns && current.agent == agent && !current.readOnly -> Unit
-            !forceFresh && bound != null -> viewModel.selectConversation(bound)
-            else -> viewModel.startNewChat(agent)
+            reused == null -> viewModel.startNewChat(agent)
+            reused != current?.id -> viewModel.selectConversation(reused)
         }
         val target = viewModel.currentConversation.value?.takeIf {
             it.agent == agent && !it.readOnly &&
-                (it.id in owns || it.id != current?.id || (it.id.isEmpty() && it !== current))
+                (if (reused == null) it.sessionId != current?.sessionId || it.id != current?.id
+                else it.id == reused)
         } ?: return null
-        convStore.bindBackendConversation(threadId, target.id)
-        TeamDotModelRouter.applyDotProfile(viewModel, prefs.config.value, agent, target.id)
+        convStore.bindBackendConversation(threadId, target.id, config.dotWorkProfile)
+        TeamDotModelRouter.applyDotProfile(viewModel, config, agent, target.id)
         return target.id
     }
 

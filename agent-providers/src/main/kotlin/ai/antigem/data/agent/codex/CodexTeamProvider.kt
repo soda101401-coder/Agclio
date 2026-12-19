@@ -33,6 +33,7 @@ import java.util.UUID
 
 /** Native Codex team member provider backed directly by CodexBridgeClient + RustCodexRuntime. */
 internal class CodexTeamProvider(private val app: Application) : NativeTeamProvider {
+    override val supportsDotPureChat: Boolean get() = true
     override val kinds: Set<AgentKind> = setOf(AgentKind.CODEX)
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = true,
@@ -126,6 +127,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             ?: error("Codex runtime binding is unavailable.")
         val cwd = resolveValidatedTeamCwd(binding, request.worktreePath)
         val model = request.profile.modelId.takeIf { it.isNotBlank() }
+        val dotConfig = if (request.dotImMode) client.dotPureChatConfig(codexBinding, cwd).getOrThrow() else null
         val params = buildJsonObject {
             put("cwd", cwd)
             model?.let { put("model", it) }
@@ -134,12 +136,10 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 put("sandbox", "read-only")
                 put("approvalPolicy", "on-request")
             }
-            if (request.dotImMode) {
+            if (dotConfig != null) {
                 put("sandbox", "read-only")
-                put("config", buildJsonObject {
-                    put("features.shell_tool", false)
-                    put("web_search", "disabled")
-                })
+                put("approvalPolicy", "never")
+                put("config", dotConfig)
             } else {
                 request.teamMcpEndpoint?.let { endpoint ->
                     put("config", buildJsonObject {

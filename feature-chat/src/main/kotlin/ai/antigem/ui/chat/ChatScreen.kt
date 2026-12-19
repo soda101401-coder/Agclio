@@ -381,9 +381,7 @@ fun ChatScreen(
             running = isActivelyRunning,
             onSubmitted = scrollState.onUserSentMessage,
             onCascadedCallEnded = teamDotController::recordCallSummary,
-            onVoiceUserTranscript = { text ->
-                if (teamDotPagerState.currentPage == 1) teamDotController.recordVoiceUserTurn(text)
-            },
+            onVoiceUserTranscript = teamDotController::recordVoiceUserTurn,
         )
     }
     LaunchedEffect(pendingDotCallId, currentConv?.id) {

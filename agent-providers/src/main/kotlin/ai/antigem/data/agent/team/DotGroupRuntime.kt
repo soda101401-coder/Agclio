@@ -1,0 +1,257 @@
+package ai.antigem.data.agent.team
+
+import android.app.Application
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
+
+sealed interface DotGroupTurnResult {
+    val sessionId: String?
+
+    data class Completed(override val sessionId: String, val text: String) : DotGroupTurnResult
+    data class Aborted(override val sessionId: String?, val partialText: String = "") : DotGroupTurnResult
+    data class Failed(override val sessionId: String?, val reason: String) : DotGroupTurnResult
+}
+
+/** Owns the native session and serializes turns for each room member. */
+class DotGroupRuntime internal constructor(
+    private val app: Application,
+    private val providers: List<NativeTeamProvider>,
+    private val scope: CoroutineScope,
+) {
+    private data class MemberKey(val roomId: String, val memberId: String)
+
+    private class MemberSlot {
+        val lock = Mutex()
+        var session: MemberSession? = null
+    }
+
+    private data class MemberSession(
+        val child: NativeTeamChild,
+        val runtimeId: String,
+        val profileId: String,
+        val modelId: String,
+        val effort: String?,
+        val pureChat: Boolean,
+        var lastActiveMs: Long = System.currentTimeMillis(),
+        var turnCount: Int = 0,
+        var estimatedChars: Int = 0,
+    )
+
+    private val members = ConcurrentHashMap<MemberKey, MemberSlot>()
+
+    fun supports(kind: AgentKind, pureChat: Boolean): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && providers.any { provider ->
+            val requested = TeamMemberProfile(kind.name, kind.name, kind, "")
+            provider.supports(requested) && (!pureChat || provider.supportsDotPureChat)
+        }
+
+    fun closeRoom(roomId: String) {
+        members.entries.filter { it.key.roomId == roomId }.forEach { (key, slot) -> retire(key, slot) }
+    }
+
+    fun closeMember(roomId: String, memberId: String) {
+        val key = MemberKey(roomId, memberId)
+        members[key]?.let { retire(key, it) }
+    }
+
+    private fun retire(key: MemberKey, slot: MemberSlot) {
+        if (members.remove(key, slot)) {
+            scope.launch { slot.lock.withLock { closeSession(slot) } }
+        }
+    }
+
+    private suspend fun closeSession(slot: MemberSlot) {
+        val child = slot.session?.child ?: return
+        slot.session = null
+        withContext(NonCancellable) {
+            runCatching { withTimeoutOrNull(4_000L) { child.cancel() } }
+            runCatching { withTimeoutOrNull(4_000L) { child.close() } }
+        }
+    }
+
+    private fun evictIdle(now: Long, runtimeId: String, profileId: String) {
+        members.forEach { (key, slot) ->
+            if (slot.lock.tryLock()) {
+                try {
+                    val session = slot.session
+                    if (session != null && (session.runtimeId != runtimeId || session.profileId != profileId ||
+                        now - session.lastActiveMs > SESSION_IDLE_MS)) {
+                        retire(key, slot)
+                    }
+                } finally {
+                    slot.lock.unlock()
+                }
+            }
+        }
+    }
+
+    suspend fun runMemberTurn(
+        roomId: String,
+        memberId: String,
+        kind: AgentKind,
+        modelId: String,
+        displayName: String,
+        initialPrompt: suspend () -> String,
+        deltaPrompt: String,
+        reasoningEffort: String,
+        pureChat: Boolean,
+        onSession: suspend (String) -> Unit,
+        onText: suspend (String) -> Unit,
+    ): DotGroupTurnResult = withContext(Dispatchers.IO) {
+        if (!supports(kind, pureChat)) {
+            return@withContext DotGroupTurnResult.Failed(null, "${kind.name} is unavailable in this Dot mode")
+        }
+        val runtime = RuntimeEnvironments.current(app)
+        if (!runtime.isInstalled) {
+            return@withContext DotGroupTurnResult.Failed(null, "Local runtime is not installed")
+        }
+        val profileId = AgentPersistentStorage.activeProfile(app)
+        val key = MemberKey(roomId, memberId)
+        val binding = TeamRuntimeBinding(runtime, runtime.homePath, runtime.homePath, profileId) {
+            !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).id == runtime.id &&
+                AgentPersistentStorage.activeProfile(app) == profileId
+        }
+        evictIdle(System.currentTimeMillis(), runtime.id, profileId)
+        val slot = members.computeIfAbsent(key) { MemberSlot() }
+        val effort = reasoningEffort.takeIf { kind == AgentKind.CLAUDE || kind == AgentKind.CODEX }
+        fun ownsSlot() = members[key] === slot && binding.isLive()
+
+        slot.lock.withLock {
+            if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(null)
+            var sessionId: String? = null
+            var streamedText = ""
+            val stream: suspend (String) -> Unit = { partial ->
+                if (ownsSlot() && partial.isNotBlank() && partial != streamedText) {
+                    streamedText = partial
+                    onText(partial)
+                }
+            }
+            try {
+                val cached = slot.session
+                val existing = cached?.takeIf {
+                    it.runtimeId == runtime.id && it.profileId == profileId && it.modelId == modelId &&
+                        it.effort == effort && it.pureChat == pureChat && it.turnCount < MAX_TURNS &&
+                        it.estimatedChars + deltaPrompt.length <= MAX_CONTEXT_CHARS
+                }
+                val session: MemberSession
+                val promptSize: Int
+                val outcome: NativeTeamOutcome?
+                if (existing != null) {
+                    session = existing
+                    sessionId = session.child.id
+                    promptSize = deltaPrompt.length
+                    onSession(session.child.id)
+                    // Delivery and observation are separate provider operations. Once delivery is
+                    // attempted, a missing receipt or result cannot authorize another launch.
+                    outcome = session.child.queueAndObserveTurn(deltaPrompt, stream)
+                } else {
+                    closeSession(slot)
+                    val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
+                    val provider = providers.firstOrNull {
+                        it.supports(requested) && (!pureChat || it.supportsDotPureChat)
+                    } ?: return@withLock DotGroupTurnResult.Failed(null, "${kind.name} provider is unavailable")
+                    val available = provider.profiles(binding, kind).filter { it.available }
+                    val resolved = resolveGroupProfile(available, modelId, displayName)
+                        ?: return@withLock DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
+                    val prompt = initialPrompt()
+                    if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(null)
+                    val child = provider.prepare(
+                        binding,
+                        TeamChildSpawnRequest(
+                            parentSessionId = roomId,
+                            rootSessionId = roomId,
+                            depth = 1,
+                            profile = resolved,
+                            title = displayName,
+                            prompt = prompt,
+                            dotImMode = pureChat,
+                            readOnly = false,
+                            reasoningEffort = effort,
+                        ),
+                    )
+                    sessionId = child.id
+                    session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat)
+                    slot.session = session
+                    if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(child.id)
+                    promptSize = prompt.length
+                    onSession(child.id)
+                    outcome = child.run(prompt, update = {}, onText = stream)
+                }
+                val result = if (outcome == null) {
+                    DotGroupTurnResult.Failed(sessionId, "The member turn could not be confirmed")
+                } else {
+                    mapDotOutcome(session.child.id, outcome, ownsSlot(), streamedText)
+                }
+                if (result is DotGroupTurnResult.Completed) {
+                    session.lastActiveMs = System.currentTimeMillis()
+                    session.turnCount += 1
+                    session.estimatedChars += promptSize + maxOf(result.text.length, streamedText.length)
+                } else closeSession(slot)
+                result
+            } catch (e: CancellationException) {
+                closeSession(slot)
+                throw e
+            } catch (e: Exception) {
+                closeSession(slot)
+                DotGroupTurnResult.Failed(sessionId, e.message?.takeIf { it.isNotBlank() } ?: "Failed to run $displayName")
+            } finally {
+                if (slot.session == null) members.remove(key, slot)
+            }
+        }
+    }
+
+    private fun resolveGroupProfile(
+        available: List<TeamMemberProfile>,
+        modelId: String,
+        displayName: String,
+    ): TeamMemberProfile? {
+        if (available.isEmpty()) return null
+        val target = modelId.trim()
+        if (target.isEmpty()) {
+            return available.firstOrNull { it.acpProviderId == null } ?: available.first()
+        }
+        return available.firstOrNull { it.acpProviderId == null && it.modelId.equals(target, ignoreCase = true) }
+            ?: available.firstOrNull { it.modelId.equals(target, ignoreCase = true) }
+            ?: (available.firstOrNull { it.acpProviderId == null } ?: available.first()).copy(
+                modelId = target,
+                displayName = displayName.ifBlank { target },
+            )
+    }
+
+    private fun mapDotOutcome(
+        sessionId: String,
+        outcome: NativeTeamOutcome,
+        stillLive: Boolean,
+        fallbackPartialText: String = "",
+    ): DotGroupTurnResult = when {
+        !stillLive -> DotGroupTurnResult.Aborted(sessionId, outcome.summary.ifBlank { fallbackPartialText })
+        outcome.status == TeamSessionStatus.COMPLETED ->
+            DotGroupTurnResult.Completed(sessionId, outcome.summary.ifBlank { fallbackPartialText })
+        outcome.status == TeamSessionStatus.CANCELLED ||
+            outcome.status == TeamSessionStatus.CANCEL_REQUESTED ||
+            outcome.status == TeamSessionStatus.INTERRUPTED ->
+            DotGroupTurnResult.Aborted(sessionId, outcome.summary.ifBlank { fallbackPartialText })
+        else -> DotGroupTurnResult.Failed(
+            sessionId,
+            outcome.summary.ifBlank { "Turn finished with status ${outcome.status.name}" },
+        )
+    }
+
+    private companion object {
+        const val SESSION_IDLE_MS = 15L * 60L * 1000L
+        const val MAX_TURNS = 20
+        const val MAX_CONTEXT_CHARS = 120_000
+    }
+}

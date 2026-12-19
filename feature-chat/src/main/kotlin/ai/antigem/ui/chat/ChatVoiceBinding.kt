@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.team.TeamDotConfig
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
 import ai.antigem.data.agent.VoiceLiveSessionBridge
@@ -309,6 +310,7 @@ internal fun rememberChatVoiceBinding(
     val reader = remember(context, viewModel) { VoiceReadAloudController(context, scope, ::resolveAutoTtsConfig) }
     val dictationState by dictation.state.collectAsStateWithLifecycle()
     val readState by reader.state.collectAsStateWithLifecycle()
+    var dotCallConfig by remember { mutableStateOf<TeamDotConfig?>(null) }
     var codexVoiceThreadId by remember { mutableStateOf<String?>(null) }
     var beforeTurn by remember { mutableStateOf<Set<String>?>(null) }
     var dispatchedPrompt by remember { mutableStateOf<String?>(null) }
@@ -338,14 +340,11 @@ internal fun rememberChatVoiceBinding(
                 if (prompt.isBlank() || !canSendVoice()) false else {
                     val trimmed = prompt.trim()
                     val previous = viewModel.messages.value.mapTo(hashSetOf()) { it.id }
-                    val accepted = viewModel.sendMessageImpl(
-                        content = trimmed,
-                        voiceTurn = PhoneCallTurn(directive)
-                    ) == SendMessageResult.SUBMITTED
+                    val accepted = viewModel.sendCascadedVoiceTurn(trimmed, directive, dotCallConfig)
                     if (accepted) {
                         beforeTurn = previous
                         dispatchedPrompt = trimmed
-                        currentOnVoiceUserTranscript?.invoke(trimmed)
+                        if (dotCallConfig != null) currentOnVoiceUserTranscript?.invoke(trimmed)
                         currentOnSubmitted()
                     }
                     accepted
@@ -504,8 +503,8 @@ internal fun rememberChatVoiceBinding(
             }
         val promoted = conversationChanged && conversationId != null &&
             (conversationId == codexVoiceThreadId || promotedVoiceTurn) &&
-            origin?.copy(conversationId = conversationId)?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
-        if (promoted) origin = origin?.copy(conversationId = conversationId)
+            origin?.copy(conversationId = conversationId, draftSessionId = null)?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
+        if (promoted) origin = origin?.copy(conversationId = conversationId, draftSessionId = null)
         if (readOnly || (conversationChanged && !promoted)) {
             pending = null
             grantedBeforeResume = false
@@ -699,6 +698,7 @@ internal fun rememberChatVoiceBinding(
                 dictation.cancel()
                 reader.stop()
                 beforeTurn = null
+                dotCallConfig = null
                 controller.start()
             }
         }
@@ -724,6 +724,7 @@ internal fun rememberChatVoiceBinding(
                 dictation.cancel()
                 reader.stop()
                 beforeTurn = null
+                dotCallConfig = dotPrefs
                 controller.start(engineOverride = VoiceModeEngine.AGENT_CASCADED)
             }
         }

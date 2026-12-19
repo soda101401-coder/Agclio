@@ -34,6 +34,7 @@ import kotlinx.serialization.json.contentOrNull
 
 /** Native DeepSeek Harness (DSH) provider for spawning and driving child team sessions. */
 internal class DshTeamProvider(private val app: Application) : NativeTeamProvider {
+    override val supportsDotPureChat: Boolean get() = true
     override val kinds: Set<AgentKind> = setOf(AgentKind.DSH)
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = true,
@@ -210,6 +211,16 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                 throw cancelled
             } catch (_: Exception) {
                 null
+            }
+        }
+
+        override suspend fun queueAndObserveTurn(
+            text: String,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? {
+            if (canceled || !binding.isLive()) return null
+            return observeTurn(waitForStart = true, update = {}, onText = onText) {
+                rpc.prompt(sessionId = childId, text = text, mode = "queue")
             }
         }
 

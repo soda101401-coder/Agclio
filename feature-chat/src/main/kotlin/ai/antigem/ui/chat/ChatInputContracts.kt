@@ -38,6 +38,7 @@ internal data class SendOriginSnapshot(
     val terminalBoundary: Long = 0,
     val attachmentIds: Set<String> = emptySet(),
     val cloudProjectId: String? = null,
+    val draftSessionId: String? = null,
 ) {
     fun matchesDestination(other: SendOriginSnapshot): Boolean = this == other
 }

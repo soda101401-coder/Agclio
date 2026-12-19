@@ -100,6 +100,10 @@ internal suspend fun CodexChatBackend.startThreadWithPhoneRead(
     conversation: Conversation, binding: RustCodexRuntime.Binding?, params: JsonObject,
     validatePermission: () -> String? = { null },
 ): Result<JsonElement> {
+    if (ai.antigem.data.context.DotSessionProfileRegistry.resolve(conversation)?.disableTools == true) {
+        validatePermission()?.let { return Result.failure(IllegalStateException(it)) }
+        return client.rpc("thread/start", params, binding = binding)
+    }
     val plan = if (conversation.isCloud || conversation.paseo || conversation.acpProvider != null) null
         else phoneReadPlan(binding, params, params.str("cwd"))
     if (plan == null) return localTeam.start(conversation, binding, withManagedPhoneMcp(conversation, binding, params), validatePermission)
@@ -120,6 +124,7 @@ internal suspend fun CodexChatBackend.resumeColdThreadWithPhoneRead(
     validatePermission: () -> String? = { null },
 ) {
     if (binding == null || conversation.isCloud || conversation.paseo || conversation.acpProvider != null ||
+        ai.antigem.data.context.DotSessionProfileRegistry.resolve(conversation)?.disableTools == true ||
         AndroidPhoneReadScope.hasActiveScope(conversation.id) || !phoneReadEligible(binding) || !threadOnBinding(conversation.id, binding)) return
     val scope = resolveRustPermissionParams(requestedMode, forTurn = false).getOrNull()?.first ?: return
     val loaded = client.rpc("thread/loaded/list", buildJsonObject { put("limit", 100) },

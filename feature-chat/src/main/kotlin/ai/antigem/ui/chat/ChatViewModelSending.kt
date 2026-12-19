@@ -6,6 +6,8 @@ import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.acp.AcpFirstPrompt
 import ai.antigem.data.agent.acp.AcpOpeningSession
 import ai.antigem.data.agent.acp.openingSessionForFirstSend
+import ai.antigem.data.context.DotSessionProfile
+import ai.antigem.data.context.DotSessionProfileRegistry
 import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.promptFacts
@@ -71,6 +73,7 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         terminalBoundary = terminalBoundary,
         attachmentIds = _attachments.value.map { it.id }.toSet(),
         cloudProjectId = conv?.cloudProjectId,
+        draftSessionId = conv?.takeIf { it.id.isBlank() }?.sessionId,
     )
 }
 
@@ -247,17 +250,11 @@ internal fun ChatViewModel.sendNow(
 ): SendMessageResult {
     checkSendOrigin(origin)?.let { return it }
     val isDotMode = contextMode == ChatContextMode.DOT_IM
-    origin.agent?.let { targetAgent ->
-        if (isDotMode && dotDisableTools) {
-            ai.antigem.data.context.DotSessionProfileRegistry.register(
-                origin.conversationId,
-                targetAgent,
-                ai.antigem.data.context.DotSessionProfile(disableTools = true, systemPrompt = dotSystemContext),
-            )
-        } else {
-            ai.antigem.data.context.DotSessionProfileRegistry.clear(origin.conversationId)
-            ai.antigem.data.context.DotSessionProfileRegistry.clearPending(targetAgent)
-        }
+    if (isDotMode && dotDisableTools && (origin.acpProvider != null || origin.paseo || origin.cloud ||
+            !teamRuntime.dotGroup.supports(origin.agent ?: newChatAgent.value, pureChat = true))
+    ) {
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.team_dot_pure_chat_unavailable))
+        return SendMessageResult.REJECTED
     }
     val memoryNamespace = if (isDotMode) {
         ai.antigem.data.memory.MemoryBridgeClient.DOT_NAMESPACE
@@ -332,6 +329,14 @@ internal fun ChatViewModel.sendNow(
     }
     val recoverUnsent: (String) -> Unit = { recoverDraft(it, true) }
     fun ai.antigem.data.agent.AgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean {
+        if (isDotMode) {
+            store.currentConversation.value?.let { conversation ->
+                DotSessionProfileRegistry.set(
+                    conversation,
+                    if (dotDisableTools) DotSessionProfile(systemPrompt = dotSystemContext) else null,
+                )
+            }
+        }
         markExplicitNativeUse(origin, memoryAgent)
         return if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
             sendWithDiagnostics(prompt, { recoverDraft(it, false) }, accepted)

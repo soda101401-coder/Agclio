@@ -409,10 +409,7 @@ internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: 
 internal fun ClaudeChatBackend.spawnConfig(mcpConfig: JsonObject? = null): BridgeConfigFrame {
     val conv = store.currentConversation.value
     val cwd = conv?.workspaceUri?.removePrefix("file://")?.takeIf { it.isNotBlank() }
-    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv?.id, ai.antigem.domain.model.AgentKind.CLAUDE)
-    if (dotProfile != null && !conv?.id.isNullOrBlank()) {
-        ai.antigem.data.context.DotSessionProfileRegistry.bind(conv?.id, ai.antigem.domain.model.AgentKind.CLAUDE)
-    }
+    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(conv)
     return BridgeConfigFrame(
         cwd = cwd,
         // always explicit, so the process runs exactly what the controls show ("default" clears an older choice)

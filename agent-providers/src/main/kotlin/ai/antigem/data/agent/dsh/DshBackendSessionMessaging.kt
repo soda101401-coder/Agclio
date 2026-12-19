@@ -256,9 +256,11 @@ internal suspend fun DshBackendService.refreshPresetsImpl() {
     }
 }
 
-internal suspend fun DshBackendService.ensureActiveSessionIdImpl(): Result<String> = withRpc {
+internal suspend fun DshBackendService.ensureActiveSessionIdImpl(
+    dotProfile: ai.antigem.data.context.DotSessionProfile?,
+): Result<String> = withRpc {
     _currentConversation.value?.id?.takeIf { it.isNotBlank() }
-        ?: createAndSelectSession().getOrThrow()
+        ?: createAndSelectSessionImpl(dotProfile = dotProfile).getOrThrow()
 }
 
 internal fun DshBackendService.setWorkspaceOfNewChatImpl(path: String): Conversation? {
@@ -295,7 +297,10 @@ internal fun DshBackendService.resolveRuntimeCwd(rawPath: String?): String? {
     return ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(context, runtime, cleaned)
 }
 
-internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? = null): Result<String> = withRpc { client ->
+internal suspend fun DshBackendService.createAndSelectSessionImpl(
+    cwd: String? = null,
+    dotProfile: ai.antigem.data.context.DotSessionProfile? = null,
+): Result<String> = withRpc { client ->
     val draftPrompt = pendingOptimisticMessage?.takeIf { it.sessionId.isBlank() }
     val effectiveCwd = resolveRuntimeCwd(
         cwd?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
@@ -311,12 +316,10 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
             "SESSION_CHANGED"
         }
     }
-    val dotProfile = ai.antigem.data.context.DotSessionProfileRegistry.resolve(_currentConversation.value?.id, ai.antigem.domain.model.AgentKind.DSH)
     val dotMinimalPreset = if (dotProfile?.disableTools == true && _agentPresets.value.any { it.id == "minimal" }) "minimal" else null
     val draftPermission = permission?.id
     val staged = dotMinimalPreset ?: agent?.id
     val created = client.createSession(cwd = effectiveCwd, agentPreset = staged)
-    if (dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(created.sessionId, ai.antigem.domain.model.AgentKind.DSH)
     if (staged != null) check(created.agentPreset == staged) { "DSH did not confirm agent preset $staged." }
     val desiredModel = _selectedModelId.value
     if (desiredModel.contains(':')) {
@@ -331,10 +334,10 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
         }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
     }
     val desiredPerm = if (dotProfile?.disableTools == true) "read-only" else (draftPermission ?: resolvePreferredPermissionPreset())
-    val confirmed = if (draftPermission != null) {
+    val confirmed = if (draftPermission != null || dotProfile?.disableTools == true) {
         try {
-            client.setTypedPermissionPreset(created.sessionId, draftPermission).also {
-                check(it == draftPermission) { "DSH did not confirm the selected permission preset." }
+            client.setTypedPermissionPreset(created.sessionId, desiredPerm).also {
+                check(it == desiredPerm) { "DSH did not confirm the requested permission preset." }
             }
         } catch (failure: Exception) {
             withContext(NonCancellable) {
@@ -356,7 +359,7 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
         })
     created.agentPreset?.let { _activeAgentPreset.value = it }
     if (confirmed != null && confirmed != desiredPerm) showAdjustedPermission(confirmed)
-    DshChatBackend.activeInstance?.takeIf { it.service === this }?.localTeam?.onSessionCreated(
+    DshChatBackend.activeInstance?.takeIf { it.service === this && dotProfile?.disableTools != true }?.localTeam?.onSessionCreated(
         sessionId = created.sessionId,
         rpc = client,
         cwd = effectiveCwd,

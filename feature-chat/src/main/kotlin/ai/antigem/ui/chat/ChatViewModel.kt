@@ -546,9 +546,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val terminalBoundary: Long,
         val attachmentIds: Set<String>,
         val cloudProjectId: String? = null,
+        val draftSessionId: String? = null,
     ) {
         fun snapshot() = SendOriginSnapshot(conversationId, agent?.name, paseo, hostKey,
-            workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds, cloudProjectId)
+            workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds, cloudProjectId, draftSessionId)
     }
 
     internal val recallSendGate = Mutex()

@@ -66,7 +66,7 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
 - `POST /api/local/team/control/subscriptions` — Tagged `action`: `subscribe`, `unsubscribe`, `waiting_on`.
 - `POST /api/local/team/control/tasks` — Tagged `action`: `upsert`, `transition`, `ready`, `list`.
 - `POST /api/local/team/control/checkpoints` — Tagged `action`: `record`, `list`.
-- `POST /api/local/team/control/rooms` — Tagged `action`: `upsert`, `post_message`, `set_speaker`, `update_member_cursor`, `clear_messages`, `delete`.
+- `POST /api/local/team/control/rooms` — Compatibility endpoint for earlier clients. The snapshot still exposes stored room configs, messages, and cursors.
 - `WS /ws` — Emits `{ "type": "team_control_event", "epoch": "...", "seq": N, "kind": "...", "root_session_id": "...", "payload": {...}, "timestamp_ms": ... }`.
 
 ---
@@ -103,15 +103,10 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
 
 ---
 
-## 7. Multi-Model Group Chat Runtime (`TeamGroupChatCoordinator`)
+## 7. Team Dot Group Chat
 
-Group Chat runs as a first-class mode (`TeamRoomMode::GroupChat`) on the exact same `team-control-v1` control plane and `TeamControlChannel` — zero duplicate state stores or WebSocket connections:
+The Android Dot conversation store owns the group transcript, message sequence, and per-member read cursors. The router reads recent or incremental context from that store. Completed replies receive sequence numbers when they settle, so messages posted while another model is still responding remain visible to subsequent turns. The group routing and model settings live in Dot preferences.
 
-- **Rust Control Plane (`rooms` + `room_messages`)**:
-  - `TeamRoomRecord` stores room metadata, `TeamRoomMode` (`SUPERVISOR | GROUP_CHAT`), `RoomRoutingPolicy` (`ROUND_ROBIN | MENTION_ONLY | AUTO_RELAY`), `max_auto_rounds` (clamped `1..=20`, default `6`), member roster with per-member `session_id` / `last_seen_seq` / `muted`, `active_speaker_id`, and monotonic `next_message_seq`.
-  - `TeamRoomMessage` stores capped (`MAX_ROOM_MESSAGES_PER_ROOM = 500`) shared room history.
-  - Emits `room_updated`, `room_message_posted`, and `room_deleted` events over `/ws` (`team_control_event`), and clears stale `active_speaker_id` during startup crash recovery (`store.rs`).
-- **Kotlin Runtime (`agent-providers/.../TeamGroupChatCoordinator.kt` + `NativeTeamRuntime.kt`)**:
-  - `GroupChatRouter`: pure-JVM speaker selection (`ROUND_ROBIN`, `MENTION_ONLY`, `AUTO_RELAY`), `@mention` / `@all` resolution, consecutive-speaker loop guard, `[PASS]` silence sentinel, `[TERMINATE]` consensus stop, and incremental delta context projection (`roomSeq > member.lastSeenSeq`) with unique `[Round #N | seq M]` headers.
-  - `NativeGroupChatDriver`: drives persistent `NativeTeamChild` sessions across all 5 native providers (AGY, Codex, Claude, OpenCode, DSH) + generic ACP, honoring `readOnly = provider.capabilities.supportsReadOnly`, `CoroutineStart.UNDISPATCHED` `awaitNextTurn` pre-subscription before `message(..., QUEUE)`, transparent re-prepare on dead sessions, and `TeamControlNode` mirroring.
-  - `NativeTeamRuntime.openGroupChatRoom(...)` / `discoverGroupChatMembers(...)` / `groupChat`: ready-to-plug backend API for UI screens to recruit user-selected models or default to all enabled team models.
+`GroupChatRouter` schedules mentions, round robin, and capped auto relay. `DotGroupRuntime` uses the existing native team providers and owns the live member session for each room/member pair. Changing profiles, resetting a room or topic, or cancelling an active turn retires the affected native session. The adapter starts observing before submitting a reused turn. A delivery attempt with an unknown result ends that turn without submitting it to a replacement session. The next user turn can create a fresh session from the local transcript.
+
+The Rust control plane retains the legacy room API and persisted room fields for compatibility. Current Dot group turns use the Android transcript directly. Dot coordinator teams continue using the existing Team Control channel for native team state, approvals, mailbox operations, and wakeups.
