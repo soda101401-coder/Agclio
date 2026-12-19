@@ -29,6 +29,11 @@ object LinuxSystemStorage {
         fun add(device: Long, inode: Long): Boolean = seen.add(Inode(device, inode))
     }
     private class BudgetReached : RuntimeException()
+    private class UsageTotals {
+        var logicalBytes = 0L
+        var allocatedBytes = 0L
+        var entries = 0
+    }
 
     private val projections = listOf("opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub")
     private val skipped = listOf("dev", "proc", "sys", "opt/agclio/cli", "opt/agclio/tools",
@@ -61,7 +66,7 @@ object LinuxSystemStorage {
         val app = context.applicationContext
         val coroutine = currentCoroutineContext()
         val started = SystemClock.elapsedRealtime()
-        val totals = linkedMapOf<Category, Usage>()
+        val totals = linkedMapOf<Category, UsageTotals>()
         val warnings = mutableListOf<String>()
         val seen = InodeSet()
         var visited = 0
@@ -87,10 +92,10 @@ object LinuxSystemStorage {
                 val stat = Os.lstat(name)
                 if (stat.st_dev != device) return false
                 if (seen.add(stat.st_dev, stat.st_ino)) {
-                    val old = totals[category] ?: Usage()
-                    val regular = (stat.st_mode and 61440) == 32768
-                    totals[category] = Usage(old.logicalBytes + if (regular) stat.st_size.coerceAtLeast(0) else 0,
-                        old.allocatedBytes + stat.st_blocks.coerceAtLeast(0) * 512, old.entries + 1)
+                    val usage = totals.getOrPut(category) { UsageTotals() }
+                    if ((stat.st_mode and 61440) == 32768) usage.logicalBytes += stat.st_size.coerceAtLeast(0)
+                    usage.allocatedBytes += stat.st_blocks.coerceAtLeast(0) * 512
+                    usage.entries++
                 }
                 return true
             }
@@ -139,6 +144,7 @@ object LinuxSystemStorage {
             guarded { walk(SharedTools.root(app).absoluteFile.let { File(it.parentFile!!.canonicalFile, it.name) }) { Category.SHARED_COMPONENTS } }
             guarded { walk(File(app.filesDir.canonicalFile, "home/projects")) { Category.SHARED_PROJECTS } }
         } catch (_: BudgetReached) { warn("Scan limit reached; values are partial") }
-        Report(totals.toMap(), complete, warnings.toList(), app.filesDir.usableSpace, System.currentTimeMillis())
+        val usage = totals.mapValues { (_, total) -> Usage(total.logicalBytes, total.allocatedBytes, total.entries) }
+        Report(usage, complete, warnings.toList(), app.filesDir.usableSpace, System.currentTimeMillis())
     }
 }
