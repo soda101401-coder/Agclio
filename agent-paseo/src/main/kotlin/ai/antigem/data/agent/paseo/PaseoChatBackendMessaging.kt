@@ -148,11 +148,11 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
     try {
         client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(conv.id))))
     } catch (timeout: TimeoutCancellationException) {
-        _error.value = "Paseo 已创建 Agent，但订阅聊天记录超时。"
+        reportSubscriptionError(conv.id, "Paseo 已创建 Agent，但订阅聊天记录超时。")
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
-        _error.value = error.message ?: "Paseo 已创建 Agent，但未能订阅聊天记录。"
+        reportSubscriptionError(conv.id, error.message ?: "Paseo 已创建 Agent，但未能订阅聊天记录。")
     }
     refreshTimeline(conv.id)
     return conv
@@ -219,6 +219,11 @@ internal fun PaseoChatBackend.refreshSlashCommandsImpl() {
     }
 }
 
+private fun PaseoChatBackend.reportSubscriptionError(id: String, message: String) {
+    val focused = store.currentConversation.value
+    if (currentId == id && focused?.paseo == true && focused.id == id) _error.value = message
+}
+
 internal fun PaseoChatBackend.selectConversationImpl(id: String) {
     val conv = _conversations.value.firstOrNull { it.id == id } ?: return
     currentId = id
@@ -228,7 +233,13 @@ internal fun PaseoChatBackend.selectConversationImpl(id: String) {
         try {
             client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(id))))
             refreshTimeline(id)
-        } catch (t: Throwable) { _error.value = t.message ?: "读取 Paseo 会话失败" }
+        } catch (timeout: TimeoutCancellationException) {
+            reportSubscriptionError(id, "读取 Paseo 会话超时。")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            reportSubscriptionError(id, error.message ?: "读取 Paseo 会话失败")
+        }
     }
 }
 
