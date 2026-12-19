@@ -240,13 +240,15 @@ internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        if (attachedId == id) _conversationError.value = "无法连接此会话的 Codex 实例：${failure.message}"
+        Log.w(TAG, "Codex reload bind failed for $id: ${failure.message}", failure)
+        if (attachedId == id) _conversationError.value = "无法连接此会话的 Codex 实例：${conciseCodexError(failure.message)}"
         return CodexHistoryReload.NOT_APPLIED
     }
     val (readResponse, read, turns) = readCodexHistorySnapshot(id, completedTurnOnly = completedTurnId != null) { method, params ->
         client.rpc(method, params, binding = binding)
     }.getOrElse { error ->
-        if (attachedId == id && wantedId == id) _conversationError.value = "无法加载此聊天：${error.message}"
+        Log.w(TAG, "Codex history read failed for $id: ${error.message}", error)
+        if (attachedId == id && wantedId == id) _conversationError.value = "无法加载此聊天：${conciseCodexError(error.message)}"
         return CodexHistoryReload.NOT_APPLIED
     }
     if (attachedId != id) return CodexHistoryReload.NOT_APPLIED
@@ -675,10 +677,23 @@ internal suspend fun CodexChatBackend.attachmentInput(a: ChatAttachment, project
     else notes.add("Attached file `${a.name}` (saved at $path)")
 }
 
+private fun conciseCodexError(raw: String?, fallback: String = "请检查 Codex 服务状态后重试"): String {
+    val firstLine = raw?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotBlank() } ?: return fallback
+    return if (firstLine.length > 120) firstLine.take(120) + "…" else firstLine
+}
+
 internal fun CodexChatBackend.fail(clientId: String, title: String, e: Throwable?) {
-    Log.w(TAG, "$title: ${e?.message}")
+    Log.w(TAG, "$title: ${e?.message}", e)
     transcript.removeLocalPrompt(clientId)
-    transcript.addError(title, e?.message ?: "未知错误")
+    val raw = e?.message?.trim().orEmpty()
+    val userText = if (raw.isBlank()) {
+        "执行失败，请稍后重试。"
+    } else if (raw.contains('\n') || raw.length > 160) {
+        "${conciseCodexError(raw)}\n\n详情：$raw"
+    } else {
+        raw
+    }
+    transcript.addError(title, userText)
     attachedId?.let { running.remove(it) }
     conversationCatalog.publish()
     emitNow()
@@ -899,7 +914,8 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        _toasts.tryEmit(failure.message ?: "无法连接 Codex 服务。")
+        Log.w(TAG, "Codex bindForNewSession failed: ${failure.message}", failure)
+        _toasts.tryEmit(conciseCodexError(failure.message, "无法连接 Codex 服务。"))
         return null
     }
     validateExecutionDirectory(conv)?.let {
@@ -911,7 +927,8 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
         return null
     }
     val threadPermParams = resolveRustPermissionParams(mode, forTurn = false).getOrElse { err ->
-        _toasts.tryEmit("无法解析 Codex 权限参数：${err.message}")
+        Log.w(TAG, "Codex resolveRustPermissionParams failed: ${err.message}", err)
+        _toasts.tryEmit("无法解析 Codex 权限参数：${conciseCodexError(err.message)}")
         return null
     }.first
     ensureMemoryMcpAttached(newSessionBinding).onFailure {
@@ -925,7 +942,8 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
     }) { permissionError() }
     val tid = r.getOrNull().obj().o("thread").str("id")
     if (tid == null) {
-        _toasts.tryEmit("无法启动 Codex 聊天：${r.exceptionOrNull()?.message}")
+        Log.w(TAG, "Codex startThread failed: ${r.exceptionOrNull()?.message}", r.exceptionOrNull())
+        _toasts.tryEmit("无法启动 Codex 聊天：${conciseCodexError(r.exceptionOrNull()?.message)}")
         return null
     }
     conversationCatalog.localRows[conv.id] = conv

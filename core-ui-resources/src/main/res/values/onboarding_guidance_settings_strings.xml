@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- GitHubScreen prerequisite & diagnostic guidance -->
+    <string name="github_prereq_local_title">Runtime environment required</string>
+    <string name="github_prereq_local_subtitle">Install a local Linux runtime environment before installing and signing in to GitHub CLI.</string>
+    <string name="github_prereq_local_steps_title">Set up GitHub access</string>
+    <string name="github_prereq_local_steps_body">1. Install a local Linux runtime environment (or connect a remote server in Server settings).\n2. Install GitHub CLI (gh) and sign in to your account.</string>
+    <string name="github_prereq_install_linux_cta">Install Linux runtime</string>
+    <string name="github_prereq_open_servers_cta">Servers &amp; runtime</string>
+    <string name="github_prereq_open_server_settings_cta">Server settings</string>
+    <string name="github_prereq_remote_title">Remote server not connected</string>
+    <string name="github_prereq_remote_subtitle">Connect the SSH server first to use the remote GitHub CLI.</string>
+    <string name="github_prereq_remote_steps_title">Connect remote server</string>
+    <string name="github_prereq_remote_steps_body">SSH is not currently connected. Open Server settings to connect your server, then refresh this page.</string>
+    <string name="github_status_check_failed_title">Unable to check GitHub CLI</string>
+    <string name="github_status_check_failed_summary">Could not check GitHub CLI status. Retry or check your runtime environment and server settings.</string>
+    <string name="github_diagnostics_details_title">View diagnostic details</string>
+
+    <!-- SharedToolsScreen error guidance -->
+    <string name="shared_tools_inventory_load_failed">Could not load installed components. Retry or check your runtime environment settings.</string>
+    <string name="shared_tools_open_runtime_settings_cta">Runtime settings</string>
+    <string name="shared_tools_sdk_status_failed">Could not verify Android SDK status</string>
+    <string name="shared_tools_error_details_title">View error details</string>
+
+    <!-- AdbConnectScreen broken adb diagnostic disclosure -->
+    <string name="adb_connect_diagnostic_output_title">View diagnostic output</string>
+    <string name="adb_connect_open_servers_hint">If you run ADB in a remote or Linux environment, check Server &amp; runtime settings.</string>
+
+    <!-- FullScreenLocalToolsInstaller guidance -->
+    <string name="linux_installer_unsupported_arch">This device architecture does not support an independent Linux environment. Please connect a remote server.</string>
+    <string name="linux_installer_check_failed_summary">Environment check or setup failed. Check your network connection or try again.</string>
+
+    <!-- SkillsInstallSheet error guidance -->
+    <string name="skills_install_inspect_failed_summary">Could not load skill details. Check your network connection or local service status.</string>
+    <string name="skills_install_error_details_title">View error details</string>
+</resources>

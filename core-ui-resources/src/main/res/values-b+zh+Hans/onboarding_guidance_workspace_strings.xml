@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_guidance_retry">重试</string>
+    <string name="workspace_guidance_view_diagnostics">查看诊断详情</string>
+    <string name="workspace_guidance_install_linux_runtime">安装 Linux 运行环境</string>
+
+    <string name="workspace_guidance_git_runtime_missing_title">需要先安装本地 Linux 运行环境</string>
+    <string name="workspace_guidance_git_runtime_missing_body">安装本地 Linux 运行环境后即可查看 Git 状态、差异、提交与工作树。</string>
+    <string name="workspace_guidance_git_cli_missing_title">当前环境尚未安装 Git</string>
+    <string name="workspace_guidance_git_cli_missing_body">请先在终端或开发工具中安装 git，然后重试。</string>
+    <string name="workspace_guidance_git_not_repo_title">当前目录不是 Git 仓库</string>
+    <string name="workspace_guidance_git_not_repo_body">请打开包含 .git 的项目目录，或先初始化 Git 仓库。</string>
+    <string name="workspace_guidance_git_read_error_title">无法读取 Git 状态</string>
+    <string name="workspace_guidance_git_read_error_body">请检查工作区目录和运行环境后重试。</string>
+
+    <string name="workspace_guidance_clone_initializing">正在初始化 git clone...</string>
+    <string name="workspace_guidance_clone_cancelled">已取消克隆。</string>
+    <string name="workspace_guidance_clone_runtime_unavailable">本地 Rust Git 运行环境不可用，请先安装 Linux 运行环境或检查 Git 安装。</string>
+    <string name="workspace_guidance_clone_cause_runtime">本地运行环境尚未就绪，请先安装 Linux 运行环境或检查 Git 安装。</string>
+    <string name="workspace_guidance_clone_cause_auth">认证失败，请前往「设置 → GitHub」登录，或使用 HTTPS Token。</string>
+    <string name="workspace_guidance_clone_cause_exists">目标目录已存在，请换一个项目文件夹名称。</string>
+    <string name="workspace_guidance_clone_cause_network">无法连接远程仓库，请检查网络或代理设置后重试。</string>
+    <string name="workspace_guidance_clone_repos_load_failed">无法加载 GitHub 仓库列表，请检查网络或重新登录。</string>
+
+    <string name="workspace_guidance_terminal_restore_failed_title">无法启动终端会话</string>
+    <string name="workspace_guidance_terminal_restore_failed_body">终端会话未能恢复，点击重试以重新启动。</string>
+    <string name="workspace_guidance_terminal_runtime_missing_title">尚未安装 Linux 运行环境</string>
+    <string name="workspace_guidance_terminal_runtime_missing_body">安装本地 Linux 运行环境后即可在本机使用终端。</string>
+    <string name="workspace_guidance_terminal_retry_suffix">%1$s · 重试</string>
+
+    <string name="workspace_guidance_run_remote_shell_disabled">这台电脑不允许手机执行命令</string>
+    <string name="workspace_guidance_run_save_failed">无法保存命令</string>
+
+    <string name="workspace_guidance_git_output_view_full">查看完整 Git 输出</string>
+    <string name="workspace_guidance_git_output_copy">复制输出</string>
+    <string name="workspace_guidance_git_output_copied">已复制输出</string>
+    <string name="workspace_guidance_git_error_auth">认证失败，请检查「设置 → GitHub」中的登录状态或凭据。</string>
+    <string name="workspace_guidance_git_error_missing_git">当前环境尚未安装 Git 命令行工具。</string>
+    <string name="workspace_guidance_git_error_missing_runtime">Linux 运行环境缺失或不可用，请先安装或修复。</string>
+    <string name="workspace_guidance_git_error_network">连接远程仓库时发生网络错误，请检查网络或代理设置后重试。</string>
+    <string name="workspace_guidance_git_error_conflict">检测到合并冲突，请先解决冲突文件后再继续。</string>
+    <string name="workspace_guidance_git_error_generic">Git 命令未能完成，展开下方输出查看详情。</string>
+</resources>

@@ -34,11 +34,34 @@ data class GitRepoSnapshot(
     val worktrees: List<GitWorktreeEntry>,
 )
 
+/** Typed failure for [WorkspaceGitRepository.inspect] so UI can present targeted guidance. */
+sealed class GitInspectException(message: String, val rawDetail: String? = null) : IllegalStateException(message) {
+    class RuntimeMissing(message: String, rawDetail: String? = null) : GitInspectException(message, rawDetail)
+    class GitCliMissing(message: String, rawDetail: String? = null) : GitInspectException(message, rawDetail)
+    class NotRepository(message: String, rawDetail: String? = null) : GitInspectException(message, rawDetail)
+}
+
 /**
  * Pure-Kotlin Git workbench repository backed by the active runtime's `git` CLI (`executeArgv`, no shell interpolation).
  */
 object WorkspaceGitRepository {
     private val BRANCH_VALID = Regex("^[a-zA-Z0-9._/-]{1,80}$")
+
+    private fun isMissingRuntime(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("not installed") ||
+            lower.contains("linux environment is missing") ||
+            lower.contains("unavailable")
+    }
+
+    private fun isMissingGitCli(exitCode: Int?, text: String): Boolean {
+        if (exitCode == 127) return true
+        val lower = text.lowercase()
+        return lower.contains("executable not found") ||
+            lower.contains("git: not found") ||
+            lower.contains("not found") ||
+            lower.contains("no such file")
+    }
 
     fun siblingWorktreePath(repoRoot: String, branchName: String): String {
         val cleanRoot = repoRoot.trimEnd('/')
@@ -75,9 +98,40 @@ object WorkspaceGitRepository {
             )
         val dir = RuntimeEnvironments.projectPathForRuntime(context, runtime, workspacePath)
             .takeIf { it.isNotBlank() } ?: error(context.getString(R.string.agclio_git_workbench_path_missing))
-        val topRes = read(listOf("rev-parse", "--show-toplevel"), dir)
+        val topRes = try {
+            read(listOf("rev-parse", "--show-toplevel"), dir)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            val detail = t.message.orEmpty()
+            when {
+                isMissingRuntime(detail) -> throw GitInspectException.RuntimeMissing(
+                    context.getString(R.string.workspace_guidance_git_runtime_missing_title),
+                    detail,
+                )
+                isMissingGitCli(null, detail) -> throw GitInspectException.GitCliMissing(
+                    context.getString(R.string.workspace_guidance_git_cli_missing_title),
+                    detail,
+                )
+                else -> throw t
+            }
+        }
         if (topRes.exitCode != 0 || topRes.output.isBlank()) {
-            error(context.getString(R.string.agclio_git_workbench_not_repo))
+            val rawOut = topRes.output.trim()
+            when {
+                isMissingRuntime(rawOut) -> throw GitInspectException.RuntimeMissing(
+                    context.getString(R.string.workspace_guidance_git_runtime_missing_title),
+                    rawOut.ifBlank { null },
+                )
+                isMissingGitCli(topRes.exitCode, rawOut) -> throw GitInspectException.GitCliMissing(
+                    context.getString(R.string.workspace_guidance_git_cli_missing_title),
+                    rawOut.ifBlank { null },
+                )
+                else -> throw GitInspectException.NotRepository(
+                    context.getString(R.string.agclio_git_workbench_not_repo),
+                    rawOut.ifBlank { null },
+                )
+            }
         }
         val repoRoot = topRes.output.lineSequence().firstOrNull()?.trim().orEmpty()
         val statusRes = read(listOf("status", "--porcelain=v1", "-b"), repoRoot)

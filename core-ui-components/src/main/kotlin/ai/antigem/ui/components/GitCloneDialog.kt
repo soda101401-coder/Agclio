@@ -10,6 +10,9 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -62,6 +65,34 @@ private const val CLONED_PATH_MARKER = "ANTIGEM_CLONED_PATH="
 private fun repoNameOf(url: String): String =
     url.trim().trimEnd('/').substringAfterLast('/').removeSuffix(".git")
 
+private enum class GitCloneFailureKind {
+    RUNTIME_UNAVAILABLE,
+    AUTH,
+    ALREADY_EXISTS,
+    NETWORK,
+}
+
+private fun classifyCloneFailure(logs: List<String>, runtimeUnavailable: Boolean): GitCloneFailureKind? {
+    if (runtimeUnavailable) return GitCloneFailureKind.RUNTIME_UNAVAILABLE
+    val combined = logs.joinToString("\n").lowercase()
+    return when {
+        combined.contains("rust git") ||
+            combined.contains("not installed") ||
+            combined.contains("linux environment is missing") ||
+            combined.contains("unavailable") -> GitCloneFailureKind.RUNTIME_UNAVAILABLE
+        combined.contains("authentication failed") ||
+            combined.contains("could not read username") ||
+            combined.contains("permission denied") ||
+            combined.contains("401") ||
+            combined.contains("403") -> GitCloneFailureKind.AUTH
+        combined.contains("already exists") -> GitCloneFailureKind.ALREADY_EXISTS
+        combined.contains("could not resolve host") ||
+            combined.contains("timed out") ||
+            combined.contains("connection refused") -> GitCloneFailureKind.NETWORK
+        else -> null
+    }
+}
+
 /**
  * Clones a repository using the selected local Rust-backed Git runtime or the remote Bridge,
  * showing live output. On success [onCloned] receives the new project.
@@ -70,7 +101,8 @@ private fun repoNameOf(url: String): String =
 fun GitCloneDialog(
     onCloned: (ProjectItem) -> Unit,
     onDismiss: () -> Unit,
-    initialUrl: String = ""
+    initialUrl: String = "",
+    onInstallRuntime: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -90,6 +122,7 @@ fun GitCloneDialog(
     val logs = remember { mutableStateListOf<String>() }
     var isRunning by remember { mutableStateOf(false) }
     var exitCode by remember { mutableStateOf<Int?>(null) }
+    var runtimeUnavailable by remember { mutableStateOf(false) }
     var durationMs by remember { mutableStateOf(0L) }
     var executionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val listState = rememberLazyListState()
@@ -117,8 +150,9 @@ fun GitCloneDialog(
         executionJob = scope.launch {
             isRunning = true
             exitCode = null
+            runtimeUnavailable = false
             logs.clear()
-            logs.add("Initializing git clone...")
+            logs.add(context.getString(R.string.workspace_guidance_clone_initializing))
             var clonedPath: String? = null
             val startedAt = System.currentTimeMillis()
             val runClone: suspend ((String) -> Unit) -> Pair<Int, Long> = { sink ->
@@ -132,7 +166,8 @@ fun GitCloneDialog(
                         .cloneRepository(trimmedUrl, projectName.trim(), onLine = sink)
                     code to (System.currentTimeMillis() - startedAt)
                 } else {
-                    sink("本地 Rust Git 运行环境不可用，请检查运行环境及 Git 安装。")
+                    runtimeUnavailable = true
+                    sink(context.getString(R.string.workspace_guidance_clone_runtime_unavailable))
                     1 to (System.currentTimeMillis() - startedAt)
                 }
             }
@@ -361,13 +396,31 @@ fun GitCloneDialog(
                                     executionJob?.cancel()
                                     isRunning = false
                                     exitCode = 130
-                                    logs.add("Clone cancelled by user.")
+                                    logs.add(context.getString(R.string.workspace_guidance_clone_cancelled))
                                 },
                                 kind = DsButtonKind.DANGER,
                                 leadingIcon = DsRoundedIcons.Stop
                             )
                         }
                     } else if (exitCode != 0) {
+                        val failureKind = classifyCloneFailure(logs, runtimeUnavailable)
+                        if (failureKind != null) {
+                            val hintText = when (failureKind) {
+                                GitCloneFailureKind.RUNTIME_UNAVAILABLE -> stringResource(R.string.workspace_guidance_clone_cause_runtime)
+                                GitCloneFailureKind.AUTH -> stringResource(R.string.workspace_guidance_clone_cause_auth)
+                                GitCloneFailureKind.ALREADY_EXISTS -> stringResource(R.string.workspace_guidance_clone_cause_exists)
+                                GitCloneFailureKind.NETWORK -> stringResource(R.string.workspace_guidance_clone_cause_network)
+                            }
+                            DsHintBanner(
+                                text = hintText,
+                                tone = DsStatusTone.WARNING,
+                                actionLabel = if (failureKind == GitCloneFailureKind.RUNTIME_UNAVAILABLE && onInstallRuntime != null) {
+                                    stringResource(R.string.workspace_guidance_install_linux_runtime)
+                                } else null,
+                                onAction = if (failureKind == GitCloneFailureKind.RUNTIME_UNAVAILABLE) onInstallRuntime else null,
+                            )
+                            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+                        }
                         DsActionPair(
                             secondaryLabel = stringResource(R.string.agent_approval_panel_back),
                             primaryLabel = stringResource(R.string.accounts_ui_close),
@@ -386,6 +439,7 @@ fun GitCloneDialog(
 @Composable
 private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State, onPick: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
+    var errorDetailsExpanded by remember(github.reposError) { mutableStateOf(false) }
     val q = query.trim()
     val matches = remember(github.repos, q) {
         github.repos.filter { q.isEmpty() || it.fullName.contains(q, true) || it.description?.contains(q, true) == true }.take(100)
@@ -401,8 +455,33 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
         when {
             github.reposLoading && github.repos.isEmpty() ->
                 DsLoadingRow(label = stringResource(R.string.git_clone_dialog_loading_your_repositories))
-            github.reposError != null && github.repos.isEmpty() ->
-                Text(github.reposError.orEmpty(), style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
+            github.reposError != null && github.repos.isEmpty() -> {
+                val rawError = github.reposError.orEmpty()
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                    DsHintBanner(
+                        text = stringResource(R.string.workspace_guidance_clone_repos_load_failed),
+                        tone = DsStatusTone.DANGER,
+                        actionLabel = stringResource(R.string.workspace_guidance_retry),
+                        onAction = { ai.antigem.data.github.GitHubManager.loadRepos() },
+                    )
+                    if (rawError.isNotBlank()) {
+                        DsDisclosureHeader(
+                            title = stringResource(R.string.workspace_guidance_view_diagnostics),
+                            expanded = errorDetailsExpanded,
+                            onToggle = { errorDetailsExpanded = !errorDetailsExpanded },
+                            compact = true,
+                        )
+                        DsExpandableContent(expanded = errorDetailsExpanded) {
+                            Text(
+                                text = rawError,
+                                style = AgclioDesign.typography.codeBlock,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
             matches.isEmpty() -> Text(if (q.isEmpty()) stringResource(R.string.git_clone_dialog_no_repositories) else stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()), style = AgclioDesign.typography.rowSubtitle)
         }
         if (matches.isNotEmpty()) {

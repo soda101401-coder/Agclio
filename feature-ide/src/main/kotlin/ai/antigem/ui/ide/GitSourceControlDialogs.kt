@@ -8,8 +8,11 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMorphingContent
@@ -37,8 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -228,6 +234,31 @@ internal fun GitConfigDialog(
     }
 }
 
+private fun classifyGitExecutionErrorRes(rawOutput: String): Int {
+    val lower = rawOutput.lowercase()
+    return when {
+        lower.contains("not installed") ||
+            lower.contains("linux environment is missing") ||
+            lower.contains("unavailable") -> R.string.workspace_guidance_git_error_missing_runtime
+        lower.contains("executable not found") ||
+            lower.contains("git: not found") ||
+            lower.contains("command not found") -> R.string.workspace_guidance_git_error_missing_git
+        lower.contains("authentication failed") ||
+            lower.contains("could not read username") ||
+            lower.contains("permission denied") ||
+            lower.contains("401") ||
+            lower.contains("403") -> R.string.workspace_guidance_git_error_auth
+        lower.contains("could not resolve host") ||
+            lower.contains("timed out") ||
+            lower.contains("connection refused") ||
+            lower.contains("network is unreachable") -> R.string.workspace_guidance_git_error_network
+        lower.contains("conflict") ||
+            lower.contains("merge failed") ||
+            lower.contains("would be overwritten") -> R.string.workspace_guidance_git_error_conflict
+        else -> R.string.workspace_guidance_git_error_generic
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GitExecutionOutputDialog(
@@ -238,8 +269,11 @@ internal fun GitExecutionOutputDialog(
     onCancelRemote: () -> Unit,
     onDismissError: () -> Unit
 ) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val running = remoteJob != null
     val outputScroll = rememberScrollState()
+    var outputExpanded by remember(executionError?.second) { mutableStateOf(false) }
     LaunchedEffect(remoteLog, running) {
         if (running) outputScroll.scrollTo(outputScroll.maxValue)
     }
@@ -276,22 +310,76 @@ internal fun GitExecutionOutputDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    DsInsetBlock(
-                        radius = AgclioDesign.radii.sm,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 260.dp)
-                    ) {
-                        Text(
-                            text = if (isRunning) remoteLog.ifBlank { stringResource(R.string.ide_git_waiting_output) } else executionError?.second.orEmpty(),
-                            fontSize = 11.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface,
+                    if (isRunning) {
+                        DsInsetBlock(
+                            radius = AgclioDesign.radii.sm,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(10.dp)
-                                .verticalScroll(outputScroll)
+                                .heightIn(max = 260.dp)
+                        ) {
+                            Text(
+                                text = remoteLog.ifBlank { stringResource(R.string.ide_git_waiting_output) },
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp)
+                                    .verticalScroll(outputScroll)
+                            )
+                        }
+                    } else {
+                        val rawOutput = executionError?.second.orEmpty()
+                        DsHintBanner(
+                            text = stringResource(classifyGitExecutionErrorRes(rawOutput)),
+                            tone = DsStatusTone.WARNING,
                         )
+                        if (rawOutput.isNotBlank()) {
+                            DsDisclosureHeader(
+                                title = stringResource(R.string.workspace_guidance_git_output_view_full),
+                                expanded = outputExpanded,
+                                onToggle = { outputExpanded = !outputExpanded },
+                                compact = true,
+                            )
+                            DsExpandableContent(expanded = outputExpanded) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DsInsetBlock(
+                                        radius = AgclioDesign.radii.sm,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 260.dp)
+                                    ) {
+                                        Text(
+                                            text = rawOutput,
+                                            fontSize = 11.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp)
+                                                .verticalScroll(outputScroll)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        DsButton(
+                                            text = stringResource(R.string.workspace_guidance_git_output_copy),
+                                            kind = DsButtonKind.SECONDARY,
+                                            leadingIcon = DsRoundedIcons.Copy,
+                                            onClick = {
+                                                clipboardManager.setText(AnnotatedString(rawOutput))
+                                                AppToastHelper.showToast(
+                                                    context.getString(R.string.workspace_guidance_git_output_copied),
+                                                    ChatToastType.SUCCESS
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

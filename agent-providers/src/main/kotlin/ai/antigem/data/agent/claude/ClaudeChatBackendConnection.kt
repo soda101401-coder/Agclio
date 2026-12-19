@@ -616,7 +616,11 @@ internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame, staleAwaiting: Bo
             dropQueued(err)
             transcript.addError(
                 if (err.contains("not found", ignoreCase = true)) "Claude Code 未安装" else "Claude Code 不可用",
-                if (err.contains("not found", ignoreCase = true)) "$err\n\n请到 设置 → Claude Code → 账号与 CLI 安装。" else err
+                if (err.contains("not found", ignoreCase = true)) {
+                    "请先前往「设置 › Claude Code › 账号与 CLI」完成安装。${if (err.isNotBlank()) "\n\n详情：$err" else ""}"
+                } else {
+                    "Claude Code 当前不可用，请检查运行环境或稍后重试。${if (err.isNotBlank()) "\n\n详情：$err" else ""}"
+                }
             )
             transcript.endTurn()
             emitNow()
@@ -624,19 +628,19 @@ internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame, staleAwaiting: Bo
     }
 }
 
-/** "Provider rate limit (HTTP 429). Retrying in 18s · attempt 6 of 10" from a `system/api_retry` line. */
+/** Localized retry notice from a `system/api_retry` line. */
 internal fun ClaudeChatBackend.showRetryNotice(data: JsonObject) {
     val attempt = data["attempt"]?.jsonPrimitive?.intOrNull ?: return
     val max = data["max_retries"]?.jsonPrimitive?.intOrNull
     val delaySec = ((data["retry_delay_ms"]?.jsonPrimitive?.longOrNull ?: 0L) + 999) / 1000
     val status = data["error_status"]?.jsonPrimitive?.intOrNull
     val reason = when {
-        status == 429 -> "rate limit (HTTP 429)"
-        status == 401 || status == 403 -> "the key was rejected (HTTP $status)"
-        status == 402 -> "payment or balance problem (HTTP 402)"
-        status != null && status >= 500 -> "the provider is having problems (HTTP $status)"
+        status == 429 -> "请求频率受限（HTTP 429）"
+        status == 401 || status == 403 -> "API 密钥被拒绝（HTTP $status）"
+        status == 402 -> "计费或余额异常（HTTP 402）"
+        status != null && status >= 500 -> "提供商服务异常（HTTP $status）"
         status != null -> "HTTP $status"
-        else -> "cannot reach the provider"
+        else -> "无法连接提供商"
     }
     retryNoticeShown = true
     _startupStatus.value = "提供商出错：$reason。${delaySec} 秒后重试 · 第 $attempt 次${if (max != null) "，共 $max 次" else ""}"

@@ -150,7 +150,12 @@ internal fun AgyChatBackend.startImpl() {
                         "error" -> {
                             _isServerOnline.value = false
                             _isConversationsLoading.value = false
-                            _conversationError.value = "Antigravity Hub failed to start: ${status.error ?: "Check server logs"}"
+                            val rawDetail = status.error?.trim()?.takeIf { it.isNotBlank() }
+                            if (rawDetail != null) Log.w("ChatViewModel", "Antigravity Hub start error: $rawDetail")
+                            _conversationError.value = buildString {
+                                append(application.getString(R.string.onboarding_chat_agy_hub_start_failed))
+                                if (rawDetail != null) append("\n$rawDetail")
+                            }
                         }
                         "stopped" -> {
                             _isServerOnline.value = false
@@ -507,11 +512,12 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                 android.util.Log.e("ChatViewModel", "subscribeToSummaries failed: ${e.message}")
                 _isServerOnline.value = false
                 // Do not clobber active turn running state on transient sync errors.
-                val rawErr = e.message ?: "Connection failed"
-                val helpfulMsg = if (rawErr.contains("Connect", ignoreCase = true) || rawErr.contains("Failed to connect", ignoreCase = true)) {
-                    "Cannot connect to Antigravity Hub (${AuthPreferences.currentHubUrl}). Make sure 'agy --hub' is running."
-                } else {
-                    "Antigravity Hub unreachable: $rawErr"
+                val rawErr = e.message?.trim().orEmpty()
+                val helpfulMsg = buildString {
+                    append(application.getString(R.string.onboarding_chat_agy_hub_unreachable))
+                    if (rawErr.isNotBlank() && !rawErr.contains("Connect", ignoreCase = true)) {
+                        append("\n$rawErr")
+                    }
                 }
                 val isStarting = agyBridgeService.hubStatus.value.status == "starting"
                 if (_conversations.value.isEmpty() && !isStarting) {

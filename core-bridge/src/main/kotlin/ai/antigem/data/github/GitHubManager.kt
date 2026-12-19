@@ -92,8 +92,14 @@ object GitHubManager {
         data class Failed(val message: String) : Login
     }
 
+    enum class PrerequisiteIssue {
+        LOCAL_RUNTIME_NOT_INSTALLED,
+        REMOTE_SSH_DISCONNECTED
+    }
+
     data class State(
         val runtimeLabel: String = "",
+        val prerequisiteIssue: PrerequisiteIssue? = null,
         val statusError: String? = null,
         val ghInstalled: Boolean? = null,
         val ghVersion: String? = null,
@@ -180,7 +186,7 @@ object GitHubManager {
                 throw cancelled
             } catch (failure: Exception) {
                 if (selectedTarget === target) {
-                    val message = failure.message ?: "GitHub operation failed"
+                    val message = failure.message ?: "GitHub 操作失败"
                     _state.update { it.copy(refreshing = false, installing = false, reposLoading = false,
                         busy = null, message = message, isError = true,
                         login = if (it.login is Login.Idle) it.login else Login.Failed(message)) }
@@ -240,7 +246,7 @@ object GitHubManager {
             serverShell(command, timeoutSeconds, stdin, guardedLine)
         } else {
             val runtime = checkNotNull(target.runtime)
-            check(runtime.isInstalled) { "Selected runtime is not installed" }
+            check(runtime.isInstalled) { "所选运行环境尚未安装" }
             AgentPersistentStorage.ensureMigrated(appContext, runtime)
             if (RuntimeEnvironments.independentDistro(runtime) != null) {
                 if (stdin != null) {
@@ -281,7 +287,7 @@ object GitHubManager {
         onLine: ((String) -> Unit)?
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val session = RemoteServerManager.controlSession()
-            ?: return@withContext LocalCommandResult(255, "SSH to the server is not connected. Check Settings > Servers.", 0)
+            ?: return@withContext LocalCommandResult(255, "远程服务器 SSH 未连接，请前往「设置 > 服务器」检查连接。", 0)
         val started = System.currentTimeMillis()
         val env = ghEnv.entries.joinToString(" ") { "${it.key}=${RemoteServerManager.q(it.value)}" }
         // a non-login shell may not have gh's usual install folders on PATH
@@ -363,7 +369,37 @@ object GitHubManager {
 
     /** Returns what was set up by itself on the way (see [ensureGitReady]), for messages. */
     private suspend fun refreshNow(): List<String> {
-        boundTarget()
+        val target = boundTarget()
+        if (!target.remote && target.runtime?.isInstalled != true) {
+            _state.update {
+                it.copy(
+                    prerequisiteIssue = PrerequisiteIssue.LOCAL_RUNTIME_NOT_INSTALLED,
+                    ghInstalled = null,
+                    ghVersion = null,
+                    signedIn = false,
+                    account = null,
+                    repos = emptyList(),
+                    reposLoaded = false,
+                    statusError = null
+                )
+            }
+            return emptyList()
+        }
+        if (target.remote && RemoteServerManager.controlSession() == null) {
+            _state.update {
+                it.copy(
+                    prerequisiteIssue = PrerequisiteIssue.REMOTE_SSH_DISCONNECTED,
+                    ghInstalled = null,
+                    ghVersion = null,
+                    signedIn = false,
+                    account = null,
+                    repos = emptyList(),
+                    reposLoaded = false,
+                    statusError = null
+                )
+            }
+            return emptyList()
+        }
         val script = """
             if command -v git >/dev/null 2>&1; then echo "@@GIT 1"; else echo "@@GIT 0"; fi
             echo "@@GITNAME ${'$'}(git config --global user.name 2>/dev/null)"
@@ -384,7 +420,7 @@ object GitHubManager {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            LocalCommandResult(1, error.message ?: "Could not run GitHub CLI", 0)
+            LocalCommandResult(1, error.message ?: "无法运行 GitHub CLI", 0)
         }
         boundTarget()
         val out = result.output
@@ -394,8 +430,8 @@ object GitHubManager {
         val version = value("VER")?.takeIf { it.isNotBlank() }
         if (result.exitCode != 0 || value("GIT") == null || (!missing && version == null)) {
             val detail = out.lineSequence().filterNot { it.startsWith("@@") }
-                .joinToString("\n").takeLast(1000).ifBlank { "Could not verify GitHub CLI in the selected environment" }
-            _state.update { it.copy(ghInstalled = null, ghVersion = null, signedIn = false, account = null,
+                .joinToString("\n").takeLast(1000).ifBlank { "无法在当前运行环境中验证 GitHub CLI" }
+            _state.update { it.copy(prerequisiteIssue = null, ghInstalled = null, ghVersion = null, signedIn = false, account = null,
                 repos = emptyList(), reposLoaded = false, statusError = detail) }
             return emptyList()
         }
@@ -415,11 +451,12 @@ object GitHubManager {
                 tokenSource = entry.optString("tokenSource").takeIf { it.isNotBlank() }
                 gitProtocol = entry.optString("gitProtocol").takeIf { it.isNotBlank() }
                 val st = entry.optString("state")
-                if (st.isNotBlank() && st != "success") authProblem = entry.optString("error").ifBlank { "The saved GitHub login no longer works ($st)." }
+                if (st.isNotBlank() && st != "success") authProblem = entry.optString("error").ifBlank { "已保存的 GitHub 登录已失效（$st）。" }
             }
         }
         _state.update {
             it.copy(
+                prerequisiteIssue = null,
                 gitInstalled = value("GIT") == "1",
                 gitUserName = value("GITNAME")?.takeIf { v -> v.isNotBlank() },
                 gitUserEmail = value("GITEMAIL")?.takeIf { v -> v.isNotBlank() },
@@ -452,7 +489,7 @@ object GitHubManager {
         val done = mutableListOf<String>()
         if (!s.gitCredentialHelper && shell("gh auth setup-git -h $HOST", 30).exitCode == 0) {
             _state.update { it.copy(gitCredentialHelper = true) }
-            done += "git now uses your GitHub login"
+            done += "git 已使用你的 GitHub 登录凭据"
         }
         val account = s.account
         if (account != null && (s.gitUserName == null || s.gitUserEmail == null)) {
@@ -460,7 +497,7 @@ object GitHubManager {
             val email = s.gitUserEmail ?: account.email ?: account.noreplyEmail
             if (setGitIdentityNow(name, email)) {
                 _state.update { it.copy(gitUserName = name, gitUserEmail = email) }
-                done += "commits are signed as $name <$email>"
+                done += "提交身份已设为 $name <$email>"
             }
         }
         return done
@@ -470,7 +507,7 @@ object GitHubManager {
         val r = shell("gh api user", 30)
         val account = runCatching { parseAccount(JSONObject(r.output.substring(r.output.indexOf('{')))) }.getOrNull()
         if (r.exitCode != 0 || account == null) {
-            _state.update { it.copy(accountError = r.output.lineSequence().lastOrNull { l -> l.isNotBlank() } ?: "Couldn't load the account (exit ${r.exitCode})") }
+            _state.update { it.copy(accountError = r.output.lineSequence().lastOrNull { l -> l.isNotBlank() } ?: "无法加载账号信息（退出码 ${r.exitCode}）") }
             return
         }
         _state.update { it.copy(account = account, accountError = null) }
@@ -536,14 +573,14 @@ object GitHubManager {
                 throw cancelled
             } catch (error: Exception) {
                 boundTarget()
-                (error.message ?: "GitHub CLI installation failed").also { appendInstallLog(it) }
+                (error.message ?: "GitHub CLI 安装失败").also { appendInstallLog(it) }
             }
             boundTarget()
             refreshNow()
             val ok = _state.value.ghInstalled == true
             _state.update {
                 it.copy(installing = false, installError = if (ok && failure == null) null else
-                    failure ?: it.statusError ?: "GitHub CLI could not be verified after installation.")
+                    failure ?: it.statusError ?: "安装后无法验证 GitHub CLI。")
             }
             if (ok && failure == null) appendInstallLog("✓ ${_state.value.ghVersion}")
             else if (ok && failure != null) report(failure, true)
@@ -587,8 +624,8 @@ object GitHubManager {
             if (_state.value.login is Login.Idle) return@launchBound // cancelled
             if (r.exitCode != 0) {
                 val reason = lines.lastOrNull { it.isNotBlank() && !it.contains("clipboard") && !it.contains("one-time code") }
-                    ?: "gh exited with code ${r.exitCode}"
-                _state.update { it.copy(login = Login.Failed(if (r.exitCode == 124) "The code expired. Try again." else reason)) }
+                    ?: "gh 退出（退出码 ${r.exitCode}）"
+                _state.update { it.copy(login = Login.Failed(if (r.exitCode == 124) "验证码已过期，请重试。" else reason)) }
                 return@launchBound
             }
             finishLogin()
@@ -617,7 +654,7 @@ object GitHubManager {
             if (r.exitCode != 0) {
                 // gh puts the reason first ("error validating token: HTTP 401: Bad credentials") and a hint after it
                 val lines = r.output.lineSequence().filter { it.isNotBlank() }.toList()
-                val reason = lines.firstOrNull { it.contains("error", true) } ?: lines.firstOrNull() ?: "gh exited with code ${r.exitCode}"
+                val reason = lines.firstOrNull { it.contains("error", true) } ?: lines.firstOrNull() ?: "gh 退出（退出码 ${r.exitCode}）"
                 _state.update { it.copy(login = Login.Failed(reason)) }
                 return@launchBound
             }
@@ -629,11 +666,11 @@ object GitHubManager {
     private suspend fun finishLogin() {
         _state.update { it.copy(login = Login.Finishing) }
         val setup = shell("gh auth setup-git -h $HOST", 30)
-        val notes = refreshNow().filter { !it.startsWith("git now uses") }
+        val notes = refreshNow().filter { !it.startsWith("git 已使用") }
         val account = _state.value.account
         _state.update { it.copy(login = Login.Idle) }
-        if (setup.exitCode != 0) report("Signed in, but git setup failed: ${setup.output.take(300)}", true)
-        else report("Signed in as ${account?.login ?: "GitHub user"}. git now uses this account" + notes.joinToString("") { "; $it" } + ".")
+        if (setup.exitCode != 0) report("已登录，但 git 凭据配置失败：${setup.output.take(300)}", true)
+        else report("已登录为 ${account?.login ?: "GitHub 用户"}，git 已使用此账号" + notes.joinToString("") { "；$it" } + "。")
         loadRepos()
     }
 
@@ -641,12 +678,12 @@ object GitHubManager {
         selectTarget()
         val login = _state.value.account?.login
         launchBound {
-            _state.update { it.copy(busy = "Signing out…") }
+            _state.update { it.copy(busy = "正在退出登录…") }
             val r = shell("gh auth logout -h $HOST" + (login?.let { " -u ${q(it)}" } ?: ""), 30)
             _state.update { it.copy(busy = null, account = null, repos = emptyList(), reposLoaded = false) }
             refreshNow()
-            if (_state.value.signedIn) report(r.output.take(300).ifBlank { "Sign out failed" }, true)
-            else report("Signed out of GitHub.")
+            if (_state.value.signedIn) report(r.output.take(300).ifBlank { "退出登录失败" }, true)
+            else report("已退出 GitHub 登录。")
         }
     }
 
@@ -654,19 +691,19 @@ object GitHubManager {
 
     /** Makes git use gh's GitHub login for https remotes (clone, pull, push). */
     fun setupGit() = launchBound {
-        _state.update { it.copy(busy = "Setting up git…") }
+        _state.update { it.copy(busy = "正在配置 git…") }
         val r = shell("gh auth setup-git -h $HOST", 30)
         _state.update { it.copy(busy = null) }
         refreshNow()
-        if (r.exitCode == 0) report("git now uses your GitHub login.") else report(r.output.take(300).ifBlank { "gh auth setup-git failed" }, true)
+        if (r.exitCode == 0) report("git 已使用你的 GitHub 登录凭据。") else report(r.output.take(300).ifBlank { "gh auth setup-git 执行失败" }, true)
     }
 
     fun setGitIdentity(name: String, email: String) = launchBound {
-        _state.update { it.copy(busy = "Saving git identity…") }
+        _state.update { it.copy(busy = "正在保存 git 身份…") }
         val ok = setGitIdentityNow(name.trim(), email.trim())
         _state.update { it.copy(busy = null) }
         refreshNow()
-        if (ok) report("Saved. New commits use ${name.trim()} <${email.trim()}>.") else report("Couldn't save the git identity.", true)
+        if (ok) report("已保存。新提交将使用 ${name.trim()} <${email.trim()}>。") else report("无法保存 git 身份。", true)
     }
 
     private suspend fun setGitIdentityNow(name: String, email: String): Boolean {
@@ -685,12 +722,12 @@ object GitHubManager {
             val jq = ".[] | {full_name, name, owner: .owner.login, description, private, fork, archived, html_url, clone_url, pushed_at, stargazers_count, language}"
             val r = shell("gh api --paginate ${q("user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member")} --jq ${q(jq)}", 120)
             if (r.exitCode != 0) {
-                _state.update { it.copy(reposLoading = false, reposError = r.output.lineSequence().lastOrNull { l -> l.isNotBlank() } ?: "Couldn't load repositories (exit ${r.exitCode})") }
+                _state.update { it.copy(reposLoading = false, reposError = r.output.lineSequence().lastOrNull { l -> l.isNotBlank() } ?: "无法加载仓库列表（退出码 ${r.exitCode}）") }
                 return@launchBound
             }
             val repos = runCatching { parseRepos(r.output) }.getOrElse {
                 Log.w(TAG, "Bad repo list: ${it.message}")
-                _state.update { s -> s.copy(reposLoading = false, reposError = "Couldn't read the repository list") }
+                _state.update { s -> s.copy(reposLoading = false, reposError = "无法解析仓库列表") }
                 return@launchBound
             }
             _state.update { it.copy(repos = repos, reposLoading = false, reposLoaded = true) }

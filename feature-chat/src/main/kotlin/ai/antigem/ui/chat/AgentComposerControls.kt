@@ -49,7 +49,10 @@ internal fun AgentConnectionStrip(
     val resources = LocalResources.current
     val locales = LocalConfiguration.current.locales
     var showInstallSheet by remember { mutableStateOf(false) }
-    val missingExecutable = remember(connectionError) { extractMissingExecutable(connectionError) }
+    val missingRuntime = remember(connectionError) { isMissingRuntimeError(connectionError) }
+    val missingExecutable = remember(connectionError, missingRuntime) {
+        if (missingRuntime) null else extractMissingExecutable(connectionError)
+    }
     val installGuide = remember(agent, missingExecutable, acpProviderName, locales) {
         if (!acpProviderName.isNullOrBlank()) {
             AcpInstallGuide(
@@ -71,28 +74,53 @@ internal fun AgentConnectionStrip(
     if (connection == AgentConnection.DISCONNECTED && connectionError.isNullOrBlank()) return
     val noticeModifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp)
     val customName = acpProviderName?.takeIf { it.isNotBlank() }
+    val providerLabel = customName ?: ai.antigem.domain.model.AgentNames.full(agent)
+    val runtimeAction = onOpenAcpSettings
+    val conciseDetail = remember(connectionError, missingRuntime, missingExecutable, looksLikeAuthError, providerLabel, locales) {
+        when {
+            missingRuntime -> resources.getString(R.string.onboarding_chat_runtime_missing_detail)
+            missingExecutable != null -> null
+            looksLikeAuthError -> resources.getString(R.string.onboarding_chat_auth_required_detail, providerLabel)
+            connectionError.isNullOrBlank() -> null
+            connectionError.contains('\n') || connectionError.length > 160 ->
+                resources.getString(R.string.onboarding_chat_connection_error_summary)
+            else -> connectionError.trim()
+        }
+    }
     when (connection) {
         AgentConnection.DISCONNECTED -> ai.antigem.ui.designsystem.DsConnectionNotice(
             title = when {
+                missingRuntime ->
+                    stringResource(R.string.onboarding_chat_runtime_missing_title)
                 missingExecutable != null ->
-                    androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_missing_service, missingExecutable)
-                customName != null && looksLikeAuthError -> stringResource(R.string.agclio_chat_connection_provider_auth_required, customName)
-                customName != null -> stringResource(R.string.agclio_chat_connection_provider_connect_failed, customName)
-                else -> androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_disconnected)
+                    stringResource(R.string.agclio_connection_missing_service, missingExecutable)
+                looksLikeAuthError && customName != null ->
+                    stringResource(R.string.agclio_chat_connection_provider_auth_required, customName)
+                looksLikeAuthError ->
+                    stringResource(R.string.onboarding_chat_auth_required_title)
+                customName != null ->
+                    stringResource(R.string.agclio_chat_connection_provider_connect_failed, customName)
+                else ->
+                    stringResource(R.string.agclio_connection_disconnected)
             },
             actionLabel = when {
+                missingRuntime && runtimeAction != null ->
+                    stringResource(R.string.onboarding_chat_open_runtime_settings)
                 missingExecutable != null ->
-                    androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_install_guide)
-                customName != null && looksLikeAuthError && onOpenAcpSettings != null -> stringResource(R.string.agclio_chat_connection_login_settings)
-                else -> androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_retry)
+                    stringResource(R.string.agclio_connection_install_guide)
+                looksLikeAuthError && onOpenAcpSettings != null ->
+                    stringResource(R.string.agclio_chat_connection_login_settings)
+                else ->
+                    stringResource(R.string.agclio_connection_retry)
             },
             onAction = when {
+                missingRuntime && runtimeAction != null -> runtimeAction
                 missingExecutable != null -> ({ showInstallSheet = true })
-                customName != null && looksLikeAuthError && onOpenAcpSettings != null -> onOpenAcpSettings
+                looksLikeAuthError && onOpenAcpSettings != null -> onOpenAcpSettings
                 else -> onConnect
             },
             modifier = noticeModifier,
-            detail = if (missingExecutable != null) null else connectionError?.takeIf { it.isNotBlank() }
+            detail = conciseDetail
         )
         AgentConnection.CONNECTING -> ai.antigem.ui.designsystem.DsLoadingRow(
             androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_connecting), modifier = noticeModifier
@@ -153,6 +181,16 @@ private data class AcpInstallGuide(
     val url: String,
 )
 
+private fun isMissingRuntimeError(error: String?): Boolean {
+    if (error.isNullOrBlank()) return false
+    val lower = error.lowercase()
+    return lower.contains("selected runtime is not installed") ||
+        lower.contains("independent linux environment is missing") ||
+        lower.contains("linux environment not installed") ||
+        lower.contains("未安装本地 linux 运行环境") ||
+        lower.contains("缺少独立 linux 环境")
+}
+
 private fun extractMissingExecutable(error: String?): String? {
     if (error.isNullOrBlank()) return null
     val marker = "Executable not found:"
@@ -164,6 +202,12 @@ private fun extractMissingExecutable(error: String?): String? {
     val idx2 = error.indexOf(accessMarker, ignoreCase = true)
     if (idx2 >= 0) {
         return error.substring(idx2 + accessMarker.length).trim().substringAfterLast('/').takeIf { it.isNotBlank() }
+    }
+    if (error.contains("ENOENT", ignoreCase = true)) {
+        val candidate = Regex("""(?:spawn|exec|open|stat)\s+([^\s'"]+)""", RegexOption.IGNORE_CASE)
+            .find(error)?.groupValues?.getOrNull(1)?.substringAfterLast('/')
+            ?.takeIf { it.isNotBlank() }
+        return candidate ?: "acp"
     }
     return null
 }

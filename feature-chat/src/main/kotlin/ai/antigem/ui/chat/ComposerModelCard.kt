@@ -198,12 +198,38 @@ internal fun ComposerModelCardPopover(
                                 ComposerQuotaRows(sections)
                             }
                             if (quotaLoading || !quotaError.isNullOrBlank()) {
-                                Text(
-                                    if (quotaLoading) stringResource(R.string.composer_panel_quota_refreshing) else quotaError.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (quotaLoading) composerPanelSecondaryTextColor()
-                                        else MaterialTheme.colorScheme.error
-                                )
+                                if (quotaLoading) {
+                                    Text(
+                                        stringResource(R.string.composer_panel_quota_refreshing),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = composerPanelSecondaryTextColor()
+                                    )
+                                } else {
+                                    var showQuotaErrorDetails by remember(quotaError) { mutableStateOf(false) }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            stringResource(R.string.onboarding_chat_quota_refresh_failed),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = composerPanelSecondaryTextColor()
+                                        )
+                                        ai.antigem.ui.designsystem.DsDisclosureHeader(
+                                            title = stringResource(R.string.onboarding_chat_view_reason),
+                                            expanded = showQuotaErrorDetails,
+                                            onToggle = { showQuotaErrorDetails = !showQuotaErrorDetails },
+                                            compact = true,
+                                            contentColor = MaterialTheme.colorScheme.error,
+                                            minHeight = 32.dp
+                                        )
+                                        ai.antigem.ui.designsystem.DsExpandableContent(expanded = showQuotaErrorDetails) {
+                                            Text(
+                                                quotaError.orEmpty(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                         DsHairlineDivider(

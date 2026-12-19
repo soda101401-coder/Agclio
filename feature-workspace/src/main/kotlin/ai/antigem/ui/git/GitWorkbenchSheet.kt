@@ -5,6 +5,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.git.GitDetachedReviewRepository
 import ai.antigem.data.git.GitReviewIdentity
 import ai.antigem.data.git.GitFileChange
+import ai.antigem.data.git.GitInspectException
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.data.git.GitWorktreeEntry
 import ai.antigem.data.git.WorkspaceGitRepository
@@ -20,6 +21,7 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -27,6 +29,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentedContent
@@ -84,6 +87,37 @@ import kotlinx.coroutines.withContext
 
 private enum class GitWorkbenchTab { CHANGES, WORKTREES }
 
+private enum class GitWorkbenchErrorKind {
+    RUNTIME_MISSING,
+    GIT_CLI_MISSING,
+    NOT_REPO,
+    OTHER,
+}
+
+private fun classifyGitWorkbenchError(throwable: Throwable?): Pair<GitWorkbenchErrorKind, String?> {
+    if (throwable == null) return GitWorkbenchErrorKind.OTHER to null
+    return when (throwable) {
+        is GitInspectException.RuntimeMissing -> GitWorkbenchErrorKind.RUNTIME_MISSING to throwable.rawDetail
+        is GitInspectException.GitCliMissing -> GitWorkbenchErrorKind.GIT_CLI_MISSING to throwable.rawDetail
+        is GitInspectException.NotRepository -> GitWorkbenchErrorKind.NOT_REPO to throwable.rawDetail
+        else -> {
+            val raw = throwable.message.orEmpty()
+            val lower = raw.lowercase()
+            val kind = when {
+                lower.contains("not installed") ||
+                    lower.contains("linux environment is missing") ||
+                    lower.contains("unavailable") -> GitWorkbenchErrorKind.RUNTIME_MISSING
+                lower.contains("executable not found") ||
+                    lower.contains("git: not found") ||
+                    lower.contains("no such file") -> GitWorkbenchErrorKind.GIT_CLI_MISSING
+                lower.contains("not a git repository") -> GitWorkbenchErrorKind.NOT_REPO
+                else -> GitWorkbenchErrorKind.OTHER
+            }
+            kind to raw.ifBlank { null }
+        }
+    }
+}
+
 /**
  * Unified Git Workbench sheet (Changes + Diff review + Commit/Push + Parallel Git Worktrees).
  */
@@ -95,6 +129,7 @@ fun GitWorkbenchSheet(
     onSelectWorkspace: ((path: String, name: String) -> Boolean)? = null,
     isTargetCurrent: () -> Boolean = { true },
     boundRuntime: RuntimeEnvironment? = null,
+    onInstallRuntime: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -106,6 +141,9 @@ fun GitWorkbenchSheet(
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var errorKind by remember { mutableStateOf<GitWorkbenchErrorKind?>(null) }
+    var errorRawDetail by remember { mutableStateOf<String?>(null) }
+    var diagnosticsExpanded by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeTone by remember { mutableStateOf(DsStatusTone.SUCCESS) }
 
@@ -126,6 +164,9 @@ fun GitWorkbenchSheet(
         if (!isTargetCurrent()) return
         loading = true
         error = null
+        errorKind = null
+        errorRawDetail = null
+        diagnosticsExpanded = false
         val capturedReviewScope = withContext(Dispatchers.IO) {
             runCatching { SharedProjectGitScope.capture(context, workspacePath) }.getOrNull()
         }
@@ -139,6 +180,9 @@ fun GitWorkbenchSheet(
             .onFailure {
                 snapshot = null
                 reviewScope = null
+                val (kind, raw) = classifyGitWorkbenchError(it)
+                errorKind = kind
+                errorRawDetail = raw
                 error = it.message ?: context.getString(R.string.agclio_git_workbench_read_failed)
             }
         loading = false
@@ -223,11 +267,88 @@ fun GitWorkbenchSheet(
 
             when {
                 loading -> DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_status))
-                error != null -> DsEmptyState(
-                    icon = DsRoundedIcons.Code,
-                    title = error.orEmpty(),
-                    kind = DsEmptyStateKind.INLINE,
-                )
+                error != null -> {
+                    val kind = errorKind ?: GitWorkbenchErrorKind.OTHER
+                    val title = when (kind) {
+                        GitWorkbenchErrorKind.RUNTIME_MISSING -> stringResource(R.string.workspace_guidance_git_runtime_missing_title)
+                        GitWorkbenchErrorKind.GIT_CLI_MISSING -> stringResource(R.string.workspace_guidance_git_cli_missing_title)
+                        GitWorkbenchErrorKind.NOT_REPO -> stringResource(R.string.workspace_guidance_git_not_repo_title)
+                        GitWorkbenchErrorKind.OTHER -> stringResource(R.string.workspace_guidance_git_read_error_title)
+                    }
+                    val body = when (kind) {
+                        GitWorkbenchErrorKind.RUNTIME_MISSING -> stringResource(R.string.workspace_guidance_git_runtime_missing_body)
+                        GitWorkbenchErrorKind.GIT_CLI_MISSING -> stringResource(R.string.workspace_guidance_git_cli_missing_body)
+                        GitWorkbenchErrorKind.NOT_REPO -> stringResource(R.string.workspace_guidance_git_not_repo_body)
+                        GitWorkbenchErrorKind.OTHER -> stringResource(R.string.workspace_guidance_git_read_error_body)
+                    }
+                    val icon = when (kind) {
+                        GitWorkbenchErrorKind.RUNTIME_MISSING -> DsRoundedIcons.Terminal
+                        GitWorkbenchErrorKind.GIT_CLI_MISSING -> DsRoundedIcons.Warning
+                        GitWorkbenchErrorKind.NOT_REPO -> DsRoundedIcons.Code
+                        GitWorkbenchErrorKind.OTHER -> DsRoundedIcons.Error
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        DsEmptyState(
+                            icon = icon,
+                            title = title,
+                            subtitle = body,
+                            kind = DsEmptyStateKind.INLINE,
+                        )
+                        if (kind == GitWorkbenchErrorKind.RUNTIME_MISSING && onInstallRuntime != null) {
+                            DsActionPair(
+                                secondaryLabel = stringResource(R.string.workspace_guidance_retry),
+                                primaryLabel = stringResource(R.string.workspace_guidance_install_linux_runtime),
+                                onSecondary = { scope.launch { notice = null; reload() } },
+                                onPrimary = onInstallRuntime,
+                                secondaryEnabled = !loading && !busy,
+                                primaryEnabled = !loading && !busy,
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                DsButton(
+                                    text = stringResource(R.string.workspace_guidance_retry),
+                                    kind = DsButtonKind.SECONDARY,
+                                    enabled = !loading && !busy,
+                                    onClick = { scope.launch { notice = null; reload() } },
+                                )
+                            }
+                        }
+                        val rawDetail = errorRawDetail?.takeIf { it.isNotBlank() } ?: error.orEmpty()
+                        if (kind == GitWorkbenchErrorKind.OTHER && rawDetail.isNotBlank()) {
+                            DsDisclosureHeader(
+                                title = stringResource(R.string.workspace_guidance_view_diagnostics),
+                                expanded = diagnosticsExpanded,
+                                onToggle = { diagnosticsExpanded = !diagnosticsExpanded },
+                                compact = true,
+                            )
+                            DsExpandableContent(expanded = diagnosticsExpanded) {
+                                DsInsetBlock(
+                                    radius = AgclioDesign.radii.sm,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp),
+                                ) {
+                                    Text(
+                                        text = rawDetail,
+                                        fontSize = 11.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 snapshot != null -> {
                     val snap = snapshot!!
                     DsSegmentedContent(

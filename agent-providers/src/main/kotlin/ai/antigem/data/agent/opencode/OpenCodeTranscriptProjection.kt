@@ -187,9 +187,15 @@ private fun OpenCodeTranscript.assistantMessage(conversationId: String, steps: L
             }
         }
         step.error?.let { e ->
-            val title = step.errorTitle ?: "OpenCode error"
+            val title = step.errorTitle?.takeIf { it.isNotBlank() } ?: "OpenCode 执行出错"
             val action = if (step.errorAuth) "opencode_providers" else null
-            content.add(ChatErrorPresentation(title, e, action = action).marker())
+            val looksRaw = e.contains('\n') || e.length > 180 || e.contains("Exception") || e.contains("Traceback")
+            val userMsg = if (looksRaw) {
+                "OpenCode 运行时遇到错误，可展开详情查看原始报错信息。"
+            } else {
+                e
+            }
+            content.add(ChatErrorPresentation(title, userMsg, shortError = e, fullError = e, action = action).marker())
             blocks.add(
                 StructuredBlock.ErrorDetail(
                     id = "err_${safeId(step.id)}",
@@ -198,7 +204,7 @@ private fun OpenCodeTranscript.assistantMessage(conversationId: String, steps: L
                     status = ExecutionState.FAILED,
                     nativeEventId = step.id,
                     title = title,
-                    userMessage = e,
+                    userMessage = userMsg,
                     shortError = e,
                     actionHint = action
                 )

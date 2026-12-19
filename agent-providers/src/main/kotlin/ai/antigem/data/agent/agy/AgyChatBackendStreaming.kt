@@ -310,9 +310,9 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                     continue
                 }
                 val helpfulMsg = if (rawErr.contains("Connect", ignoreCase = true) || rawErr.contains("Failed to connect", ignoreCase = true)) {
-                    "Cannot connect to Antigravity. Make sure Antigravity is running and tap Retry."
+                    application.getString(R.string.onboarding_chat_agy_stream_connect_failed)
                 } else {
-                    "Error loading conversation: $rawErr"
+                    application.getString(R.string.onboarding_chat_agy_stream_load_failed)
                 }
 
                 withContext(Dispatchers.Main) {
@@ -385,8 +385,8 @@ internal fun AgyChatBackend.markLastAssistantMessageDisconnected() {
         if (msg.role == MessageRole.ASSISTANT && msg.isStreaming) {
             val newContent = if (msg.content.isBlank() && msg.toolCalls.isEmpty()) {
                 ChatErrorPresentation(
-                    title = "Connection interrupted",
-                    userMessage = "Connection to Antigravity daemon was interrupted."
+                    title = application.getString(R.string.onboarding_chat_agy_interrupted_title),
+                    userMessage = application.getString(R.string.onboarding_chat_agy_interrupted_detail)
                 ).marker()
             } else {
                 msg.content
@@ -509,10 +509,20 @@ internal suspend fun AgyChatBackend.executeStream(
                     Log.e("ChatViewModel", "startCascade error: $rawErr")
                     // No prompt RPC has been made, even if cascade creation itself is uncertain.
                     onNotSent?.invoke(conv.id)
+                    val isAuth = err.contains("auth", ignoreCase = true) || rawErr.contains("auth", ignoreCase = true)
                     val formattedErr = ChatErrorPresentation(
-                        title = if (conv.isCloud) "The cloud agent couldn't start"
-                            else if (err.contains("auth", ignoreCase = true)) "Authentication Required" else "Failed to Start Conversation",
-                        userMessage = err
+                        title = when {
+                            conv.isCloud -> application.getString(R.string.onboarding_chat_agy_cloud_start_failed_title)
+                            isAuth -> application.getString(R.string.onboarding_chat_agy_auth_required_title)
+                            else -> application.getString(R.string.onboarding_chat_agy_start_conv_failed_title)
+                        },
+                        userMessage = when {
+                            conv.isCloud -> err
+                            isAuth -> application.getString(R.string.onboarding_chat_agy_auth_required_detail)
+                            else -> application.getString(R.string.onboarding_chat_agy_start_conv_failed_detail)
+                        },
+                        shortError = err,
+                        fullError = rawErr
                     ).marker()
                     if (queued) {
                         failQueued(err)
@@ -642,16 +652,29 @@ internal suspend fun AgyChatBackend.executeStream(
                 // a cloud chat: Google's limits (busy, daily VM time, chat limits) in plain words
                 val err = if (conv.isCloud) AgyCloud.friendlyError(rawErr) else rawErr
                 Log.e("ChatViewModel", "sendUserPrompt final error: $rawErr")
+                val isAuthErr = err.contains("auth", ignoreCase = true) || rawErr.contains("auth", ignoreCase = true)
+                val isQuotaErr = err.contains("quota", ignoreCase = true) || err.contains("credit", ignoreCase = true) || err.contains("429")
+                val isModelErr = err.contains("model not found", ignoreCase = true)
+                val isConnErr = err.contains("connect", ignoreCase = true) || err.contains("network", ignoreCase = true)
                 val formattedErr = ChatErrorPresentation(
                     title = when {
-                        conv.isCloud -> "Cloud agent"
-                        err.contains("auth", ignoreCase = true) -> "Authentication Required"
-                        err.contains("quota", ignoreCase = true) || err.contains("credit", ignoreCase = true) || err.contains("429") -> "Quota Limit Exceeded"
-                        err.contains("model not found", ignoreCase = true) -> "Model Not Found"
-                        err.contains("connect", ignoreCase = true) || err.contains("network", ignoreCase = true) -> "Server Connection Error"
-                        else -> "Message Delivery Error"
+                        conv.isCloud -> application.getString(R.string.onboarding_chat_agy_cloud_agent_title)
+                        isAuthErr -> application.getString(R.string.onboarding_chat_agy_auth_required_title)
+                        isQuotaErr -> application.getString(R.string.onboarding_chat_agy_quota_exceeded_title)
+                        isModelErr -> application.getString(R.string.onboarding_chat_agy_model_not_found_title)
+                        isConnErr -> application.getString(R.string.onboarding_chat_agy_server_conn_error_title)
+                        else -> application.getString(R.string.onboarding_chat_agy_delivery_error_title)
                     },
-                    userMessage = err
+                    userMessage = when {
+                        conv.isCloud -> err
+                        isAuthErr -> application.getString(R.string.onboarding_chat_agy_auth_required_detail)
+                        isQuotaErr -> application.getString(R.string.onboarding_chat_agy_quota_exceeded_detail)
+                        isModelErr -> application.getString(R.string.onboarding_chat_agy_model_not_found_detail)
+                        isConnErr -> application.getString(R.string.onboarding_chat_agy_server_conn_error_detail)
+                        else -> application.getString(R.string.onboarding_chat_agy_delivery_error_detail)
+                    },
+                    shortError = err,
+                    fullError = rawErr
                 ).marker()
                 withContext(Dispatchers.Main) {
                     clearOptimisticSend()
@@ -679,8 +702,8 @@ internal suspend fun AgyChatBackend.executeStream(
             }
             val errorMessage = e.message ?: "未知错误"
             val formattedErr = ChatErrorPresentation(
-                title = "执行失败",
-                userMessage = errorMessage,
+                title = application.getString(R.string.onboarding_chat_agy_execution_failed_title),
+                userMessage = application.getString(R.string.onboarding_chat_agy_execution_failed_detail),
                 shortError = errorMessage,
                 fullError = e.stackTraceToString()
             ).marker()

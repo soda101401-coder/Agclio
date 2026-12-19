@@ -5,13 +5,26 @@ import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeHostClient
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,7 +33,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -110,26 +125,110 @@ fun LocalTerminalContent(
         ?: sessions.firstOrNull()
 
     if (activeSession == null) {
+        val rawStatus = restoreStatus.orEmpty()
+        val lowerStatus = rawStatus.lowercase()
+        val missingRuntime = onInstallRuntime != null && (
+            !isSyncingTmux && (
+                rawStatus.isBlank() ||
+                    lowerStatus.contains("not installed") ||
+                    lowerStatus.contains("linux environment is missing") ||
+                    lowerStatus.contains("unavailable")
+                )
+            )
+        var diagnosticsExpanded by remember(rawStatus) { mutableStateOf(false) }
+        val looksLikeRawException = remember(rawStatus) {
+            rawStatus.isNotBlank() && (
+                rawStatus.contains("Exception") ||
+                    rawStatus.contains("Error:") ||
+                    rawStatus.contains("errno") ||
+                    rawStatus.contains('\n') ||
+                    rawStatus.any { it in 'a'..'z' || it in 'A'..'Z' }
+                )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(backgroundColor),
+                .background(backgroundColor)
+                .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (onInstallRuntime != null && customSession == null && !isSyncingTmux) {
-                DsActionItem(
-                    text = { Text(stringResource(R.string.agclio_chat_connection_runtime_install)) },
-                    onClick = onInstallRuntime
-                )
+            if (missingRuntime && onInstallRuntime != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Terminal,
+                        title = stringResource(R.string.workspace_guidance_terminal_runtime_missing_title),
+                        subtitle = stringResource(R.string.workspace_guidance_terminal_runtime_missing_body),
+                        kind = DsEmptyStateKind.INLINE,
+                    )
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.workspace_guidance_retry),
+                        primaryLabel = stringResource(R.string.workspace_guidance_install_linux_runtime),
+                        onSecondary = { restoreScope.launch { LocalTerminalManager.getOrCreateOrRestoreSessions(context) } },
+                        onPrimary = onInstallRuntime,
+                    )
+                }
             } else if (restoreStatus == null) {
                 ai.antigem.ui.designsystem.DsLoadingRow(
                     label = stringResource(R.string.local_terminal_dialog_restoring_active_terminal_sessions)
                 )
             } else {
-                DsActionItem(
-                    text = { Text("${restoreStatus.orEmpty()} · 重试") },
-                    onClick = { restoreScope.launch { LocalTerminalManager.getOrCreateOrRestoreSessions(context) } }
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Terminal,
+                        title = stringResource(R.string.workspace_guidance_terminal_restore_failed_title),
+                        subtitle = if (looksLikeRawException) {
+                            stringResource(R.string.workspace_guidance_terminal_restore_failed_body)
+                        } else {
+                            stringResource(R.string.workspace_guidance_terminal_retry_suffix, rawStatus)
+                        },
+                        kind = DsEmptyStateKind.INLINE,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        DsButton(
+                            text = stringResource(R.string.workspace_guidance_retry),
+                            kind = DsButtonKind.PRIMARY,
+                            onClick = { restoreScope.launch { LocalTerminalManager.getOrCreateOrRestoreSessions(context) } },
+                        )
+                    }
+                    if (looksLikeRawException) {
+                        DsDisclosureHeader(
+                            title = stringResource(R.string.workspace_guidance_view_diagnostics),
+                            expanded = diagnosticsExpanded,
+                            onToggle = { diagnosticsExpanded = !diagnosticsExpanded },
+                            compact = true,
+                        )
+                        DsExpandableContent(expanded = diagnosticsExpanded) {
+                            DsInsetBlock(
+                                radius = AgclioDesign.radii.sm,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 160.dp),
+                            ) {
+                                Text(
+                                    text = rawStatus,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         return@DarkWorkspaceTheme

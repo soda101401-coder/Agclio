@@ -12,8 +12,10 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -60,7 +62,8 @@ internal fun SkillsRepoInstallBottomSheet(
     request: SkillsInstallSheetRequest,
     skillsTarget: AgentSkillsClient.Target,
     onDismiss: () -> Unit,
-    onInstalled: (Int) -> Unit
+    onInstalled: (Int) -> Unit,
+    onOpenServers: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -96,7 +99,7 @@ internal fun SkillsRepoInstallBottomSheet(
             }
             .onFailure { err ->
                 if (err is CancellationException) throw err
-                inspectError = err.message ?: request.sourceRepo
+                inspectError = err.message ?: err.javaClass.simpleName
             }
         loading = false
     }
@@ -124,13 +127,30 @@ internal fun SkillsRepoInstallBottomSheet(
             when {
                 loading -> DsLoadingRow(label = request.sourceRepo)
                 inspectError != null -> {
-                    DsHintBanner(text = inspectError.orEmpty(), tone = DsStatusTone.DANGER)
+                    DsHintBanner(
+                        text = stringResource(R.string.skills_install_inspect_failed_summary),
+                        tone = DsStatusTone.DANGER
+                    )
                     DsButton(
                         text = stringResource(R.string.ext_plaza_retry),
                         onClick = { scope.launch { runInspect() } },
                         kind = DsButtonKind.SECONDARY,
                         size = DsButtonSize.COMPACT
                     )
+                    var detailExpanded by remember { mutableStateOf(false) }
+                    DsDisclosureHeader(
+                        title = stringResource(R.string.skills_install_error_details_title),
+                        expanded = detailExpanded,
+                        onToggle = { detailExpanded = !detailExpanded },
+                        compact = true
+                    )
+                    DsExpandableContent(expanded = detailExpanded) {
+                        Text(
+                            text = inspectError.orEmpty(),
+                            style = AgclioDesign.typography.codeInline,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 response?.skills.isNullOrEmpty() -> {
                     DsEmptyState(

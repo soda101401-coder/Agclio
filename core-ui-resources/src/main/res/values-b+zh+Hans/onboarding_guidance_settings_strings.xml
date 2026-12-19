@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- GitHubScreen prerequisite & diagnostic guidance -->
+    <string name="github_prereq_local_title">需要先安装运行环境</string>
+    <string name="github_prereq_local_subtitle">安装本地 Linux 运行环境后即可安装并登录 GitHub CLI。</string>
+    <string name="github_prereq_local_steps_title">配置 GitHub 访问</string>
+    <string name="github_prereq_local_steps_body">1. 先安装本地 Linux 运行环境（或在服务器设置中连接远程服务器）。\n2. 安装 GitHub CLI (gh) 并登录账号。</string>
+    <string name="github_prereq_install_linux_cta">安装 Linux 运行环境</string>
+    <string name="github_prereq_open_servers_cta">前往服务器与运行环境</string>
+    <string name="github_prereq_open_server_settings_cta">前往服务器设置</string>
+    <string name="github_prereq_remote_title">远程服务器未连接</string>
+    <string name="github_prereq_remote_subtitle">请先连接 SSH 服务器以使用远程 GitHub CLI。</string>
+    <string name="github_prereq_remote_steps_title">连接远程服务器</string>
+    <string name="github_prereq_remote_steps_body">当前 SSH 未连接。请前往服务器设置完成连接后再点击刷新。</string>
+    <string name="github_status_check_failed_title">无法检测 GitHub CLI 状态</string>
+    <string name="github_status_check_failed_summary">无法检测 GitHub CLI 状态，请重试或检查运行环境与服务器设置。</string>
+    <string name="github_diagnostics_details_title">查看诊断详情</string>
+
+    <!-- SharedToolsScreen error guidance -->
+    <string name="shared_tools_inventory_load_failed">无法加载组件列表，请重试或检查运行环境设置。</string>
+    <string name="shared_tools_open_runtime_settings_cta">前往运行环境设置</string>
+    <string name="shared_tools_sdk_status_failed">无法验证 Android SDK 状态</string>
+    <string name="shared_tools_error_details_title">查看错误详情</string>
+
+    <!-- AdbConnectScreen broken adb diagnostic disclosure -->
+    <string name="adb_connect_diagnostic_output_title">查看诊断输出</string>
+    <string name="adb_connect_open_servers_hint">如在远程服务器或 Linux 环境中运行 ADB，请检查服务器与运行环境设置。</string>
+
+    <!-- FullScreenLocalToolsInstaller guidance -->
+    <string name="linux_installer_unsupported_arch">当前设备架构暂不支持独立 Linux 环境，请连接远程服务器。</string>
+    <string name="linux_installer_check_failed_summary">环境检测或安装失败，请检查网络或重试。</string>
+
+    <!-- SkillsInstallSheet error guidance -->
+    <string name="skills_install_inspect_failed_summary">无法加载技能信息，请检查网络或本地服务状态。</string>
+    <string name="skills_install_error_details_title">查看错误详情</string>
+</resources>

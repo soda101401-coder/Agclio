@@ -12,6 +12,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
+import ai.antigem.navigation.LocalAppNavigator
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
@@ -44,6 +45,7 @@ import coil.compose.AsyncImage
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.github.GitHubManager
 import ai.antigem.data.github.GitHubManager.Login
+import ai.antigem.data.github.GitHubManager.PrerequisiteIssue
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsActionItem
@@ -71,8 +73,14 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
  * repositories (clone one to open it as a project). In server mode all of it is the server's gh and git.
  */
 @Composable
-fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem) -> Unit) {
+fun GitHubScreen(
+    cardBg: Color,
+    onBack: () -> Unit,
+    onOpenProject: (ProjectItem) -> Unit,
+    onOpenServers: () -> Unit = {}
+) {
     val context = LocalContext.current
+    val appNavigator = LocalAppNavigator.current
     LaunchedEffect(Unit) {
         GitHubManager.init(context)
         GitHubManager.refresh()
@@ -121,13 +129,72 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
             GitHubStatusCard(state, cardBg)
             if (state.runtimeLabel.isNotBlank()) Hint("运行环境：" + state.runtimeLabel)
             when {
+                state.prerequisiteIssue == PrerequisiteIssue.LOCAL_RUNTIME_NOT_INSTALLED -> {
+                    StepCard(stringResource(R.string.github_prereq_local_steps_title), null, cardBg) {
+                        Hint(stringResource(R.string.github_prereq_local_steps_body))
+                        DsButton(
+                            text = stringResource(R.string.github_prereq_install_linux_cta),
+                            onClick = { appNavigator.openRuntimeSetup() },
+                            modifier = Modifier.fillMaxWidth(),
+                            kind = DsButtonKind.PRIMARY
+                        )
+                        DsButton(
+                            text = stringResource(R.string.github_prereq_open_servers_cta),
+                            onClick = onOpenServers,
+                            modifier = Modifier.fillMaxWidth(),
+                            kind = DsButtonKind.SECONDARY
+                        )
+                        DsButton(
+                            text = stringResource(R.string.agent_sheet_ui_refresh),
+                            onClick = { GitHubManager.refresh() },
+                            kind = DsButtonKind.TEXT,
+                            minHeight = 36.dp
+                        )
+                    }
+                }
+                state.prerequisiteIssue == PrerequisiteIssue.REMOTE_SSH_DISCONNECTED -> {
+                    StepCard(stringResource(R.string.github_prereq_remote_steps_title), null, cardBg) {
+                        Hint(stringResource(R.string.github_prereq_remote_steps_body))
+                        DsActionPair(
+                            secondaryLabel = stringResource(R.string.agent_sheet_ui_refresh),
+                            primaryLabel = stringResource(R.string.github_prereq_open_server_settings_cta),
+                            onSecondary = { GitHubManager.refresh() },
+                            onPrimary = onOpenServers,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
                 state.installing || state.ghInstalled == false -> InstallCard(state, cardBg)
                 state.ghInstalled == null -> {
                     val error = state.statusError
                     if (error != null) {
-                        DsHintBanner(text = error, tone = DsStatusTone.DANGER)
-                        if (state.installLog.isNotEmpty()) DevToolLog(state.installLog)
-                        state.installError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                        StepCard(stringResource(R.string.github_status_check_failed_title), null, cardBg) {
+                            DsHintBanner(
+                                text = stringResource(R.string.github_status_check_failed_summary),
+                                tone = DsStatusTone.DANGER
+                            )
+                            DsActionPair(
+                                secondaryLabel = stringResource(R.string.shared_tools_retry),
+                                primaryLabel = stringResource(R.string.github_prereq_open_servers_cta),
+                                onSecondary = { GitHubManager.refresh() },
+                                onPrimary = onOpenServers,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            var diagExpanded by remember { mutableStateOf(false) }
+                            DsDisclosureHeader(
+                                title = stringResource(R.string.github_diagnostics_details_title),
+                                expanded = diagExpanded,
+                                onToggle = { diagExpanded = !diagExpanded },
+                                compact = true
+                            )
+                            DsExpandableContent(expanded = diagExpanded) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                                    Mono(error)
+                                    if (state.installLog.isNotEmpty()) DevToolLog(state.installLog)
+                                    state.installError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                                }
+                            }
+                        }
                     } else Hint(if (GitHubManager.remote) stringResource(R.string.git_hub_screen_checking_the_server_for_the_github_cli) else stringResource(R.string.git_hub_screen_checking_the_terminal_for_the_github_cli))
                 }
                 !state.signedIn -> SignInCard(state, cardBg)
@@ -216,9 +283,14 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                     val title = when {
                         account != null -> account.name ?: account.login
                         state.signedIn -> "已登录"
+                        state.prerequisiteIssue == PrerequisiteIssue.LOCAL_RUNTIME_NOT_INSTALLED ->
+                            stringResource(R.string.github_prereq_local_title)
+                        state.prerequisiteIssue == PrerequisiteIssue.REMOTE_SSH_DISCONNECTED ->
+                            stringResource(R.string.github_prereq_remote_title)
                         state.installing -> stringResource(R.string.full_screen_local_tools_installer_installing)
                         state.ghInstalled == false -> "未安装 GitHub CLI"
                         state.ghInstalled == true -> "未登录"
+                        state.statusError != null -> stringResource(R.string.github_status_check_failed_title)
                         else -> "GitHub"
                     }
                     Text(
@@ -231,10 +303,15 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                     val subtitle = when {
                         account != null -> "@${account.login}"
                         state.signedIn -> state.accountError ?: "正在加载账号…"
+                        state.prerequisiteIssue == PrerequisiteIssue.LOCAL_RUNTIME_NOT_INSTALLED ->
+                            stringResource(R.string.github_prereq_local_subtitle)
+                        state.prerequisiteIssue == PrerequisiteIssue.REMOTE_SSH_DISCONNECTED ->
+                            stringResource(R.string.github_prereq_remote_subtitle)
                         state.installing -> state.installLog.lastOrNull().orEmpty()
                         state.ghInstalled == false -> if (GitHubManager.remote) "请先在服务器上安装 gh 再继续" else "在下方安装即可开始"
                         state.ghInstalled == true -> "在下方登录"
-                        else -> if (state.statusError != null) state.statusError.orEmpty() else "检查中…"
+                        state.statusError != null -> stringResource(R.string.github_status_check_failed_summary)
+                        else -> "检查中…"
                     }
                     Text(subtitle, style = AgclioDesign.typography.rowSubtitle, color = onSurfaceDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_guidance_retry">Retry</string>
+    <string name="workspace_guidance_view_diagnostics">View diagnostic details</string>
+    <string name="workspace_guidance_install_linux_runtime">Install Linux runtime</string>
+
+    <string name="workspace_guidance_git_runtime_missing_title">Local Linux runtime required</string>
+    <string name="workspace_guidance_git_runtime_missing_body">Install the local Linux runtime to inspect Git status, diffs, commits, and worktrees.</string>
+    <string name="workspace_guidance_git_cli_missing_title">Git is not installed</string>
+    <string name="workspace_guidance_git_cli_missing_body">Install git in the terminal or developer tools, then retry.</string>
+    <string name="workspace_guidance_git_not_repo_title">Not a Git repository</string>
+    <string name="workspace_guidance_git_not_repo_body">Open a folder containing a .git repository, or initialize Git first.</string>
+    <string name="workspace_guidance_git_read_error_title">Could not load Git status</string>
+    <string name="workspace_guidance_git_read_error_body">Check your workspace directory and runtime, then retry.</string>
+
+    <string name="workspace_guidance_clone_initializing">Initializing git clone...</string>
+    <string name="workspace_guidance_clone_cancelled">Clone cancelled by user.</string>
+    <string name="workspace_guidance_clone_runtime_unavailable">Local Rust Git runtime is unavailable. Please install the Linux runtime or check your Git installation.</string>
+    <string name="workspace_guidance_clone_cause_runtime">The local runtime is not ready yet. Install the Linux runtime or verify Git is installed.</string>
+    <string name="workspace_guidance_clone_cause_auth">Authentication failed. Sign in to GitHub in Settings → GitHub, or use an HTTPS token.</string>
+    <string name="workspace_guidance_clone_cause_exists">A folder with this name already exists. Choose a different project name.</string>
+    <string name="workspace_guidance_clone_cause_network">Could not reach the remote server. Check your network or proxy settings and retry.</string>
+    <string name="workspace_guidance_clone_repos_load_failed">Could not load your GitHub repositories. Check your connection or sign in again.</string>
+
+    <string name="workspace_guidance_terminal_restore_failed_title">Could not start terminal session</string>
+    <string name="workspace_guidance_terminal_restore_failed_body">The terminal session could not be restored. Retry to start a fresh shell.</string>
+    <string name="workspace_guidance_terminal_runtime_missing_title">Linux runtime not installed</string>
+    <string name="workspace_guidance_terminal_runtime_missing_body">Install the local Linux runtime to open an interactive shell on this device.</string>
+    <string name="workspace_guidance_terminal_retry_suffix">%1$s · Retry</string>
+
+    <string name="workspace_guidance_run_remote_shell_disabled">This computer does not allow running commands from your phone.</string>
+    <string name="workspace_guidance_run_save_failed">Could not save command</string>
+
+    <string name="workspace_guidance_git_output_view_full">View full Git output</string>
+    <string name="workspace_guidance_git_output_copy">Copy output</string>
+    <string name="workspace_guidance_git_output_copied">Output copied</string>
+    <string name="workspace_guidance_git_error_auth">Authentication failed. Check your GitHub login or credentials in Settings → GitHub.</string>
+    <string name="workspace_guidance_git_error_missing_git">Git CLI is not installed in the current environment.</string>
+    <string name="workspace_guidance_git_error_missing_runtime">The Linux runtime is missing or unavailable. Install or repair it first.</string>
+    <string name="workspace_guidance_git_error_network">Network error while contacting the remote repository. Check your connection or proxy and retry.</string>
+    <string name="workspace_guidance_git_error_conflict">Merge conflict detected. Resolve the conflicting files before continuing.</string>
+    <string name="workspace_guidance_git_error_generic">The Git command did not complete. Expand the output below for details.</string>
+</resources>

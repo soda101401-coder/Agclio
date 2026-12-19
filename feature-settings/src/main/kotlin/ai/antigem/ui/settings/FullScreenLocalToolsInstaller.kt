@@ -106,6 +106,7 @@ fun FullScreenLocalToolsInstaller(
     var checkingLinux by remember { mutableStateOf(false) }
     var linuxError by remember { mutableStateOf<String?>(null) }
     val missingLinux = stringResource(R.string.linux_independent_install)
+    val unsupportedArchMessage = stringResource(R.string.linux_installer_unsupported_arch)
 
     val isInstalling = linuxInstalling || checkingLinux
 
@@ -133,7 +134,7 @@ fun FullScreenLocalToolsInstaller(
             return
         }
         if (!linuxAvailable) {
-            linuxError = "当前设备架构暂不支持独立 Linux 环境，请连接远程服务器。"
+            linuxError = unsupportedArchMessage
             return
         }
         val distro = selectedDistro
@@ -257,7 +258,11 @@ fun FullScreenLocalToolsInstaller(
                     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                         distroOptions.forEach { distro ->
                             val status = linuxStates[distro]
-                            val selectionError = if (selectedDistro == distro) linuxError else null
+                            val hasSelectionError = selectedDistro == distro && linuxError != null
+                            val selectionErrorSummary = if (hasSelectionError) {
+                                if (linuxError == unsupportedArchMessage) unsupportedArchMessage
+                                else stringResource(R.string.linux_installer_check_failed_summary)
+                            } else null
                             SourceOption(
                                 icon = DsRoundedIcons.Runtime,
                                 title = distro.title,
@@ -271,11 +276,11 @@ fun FullScreenLocalToolsInstaller(
                                     stringResource(R.string.linux_independent_no_root)
                                 },
                                 description = when (status?.phase) {
-                                    LinuxInstallPhase.READY -> selectionError ?: stringResource(R.string.settings_start_using)
+                                    LinuxInstallPhase.READY -> selectionErrorSummary ?: stringResource(R.string.settings_start_using)
                                     LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
                                     else -> linuxInstallLabel(
                                         status,
-                                        fallback = selectionError
+                                        fallback = selectionErrorSummary
                                             ?: stringResource(R.string.linux_independent_setup_description)
                                     )
                                 },
@@ -284,6 +289,21 @@ fun FullScreenLocalToolsInstaller(
                                     if (!checkingLinux && !linuxInstalling) {
                                         linuxError = null
                                         selectedDistroName = distro.name
+                                    }
+                                },
+                                extra = {
+                                    val rawErr = if (selectedDistro == distro) linuxError else null
+                                    if (rawErr != null && rawErr != unsupportedArchMessage) {
+                                        var errExpanded by remember { mutableStateOf(false) }
+                                        DsDisclosureHeader(
+                                            title = stringResource(R.string.shared_tools_error_details_title),
+                                            expanded = errExpanded,
+                                            onToggle = { errExpanded = !errExpanded },
+                                            compact = true
+                                        )
+                                        DsExpandableContent(expanded = errExpanded) {
+                                            Mono(rawErr)
+                                        }
                                     }
                                 }
                             )

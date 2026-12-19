@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_chat_auth_required_title">Sign-in required</string>
+    <string name="onboarding_chat_auth_required_detail">Sign in again in settings to continue using %1$s.</string>
+    <string name="onboarding_chat_runtime_missing_title">Local Linux runtime required</string>
+    <string name="onboarding_chat_runtime_missing_detail">Install the local Linux runtime in Settings › Server &amp; Runtime before using this agent.</string>
+    <string name="onboarding_chat_open_runtime_settings">Open setup</string>
+    <string name="onboarding_chat_connection_error_summary">Unable to connect. Check settings or try again.</string>
+    <string name="onboarding_chat_quota_refresh_failed">Quota info is temporarily unavailable.</string>
+    <string name="onboarding_chat_view_reason">View reason</string>
+
+    <string name="onboarding_chat_agy_hub_start_failed">Antigravity core service failed to start. Check server status in Settings › Server &amp; Runtime or retry.</string>
+    <string name="onboarding_chat_agy_hub_unreachable">Cannot reach Antigravity core service. Make sure it is running in Settings › Server &amp; Runtime, then retry.</string>
+    <string name="onboarding_chat_agy_stream_connect_failed">Cannot connect to Antigravity. Check that the service is running and tap Retry.</string>
+    <string name="onboarding_chat_agy_stream_load_failed">Unable to load this conversation right now. Please try again later.</string>
+    <string name="onboarding_chat_agy_interrupted_title">Connection interrupted</string>
+    <string name="onboarding_chat_agy_interrupted_detail">The connection to the Antigravity service was interrupted. Please retry to continue.</string>
+    <string name="onboarding_chat_agy_cloud_start_failed_title">Cloud agent failed to start</string>
+    <string name="onboarding_chat_agy_auth_required_title">Sign-in required</string>
+    <string name="onboarding_chat_agy_auth_required_detail">Your session has expired or needs authentication. Please sign in again in Settings.</string>
+    <string name="onboarding_chat_agy_start_conv_failed_title">Failed to start conversation</string>
+    <string name="onboarding_chat_agy_start_conv_failed_detail">Could not start the conversation right now. Check the service status and try again.</string>
+    <string name="onboarding_chat_agy_cloud_agent_title">Cloud agent</string>
+    <string name="onboarding_chat_agy_quota_exceeded_title">Quota limit reached</string>
+    <string name="onboarding_chat_agy_quota_exceeded_detail">Your usage quota or rate limit has been reached. Wait a moment, check your quota, or switch models.</string>
+    <string name="onboarding_chat_agy_model_not_found_title">Model unavailable</string>
+    <string name="onboarding_chat_agy_model_not_found_detail">The selected model is not available. Switch to another model and retry.</string>
+    <string name="onboarding_chat_agy_server_conn_error_title">Service connection error</string>
+    <string name="onboarding_chat_agy_server_conn_error_detail">Could not reach the Antigravity service. Check your network or server status and retry.</string>
+    <string name="onboarding_chat_agy_delivery_error_title">Message delivery failed</string>
+    <string name="onboarding_chat_agy_delivery_error_detail">Your message could not be delivered. Please try sending it again.</string>
+    <string name="onboarding_chat_agy_execution_failed_title">Execution failed</string>
+    <string name="onboarding_chat_agy_execution_failed_detail">An unexpected error occurred while processing your request. Please retry.</string>
+    <string name="onboarding_chat_opencode_error_title">OpenCode error</string>
+    <string name="onboarding_chat_opencode_error_detail">OpenCode encountered an error while running. Expand details to view the original message.</string>
+</resources>

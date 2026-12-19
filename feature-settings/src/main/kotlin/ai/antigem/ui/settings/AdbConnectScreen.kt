@@ -59,7 +59,7 @@ import kotlinx.coroutines.delay
 internal val Amber: Color get() = AppColors.warning
 
 @Composable
-fun AdbConnectScreen(cardBg: Color) {
+fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { AdbConnectManager.init(context) }
     val state by AdbConnectManager.state.collectAsState()
@@ -215,12 +215,25 @@ fun AdbConnectScreen(cardBg: Color) {
                 installed && !state.installing -> Mono(state.adbVersion ?: "adb")
                 state.adbBroken != null && !state.installing -> {
                     DsHintBanner(text = stringResource(R.string.adb_connect_screen_adb_is_installed_but_can_t_start), tone = DsStatusTone.DANGER)
-                    Mono(state.adbBroken!!)
                     Hint(stringResource(R.string.adb_connect_screen_usually_a_library_it_needs_such_as))
-                    DsButton(
-                        text = stringResource(R.string.adb_connect_screen_repair_adb),
-                        onClick = AdbConnectManager::installAdb
+                    Hint(stringResource(R.string.adb_connect_open_servers_hint))
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.github_prereq_open_servers_cta),
+                        primaryLabel = stringResource(R.string.adb_connect_screen_repair_adb),
+                        onSecondary = onOpenServers,
+                        onPrimary = AdbConnectManager::installAdb,
+                        modifier = Modifier.fillMaxWidth()
                     )
+                    var diagExpanded by remember { mutableStateOf(false) }
+                    DsDisclosureHeader(
+                        title = stringResource(R.string.adb_connect_diagnostic_output_title),
+                        expanded = diagExpanded,
+                        onToggle = { diagExpanded = !diagExpanded },
+                        compact = true
+                    )
+                    DsExpandableContent(expanded = diagExpanded) {
+                        Mono(state.adbBroken!!)
+                    }
                 }
                 !state.installing -> {
                     Hint(stringResource(R.string.adb_connect_screen_adb_isn_t_installed_in_the_terminal))

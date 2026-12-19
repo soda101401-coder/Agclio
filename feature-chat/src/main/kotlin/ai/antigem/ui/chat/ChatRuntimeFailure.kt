@@ -34,7 +34,13 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
     val registry = viewModel.backendRegistry
     val native = registry.nativeAgentOf(conversation)
     val owner = registry.ownerOf(conversation)
-    val label = native?.name ?: owner.name
+    val label = native?.let(ai.antigem.domain.model.AgentNames::full)
+        ?: when (owner) {
+            ai.antigem.data.agent.AgentBackendRegistry.Owner.PASEO -> "Paseo"
+            ai.antigem.data.agent.AgentBackendRegistry.Owner.ACP -> "ACP"
+            ai.antigem.data.agent.AgentBackendRegistry.Owner.NATIVE ->
+                conversation.agent.let(ai.antigem.domain.model.AgentNames::full)
+        }
     val backend = native?.let(registry::backendOf) as? AgentRuntimeFailureBackend
     val journal = backend?.runtimeFailures ?: registry.fallbackFailures
     val session = if (backend != null) id else "$label:$id"
@@ -59,8 +65,7 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
                 RuntimeFailureStage.RUN -> R.string.chat_runtime_run to R.string.chat_runtime_run_hint
                 RuntimeFailureStage.SAVE -> R.string.chat_runtime_save to R.string.chat_runtime_save_hint
             }
-            val title = stringResource(summary, label) +
-                if (failure.code == "UNKNOWN") "" else " (${failure.code})"
+            val title = stringResource(summary, label)
             val hint = stringResource(advice)
             val details = stringResource(R.string.chat_runtime_details)
             var expanded by remember(failure.id) { mutableStateOf(false) }

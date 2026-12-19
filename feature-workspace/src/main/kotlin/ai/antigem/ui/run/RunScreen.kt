@@ -143,7 +143,8 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     fun readyToRun(): Boolean {
         if (cannotRun) {
             ai.antigem.ui.components.AppToastHelper.showToast(
-                "这台电脑不允许手机执行命令", ai.antigem.ui.components.ChatToastType.ERROR
+                context.getString(R.string.workspace_guidance_run_remote_shell_disabled),
+                ai.antigem.ui.components.ChatToastType.ERROR
             )
             return false
         }
@@ -173,7 +174,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                 RunConfigManager.saveProject(folder, list + config)
             }
             val errorMessage = when {
-                !ok -> "无法保存命令"
+                !ok -> context.getString(R.string.workspace_guidance_run_save_failed)
                 edit.originalName != null && edit.wasGlobal != global -> {
                     val removed = if (edit.wasGlobal) {
                         RunConfigManager.saveGlobal(context, globalConfigs.filterNot { it.name == edit.originalName })

@@ -431,7 +431,10 @@ fun SettingsDialog(
                             }
                         )
 
-                        SettingsSection.SHARED_TOOLS -> SharedToolsScreen(cardBg)
+                        SettingsSection.SHARED_TOOLS -> SharedToolsScreen(
+                            cardBg = cardBg,
+                            onOpenServers = { openShortcut(section, SettingsSection.SERVERS) }
+                        )
 
                         SettingsSection.DATA_SECURITY -> DataAndSecurityMenuScreen(
                             isLocalToolsInstalled = remember(context) { RuntimeEnvironments.observeInstalled(context) }
@@ -757,10 +760,14 @@ fun SettingsDialog(
                             onOpenProject = { project ->
                                 onOpenProject(project)
                                 onDismiss()
-                            }
+                            },
+                            onOpenServers = { openShortcut(section, SettingsSection.SERVERS) }
                         )
 
-                        SettingsSection.ADB_CONNECT -> AdbConnectScreen(cardBg = cardBg)
+                        SettingsSection.ADB_CONNECT -> AdbConnectScreen(
+                            cardBg = cardBg,
+                            onOpenServers = { openShortcut(section, SettingsSection.SERVERS) }
+                        )
 
                         SettingsSection.ANDROID_AUTOMATION -> AndroidAutomationScreen(
                             cardBg = cardBg,

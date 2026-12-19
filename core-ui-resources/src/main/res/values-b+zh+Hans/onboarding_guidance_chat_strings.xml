@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_chat_auth_required_title">需要重新登录</string>
+    <string name="onboarding_chat_auth_required_detail">请在设置中重新登录 %1$s 后继续使用。</string>
+    <string name="onboarding_chat_runtime_missing_title">需要先安装本地 Linux 运行环境</string>
+    <string name="onboarding_chat_runtime_missing_detail">请先前往「设置 › 服务器与运行环境」安装本地 Linux 运行环境。</string>
+    <string name="onboarding_chat_open_runtime_settings">前往设置</string>
+    <string name="onboarding_chat_connection_error_summary">连接失败，请检查相关设置或稍后重试。</string>
+    <string name="onboarding_chat_quota_refresh_failed">额度信息暂时无法刷新。</string>
+    <string name="onboarding_chat_view_reason">查看原因</string>
+
+    <string name="onboarding_chat_agy_hub_start_failed">Antigravity 核心服务启动失败，请在「设置 › 服务器与运行环境」检查服务状态或重试。</string>
+    <string name="onboarding_chat_agy_hub_unreachable">无法连接 Antigravity 核心服务，请在「设置 › 服务器与运行环境」确认服务已启动后重试。</string>
+    <string name="onboarding_chat_agy_stream_connect_failed">无法连接 Antigravity 服务，请确认服务已启动后点击重试。</string>
+    <string name="onboarding_chat_agy_stream_load_failed">会话暂时无法加载，请稍后重试。</string>
+    <string name="onboarding_chat_agy_interrupted_title">连接已中断</string>
+    <string name="onboarding_chat_agy_interrupted_detail">与 Antigravity 服务的连接已中断，请重试以继续。</string>
+    <string name="onboarding_chat_agy_cloud_start_failed_title">云端智能体启动失败</string>
+    <string name="onboarding_chat_agy_auth_required_title">需要登录验证</string>
+    <string name="onboarding_chat_agy_auth_required_detail">当前登录状态已失效或需要验证，请在设置中重新登录后重试。</string>
+    <string name="onboarding_chat_agy_start_conv_failed_title">无法启动会话</string>
+    <string name="onboarding_chat_agy_start_conv_failed_detail">当前无法启动会话，请检查服务状态后重试。</string>
+    <string name="onboarding_chat_agy_cloud_agent_title">云端智能体</string>
+    <string name="onboarding_chat_agy_quota_exceeded_title">额度已达上限</string>
+    <string name="onboarding_chat_agy_quota_exceeded_detail">当前额度已用尽或请求过于频繁，请稍后再试、检查额度或切换其他模型。</string>
+    <string name="onboarding_chat_agy_model_not_found_title">模型不可用</string>
+    <string name="onboarding_chat_agy_model_not_found_detail">所选模型当前不可用，请切换其他模型后重试。</string>
+    <string name="onboarding_chat_agy_server_conn_error_title">服务连接异常</string>
+    <string name="onboarding_chat_agy_server_conn_error_detail">无法连接到 Antigravity 服务，请检查网络或服务状态后重试。</string>
+    <string name="onboarding_chat_agy_delivery_error_title">消息发送失败</string>
+    <string name="onboarding_chat_agy_delivery_error_detail">消息未能成功送达，请稍后重试发送。</string>
+    <string name="onboarding_chat_agy_execution_failed_title">执行失败</string>
+    <string name="onboarding_chat_agy_execution_failed_detail">处理请求时遇到意外错误，请重试。</string>
+    <string name="onboarding_chat_opencode_error_title">OpenCode 执行出错</string>
+    <string name="onboarding_chat_opencode_error_detail">OpenCode 运行时遇到错误，可展开详情查看原始报错信息。</string>
+</resources>

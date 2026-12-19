@@ -18,6 +18,7 @@ import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
 import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -66,7 +67,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun SharedToolsScreen(cardBg: Color) {
+internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     val resources = LocalResources.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -161,7 +162,39 @@ internal fun SharedToolsScreen(cardBg: Color) {
     DsSettingsSubPage {
         if (inventoryResult == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
         inventoryResult?.exceptionOrNull()?.let { error ->
-            DsHintBanner(text = error.message.orEmpty(), tone = DsStatusTone.DANGER)
+            DsGroupedCard(containerColor = cardBg) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(AgclioDesign.spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    DsHintBanner(
+                        text = stringResource(R.string.shared_tools_inventory_load_failed),
+                        tone = DsStatusTone.DANGER
+                    )
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.shared_tools_retry),
+                        primaryLabel = stringResource(R.string.shared_tools_open_runtime_settings_cta),
+                        onSecondary = { inventoryRetry++ },
+                        onPrimary = onOpenServers,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val raw = error.message
+                    if (!raw.isNullOrBlank()) {
+                        var invErrExpanded by remember { mutableStateOf(false) }
+                        DsDisclosureHeader(
+                            title = stringResource(R.string.shared_tools_error_details_title),
+                            expanded = invErrExpanded,
+                            onToggle = { invErrExpanded = !invErrExpanded },
+                            compact = true
+                        )
+                        DsExpandableContent(expanded = invErrExpanded) {
+                            Mono(raw)
+                        }
+                    }
+                }
+            }
         }
         CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, refreshRevision = inventoryRetry)
         val pendingImportTools = remember(inventory, currentEnvDevTools, runtime.id) {
@@ -209,7 +242,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     } else DsSettingsRow(title = stringResource(R.string.shared_tools_sdk_view),
                         subtitle = when {
                             sdk == null -> stringResource(R.string.shared_tools_loading)
-                            sdk.error != null -> sdk.error
+                            sdk.error != null -> stringResource(R.string.shared_tools_sdk_status_failed)
                             missing.isNotEmpty() -> missing.joinToString(" · ") { it.title }
                             else -> null
                         },
@@ -218,6 +251,18 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             sdk.assembled -> stringResource(R.string.shared_tools_sdk_assembled)
                             else -> stringResource(R.string.shared_tools_sdk_pending)
                         })
+                }
+                sdk?.error?.let { rawSdkError ->
+                    var sdkErrExpanded by remember { mutableStateOf(false) }
+                    DsDisclosureHeader(
+                        title = stringResource(R.string.shared_tools_error_details_title),
+                        expanded = sdkErrExpanded,
+                        onToggle = { sdkErrExpanded = !sdkErrExpanded },
+                        compact = true
+                    )
+                    DsExpandableContent(expanded = sdkErrExpanded) {
+                        Mono(rawSdkError)
+                    }
                 }
             }
             DsSettingsGroup(tools.size, containerColor = cardBg) { toolIndex ->
