@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** Codex-native injection and delivery only. Shared team behavior lives in NativeTeamRuntime. */
 class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
@@ -34,6 +35,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
     suspend fun recoveredAttempts(scope: String) = runtime.recoveredAttempts(scope)
     val statusFeedReady get() = runtime.statusFeedReady
     val unconfirmedWakeRoots get() = runtime.unconfirmedWakeRoots
+    private val resumingThreads = ConcurrentHashMap.newKeySet<String>()
 
     suspend fun cancelChild(rootId: String, childId: String): Boolean = runtime.cancelChild(rootId, childId)
 
@@ -107,6 +109,73 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
             return response
         } finally {
             if (!registered) withContext(NonCancellable) { runtime.revoke(enrollment) }
+        }
+    }
+
+    internal suspend fun resume(
+        conversation: Conversation,
+        binding: RustCodexRuntime.Binding?,
+        params: JsonObject,
+        cwd: String?,
+        timeoutMs: Long = 5_000,
+    ): Result<JsonElement> {
+        suspend fun resumeNative(input: JsonObject): Result<JsonElement> =
+            codex.client.rpc("thread/resume", input, timeoutMs = timeoutMs, binding = binding)
+
+        val app = codex.application
+        val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') }
+        val effectiveCwd = cwd?.takeIf { it.isNotBlank() } ?: workspace
+        val config = (params["config"] as? JsonObject).orEmpty()
+        val teamKey = "mcp_servers.agclio_team"
+        val alreadyRegistered = sessions.value.any { it.sessionId == conversation.id && !it.status.isTerminal }
+        if (alreadyRegistered || binding == null || binding.sharedServerUrl != null || conversation.readOnly ||
+            conversation.isCloud || conversation.paseo || conversation.acpProvider != null ||
+            workspace == null || effectiveCwd == null || teamKey in config || !RustCodexRuntime.managesLocal(app) ||
+            (AgentPreferences.hasChosenSync(app) && !runtime.hasEnabledMemberKind(AgentPreferences.enabledSync(app))) ||
+            !resumingThreads.add(conversation.id)
+        ) {
+            return resumeNative(params)
+        }
+
+        try {
+            if (sessions.value.any { it.sessionId == conversation.id && !it.status.isTerminal }) {
+                return resumeNative(params)
+            }
+            val bound = TeamRuntimeBinding(binding.runtime, workspace, effectiveCwd, AgentPersistentStorage.activeProfile(app)) {
+                RustCodexRuntime.isActiveBinding(app, binding)
+            }
+            val enrollment = runtime.enroll(binding.session)
+                ?: return resumeNative(params)
+            var registered = false
+            try {
+                val teamConfig = buildJsonObject {
+                    put("url", enrollment.endpoint.url)
+                    put("http_headers", buildJsonObject {
+                        enrollment.endpoint.headers.forEach { (name, value) -> put(name, value) }
+                    })
+                }
+                val response = resumeNative(JsonObject(params + ("config" to JsonObject(config + (teamKey to teamConfig)))))
+                response.onFailure { if (it is CancellationException) throw it }
+                val id = response.getOrNull().obj().o("thread").str("id") ?: return response
+                val queue = codex.client.rpc("thread/queue/list", buildJsonObject { put("threadId", id) }, binding = binding)
+                queue.onFailure { if (it is CancellationException) throw it }
+                if (queue.isSuccess) {
+                    try {
+                        runtime.registerRoot(id, AgentKind.CODEX, conversation.modelId, conversation.title,
+                            enrollment, bound, canDispatch = { canDispatch(id) }) { message, mode ->
+                            deliver(id, binding, message, mode)
+                        }
+                        registered = true
+                    } catch (_: IllegalStateException) {
+                        // Already registered concurrently or runtime changed during resume.
+                    }
+                }
+                return response
+            } finally {
+                if (!registered) withContext(NonCancellable) { runtime.revoke(enrollment) }
+            }
+        } finally {
+            resumingThreads.remove(conversation.id)
         }
     }
 

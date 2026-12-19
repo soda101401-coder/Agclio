@@ -16,6 +16,12 @@ import java.net.URI
 /** Built-in MCP registration for native multi-agent team orchestration. */
 internal const val AGCLIO_TEAM_MCP_NAME = "agclio-team"
 
+/** Session-scoped MCP server key for backends that share a global MCP registry (AGY Hub, OpenCode). */
+internal fun scopedTeamMcpName(actorId: String): String {
+    val suffix = actorId.filter { it.isLetterOrDigit() }.take(8).ifBlank { "session" }
+    return "$AGCLIO_TEAM_MCP_NAME-$suffix"
+}
+
 private const val TEAM_PROJECTION_ID = "00000000000000000000000000000001"
 
 /**

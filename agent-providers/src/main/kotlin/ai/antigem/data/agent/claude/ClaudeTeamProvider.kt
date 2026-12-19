@@ -10,6 +10,7 @@ import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamMemberProfile
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustClaudeRuntime
 import ai.antigem.domain.model.AgentKind
 import android.app.Application
@@ -28,6 +29,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Native Claude Code team member provider backed by ClaudeBridgeClient + RustClaudeRuntime. */
 internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProvider {
@@ -85,9 +87,10 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
         check(binding.isLive() && enabled(AgentKind.CLAUDE) && RustClaudeRuntime.managesLocal()) {
             "Claude native provider or runtime is unavailable."
         }
+        val cwd = resolveValidatedTeamCwd(binding, request.worktreePath)
         val childId = UUID.randomUUID().toString()
         val spawn = BridgeConfigFrame(
-            cwd = request.worktreePath ?: binding.cwd,
+            cwd = cwd,
             model = request.profile.modelId.ifBlank { "default" },
             permission_mode = if (request.readOnly) "plan" else "acceptEdits",
             effort = "default",
@@ -112,8 +115,8 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
         private val opened = CompletableDeferred<ClaudeSocket>()
         @Volatile private var socket: ClaudeSocket? = null
         @Volatile private var socketJob: Job? = null
-        @Volatile private var idleCloseJob: Job? = null
         @Volatile private var canceled = false
+        private val cleanedUp = AtomicBoolean(false)
 
         override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome {
             if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
@@ -155,20 +158,26 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             }
             update(TeamSessionStatus.RUNNING)
             val outcome = awaitTurnOutcome(update)
-            scheduleIdleCleanup(outcome)
+            if (outcome.status != TeamSessionStatus.COMPLETED || canceled) {
+                cleanup()
+            }
             return outcome
         }
 
         override suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? {
-            idleCloseJob?.cancel()
-            idleCloseJob = null
             if (canceled || !binding.isLive() || socketJob?.isActive != true) {
                 cleanup()
                 return null
             }
             val outcome = awaitTurnOutcome(update)
-            scheduleIdleCleanup(outcome)
+            if (outcome.status != TeamSessionStatus.COMPLETED || canceled) {
+                cleanup()
+            }
             return outcome
+        }
+
+        override suspend fun close() {
+            cleanup()
         }
 
         private fun startSocketStream() {
@@ -298,21 +307,8 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             }
         }
 
-        private fun scheduleIdleCleanup(outcome: NativeTeamOutcome) {
-            if (outcome.status != TeamSessionStatus.COMPLETED || canceled) {
-                cleanup()
-                return
-            }
-            idleCloseJob?.cancel()
-            idleCloseJob = scope.launch {
-                delay(2_000)
-                cleanup()
-            }
-        }
-
         private fun cleanup() {
-            idleCloseJob?.cancel()
-            idleCloseJob = null
+            if (!cleanedUp.compareAndSet(false, true)) return
             socket?.close()
             socket = null
             socketJob?.cancel()

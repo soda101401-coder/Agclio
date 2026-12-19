@@ -163,4 +163,10 @@ class TeamMcpTest {
             ),
         )
     }
+
+    @Test
+    fun scopedTeamMcpNameIsolatesConcurrentActors() {
+        assertEquals("agclio-team-1234abcd", scopedTeamMcpName("1234-abcd-5678"))
+        assertEquals("agclio-team-session", scopedTeamMcpName("   ---   "))
+    }
 }

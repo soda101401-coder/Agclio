@@ -15,6 +15,7 @@ import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamMemberProfile
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.domain.model.AgentKind
 import android.app.Application
@@ -114,7 +115,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val codexBinding = RustCodexRuntime.existingBinding(app, binding.runtime.id)
             ?: RustCodexRuntime.bindForRuntime(app, binding.runtime.id)
             ?: error("Codex runtime binding is unavailable.")
-        val cwd = request.worktreePath ?: binding.cwd
+        val cwd = resolveValidatedTeamCwd(binding, request.worktreePath)
         val model = request.profile.modelId.takeIf { it.isNotBlank() }
         val params = buildJsonObject {
             put("cwd", cwd)

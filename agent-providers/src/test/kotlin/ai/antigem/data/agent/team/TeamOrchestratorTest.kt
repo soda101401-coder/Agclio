@@ -795,4 +795,50 @@ class TeamOrchestratorTest {
         assertTrue(driver.delivered.isEmpty())
     }
 
+    @Test
+    fun createChildAndSendIncludeAntiPollingGuidance() = runBlocking {
+        val orchestrator = TeamOrchestrator(FakeDirectory(defaultProfiles), FakeDriver())
+        orchestrator.registerRootSession("root", AgentKind.CODEX, "codex")
+        val created = orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Inspect code") })
+        assertTrue(created.ok)
+        assertEquals(
+            TeamOrchestrator.CREATE_CHILD_GUIDANCE,
+            created.structured?.get("guidance")?.jsonPrimitive?.content,
+        )
+        assertTrue(created.text.contains("Do not poll get_agent_status"))
+
+        val childId = created.structured!!["session_id"]!!.jsonPrimitive.content
+        val queued = orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_SEND_TO_AGENT,
+            buildJsonObject {
+                put("target_session_id", childId)
+                put("message", "Also check tests")
+                put("mode", "queue")
+            })
+        assertTrue(queued.ok)
+        assertEquals(
+            TeamOrchestrator.SEND_QUEUE_GUIDANCE,
+            queued.structured?.get("guidance")?.jsonPrimitive?.content,
+        )
+
+        val steered = orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_SEND_TO_AGENT,
+            buildJsonObject {
+                put("target_session_id", childId)
+                put("message", "Prioritize auth path")
+                put("mode", "steer")
+            })
+        assertTrue(steered.ok)
+        assertEquals(
+            TeamOrchestrator.SEND_ACTIVE_GUIDANCE,
+            steered.structured?.get("guidance")?.jsonPrimitive?.content,
+        )
+    }
+
+    @Test
+    fun normalizeUnixPathResolvesRelativeSegmentsSafely() {
+        assertEquals("/root/projects/app/sub", normalizeUnixPath("/root/projects/app/./sub/"))
+        assertEquals("/etc/passwd", normalizeUnixPath("/root/projects/app/../../../../etc/passwd"))
+        assertEquals("/", normalizeUnixPath("/../../../"))
+    }
+
 }

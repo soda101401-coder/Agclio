@@ -59,6 +59,7 @@ internal interface NativeTeamChild {
     suspend fun message(text: String, mode: TeamDeliveryMode): Boolean
     suspend fun cancel(): Boolean
     suspend fun awaitNextTurn(update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome? = null
+    suspend fun close() {}
 }
 
 internal data class NativeTeamOutcome(val status: TeamSessionStatus, val summary: String = "")
@@ -78,6 +79,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val roots = ConcurrentHashMap<String, Root>()
     private val rootLifecycleMutex = Mutex()
     private val children = ConcurrentHashMap<String, Child>()
+    private val inFlightRequests = ConcurrentHashMap.newKeySet<String>()
     private val providers = listOf<NativeTeamProvider>(
         AcpTeamAdapter(app),
         CodexTeamProvider(app),
@@ -157,7 +159,10 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     try {
                         RustPublicServices.localTeamEvents(host).collect { event ->
                             when (event.optString("type")) {
-                                "connected" -> ready.value = host
+                                "connected" -> {
+                                    ready.value = host
+                                    launch { drainPendingRequests(host) }
+                                }
                                 "team_mcp_request" -> launch { respond(host, event) }
                             }
                         }
@@ -170,8 +175,25 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
     }
 
+    private suspend fun drainPendingRequests(host: RustLocalBridge.Session) {
+        val pending = RustPublicServices.listPendingTeamMcpRequests(app, expectedHost = host)
+        for (item in pending) {
+            if (!host.isAlive || AuthPreferences.isRemoteEndpoint()) break
+            jobScope.launch { respond(host, item) }
+        }
+    }
+
     private suspend fun respond(host: RustLocalBridge.Session, event: JSONObject) {
         val requestId = event.optString("request_id").takeIf { it.isNotBlank() } ?: return
+        if (!inFlightRequests.add(requestId)) return
+        try {
+            respondTracked(host, requestId, event)
+        } finally {
+            inFlightRequests.remove(requestId)
+        }
+    }
+
+    private suspend fun respondTracked(host: RustLocalBridge.Session, requestId: String, event: JSONObject) {
         val sessionId = aliases[event.optString("caller_session_id")]
         val rootId = sessionId?.let(::rootIdFor)
         val root = rootId?.let(roots::get)
@@ -365,8 +387,9 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             throw t
         }
         if (!binding.isLive()) {
-            if (childEnrollment != null) {
-                withContext(NonCancellable) { revoke(childEnrollment) }
+            withContext(NonCancellable) {
+                runCatching { native.close() }
+                childEnrollment?.let { revoke(it) }
             }
             error("Team runtime unavailable")
         }
@@ -383,6 +406,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                 }
                 if (!started) {
                     withContext(NonCancellable) {
+                        runCatching { native.close() }
                         childEnrollment?.let { revoke(it) }
                     }
                     orchestrator.markChildNotStarted(native.id, request.attemptId)
@@ -422,6 +446,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     }
                 } finally {
                     withContext(NonCancellable) {
+                        runCatching { native.close() }
                         children.remove(native.id, child)
                         childEnrollment?.let { revoke(it) }
                     }
@@ -464,3 +489,41 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
 internal fun teamWorkspace(conversation: Conversation): String? =
     conversation.workingDirectory?.takeIf { it.isNotBlank() }
         ?: conversation.workspaceUri.removePrefix("file://").takeIf { it.isNotBlank() }
+
+/**
+ * Validates and lexically normalizes a child's requested `worktree_path` against the parent
+ * binding's workspace/cwd without touching the Android host filesystem (works for both Termux
+ * and IndependentLinux guest paths).
+ */
+internal fun resolveValidatedTeamCwd(binding: TeamRuntimeBinding, requestedPath: String?): String {
+    val raw = requestedPath?.trim()?.takeIf { it.isNotBlank() } ?: return binding.cwd
+    if (!raw.startsWith('/') || raw.any { it == '\u0000' || it == '\n' || it == '\r' }) {
+        throw TeamDispatchRefused("Invalid worktree_path: must be an absolute path inside the parent workspace.")
+    }
+    val normalized = normalizeUnixPath(raw)
+    val allowedRoots = listOf(binding.cwd, binding.workspace)
+        .map { it.trim().removePrefix("file://") }
+        .filter { it.startsWith('/') }
+        .map(::normalizeUnixPath)
+        .filter { it != "/" }
+        .distinct()
+    val withinWorkspace = allowedRoots.any { root ->
+        normalized == root || normalized.startsWith("$root/")
+    }
+    if (!withinWorkspace) {
+        throw TeamDispatchRefused("worktree_path must stay inside the parent workspace: $normalized")
+    }
+    return normalized
+}
+
+internal fun normalizeUnixPath(path: String): String {
+    val stack = ArrayDeque<String>()
+    for (segment in path.split('/')) {
+        when (segment) {
+            "", "." -> continue
+            ".." -> if (stack.isNotEmpty()) stack.removeLast()
+            else -> stack.addLast(segment)
+        }
+    }
+    return "/" + stack.joinToString("/")
+}

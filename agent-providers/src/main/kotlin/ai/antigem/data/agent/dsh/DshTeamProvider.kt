@@ -10,6 +10,7 @@ import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamMemberProfile
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
@@ -99,7 +100,7 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady()
             ?: error("DSH RPC is unavailable.")
 
-        val cwd = request.worktreePath?.takeIf { it.isNotBlank() } ?: binding.cwd
+        val cwd = resolveValidatedTeamCwd(binding, request.worktreePath)
         val targetModel = request.profile.modelId.ifBlank { backend.selectedModelId.value }.takeIf { it.isNotBlank() }
         val childId = rpc.createSession(cwd = cwd).sessionId
         check(childId.isNotBlank()) { "DSH did not return a child session ID." }
@@ -156,12 +157,8 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                 cleanupTeamMcp()
                 return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             }
-            val effectivePrompt = request.profile.roleInstructions.trim().takeIf { it.isNotBlank() }
-                ?.let { "$it\n\n$prompt" }
-                ?: prompt
-
             return observeTurn(waitForStart = false, update = update) {
-                rpc.prompt(sessionId = childId, text = effectivePrompt, mode = "queue")
+                rpc.prompt(sessionId = childId, text = prompt, mode = "queue")
                 update(TeamSessionStatus.RUNNING)
             }
         }
@@ -192,6 +189,10 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
             } catch (_: Exception) {
                 null
             }
+        }
+
+        override suspend fun close() {
+            cleanupTeamMcp()
         }
 
         override suspend fun cancel(): Boolean {

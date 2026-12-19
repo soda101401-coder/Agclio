@@ -2,6 +2,7 @@ package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.extensions.scopedTeamMcpName
 import ai.antigem.data.agent.team.NativeTeamChild
 import ai.antigem.data.agent.team.NativeTeamOutcome
 import ai.antigem.data.agent.team.NativeTeamProvider
@@ -10,15 +11,18 @@ import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamMemberProfile
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.MessageRole
 import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.URLEncoder
@@ -77,12 +81,14 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
         check(supports(request.profile)) { "OpenCode native provider does not support ${request.profile.id}." }
         val backend = OpenCodeChatBackend.activeInstance
             ?: error("OpenCode backend is unavailable.")
+        val dir = resolveValidatedTeamCwd(binding, request.worktreePath)
         val scope = backend.client.catalogLocation(expectedRuntimeId = binding.runtime.id)
         check(scope.native) { "OpenCode native runtime scope is unavailable." }
         val childId = OpenCodeChatBackend.newId("ses", descending = true)
         return Child(
             backend = backend,
             childId = childId,
+            cwd = dir,
             scope = scope,
             binding = binding,
             request = request,
@@ -95,6 +101,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
     private inner class Child(
         private val backend: OpenCodeChatBackend,
         private val childId: String,
+        private val cwd: String,
         private val scope: OpenCodeBridgeClient.McpLocation,
         private val binding: TeamRuntimeBinding,
         private val request: TeamChildSpawnRequest,
@@ -107,6 +114,9 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
         @Volatile
         private var canceled = false
 
+        @Volatile
+        private var mcpServerName: String? = null
+
         override suspend fun run(
             prompt: String,
             update: suspend (TeamSessionStatus) -> Unit,
@@ -114,13 +124,25 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
             if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             check(binding.isLive()) { "The original OpenCode runtime is unavailable." }
 
-            val dir = request.worktreePath?.takeIf { it.isNotBlank() } ?: binding.cwd
+            request.teamMcpEndpoint?.let { endpoint ->
+                if (mcpServerName == null) {
+                    val plannedName = endpoint.headers["X-Agclio-Team-Session"]
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(::scopedTeamMcpName)
+                    if (plannedName != null) {
+                        mcpServerName = plannedName
+                        runCatching {
+                            upsertOpenCodeTeamMcp(app, backend.client, endpoint, scope)
+                        }.onFailure { if (it is CancellationException) throw it }
+                    }
+                }
+            }
             val modelId = request.profile.modelId.takeIf { it.isNotBlank() }
                 ?: backend.selectedModelId.value
             val createBody = buildJsonObject {
                 put("id", childId)
                 if (request.title.isNotBlank()) put("title", request.title)
-                if (dir.isNotBlank()) put("location", buildJsonObject { put("directory", dir) })
+                if (cwd.isNotBlank()) put("location", buildJsonObject { put("directory", cwd) })
                 backend.modelRefJson(modelId)?.let { put("model", it) }
                 if (request.readOnly) put("agent", "plan")
             }
@@ -128,15 +150,11 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
             sessionCreated = true
             backend.client.rememberSessionRuntime(childId, scope.runtimeId)
 
-            val effectivePrompt = request.profile.roleInstructions.trim().takeIf { it.isNotBlank() }
-                ?.let { "$it\n\n$prompt" }
-                ?: prompt
-
             return observeTurn(waitForStart = false, update = update) {
                 val msgId = OpenCodeChatBackend.newId("msg", descending = false)
                 val promptBody = buildJsonObject {
                     put("id", msgId)
-                    put("text", effectivePrompt)
+                    put("text", prompt)
                 }
                 backend.client.post("/session/$childId/prompt", promptBody, scope).getOrThrow()
                 update(TeamSessionStatus.RUNNING)
@@ -182,6 +200,14 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
             canceled = true
             if (!sessionCreated) return true
             return backend.interrupt(childId).isSuccess
+        }
+
+        override suspend fun close() {
+            val serverName = mcpServerName ?: return
+            mcpServerName = null
+            withContext(NonCancellable) {
+                removeOpenCodeTeamMcp(app, backend.client, serverName, scope)
+            }
         }
 
         private suspend fun observeTurn(

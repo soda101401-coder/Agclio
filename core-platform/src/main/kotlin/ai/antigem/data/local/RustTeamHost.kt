@@ -144,3 +144,28 @@ internal suspend fun RustPublicServices.respondTeamMcpRequestImpl(
         false
     }
 }
+
+internal suspend fun RustPublicServices.listPendingTeamMcpRequestsImpl(
+    context: Context,
+    expectedHost: RustLocalBridge.Session?,
+): List<JSONObject> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    if (AuthPreferences.isRemoteEndpoint()) {
+        return@withContext emptyList()
+    }
+    val appContext = context.applicationContext
+    if (!LocalServerManager.rustHostAvailable(appContext)) return@withContext emptyList()
+    try {
+        val session = localTeamHost(appContext, expectedHost) ?: return@withContext emptyList()
+        val response = session.call("/api/local/team/pending")
+        val arr = response.optJSONArray("requests") ?: return@withContext emptyList()
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let(::add)
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        emptyList()
+    }
+}

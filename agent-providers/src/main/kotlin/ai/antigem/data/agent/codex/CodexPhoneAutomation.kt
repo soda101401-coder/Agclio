@@ -139,7 +139,7 @@ internal suspend fun CodexChatBackend.resumeColdThreadWithPhoneRead(
             plan.scope.discard()
             return
         }
-        val reply = client.rpc("thread/resume", plan.params, timeoutMs = 5_000, binding = binding)
+        val reply = localTeam.resume(conversation, binding, plan.params, cwd, timeoutMs = 5_000)
         if (reply.getOrNull().obj()?.get("thread").obj().str("id") == conversation.id) {
             rememberCodexSessionControls(conversation.id, reply.getOrNull().obj(), binding)
             plan.scope.bind(conversation.id)

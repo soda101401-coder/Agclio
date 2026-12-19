@@ -124,6 +124,11 @@ object RustPublicServices {
         expectedHost: RustLocalBridge.Session? = null,
     ): Boolean = respondTeamMcpRequestImpl(context, requestId, ok, text, structured, expectedHost)
 
+    suspend fun listPendingTeamMcpRequests(
+        context: Context,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): List<JSONObject> = listPendingTeamMcpRequestsImpl(context, expectedHost)
+
     /** Stable runtime-visible location for a new app-owned attachment. */
     fun chatUploadFolder(id: String, runtimeId: String? = null): String? {
         val context = app ?: return null

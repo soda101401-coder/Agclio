@@ -557,8 +557,8 @@ internal class TeamOrchestrator(
             spawned.start?.invoke()
             return TeamToolResult(
                 ok = true,
-                text = "Created child agent ${createdNode.sessionId} (${createdNode.title}) using ${profile.agentKind.name}/${profile.modelId}.",
-                structured = createdNode.toJson(),
+                text = "Created child agent ${createdNode.sessionId} (${createdNode.title}) using ${profile.agentKind.name}/${profile.modelId}. $CREATE_CHILD_GUIDANCE",
+                structured = JsonObject(createdNode.toJson() + ("guidance" to JsonPrimitive(CREATE_CHILD_GUIDANCE))),
             )
         } finally {
             releasePreparation(key, intent.attemptId)
@@ -674,10 +674,11 @@ internal class TeamOrchestrator(
                 publishSnapshotLocked()
                 next
             }
+            val guidance = if (mode == TeamDeliveryMode.QUEUE) SEND_QUEUE_GUIDANCE else SEND_ACTIVE_GUIDANCE
             TeamToolResult(
                 ok = true,
-                text = "Delivered message to $targetId via ${mode.name}.",
-                structured = updated?.toJson(),
+                text = "Delivered message to $targetId via ${mode.name}. $guidance",
+                structured = updated?.toJson()?.let { JsonObject(it + ("guidance" to JsonPrimitive(guidance))) },
             )
         }
     }
@@ -911,5 +912,14 @@ internal class TeamOrchestrator(
 
         internal const val READ_ONLY_PROMPT_SUFFIX =
             "\n\n[READ-ONLY MODE] Do not modify files, run mutating commands, or commit changes. Inspect and report findings only."
+
+        internal const val CREATE_CHILD_GUIDANCE =
+            "The child agent runs asynchronously and its final result will be delivered back automatically when it finishes. Do not poll get_agent_status in a tight loop; continue independent work or end your turn and wait."
+
+        internal const val SEND_QUEUE_GUIDANCE =
+            "The message is queued and will be processed automatically when the child agent is ready. Do not resend the same message or poll get_agent_status in a tight loop."
+
+        internal const val SEND_ACTIVE_GUIDANCE =
+            "The follow-up was delivered to the child agent. Its updated result will be delivered automatically when the turn finishes; do not poll get_agent_status in a tight loop."
     }
 }

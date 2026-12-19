@@ -2,6 +2,7 @@ package ai.antigem.data.agent.agy
 
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.extensions.scopedTeamMcpName
 import ai.antigem.data.agent.team.NativeTeamChild
 import ai.antigem.data.agent.team.NativeTeamOutcome
 import ai.antigem.data.agent.team.NativeTeamProvider
@@ -13,6 +14,7 @@ import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
@@ -25,6 +27,7 @@ import android.app.Application
 import exa.language_server_pb.MessageDeliveryStrategy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -135,6 +138,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
             workspaceUri = workspaceUri,
             binding = binding,
             pinned = pinned,
+            teamMcpEndpoint = request.teamMcpEndpoint,
         )
     }
 
@@ -147,6 +151,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         private val workspaceUri: String,
         private val binding: TeamRuntimeBinding,
         private val pinned: AgyHubPinnedOperation,
+        private val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint?,
     ) : NativeTeamChild {
         override val id: String = cascadeId
         private val hubClient = AgyHubClient()
@@ -157,6 +162,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         @Volatile private var started = false
         @Volatile private var canceled = false
         @Volatile private var autoExecutionPolicy = DEFAULT_POLICY
+        @Volatile private var mcpServerName: String? = null
 
         override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit): NativeTeamOutcome =
             withContext(Dispatchers.IO + pinned) {
@@ -166,6 +172,17 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                 started = true
                 engine.reset(id, force = true)
 
+                if (teamMcpEndpoint != null && mcpServerName == null) {
+                    val plannedName = teamMcpEndpoint.headers["X-Agclio-Team-Session"]
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(::scopedTeamMcpName)
+                    if (plannedName != null) {
+                        mcpServerName = plannedName
+                        runCatching {
+                            upsertAgyTeamMcp(app, teamMcpEndpoint, hubClient, hubUrl)
+                        }.onFailure { if (it is CancellationException) throw it }
+                    }
+                }
                 val policy = hubClient.fetchGlobalUserSettings(hubUrl).getOrNull()
                     ?.autoExecutionPolicy
                     ?.takeIf { it.isNotBlank() }
@@ -249,6 +266,14 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                 pinned.verify()
                 hubClient.cancelCascadeInvocation(id, hubUrl).isSuccess
             }.getOrDefault(false)
+        }
+
+        override suspend fun close() {
+            val serverName = mcpServerName ?: return
+            mcpServerName = null
+            withContext(NonCancellable + Dispatchers.IO + pinned) {
+                removeAgyTeamMcp(app, serverName, hubClient, hubUrl)
+            }
         }
 
         private suspend fun observeTurn(
