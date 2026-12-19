@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -94,6 +97,7 @@ fun <T> DsPreviewChoiceGroup(
         DsSectionHeader(title = title, trailingAction = action)
         DsSettingsGroup(
             count = choices.size,
+            modifier = Modifier.selectableGroup(),
             containerColor = cardBg,
             dividerStartIndent = 74.dp
         ) { index ->
@@ -101,6 +105,7 @@ fun <T> DsPreviewChoiceGroup(
             val isSelected = choice.value == selected
             DsSettingsRow(
                 title = choice.label,
+                modifier = Modifier.semantics { this.selected = isSelected },
                 subtitle = choice.subtitle,
                 leading = choice.preview,
                 trailing = if (isSelected) {
