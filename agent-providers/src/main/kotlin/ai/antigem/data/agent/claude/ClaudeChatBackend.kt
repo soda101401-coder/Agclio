@@ -267,6 +267,7 @@ class ClaudeChatBackend(
     internal var awaitingProcess = false
     // shows the start-up notice only when the process takes a while (a quick start just shows the typing dots)
     internal var startupNoticeJob: Job? = null
+    internal var outboxWatchdogJob: Job? = null
     internal val _isCompacting = MutableStateFlow(false)
     /** /compact (or auto-compaction) is running: the notice and the working row say so. */
     val isCompacting: StateFlow<Boolean> = _isCompacting.asStateFlow()

@@ -205,9 +205,11 @@ internal fun AcpChatBackend.sendImpl(
         ai.antigem.data.local.RustPublicServices.sharedMemoryScope()
     } else null
     val memoryBlock = if (recallScope != null && wireText.isNotBlank() && !wireText.trimStart().startsWith("/")) {
-        val recalled = ai.antigem.data.memory.MemoryBridgeClient.recall(
-            ctxWorkspace, text, recallScope, ai.antigem.data.memory.AgentMemory.listLimit.value
-        )
+        val recalled = kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+            ai.antigem.data.memory.MemoryBridgeClient.recall(
+                ctxWorkspace, text, recallScope, ai.antigem.data.memory.AgentMemory.listLimit.value
+            )
+        }
         ai.antigem.data.memory.AgentMemory.recallText(contextKey, recallScope, recalled, force = current.continuationPending)
             .takeIf { ai.antigem.data.memory.AgentMemory.canRecall(recallAgent) }
     } else if (AuthPreferences.isRemoteEndpoint() && wireText.isNotBlank() && !wireText.trimStart().startsWith("/") &&

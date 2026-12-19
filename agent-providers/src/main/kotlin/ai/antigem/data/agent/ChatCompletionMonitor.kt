@@ -125,6 +125,7 @@ object ChatCompletionMonitor {
 
         fun updateLiveNotification() {
             val active = _liveRunStates.value.values.filter { it.isActive }
+            ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork("live_island", active.isNotEmpty())
             if (active.isNotEmpty() || (hasPostedActivity && pending.isEmpty())) {
                 AgentLiveUpdateNotification.update(app, active, source.allConversations.value)
                 hasPostedActivity = active.isNotEmpty()

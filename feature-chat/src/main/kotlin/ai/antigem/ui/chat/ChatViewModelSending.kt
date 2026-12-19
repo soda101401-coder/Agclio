@@ -249,6 +249,11 @@ internal fun ChatViewModel.sendNow(
     if (content.isBlank() && batchAttachments.isEmpty()) {
         return SendMessageResult.REJECTED
     }
+    if (!AuthPreferences.isRemoteEndpoint() &&
+        ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Error
+    ) {
+        onAppForegroundedImpl(forceReconnect = true)
+    }
     val memoryAgent = origin.agent ?: newChatAgent.value
     val memoryStartedAt = System.currentTimeMillis()
     val memoryScope = if (voiceTurn != null || !ai.antigem.data.memory.AgentMemory.enabled.value ||
@@ -451,9 +456,13 @@ internal fun ChatViewModel.sendNow(
                 }
                 val recall = if (!isCurrentChatActivelyRunning.value &&
                     ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent)) {
-                    ai.antigem.data.memory.MemoryBridgeClient.recall(
-                        ctxWorkspace, content, memoryScope, ai.antigem.data.memory.AgentMemory.listLimit.value
-                    )
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                            ai.antigem.data.memory.MemoryBridgeClient.recall(
+                                ctxWorkspace, content, memoryScope, ai.antigem.data.memory.AgentMemory.listLimit.value
+                            )
+                        }
+                    }
                 } else null
                 if (!sameDestination()) {
                     recoverUnsent(chatId.orEmpty())

@@ -351,11 +351,14 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
             }
         }
         if (!healthy || host.processExited) {
-            // A failed HTTP probe is not evidence that the app-server or its turns have stopped.
-            if (rustHost === host && host.processExited && !rustHostPaused) {
-                startServerImpl(app, automaticStart = true)
-            } else if (isCurrentRustHost(host)) {
-                Log.w(TAG, "[ServerManager] Rust host health unavailable; retaining the live process")
+            if (rustHost === host && !rustHostPaused && activeJob?.isActive != true) {
+                publishRustHostStatus(LocalServerStatus.Starting)
+                if (host.processExited) {
+                    startServerImpl(app, automaticStart = true)
+                } else {
+                    Log.w(TAG, "[ServerManager] Rust host unresponsive after 3 foreground probes; restarting")
+                    startRustHostImpl(app, restart = true)
+                }
             }
             return@launch
         }

@@ -194,6 +194,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
         .protocols(if (hub.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
             else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
         .pingInterval(30, TimeUnit.SECONDS)
+        .apply { if (seconds > 0) readTimeout(seconds, TimeUnit.SECONDS) }
         .callTimeout(seconds, TimeUnit.SECONDS)
     if (rustOwned || remoteOwned) builder.proxy(java.net.Proxy.NO_PROXY)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)

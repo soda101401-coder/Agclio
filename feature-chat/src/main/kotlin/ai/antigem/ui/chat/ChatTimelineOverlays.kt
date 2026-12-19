@@ -392,7 +392,30 @@ internal fun AgyTimelineConnectionBanners(
 ) {
     val isServerOnline = if (isAgyChat) viewModel.isServerOnline.collectAsStateWithLifecycle().value else null
     val bridgeStatusMessage = if (isAgyChat) viewModel.bridgeStatusMessage.collectAsStateWithLifecycle().value else null
-    val isReconnecting = isAgyChat && viewModel.isReconnecting.collectAsStateWithLifecycle().value
+    val isAgyReconnecting = isAgyChat && viewModel.isReconnecting.collectAsStateWithLifecycle().value
+    val isForegroundReconnecting = viewModel.isForegroundReconnecting.collectAsStateWithLifecycle().value
+    val localHostStatus = if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+        ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle().value
+    } else null
+    val isLocalHostStarting = localHostStatus is ai.antigem.data.local.LocalServerStatus.Starting
+    val isLocalHostError = localHostStatus is ai.antigem.data.local.LocalServerStatus.Error
+    val isReconnecting = isAgyReconnecting || isForegroundReconnecting || isLocalHostStarting
+
+    // Unified foreground / local-host reconnecting banner across all agents and modes
+    DsExpandableContent(
+        expanded = isForegroundReconnecting || isLocalHostStarting || isLocalHostError
+    ) {
+        val showError = isLocalHostError && !isForegroundReconnecting && !isLocalHostStarting
+        DsHintBanner(
+            text = if (showError) stringResource(R.string.chat_screen_antigravity_disconnected)
+                else stringResource(R.string.voice_upgrade_reconnecting),
+            icon = if (showError) DsRoundedIcons.Disconnected else DsRoundedIcons.Refresh,
+            tone = if (showError) DsStatusTone.DANGER else DsStatusTone.WARNING,
+            actionLabel = if (showError) stringResource(R.string.chat_screen_reconnect) else null,
+            onAction = if (showError) { { viewModel.onAppForegrounded(); viewModel.retryConnections() } } else null,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
+        )
+    }
 
     // Dynamic Bridge / Project / Model Initialization Banner
     DsExpandableContent(
@@ -421,7 +444,7 @@ internal fun AgyTimelineConnectionBanners(
     // Disconnection / Reconnecting Inline Banner (Compact, non-intrusive with Reconnect action)
     DsExpandableContent(
         expanded = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
-            isAgyChat && (isServerOnline == false || isReconnecting) && hasMessages
+            isAgyChat && (isServerOnline == false || isAgyReconnecting) && !isForegroundReconnecting && hasMessages
     ) {
         DsHintBanner(
             text = if (isReconnecting) stringResource(R.string.chat_screen_connecting_to_antigravity) else stringResource(R.string.chat_screen_antigravity_disconnected),

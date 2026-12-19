@@ -189,7 +189,16 @@ object BackgroundChatTurn {
                     }
                 }
                 timer = scope.launch {
-                    delay(WINDOW_MINUTES * 60_000L)
+                    repeat(12) {
+                        delay(WINDOW_MINUTES * 60_000L)
+                        if (!active(turn)) {
+                            val outcome = withTimeoutOrNull(1_500L) { turn.terminalEvidence() }
+                                ?.takeIf { it.isTerminalEvidence() }
+                            release(app, value.leaseId, outcome ?: if (value.readback != null)
+                                BackgroundTurnPhase.CHECK_STATUS else BackgroundTurnPhase.ENDED)
+                            return@launch
+                        }
+                    }
                     release(app, value.leaseId, BackgroundTurnPhase.WINDOW_ELAPSED)
                 }
                 true

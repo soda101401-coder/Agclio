@@ -143,8 +143,15 @@ class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : Any> inter
         /** True while an OpenCode native PTY session is explicitly marked active. */
         val openCodePtyActive: StateFlow<Boolean> = _openCodePtyActive.asStateFlow()
 
+        private val activeWorkSources = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
         fun setActiveAgentWork(active: Boolean) {
-            _activeAgentWork.value = active
+            setActiveAgentWork("default", active)
+        }
+
+        fun setActiveAgentWork(source: String, active: Boolean) {
+            if (active) activeWorkSources.add(source) else activeWorkSources.remove(source)
+            _activeAgentWork.value = activeWorkSources.isNotEmpty()
         }
 
         fun setPendingApprovalsActive(active: Boolean) {

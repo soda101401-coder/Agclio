@@ -131,7 +131,7 @@ internal fun ChatViewModel.retryConnectionsImpl() {
     }
 }
 
-private const val FOREGROUND_RECONCILE_MIN_AWAY_MS = 3_000L
+private const val FOREGROUND_RECONNECT_BANNER_TIMEOUT_MS = 10_000L
 
 internal fun ChatViewModel.onAppBackgroundedImpl() {
     isAppInBackground = true
@@ -145,12 +145,45 @@ internal fun ChatViewModel.onAppReturnedFromBackgroundImpl(awayMs: Long) {
     val networkInterrupted = networkInterruptedWhileBackgrounded || !isNetworkConnectedState.value
     networkInterruptedWhileBackgrounded = false
     if (isCodexEnabled) codexBackend.resumeEventFeedAfterBackground()
-    if (awayMs < FOREGROUND_RECONCILE_MIN_AWAY_MS && !networkInterrupted) return
-    onAppForegroundedImpl(forceReconnect = networkInterrupted)
+    val hostStatus = ai.antigem.data.local.LocalServerManager.rustHostStatus.value
+    val localHostUnhealthy = !AuthPreferences.currentRemoteMode &&
+        (hostStatus is ai.antigem.data.local.LocalServerStatus.Error ||
+            hostStatus is ai.antigem.data.local.LocalServerStatus.Starting)
+    onAppForegroundedImpl(forceReconnect = networkInterrupted || localHostUnhealthy)
 }
 
 internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false) {
+    val app = getApplication<Application>()
+    ai.antigem.data.local.LocalServerManager.onAppForegrounded(app)
+    val hostStatus = ai.antigem.data.local.LocalServerManager.rustHostStatus.value
+    val localRecovering = !AuthPreferences.currentRemoteMode &&
+        (hostStatus is ai.antigem.data.local.LocalServerStatus.Starting ||
+            hostStatus is ai.antigem.data.local.LocalServerStatus.Error)
+    val needsVisibleReconnect = forceReconnect || localRecovering
+    if (needsVisibleReconnect) {
+        _isForegroundReconnecting.value = true
+        foregroundReconnectJob?.cancel()
+        foregroundReconnectJob = viewModelScope.launch {
+            try {
+                if (!AuthPreferences.currentRemoteMode) {
+                    kotlinx.coroutines.withTimeoutOrNull(FOREGROUND_RECONNECT_BANNER_TIMEOUT_MS) {
+                        ai.antigem.data.local.LocalServerManager.rustHostStatus.first {
+                            it is ai.antigem.data.local.LocalServerStatus.Running ||
+                                it is ai.antigem.data.local.LocalServerStatus.Error ||
+                                it is ai.antigem.data.local.LocalServerStatus.Stopped ||
+                                it is ai.antigem.data.local.LocalServerStatus.Idle
+                        }
+                    }
+                } else {
+                    kotlinx.coroutines.delay(900L)
+                }
+            } finally {
+                _isForegroundReconnecting.value = false
+            }
+        }
+    }
     fun shouldRestore(agent: AgentKind): Boolean = AuthPreferences.isRemoteEndpoint() ||
+        store.currentConversation.value?.agent == agent ||
         ai.antigem.data.local.LocalAgentLifecycleSignal.focus.value?.let {
             ai.antigem.data.local.LocalAgentLifecycleSignal.isFocused(agent, it.runtimeId)
         } == true
@@ -167,8 +200,7 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
     if (isOpenCodeEnabled && shouldRestore(AgentKind.OPENCODE)) openCodeBackend.onAppForegrounded()
     if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) codexBackend.onAppForegrounded()
     if (isDshEnabled && shouldRestore(AgentKind.DSH)) dshBackend.onAppForegrounded()
-    // Normal returns are handled by observeAgentResidency; a network change may not change focus.
-    if (forceReconnect && ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground) {
+    if (ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground || forceReconnect) {
         store.currentConversation.value?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
             ?.id?.let(acpBackend::ensureConnected)
     }
@@ -414,7 +446,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     // wake locks and onTrimMemory eviction protection even while the chat UI is off-screen.
     viewModelScope.launch {
         isAnyGenerationOrTaskActive.collect { active ->
-            ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork(active)
+            ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork("viewmodel", active)
         }
     }
     viewModelScope.launch {

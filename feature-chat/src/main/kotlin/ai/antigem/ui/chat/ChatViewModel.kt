@@ -393,6 +393,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isLoadingConversation = routed(AgentChatBackend::isLoadingConversation, acpFallback = true, paseoFallback = false, acp = { it.busy && it.transcript.messages.isEmpty() }, started = SharingStarted.WhileSubscribed(5_000))
     val bridgeStatusMessage = agyBackend.bridgeStatusMessage
     val isServerOnline = agyBackend.isServerOnline
+    internal val _isForegroundReconnecting = MutableStateFlow(false)
+    val isForegroundReconnecting: StateFlow<Boolean> = _isForegroundReconnecting.asStateFlow()
+    internal var foregroundReconnectJob: Job? = null
     val isReconnecting = agyBackend.isReconnecting
     val agyAuthInfo = agyBackend.agyAuthInfo
     val isAuthBusy = agyBackend.isAuthBusy
@@ -796,7 +799,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun openFileInIdeDirectly(context: Context, uri: Uri) = openFileInIdeDirectlyImpl(context, uri)
     override fun onCleared() {
         super.onCleared()
-        ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork(false)
+        ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork("viewmodel", false)
         ai.antigem.data.local.RuntimeBindingInventory.setPendingApprovalsActive(false)
         try {
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

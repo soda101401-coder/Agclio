@@ -120,8 +120,22 @@ class AcpConnection(
                     onDispatched?.invoke()
                 }
             }
-            return if (timeoutMillis == null) reply.await()
-            else withTimeout(timeoutMillis) { reply.await() }
+            return if (timeoutMillis == null) {
+                val livenessGuard = scope.launch {
+                    while (!reply.isCompleted) {
+                        delay(5_000L)
+                        if (!transport.isOpen || closed.get()) {
+                            shutdown(force = true, reason = "ACP transport disconnected")
+                            break
+                        }
+                    }
+                }
+                try {
+                    reply.await()
+                } finally {
+                    livenessGuard.cancel()
+                }
+            } else withTimeout(timeoutMillis) { reply.await() }
         } catch (failure: TimeoutCancellationException) {
             shutdown(force = true, reason = "ACP request timed out: $method")
             throw IOException("ACP request timed out: $method", failure)

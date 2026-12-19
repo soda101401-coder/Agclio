@@ -200,8 +200,16 @@ internal fun ClaudeChatBackend.onAppForegroundedImpl() {
     backendScope.launch { refreshSessions() }
     backendScope.launch(worker) {
         val id = attachedId ?: return@launch
-        if (socketJob?.isActive != true) {
-            if (isOnDisk(id)) loadAndAttach(id) else ensureConnected(id, isReconnect = true)
+        val currentSocket = socket
+        val staleLiveSocket = currentSocket != null && !currentSocket.isCurrent()
+        if (socketJob?.isActive != true || staleLiveSocket) {
+            if (socketJob?.isActive == true && staleLiveSocket) {
+                connect(id, if (lastSeq >= 0) lastSeq + 1 else -1, isReconnect = true)
+            } else if (isOnDisk(id)) {
+                loadAndAttach(id)
+            } else {
+                ensureConnected(id, isReconnect = true)
+            }
         }
     }
 }
@@ -365,6 +373,10 @@ internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: 
                             outbox.removeFirst()
                             flushedOutbox = true
                         }
+                        if (outbox.isEmpty()) {
+                            outboxWatchdogJob?.cancel()
+                            outboxWatchdogJob = null
+                        }
                     }
                     is ClaudeSocketEvent.Frame -> if (attachedId == id) {
                         handleFrame(ev.frame, staleAwaiting = reconnecting && !flushedOutbox && outbox.isEmpty())
@@ -376,7 +388,11 @@ internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: 
                         if (terminal && ev.error != null && attachedId == id) {
                             handleFrame(BridgeFrame(type = "bridge_error", error = ev.error))
                         }
-                        if (terminal) outbox.clear()
+                        if (terminal) {
+                            outboxWatchdogJob?.cancel()
+                            outboxWatchdogJob = null
+                            outbox.clear()
+                        }
                     }
                 }
             }
@@ -697,7 +713,29 @@ internal suspend fun ClaudeChatBackend.request(body: ClaudeControlRequestBody, t
 
 internal fun ClaudeChatBackend.send(text: String) {
     val s = socket
-    if (s == null || !s.send(text)) outbox.addLast(text)
+    if (s != null && s.send(text)) return
+    outbox.addLast(text)
+    val id = attachedId
+    if (id != null && (socketJob?.isActive != true || (s != null && !s.isCurrent()))) {
+        connect(id, if (lastSeq >= 0) lastSeq + 1 else -1, isReconnect = true)
+    }
+    outboxWatchdogJob?.cancel()
+    outboxWatchdogJob = backendScope.launch(worker) {
+        delay(25_000L)
+        if (outbox.isNotEmpty() && attachedId == id) {
+            outbox.clear()
+            socketJob?.cancel()
+            socketJob = null
+            socket?.close()
+            socket = null
+            awaitingProcess = false
+            clearStartupNotice()
+            transcript.addError("连接已断开", "Claude Code 重连超时，请重试发送。")
+            transcript.endTurn()
+            emitNow()
+        }
+        outboxWatchdogJob = null
+    }
 }
 
 internal fun ClaudeChatBackend.sendControl(body: ClaudeControlRequestBody) {
@@ -722,6 +760,8 @@ internal fun ClaudeChatBackend.detachLocked() {
     socket?.close()
     socket = null
     messagePublisher.cancel()
+    outboxWatchdogJob?.cancel()
+    outboxWatchdogJob = null
     outbox.clear()
     failReplies("chat closed")
     attachedId?.let { synchronized(seqGapBackoffMs) { seqGapBackoffMs.remove(it) } }

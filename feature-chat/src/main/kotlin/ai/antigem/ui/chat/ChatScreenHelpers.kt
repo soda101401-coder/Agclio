@@ -389,6 +389,11 @@ internal fun ChatScreenGlobalEffects(
                         lastBackgroundedAtMs = 0L
                         val awayMs = android.os.SystemClock.elapsedRealtime() - backgroundedAt
                         viewModel.onAppReturnedFromBackground(awayMs)
+                    } else if (event == Lifecycle.Event.ON_RESUME &&
+                        !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+                        ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Error
+                    ) {
+                        viewModel.onAppForegrounded()
                     }
                 }
                 else -> Unit
