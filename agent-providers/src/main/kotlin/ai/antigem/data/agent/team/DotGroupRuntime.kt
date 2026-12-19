@@ -78,12 +78,22 @@ class DotGroupRuntime internal constructor(
         }
     }
 
-    private fun evictIdle(now: Long, runtimeId: String, profileId: String) {
+    internal fun retireUnavailableBindings() {
+        if (members.isEmpty()) return
+        evictSessions(
+            System.currentTimeMillis(),
+            RuntimeEnvironments.current(app).id,
+            AgentPersistentStorage.activeProfile(app),
+            remote = AuthPreferences.isRemoteEndpoint(),
+        )
+    }
+
+    private fun evictSessions(now: Long, runtimeId: String, profileId: String, remote: Boolean = false) {
         members.forEach { (key, slot) ->
             if (slot.lock.tryLock()) {
                 try {
                     val session = slot.session
-                    if (session != null && (session.runtimeId != runtimeId || session.profileId != profileId ||
+                    if (session != null && (remote || session.runtimeId != runtimeId || session.profileId != profileId ||
                         now - session.lastActiveMs > SESSION_IDLE_MS)) {
                         retire(key, slot)
                     }
@@ -120,7 +130,7 @@ class DotGroupRuntime internal constructor(
             !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).id == runtime.id &&
                 AgentPersistentStorage.activeProfile(app) == profileId
         }
-        evictIdle(System.currentTimeMillis(), runtime.id, profileId)
+        evictSessions(System.currentTimeMillis(), runtime.id, profileId)
         val slot = members.computeIfAbsent(key) { MemberSlot() }
         val effort = reasoningEffort.takeIf { kind == AgentKind.CLAUDE || kind == AgentKind.CODEX }
         fun ownsSlot() = members[key] === slot && binding.isLive()
@@ -203,6 +213,7 @@ class DotGroupRuntime internal constructor(
                 closeSession(slot)
                 DotGroupTurnResult.Failed(sessionId, e.message?.takeIf { it.isNotBlank() } ?: "Failed to run $displayName")
             } finally {
+                if (!binding.isLive()) closeSession(slot)
                 if (slot.session == null) members.remove(key, slot)
             }
         }
@@ -236,8 +247,7 @@ class DotGroupRuntime internal constructor(
         outcome.status == TeamSessionStatus.COMPLETED ->
             DotGroupTurnResult.Completed(sessionId, outcome.summary.ifBlank { fallbackPartialText })
         outcome.status == TeamSessionStatus.CANCELLED ||
-            outcome.status == TeamSessionStatus.CANCEL_REQUESTED ||
-            outcome.status == TeamSessionStatus.INTERRUPTED ->
+            outcome.status == TeamSessionStatus.CANCEL_REQUESTED ->
             DotGroupTurnResult.Aborted(sessionId, outcome.summary.ifBlank { fallbackPartialText })
         else -> DotGroupTurnResult.Failed(
             sessionId,

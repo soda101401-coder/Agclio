@@ -106,6 +106,7 @@ data class TeamSessionNode(
     val attempt: TeamAttemptReceipt? = null,
     internal val receiptScope: String? = null,
     internal val bindingEpoch: String? = null,
+    internal val hasKeyedReceipt: Boolean = false,
     val roleInstructions: String = "",
     val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
 )
@@ -690,6 +691,7 @@ internal class TeamOrchestrator(
                     attempt = intent.copy(sessionId = spawned.sessionId),
                     receiptScope = scope,
                     bindingEpoch = current.bindingEpoch,
+                    hasKeyedReceipt = requestKey != null,
                     roleInstructions = roleInstructions,
                     capabilities = profile.capabilities,
                 ).observeReceipt(spawned.initialStatus, now)
@@ -1018,7 +1020,7 @@ internal class TeamOrchestrator(
     ): TeamSessionNode {
         val evidence = attempt?.copy(status = phase, observedAtMs = time, delivery = delivery ?: attempt.delivery)
             ?: return this
-        if (!isControlPlaneActive || evidence.dispatchKey != null) {
+        if (!isControlPlaneActive || hasKeyedReceipt) {
             receiptScope?.let { journal?.save(it, evidence) } // If saving fails, recovery retains the last durable fact.
         }
         return copy(attempt = evidence)

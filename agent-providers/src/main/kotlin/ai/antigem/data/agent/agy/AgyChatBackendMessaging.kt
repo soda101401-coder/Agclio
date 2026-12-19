@@ -31,6 +31,7 @@ import kotlinx.serialization.encodeToString
 import android.util.Log
 import ai.antigem.data.files.AttachedFiles
 import ai.antigem.domain.chat.TrajectoryEngine.Companion.CLIENT_MSG_TAG_PREFIX
+import java.io.File
 import java.util.UUID
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
@@ -288,7 +289,7 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
                 !att.localUri.isNullOrBlank() -> runCatching {
                     val uri = android.net.Uri.parse(att.localUri)
                     val bytes = if (uri.scheme == "file") {
-                        uri.path?.takeIf { it.isNotBlank() }?.let(::java.io.File)?.takeIf { it.isFile && it.canRead() }?.readBytes()
+                        uri.path?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile && it.canRead() }?.readBytes()
                     } else {
                         application.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     }

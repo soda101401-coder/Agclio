@@ -222,10 +222,6 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             return outcome
         }
 
-        override suspend fun close() {
-            cleanup()
-        }
-
         private fun startSocketStream() {
             socketJob = scope.launch {
                 var lastSeq = -1L

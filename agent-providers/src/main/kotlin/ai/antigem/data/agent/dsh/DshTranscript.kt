@@ -17,7 +17,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import java.util.TreeMap
 
@@ -185,7 +184,6 @@ class DshTranscript(
     internal fun TreeMap<Int, JsonObject>.lastKeyOrNull(): Int? = if (isEmpty()) null else lastKey()
 
     internal fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
-    internal fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
     internal fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
 
     companion object {

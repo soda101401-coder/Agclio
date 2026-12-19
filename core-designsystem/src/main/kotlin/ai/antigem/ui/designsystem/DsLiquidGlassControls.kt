@@ -83,6 +83,7 @@ internal fun DsLiquidSwitchImpl(
     val currentChecked by rememberUpdatedState(checked)
     val currentOnChange by rememberUpdatedState(onCheckedChange)
     val interactive = enabled && onCheckedChange != null
+    val alphaScale = if (enabled) 1f else AgclioDesign.alpha.disabled
 
     val toggleAnim = remember { Animatable(if (checked) 1f else 0f) }
     val liftAnim = remember { Animatable(0f) }
@@ -257,7 +258,6 @@ internal fun DsLiquidSwitchImpl(
         ) {
             val on = toggleAnim.value.coerceIn(0f, 1f)
             val lift = liftAnim.value.coerceIn(0f, 1f)
-            val alphaScale = if (enabled) 1f else AgclioDesign.alpha.disabled
 
             val tw = trackW.toPx()
             val th = trackH.toPx()
@@ -359,6 +359,7 @@ internal fun DsLiquidSliderImpl(
     val currentValue by rememberUpdatedState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
+    val alphaScale = if (enabled) 1f else AgclioDesign.alpha.disabled
 
     val rangeSpan = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val normalized = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -495,7 +496,6 @@ internal fun DsLiquidSliderImpl(
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
         ) {
             val lift = liftAnim.value.coerceIn(0f, 1f)
-            val alphaScale = if (enabled) 1f else AgclioDesign.alpha.disabled
             val insetPx = 14.dp.toPx()
             val trackH = lerpFloat(6f, 8f, lift).dp.toPx()
             val trackTop = (size.height - trackH) / 2f

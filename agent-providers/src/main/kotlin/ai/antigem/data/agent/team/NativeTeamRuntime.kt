@@ -396,18 +396,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     }
 
     internal fun retireUnavailableBindings() {
-        val currentRuntimeId = RuntimeEnvironments.current(app).id
-        val currentProfileId = AgentPersistentStorage.activeProfile(app)
-        val remote = AuthPreferences.isRemoteEndpoint()
-        if (groupMembers.isNotEmpty()) {
-            groupMembers.entries.toList().forEach { (key, session) ->
-                if (remote || session.runtimeId != currentRuntimeId || session.profileId != currentProfileId) {
-                    if (groupMembers.remove(key, session)) {
-                        jobScope.launch { closeGroupSession(session) }
-                    }
-                }
-            }
-        }
+        dotGroup.retireUnavailableBindings()
         if (roots.isEmpty()) return
         jobScope.launch {
             for ((id, root) in roots.entries) {
