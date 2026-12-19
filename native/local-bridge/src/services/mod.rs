@@ -12,6 +12,7 @@ pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
 pub mod mcp_team;
+pub mod team_control;
 mod shared_mcp;
 mod skills_catalog;
 pub mod projects;

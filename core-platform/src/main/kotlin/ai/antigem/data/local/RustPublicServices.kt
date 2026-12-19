@@ -129,6 +129,70 @@ object RustPublicServices {
         expectedHost: RustLocalBridge.Session? = null,
     ): List<JSONObject> = listPendingTeamMcpRequestsImpl(context, expectedHost)
 
+    /** Queries the Rust Team Control Plane health summary (capability-gated on `team-control-v1`). */
+    suspend fun teamControlHealth(
+        context: Context,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): JSONObject? = teamControlGetImpl(context, "/api/local/team/control/health", emptyMap(), expectedHost)
+
+    /** Fetches an authoritative control-plane snapshot (optionally scoped to a `rootSessionId`). */
+    suspend fun teamControlSnapshot(
+        context: Context,
+        rootSessionId: String? = null,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): JSONObject? = teamControlGetImpl(
+        context,
+        "/api/local/team/control/snapshot",
+        rootSessionId?.takeIf { it.isNotBlank() }?.let { mapOf("root_id" to it) } ?: emptyMap(),
+        expectedHost,
+    )
+
+    /** Replays control-plane events since `{epoch, sinceSeq}` or signals `resync_required`. */
+    suspend fun teamControlEventsSince(
+        context: Context,
+        epoch: String? = null,
+        sinceSeq: Long? = null,
+        rootSessionId: String? = null,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): JSONObject? {
+        val params = buildMap<String, String> {
+            epoch?.takeIf { it.isNotBlank() }?.let { put("epoch", it) }
+            sinceSeq?.let { put("after_seq", it.toString()) }
+            rootSessionId?.takeIf { it.isNotBlank() }?.let { put("root_id", it) }
+        }
+        return teamControlGetImpl(context, "/api/local/team/control/events", params, expectedHost)
+    }
+
+    suspend fun teamControlNodes(
+        context: Context,
+        body: JSONObject,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/nodes", body, expectedHost)
+
+    suspend fun teamControlMailbox(
+        context: Context,
+        body: JSONObject,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/mailbox", body, expectedHost)
+
+    suspend fun teamControlSubscriptions(
+        context: Context,
+        body: JSONObject,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/subscriptions", body, expectedHost)
+
+    suspend fun teamControlTasks(
+        context: Context,
+        body: JSONObject,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/tasks", body, expectedHost)
+
+    suspend fun teamControlCheckpoints(
+        context: Context,
+        body: JSONObject,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/checkpoints", body, expectedHost)
+
     /** Stable runtime-visible location for a new app-owned attachment. */
     fun chatUploadFolder(id: String, runtimeId: String? = null): String? {
         val context = app ?: return null

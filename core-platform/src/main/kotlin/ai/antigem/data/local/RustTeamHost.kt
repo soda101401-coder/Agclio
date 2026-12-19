@@ -169,3 +169,76 @@ internal suspend fun RustPublicServices.listPendingTeamMcpRequestsImpl(
         emptyList()
     }
 }
+
+private suspend fun localTeamControlHost(context: Context, expected: RustLocalBridge.Session?): RustLocalBridge.Session? {
+    if (AuthPreferences.isRemoteEndpoint()) return null
+    val host = expected ?: LocalServerManager.ensureRustHost(context.applicationContext)
+    return host.takeIf { LocalServerManager.ownsRustHostProcess(it) && "team-control-v1" in it.capabilities }
+}
+
+/** Streams durable control-plane events (`team_control_event`) with `{epoch, seq}` cursors. */
+fun RustPublicServices.localTeamControlEvents(host: RustLocalBridge.Session) = callbackFlow {
+    check(LocalServerManager.ownsRustHostProcess(host) && "team-control-v1" in host.capabilities)
+    val request = Request.Builder().url(host.baseUrl.trimEnd('/') + "/ws")
+        .header(host.authHeaderName, "1").build()
+    val socket = RustLocalBridge.localWsClient.newWebSocket(request, object : WebSocketListener() {
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            val event = runCatching { JSONObject(text) }.getOrNull() ?: return
+            if (event.optString("type") in setOf("connected", "team_control_event") && !trySend(event).isSuccess) {
+                close(IllegalStateException("Team control event consumer unavailable"))
+            }
+        }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { close() }
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }
+    })
+    awaitClose { socket.cancel() }
+}
+
+private fun encodeQueryParam(value: String): String =
+    java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+internal suspend fun RustPublicServices.teamControlGetImpl(
+    context: Context,
+    path: String,
+    query: Map<String, String> = emptyMap(),
+    expectedHost: RustLocalBridge.Session? = null,
+): JSONObject? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+    val appContext = context.applicationContext
+    if (!LocalServerManager.rustHostAvailable(appContext)) return@withContext null
+    try {
+        val session = localTeamControlHost(appContext, expectedHost) ?: return@withContext null
+        val fullPath = if (query.isEmpty()) {
+            path
+        } else {
+            val qs = query.entries.joinToString("&") { (k, v) ->
+                "${encodeQueryParam(k)}=${encodeQueryParam(v)}"
+            }
+            "$path?$qs"
+        }
+        session.call(fullPath)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+internal suspend fun RustPublicServices.teamControlPostImpl(
+    context: Context,
+    path: String,
+    body: JSONObject,
+    expectedHost: RustLocalBridge.Session? = null,
+): JSONObject? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+    val appContext = context.applicationContext
+    if (!LocalServerManager.rustHostAvailable(appContext)) return@withContext null
+    try {
+        val session = localTeamControlHost(appContext, expectedHost) ?: return@withContext null
+        session.call(path, body)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+}

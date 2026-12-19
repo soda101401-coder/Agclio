@@ -473,6 +473,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut paseo_cleanup = None;
     let mut dsh_cleanup = None;
     let mut acp_cleanup = None;
+    let mut team_control_cleanup = None;
+    let mut team_control_plane = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -505,6 +507,15 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             app = app.merge(model_routes);
             protected = protected.merge(app_routes);
             capabilities.push("mcp-team");
+            let tc_plane = services::team_control::TeamControlPlane::new(home_dir.clone(), services.ws_hub.clone());
+            if let Err(err) = tc_plane.load_and_recover() {
+                eprintln!("Team control plane recovery warning: {err}");
+            }
+            let tc_handle = tc_plane.start_supervisor(shutdown_requested.subscribe());
+            protected = protected.merge(tc_plane.routes());
+            capabilities.push("team-control-v1");
+            team_control_cleanup = Some(tc_handle);
+            team_control_plane = Some(tc_plane);
         }
         protected = protected.merge(services.routes());
         if let Some((core,binary,hub_port))=agy_hub_arg {
@@ -588,6 +599,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 paseo,
                 dsh,
                 acp,
+                team_control: team_control_plane,
             };
             protected = protected.merge(
                 Router::new()
@@ -639,7 +651,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     shutdown_requested.send_replace(true);
     // Every native owner finishes its existing cleanup concurrently. Wait for
     // all results even if one fails; exiting early drops other reapers.
-    let (direct_codex, codex, claude, open_code, paseo, dsh, acp, remote_open_code,
+    let (direct_codex, codex, claude, open_code, paseo, dsh, acp, team_control, remote_open_code,
         remote_claude, hub) = tokio::join!(
         async { if let Some(codex) = direct_codex_cleanup { codex.stop().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_codex_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
@@ -648,6 +660,16 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         async { if let Some(host) = paseo_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = dsh_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = acp_cleanup { host.wait_idle().await?; } Ok::<(), io::Error>(()) },
+        async {
+            if let Some(handle) = team_control_cleanup {
+                match tokio::time::timeout(Duration::from_secs(15), handle.shutdown()).await {
+                    Ok(Ok(())) => {},
+                    Ok(Err(err)) => return Err(err),
+                    Err(_) => return Err(io::Error::other("Team control plane shutdown timed out")),
+                }
+            }
+            Ok::<(), io::Error>(())
+        },
         async {
             if let Some(cleanup) = remote_opencode_cleanup {
                 match tokio::time::timeout(Duration::from_secs(15), cleanup).await {
@@ -676,7 +698,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             Ok(())
         },
     );
-    for result in [direct_codex, codex, claude, open_code, paseo, dsh, acp, remote_open_code, remote_claude, hub] {
+    for result in [direct_codex, codex, claude, open_code, paseo, dsh, acp, team_control, remote_open_code, remote_claude, hub] {
         result?;
     }
     server_result?;
@@ -692,6 +714,7 @@ struct LocalServicesInventory {
     paseo: paseo_host::Host,
     dsh: dsh_host::Host,
     acp: acp_host::Host,
+    team_control: Option<services::team_control::TeamControlPlane>,
 }
 
 async fn local_services_inventory(State(services): State<LocalServicesInventory>) -> Json<serde_json::Value> {
@@ -721,6 +744,7 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
         "paseo": paseo,
         "dsh": dsh,
         "acp": services.acp.snapshot(),
+        "teamControl": services.team_control.as_ref().map(|tc| tc.health_snapshot_json()),
     }))
 }
 
