@@ -129,12 +129,12 @@ private fun inputChange(input: JsonObject?, write: Boolean): InputChange? {
         val lines = contentLines(content)
         return InputChange("add", lines.size, 0, lines.joinToString("\n") { "+$it" })
     }
-    val edits = input["edits"] as? JsonArray
+    val edits = (input["edits"] as? JsonArray) ?: (input["ReplacementChunks"] as? JsonArray)
     val pairs = if (edits != null && edits.isNotEmpty()) {
         edits.mapNotNull { element ->
             val edit = element as? JsonObject ?: return@mapNotNull null
-            val old = edit.str("old_string") ?: return@mapNotNull null
-            val new = edit.str("new_string") ?: return@mapNotNull null
+            val old = edit.str("old_string") ?: edit.str("TargetContent") ?: return@mapNotNull null
+            val new = edit.str("new_string") ?: edit.str("ReplacementContent") ?: return@mapNotNull null
             old to new
         }
     } else {

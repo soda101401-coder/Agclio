@@ -298,6 +298,18 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                                                 targetObject = tc.command.takeIf { it.isNotBlank() }
                                             )
                                         )
+                                        block.fileDiff?.let { diffEntry ->
+                                            structuredBlocks.add(
+                                                StructuredBlock.FileDiff(
+                                                    id = "${aId}_diff_${block.stepIndex}",
+                                                    sequence = structuredBlocks.size,
+                                                    status = ExecutionState.fromLegacyStatus(tc.status),
+                                                    nativeEventId = block.stepIndex.toString(),
+                                                    entries = listOf(diffEntry),
+                                                    summary = diffEntry.path.substringAfterLast('/').ifBlank { diffEntry.path }
+                                                )
+                                            )
+                                        }
                                         extractHubUpdateStepsPlan(
                                             toolCall = tc,
                                             id = "${aId}_plan_${block.stepIndex}",

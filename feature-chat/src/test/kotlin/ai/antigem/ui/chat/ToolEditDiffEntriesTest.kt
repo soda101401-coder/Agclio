@@ -126,4 +126,26 @@ class ToolEditDiffEntriesTest {
         assertTrue(entry.diffPreview.contains("-a\n-b"))
         assertTrue(entry.diffPreview.contains("+a\n+c\n+d"))
     }
+
+    @Test
+    fun agyReplacementChunksSupplyCountsWhenOutputHasNoDiff() {
+        val input = """{"TargetFile":"/repo/Hub.kt","ReplacementChunks":[{"TargetContent":"old1\nold2","ReplacementContent":"new1\nnew2\nnew3"}]}"""
+        val entry = editToolDiffEntries(
+            ToolCall(
+                id = "multi",
+                name = "multi_replace_file_content",
+                toolType = ToolType.EDIT_FILE,
+                command = "Hub.kt (multi-replace)",
+                status = "SUCCESS",
+                output = "",
+                inputRaw = input,
+                filePaths = listOf("/repo/Hub.kt")
+            )
+        ).single()
+        assertEquals("modify", entry.changeType)
+        assertEquals(3, entry.addedLines)
+        assertEquals(2, entry.removedLines)
+        assertTrue(entry.diffPreview.contains("-old1"))
+        assertTrue(entry.diffPreview.contains("+new3"))
+    }
 }

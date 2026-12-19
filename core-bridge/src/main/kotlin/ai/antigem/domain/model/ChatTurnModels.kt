@@ -70,7 +70,8 @@ sealed interface TurnBlock {
 
     data class Tool(
         override val stepIndex: Int,
-        val toolCall: ToolCall
+        val toolCall: ToolCall,
+        val fileDiff: FileDiffEntry? = null
     ) : TurnBlock {
         override val key: String get() = "tool_$stepIndex"
     }

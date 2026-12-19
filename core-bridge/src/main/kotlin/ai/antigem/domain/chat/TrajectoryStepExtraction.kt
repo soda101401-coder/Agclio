@@ -133,7 +133,15 @@ internal fun TrajectoryEngine.extractStepBlocks(
         return
     }
 
-    extractToolCallFromStep(step, stepIndex)?.let { blocks.add(TurnBlock.Tool(stepIndex = stepIndex, toolCall = it)) }
+    extractToolCallFromStep(step, stepIndex)?.let { tc ->
+        val fileDiff = extractHubFileDiffEntry(
+            step = step,
+            toolCall = tc,
+            argsMap = step.generic?.args ?: emptyMap(),
+            argumentsJson = step.metadata?.tool_call?.arguments_json,
+        )
+        blocks.add(TurnBlock.Tool(stepIndex = stepIndex, toolCall = tc, fileDiff = fileDiff))
+    }
 }
 
 internal fun extractBrainUpdatePlan(
@@ -355,20 +363,37 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             output = viewF?.content?.takeIf { it.isNotBlank() } ?: fullOutputUri?.let { "[File content at $it]" } ?: ""
         }
         "write_to_file", "write_file" -> {
+            val writeF = step.write_to_file
             val rawPath = (argsMap["TargetFile"] ?: argsMap["Path"] ?: argsMap["path"]
-                ?: codeAct?.action_spec?.create_file?.path?.absolute_uri
-                ?: codeAct?.action_result?.edit?.absolute_uri ?: "").removePrefix("file://")
+                ?: writeF?.target_file_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_spec?.create_file?.path?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_result?.edit?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_result?.edit?.absolute_path_migrate_me_to_uri?.takeIf { it.isNotBlank() }
+                ?: hubJsonArg(tcMeta?.arguments_json, "TargetFile", "Path", "path", "file_path")
+                ?: "").removePrefix("file://")
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
+                ?: formatUnifiedDiffLines(writeF?.diff?.unified_diff?.lines)
+            val writeLines = writeF?.code_content.orEmpty()
             command = if (fileName.isNotBlank()) fileName else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
-            output = if (!diff.isNullOrBlank()) diff else addedFileDiff(argsMap["CodeContent"] ?: argsMap["Content"] ?: "")
+            output = when {
+                !diff.isNullOrBlank() -> diff
+                writeLines.isNotEmpty() -> writeLines.joinToString("\n") { "+$it" }
+                else -> formatHubArgumentsJsonDiff(tcMeta?.arguments_json, isWrite = true)
+                    ?: addedFileDiff(argsMap["CodeContent"] ?: argsMap["Content"] ?: "")
+            }
         }
         "replace_file_content", "edit_file", "code_action", "codeaction" -> {
             val rawPath = (argsMap["TargetFile"] ?: argsMap["Path"] ?: argsMap["path"]
-                ?: codeAct?.action_spec?.command?.file_?.absolute_uri
-                ?: codeAct?.action_spec?.create_file?.path?.absolute_uri
-                ?: codeAct?.action_result?.edit?.absolute_uri ?: "").removePrefix("file://")
+                ?: codeAct?.action_spec?.command?.file_?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_spec?.create_file?.path?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_spec?.delete_file?.path?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_spec?.sed?.path?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_result?.edit?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_result?.edit?.absolute_path_migrate_me_to_uri?.takeIf { it.isNotBlank() }
+                ?: hubJsonArg(tcMeta?.arguments_json, "TargetFile", "Path", "path", "file_path")
+                ?: "").removePrefix("file://")
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             val startLine = argsMap["StartLine"]?.toIntOrNull() ?: codeAct?.action_spec?.command?.line_range?.start_line
@@ -376,7 +401,9 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             val lineRange = if (startLine != null && endLine != null) " (lines $startLine-$endLine)" else ""
             command = if (fileName.isNotBlank()) "$fileName$lineRange" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
             val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
-            output = if (!diff.isNullOrBlank()) diff else step.generic?.result?.result?.takeIf { it.isNotBlank() } ?: run {
+                ?: formatHubReplacementChunks(codeAct?.replacement_infos?.mapNotNull { it.original_chunk })
+                ?: formatHubArgumentsJsonDiff(tcMeta?.arguments_json, isWrite = codeAct?.action_spec?.create_file != null)
+            output = if (!diff.isNullOrBlank()) diff else run {
                 val target = argsMap["TargetContent"] ?: argsMap["Target"] ?: ""
                 val replacement = argsMap["ReplacementContent"] ?: argsMap["Replacement"] ?: ""
                 if (target.isNotBlank() || replacement.isNotBlank()) {
@@ -385,17 +412,23 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
                         if (target.isNotEmpty()) target.lineSequence().forEach { append('-').append(it).append('\n') }
                         if (replacement.isNotEmpty()) replacement.lineSequence().forEach { append('+').append(it).append('\n') }
                     }.trimEnd()
-                } else ""
+                } else step.generic?.result?.result?.takeIf { it.isNotBlank() } ?: ""
             }
         }
         "multi_replace_file_content" -> {
             val rawPath = (argsMap["TargetFile"] ?: argsMap["Path"]
-                ?: codeAct?.action_spec?.command?.file_?.absolute_uri
-                ?: codeAct?.action_result?.edit?.absolute_uri ?: "").removePrefix("file://")
+                ?: codeAct?.action_spec?.command?.file_?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_result?.edit?.absolute_uri?.takeIf { it.isNotBlank() }
+                ?: codeAct?.action_result?.edit?.absolute_path_migrate_me_to_uri?.takeIf { it.isNotBlank() }
+                ?: hubJsonArg(tcMeta?.arguments_json, "TargetFile", "Path", "path", "file_path")
+                ?: "").removePrefix("file://")
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             command = if (fileName.isNotBlank()) "$fileName (multi-replace)" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else "multi_replace_file_content"
-            output = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)?.takeIf { it.isNotBlank() } ?: (argsMap["ReplacementChunks"] ?: "")
+            output = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)?.takeIf { it.isNotBlank() }
+                ?: formatHubReplacementChunks(codeAct?.replacement_infos?.mapNotNull { it.original_chunk })
+                ?: formatHubArgumentsJsonDiff(tcMeta?.arguments_json, isWrite = false)
+                ?: (argsMap["ReplacementChunks"] ?: "")
         }
         "list_dir" -> {
             val rawDir = (argsMap["DirectoryPath"] ?: listDir?.directory_path_uri ?: "").removePrefix("file://")
@@ -561,7 +594,11 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
         id = toolId, name = rawName, toolType = toolType, command = command, output = output,
         status = status, exitCode = exitCode, durationMs = toolDurationMs, stepIndex = stepIndex,
         trajectoryId = trajectoryId, filePaths = filePaths, actionTitle = actionTitle,
-        inputRaw = if (isHubStructuredInputToolName(rawName)) extractHubSubagentInputRaw(step, argsMap, tcMeta?.arguments_json) else null,
+        inputRaw = when {
+            isHubStructuredInputToolName(rawName) -> extractHubSubagentInputRaw(step, argsMap, tcMeta?.arguments_json)
+            toolType == ToolType.EDIT_FILE -> tcMeta?.arguments_json?.takeIf { it.isNotBlank() }
+            else -> null
+        },
         interactionType = when {
             step.requested_interaction?.permission != null -> "permission"
             step.requested_interaction?.mcp != null -> "mcp"
