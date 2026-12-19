@@ -270,13 +270,16 @@ private fun AgentMemoryScopedScreen(
                 }
             }
 
-            val always = memories.filter { it.isAlways }.sortedByDescending { it.updated }
-            val global = memories.filter { !it.isAlways && !it.isProject }.sortedByDescending { it.updated }
-            val projects = memories.filter { !it.isAlways && it.isProject }
-                .groupBy { it.projectDir.ifBlank { it.project } }
-                .values
-                .map { group -> group.sortedByDescending { it.updated } }
-                .sortedBy { it.first().projectName.lowercase() }
+            val (always, global, projects) = remember(memories) {
+                val always = memories.filter { it.isAlways }.sortedByDescending { it.updated }
+                val global = memories.filter { !it.isAlways && !it.isProject }.sortedByDescending { it.updated }
+                val projects = memories.filter { !it.isAlways && it.isProject }
+                    .groupBy { it.projectDir.ifBlank { it.project } }
+                    .values
+                    .map { group -> group.sortedByDescending { it.updated } }
+                    .sortedBy { it.first().projectName.lowercase() }
+                Triple(always, global, projects)
+            }
 
             if (always.isNotEmpty()) {
                 GroupHeader(stringResource(R.string.memory_manage_always), stringResource(R.string.memory_manage_always_detail))
