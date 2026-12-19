@@ -346,6 +346,8 @@ fun WorkspaceFolderBrowserDialog(
         var createAgentsMd by remember(showNewFolderDialog) { mutableStateOf(false) }
         var initialInstructions by remember(showNewFolderDialog) { mutableStateOf("") }
         var unconfirmedSeedFolder by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+        var unconfirmedCreateParent by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+        val unconfirmed = unconfirmedCreateParent != null
         val created = unconfirmedSeedFolder
         DsConfirmDialog(
             title = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
@@ -355,12 +357,12 @@ fun WorkspaceFolderBrowserDialog(
                 else R.string.workspace_picker_open_folder
             ),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            confirmEnabled = !isCreatingFolder && (created != null || newFolderName.isNotBlank()),
+            confirmEnabled = !isCreatingFolder && !unconfirmed && (created != null || newFolderName.isNotBlank()),
             onConfirm = {
                 if (created != null) {
                     showNewFolderDialog = false
                     loadDir(created.first, created.second)
-                } else if (!isCreatingFolder && newFolderName.isNotBlank()) {
+                } else if (!isCreatingFolder && !unconfirmed && newFolderName.isNotBlank()) {
                     val trimmed = newFolderName.trim()
                     val parent = currentPath
                     val external = useExternalStorage
@@ -372,7 +374,11 @@ fun WorkspaceFolderBrowserDialog(
                         try {
                             val ok = if (external) PhoneSource.create(parent, trimmed, isDir = true).ok
                             else IdeApiClient.createDirectory(target)
-                            if (!ok) return@launch
+                            ensureActive()
+                            if (!ok) {
+                                unconfirmedCreateParent = parent to external
+                                return@launch
+                            }
                             val seedSaved = !shouldSeed || run {
                                 val agentsPath = File(target, "AGENTS.md").absolutePath
                                 if (external) withContext(Dispatchers.IO) {
@@ -396,7 +402,12 @@ fun WorkspaceFolderBrowserDialog(
                     }
                 }
             },
-            onDismiss = { if (!isCreatingFolder) showNewFolderDialog = false }
+            onDismiss = {
+                if (!isCreatingFolder) {
+                    showNewFolderDialog = false
+                    unconfirmedCreateParent?.let { (parent, external) -> loadDir(parent, external) }
+                }
+            }
         ) {
             DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
                 DsTextField(
@@ -408,6 +419,12 @@ fun WorkspaceFolderBrowserDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (unconfirmed) {
+                    DsHintBanner(
+                        text = stringResource(R.string.workspace_folder_creation_unconfirmed),
+                        tone = DsStatusTone.WARNING
+                    )
+                }
                 if (created != null) {
                     DsHintBanner(
                         text = stringResource(R.string.workspace_folder_instructions_save_unconfirmed),

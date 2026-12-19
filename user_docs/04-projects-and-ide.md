@@ -42,6 +42,8 @@ Tapping **Toggle Sidebar** slides out the workspace drawer:
   - **New Folder** (+ folder icon): Opens the **Create Folder** dialog.
   - **Refresh** (🔄 icon): Reloads the file tree from disk.
 
+When creating a folder in the workspace picker, an unconfirmed result leaves the form open. Close it to refresh the parent folder and check before trying again.
+
 ### File & Folder Context Menu (⋮):
 Tap the three dots next to any file or folder to access:
 - **New File**: Creates a new file inside that folder.
