@@ -108,6 +108,7 @@ internal fun AppearanceLivePreview(
         ) {
             MiniPhoneMockup(
                 scheme = previewScheme,
+                groupedCardColor = cardBg,
                 selectedTab = selectedTab,
                 onSelectTab = { selectedTab = it },
                 isGlass = isGlass,
@@ -128,6 +129,7 @@ internal fun AppearanceLivePreview(
 @Composable
 private fun MiniPhoneMockup(
     scheme: ColorScheme,
+    groupedCardColor: Color,
     selectedTab: AppearancePreviewTab,
     onSelectTab: (AppearancePreviewTab) -> Unit,
     isGlass: Boolean,
@@ -241,13 +243,14 @@ private fun MiniPhoneMockup(
                         )
                         AppearancePreviewTab.WORKSPACE -> MiniWorkspacePage(
                             scheme = scheme,
-                            cardColor = miniCardBg,
+                            cardColor = groupedCardColor,
+                            searchColor = miniCardBg,
                             isGlass = isGlass,
                             filledIcons = filledIcons
                         )
                         AppearancePreviewTab.SETTINGS -> MiniSettingsPage(
                             scheme = scheme,
-                            cardColor = miniCardBg,
+                            cardColor = groupedCardColor,
                             isGlass = isGlass,
                             filledIcons = filledIcons
                         )
@@ -424,6 +427,7 @@ private fun MiniChatPage(
 private fun MiniWorkspacePage(
     scheme: ColorScheme,
     cardColor: Color,
+    searchColor: Color,
     isGlass: Boolean,
     filledIcons: Boolean
 ) {
@@ -441,7 +445,7 @@ private fun MiniWorkspacePage(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(CircleShape)
-                .background(cardColor)
+                .background(searchColor)
                 .padding(horizontal = 7.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
