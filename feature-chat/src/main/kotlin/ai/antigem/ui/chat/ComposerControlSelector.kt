@@ -115,7 +115,9 @@ internal fun ControlSelector(
     val optionIds = remember(options) { options.map { it.id } }
     val confirmingLabel = stringResource(R.string.composer_confirming)
     val requestedId = options.firstOrNull { it.requested && (it.confirming || it.prepared) }?.id
-    val preparedChoice = options.firstOrNull { it.requested && it.prepared && !it.selected }
+    val preparedChoice = options.firstOrNull { it.requested && it.prepared }
+    // Use the same pill for a committed next-turn choice; the status still says when it applies.
+    val sliderSelectionId = preparedChoice?.id ?: selectedId
     val preparedLabel = preparedChoice?.let { stringResource(R.string.composer_control_next_value, it.label) }
     val latestOptions by rememberUpdatedState(options)
     val latestSelectedId by rememberUpdatedState(selectedId)
@@ -185,9 +187,8 @@ internal fun ControlSelector(
         val (scroll, widths, widthsById) = layoutMetrics
         val scrollState = rememberScrollState()
         val viewport = constraints.maxWidth
-        val visibleChoiceId = preparedChoice?.id ?: selectedId
-        LaunchedEffect(scroll, visibleChoiceId, widths, viewport) {
-            val index = options.indexOfFirst { it.id == visibleChoiceId }
+        LaunchedEffect(scroll, sliderSelectionId, widths, viewport) {
+            val index = options.indexOfFirst { it.id == sliderSelectionId }
             if (scroll && index >= 0) {
                 val gap = with(density) { spacing.roundToPx() }
                 val left = with(density) { inset.roundToPx() } + widths.take(index).sum() + index * gap
@@ -202,8 +203,8 @@ internal fun ControlSelector(
         }
         DsSlidingSelector(
             options = segmentOptions,
-            selected = selectedId,
-            allowReselect = requestedId != null && requestedId != selectedId,
+            selected = sliderSelectionId,
+            allowReselect = requestedId != null && requestedId != sliderSelectionId,
             onSelect = { id -> id?.let(::select) },
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
                 .semantics { if (options.any { it.confirming }) stateDescription = confirmingLabel },
@@ -225,7 +226,7 @@ internal fun ControlSelector(
                 Text(
                     text = option.label,
                     style = textStyle,
-                    color = if (option.value == preparedChoice?.id) MaterialTheme.colorScheme.primary else contentColor,
+                    color = contentColor,
                     maxLines = 1,
                     softWrap = false
                 )
