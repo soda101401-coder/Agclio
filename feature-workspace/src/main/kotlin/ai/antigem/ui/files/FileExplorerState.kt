@@ -382,6 +382,7 @@ internal class FileExplorerState(
         searchGeneration++
         deepSearchError = null
         deepLoading = false
+        deepTruncated = false
     }
 
     fun closeSearch() {
@@ -393,8 +394,7 @@ internal class FileExplorerState(
     }
 
     fun go(target: String) {
-        invalidateSearch()
-        if (searching) { searching = false; query = ""; deepResults = null }
+        closeSearch()
         scope.launch { load(target, pushFrom = if (loaded) path else null) }
     }
 
@@ -450,7 +450,7 @@ internal class FileExplorerState(
 
     /** Shows [to] in [folder] (a fresh listing: selection, history and search start over). */
     fun show(to: ExplorerSide, folder: String) {
-        invalidateSearch()
+        closeSearch()
         listingJob?.cancel()
         listingGeneration++
         loading = false
@@ -458,7 +458,6 @@ internal class FileExplorerState(
         side = to
         selected.clear()
         history.clear()
-        searching = false; query = ""; deepResults = null; deep = false
         loaded = false
         loadError = null
         entries = emptyList()
