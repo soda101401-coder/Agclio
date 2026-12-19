@@ -36,7 +36,12 @@ impl ChangelogValue {
 }
 
 pub fn read_version(root: &Path) -> Result<VersionMeta> {
-    let path = root.join("version.json");
+    let version_file = if env::var("AGCLIO_PRIVATE_DEV").as_deref() == Ok("true") {
+        "version-dev.json"
+    } else {
+        "version.json"
+    };
+    let path = root.join(version_file);
     let text = fs::read_to_string(&path)
         .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
     serde_json::from_str(&text)

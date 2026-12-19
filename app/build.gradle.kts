@@ -6,7 +6,9 @@ import org.gradle.api.provider.Property
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
 
-val versionFile = rootProject.file("version.json")
+val privateDev = providers.environmentVariable("AGCLIO_PRIVATE_DEV").orNull == "true"
+val versionFile = rootProject.file(if (privateDev) "version-dev.json" else "version.json")
+require(!privateDev || versionFile.isFile) { "Missing private Dev version-dev.json" }
 val parsedVersion = if (versionFile.exists()) {
     @Suppress("UNCHECKED_CAST")
     JsonSlurper().parseText(versionFile.readText()) as Map<String, Any>
@@ -154,6 +156,7 @@ android {
         buildConfigField("String", "APK_SUFFIX", "\"$apkSuffix\"")
     }
 
+    if (privateDev) sourceSets.getByName("release").res.srcDir("src/privateDev/res")
     sourceSets.getByName("main").apply {
         assets.srcDir("src/abi/arm64/assets")
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("crest/jniLibs"))

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_type:
-        description: APK build profile (signed-fast skips R8 for fast device testing; signed-release enables full R8 + audit)
+        description: APK build profile (private-dev uses signed-fast and uploads only an encrypted APK; signed-release enables R8 + audit)
         type: choice
         default: signed-fast
         options:
@@ -12,6 +12,11 @@ on:
           - signed-release
           - debug
           - isolated-preview
+          - private-dev
+      private_apk_recipient:
+        description: age public recipient (age1...) required for private-dev only; never supply a private key
+        type: string
+        required: false
       source_sha:
         description: Optional exact ancestor commit SHA to build
         type: string
@@ -51,8 +56,21 @@ jobs:
           BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
           SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
           PUBLISH: ${{ inputs.publish }}
+          PRIVATE_APK_RECIPIENT: ${{ inputs.private_apk_recipient }}
         run: |
           set -euo pipefail
+          if [[ "$BUILD_TYPE" == private-dev ]]; then
+            if [[ "$PUBLISH" == true || ! "$PRIVATE_APK_RECIPIENT" =~ ^age1[0-9a-z]{58}$ ]]; then
+              echo "::error::private-dev requires an age public recipient and publish=false"
+              exit 1
+            fi
+            [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+            git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
+          elif [[ -n "$PRIVATE_APK_RECIPIENT" ]]; then
+            echo "::error::An age recipient is only supported for private-dev"
+            exit 1
+          fi
           if [[ "$PUBLISH" == true && "$BUILD_TYPE" != signed-release ]]; then
             echo "::error::Only signed-release builds may be published"
             exit 1
@@ -88,6 +106,8 @@ jobs:
           args=(--github-output --notes-file "$RUNNER_TEMP/apk-release-notes.md")
           if [[ "$BUILD_TYPE" == signed-release ]]; then
             args+=(--check-ancestor FETCH_HEAD)
+          elif [[ "$BUILD_TYPE" == private-dev ]]; then
+            export AGCLIO_PRIVATE_DEV=true
           fi
           cargo xtask version "${args[@]}"
 
@@ -108,6 +128,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
+          cache-disabled: ${{ inputs.build_type == 'private-dev' }}
           cache-read-only: false
           cache-encryption-key: ${{ (inputs.build_type == 'debug' || inputs.build_type == 'isolated-preview') && secrets.GRADLE_ENCRYPTION_KEY || '' }}
 
@@ -128,31 +149,46 @@ jobs:
             --proot-parent "$RUNNER_TEMP" \
             --github-env
 
+      - name: Validate private APK recipient
+        if: ${{ inputs.build_type == 'private-dev' }}
+        env:
+          PRIVATE_APK_RECIPIENT: ${{ inputs.private_apk_recipient }}
+        run: |
+          set -euo pipefail
+          command -v age >/dev/null || {
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends age >/dev/null
+          }
+          age --recipient "$PRIVATE_APK_RECIPIENT" </dev/null >/dev/null
+
       - name: Build and verify ARM64 APK
         env:
           BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
           APK_VERSION: ${{ steps.version.outputs.name }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_KEYSTORE_BASE64: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast') && secrets.RELEASE_KEYSTORE_BASE64 || '' }}
-          RELEASE_KEYSTORE_PASSWORD: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast') && secrets.RELEASE_KEYSTORE_PASSWORD || '' }}
-          RELEASE_KEY_PASSWORD: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast') && (secrets.RELEASE_KEY_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD) || '' }}
+          RELEASE_KEYSTORE_BASE64: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast' || inputs.build_type == 'private-dev') && secrets.RELEASE_KEYSTORE_BASE64 || '' }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast' || inputs.build_type == 'private-dev') && secrets.RELEASE_KEYSTORE_PASSWORD || '' }}
+          RELEASE_KEY_PASSWORD: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast' || inputs.build_type == 'private-dev') && (secrets.RELEASE_KEY_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD) || '' }}
           RELEASE_KEY_ALIAS: ${{ vars.RELEASE_KEY_ALIAS || 'antigem' }}
         run: |
           set -euo pipefail
           args=(
-            --mode "$BUILD_TYPE"
             --rust-jni-dir "$RUNNER_TEMP/agclio-rust-jni"
             --max-workers=2
           )
           case "$BUILD_TYPE" in
+            private-dev)
+              export AGCLIO_PRIVATE_DEV=true
+              args+=(--mode signed-fast --no-build-cache --no-configuration-cache --output-name "Agclio-arm64-signed-fast.apk")
+              ;;
             signed-release)
-              args+=(--audit-ndk "$ANDROID_HOME/ndk/28.2.13676358" --output-name "Agclio-v$APK_VERSION-zh-CN-arm64.apk")
+              args+=(--mode signed-release --audit-ndk "$ANDROID_HOME/ndk/28.2.13676358" --output-name "Agclio-v$APK_VERSION-zh-CN-arm64.apk")
               ;;
             signed-fast)
-              args+=(--output-name "Agclio-arm64-signed-fast.apk")
+              args+=(--mode signed-fast --output-name "Agclio-arm64-signed-fast.apk")
               ;;
             debug|isolated-preview)
-              args+=(--output-name "Agclio-arm64-$BUILD_TYPE.apk")
+              args+=(--mode "$BUILD_TYPE" --output-name "Agclio-arm64-$BUILD_TYPE.apk")
               ;;
             *) exit 2 ;;
           esac
@@ -162,7 +198,7 @@ jobs:
           fi
 
       - name: Retain failed APK verification evidence
-        if: failure()
+        if: ${{ failure() && inputs.build_type != 'private-dev' }}
         uses: actions/upload-artifact@v4
         with:
           name: apk-verification-failure
@@ -180,7 +216,29 @@ jobs:
             "$(git rev-parse HEAD)" "$GITHUB_REF_NAME" "$APK_CODE" "$BUILD_TYPE" > output/build-info.txt
           git status --porcelain >> output/build-info.txt
 
+      - name: Encrypt verified private APK
+        if: ${{ inputs.build_type == 'private-dev' }}
+        env:
+          PRIVATE_APK_RECIPIENT: ${{ inputs.private_apk_recipient }}
+        run: |
+          set -euo pipefail
+          apk=output/Agclio-arm64-signed-fast.apk
+          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
+          grep -Fxq "application-label:'Agclio Dev'" <<< "$badging"
+          umask 077
+          age --recipient "$PRIVATE_APK_RECIPIENT" --output "$RUNNER_TEMP/agclio-private.apk.age" "$apk"
+
+      - name: Upload encrypted private APK
+        if: ${{ inputs.build_type == 'private-dev' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: agclio-private-dev-encrypted
+          path: ${{ runner.temp }}/agclio-private.apk.age
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Upload ARM64 APK artifact
+        if: ${{ inputs.build_type != 'private-dev' }}
         uses: actions/upload-artifact@v4
         with:
           name: agclio-arm64-apk-${{ inputs.build_type || 'signed-fast' }}

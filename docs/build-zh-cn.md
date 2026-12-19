@@ -75,3 +75,7 @@ cargo xtask apk --mode release-fast \
 ## CI 与正式发布
 
 也可手动运行 [Android ARM64 APK Build & Release](../.github/workflows/android-apk.yml) 并固定来源提交。通常保持 `publish=false`；明确批准公开发布后才使用 `signed-release` 和 `publish=true`。版本更新按 `version.json`，公开发布记录与实际构建提交对应。
+
+### 私测 Dev APK
+
+`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建和现有证书 (`ai.antigcn`)，从 `version-dev.json` 读取私测版本，并使用 `Agclio Dev` 显示名。它不更新公开的 `version.json`，不能启用 `publish`。运行时只传由持有者控制的 age **公钥**；工作流只上传已验签 APK 的 age 密文，成功或失败都不上传明文 APK。私钥保存在接收端，不进入仓库、工作流或日志；下载密文后在接收端解密并复核签名及应用信息。
