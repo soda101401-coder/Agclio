@@ -764,14 +764,35 @@ fun ChatScreen(
             }
 
             ChatVoiceOverlayHost(
-                visible = voice.session.phase != VoiceSessionPhase.IDLE,
+                visible = voice.session.phase != VoiceSessionPhase.IDLE && !voice.minimized,
                 state = voice.session,
                 onToggleMute = voice.controller::toggleMute,
                 onInterrupt = voice.controller::interrupt,
                 onSubmit = voice.controller::submitTranscript,
                 onEnd = voice.controller::stop,
-                onRetry = voice.startSession
+                onRetry = voice.startSession,
+                activeVoiceName = voice.activeVoiceName,
+                availableVoices = voice.availableVoices,
+                captionsVisible = voice.captionsVisible,
+                onSelectVoice = voice.selectVoice,
+                onToggleCaptions = voice.toggleCaptions,
+                onMinimize = { voice.setMinimized(true) }
             )
+
+            if (voice.session.phase != VoiceSessionPhase.IDLE && voice.minimized) {
+                MinimizedVoiceBar(
+                    state = voice.session,
+                    activeVoiceName = voice.activeVoiceName,
+                    onExpand = { voice.setMinimized(false) },
+                    onToggleMute = voice.controller::toggleMute,
+                    onEnd = voice.controller::stop,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+                        .zIndex(29f)
+                )
+            }
         }
     }
 } // End of fun ChatScreen

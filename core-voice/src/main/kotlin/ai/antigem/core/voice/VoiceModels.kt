@@ -53,7 +53,7 @@ data class VoiceSettings(
     val dictationBaseUrl: String = "https://api.openai.com/v1",
     val dictationModel: String = "gpt-transcribe",
     val dictationLanguage: String = "",
-    val dictationPromptHint: String = "Kotlin, Rust, TypeScript, Jetpack Compose, Gradle, Git, CLI",
+    val dictationPromptHint: String = "",
     val ttsProvider: TtsProviderKind = TtsProviderKind.AUTO,
     val ttsBaseUrl: String = "https://api.openai.com/v1",
     val ttsModel: String = "gpt-4o-mini-tts",
@@ -75,6 +75,8 @@ data class VoiceSettings(
     val autoSendOnSilence: Boolean = true,
     val liveAgentBridgeEnabled: Boolean = true,
     val voiceConcisePromptEnabled: Boolean = true,
+    val captionsVisible: Boolean = true,
+    val liveIslandEnabled: Boolean = true,
     val systemPrompt: String = "You are a concise, natural voice assistant for an AI coding workspace."
 ) {
     fun endpointFor(slot: VoiceCredentialSlot): String = when (slot) {
@@ -97,6 +99,38 @@ data class VoiceSettings(
             "Neno",
             "Olin",
             "Tari"
+        )
+        val GEMINI_LIVE_VOICES = listOf(
+            "Puck",
+            "Charon",
+            "Kore",
+            "Fenrir",
+            "Aoede",
+            "Leda",
+            "Orus",
+            "Zephyr"
+        )
+        val OPENAI_REALTIME_VOICES = listOf(
+            "marin",
+            "cedar",
+            "alloy",
+            "ash",
+            "ballad",
+            "coral",
+            "echo",
+            "sage",
+            "shimmer",
+            "verse"
+        )
+        val LOCAL_TTS_VOICES = listOf(
+            "zf_xiaobei",
+            "zf_xiaoni",
+            "zf_xiaoxiao",
+            "zf_xiaoyi",
+            "zm_yunjian",
+            "zm_yunxi",
+            "zm_yunxia",
+            "zm_yunyang"
         )
     }
 }
@@ -124,5 +158,7 @@ data class VoiceSessionState(
     val userTranscript: String = "",
     val assistantTranscript: String = "",
     val statusDetail: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val isReconnecting: Boolean = false,
+    val activeVoiceName: String = ""
 )

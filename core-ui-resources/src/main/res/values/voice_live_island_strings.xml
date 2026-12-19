@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_live_island_channel">Voice Call</string>
+    <string name="voice_live_island_channel_description">Ongoing voice session controls and live status</string>
+    <string name="voice_live_island_title_prefix">Voice Call</string>
+    <string name="voice_live_island_title_format">%1$s · %2$s</string>
+    <string name="voice_live_island_phase_connecting">Connecting</string>
+    <string name="voice_live_island_phase_reconnecting">Reconnecting</string>
+    <string name="voice_live_island_phase_listening">Listening</string>
+    <string name="voice_live_island_phase_thinking">Thinking</string>
+    <string name="voice_live_island_phase_speaking">Speaking</string>
+    <string name="voice_live_island_phase_muted">Muted</string>
+    <string name="voice_live_island_phase_interrupted">Interrupted</string>
+    <string name="voice_live_island_phase_error">Error</string>
+    <string name="voice_live_island_chip_speaking">Speaking</string>
+    <string name="voice_live_island_action_mute">Mute</string>
+    <string name="voice_live_island_action_unmute">Unmute</string>
+    <string name="voice_live_island_action_end">End</string>
+    <string name="voice_live_island_engine_auto">Auto</string>
+    <string name="voice_live_island_engine_cascaded">Cascaded</string>
+    <string name="voice_live_island_engine_agy_native">Antigravity Voice</string>
+    <string name="voice_live_island_engine_codex_native">Codex Voice</string>
+    <string name="voice_live_island_engine_openai_realtime">OpenAI Realtime</string>
+    <string name="voice_live_island_engine_gemini_live">Gemini Live</string>
+</resources>

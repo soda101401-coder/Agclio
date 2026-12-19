@@ -18,6 +18,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -173,6 +174,17 @@
 
         <receiver
             android:name="ai.antigem.data.agent.AgentLiveUpdateDismissReceiver"
+            android:exported="false" />
+
+        <service
+            android:name="ai.antigem.data.agent.VoiceLiveSessionService"
+            android:enabled="true"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="microphone" />
+
+        <receiver
+            android:name="ai.antigem.data.agent.VoiceLiveActionReceiver"
             android:exported="false" />
 
         <!-- Private execution owner. Termux service and its public contract stay unchanged. -->

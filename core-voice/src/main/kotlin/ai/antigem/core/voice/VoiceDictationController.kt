@@ -2,6 +2,7 @@ package ai.antigem.core.voice
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
@@ -9,6 +10,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,20 +212,158 @@ class VoiceDictationController(
         return true
     }
 
+    private fun zh(): Boolean = java.util.Locale.getDefault().language == "zh"
+
+    private fun startStandardSystemRecognizer(config: DictationRequestConfig) {
+        mainHandler.post {
+            if (activeConfig !== config) return@post
+            if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                finishSystemError(if (zh()) "需要麦克风权限。" else "Microphone permission is required.")
+                return@post
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+                finishSystemError(
+                    if (zh()) "此设备没有可用的系统语音识别服务，请在语音设置中启用本地 SenseVoice 或云端 STT。"
+                    else "No system speech recognition service is available. Enable local SenseVoice or cloud STT in Voice settings."
+                )
+                return@post
+            }
+            val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrElse {
+                finishSystemError(
+                    if (zh()) "无法启动系统语音识别服务，请在语音设置中启用本地 SenseVoice 或云端 STT。"
+                    else "Unable to start system speech recognition. Enable local SenseVoice or cloud STT in Voice settings."
+                )
+                return@post
+            }
+            speechRecognizer = recognizer
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                val trimmedLang = config.language.trim()
+                if (trimmedLang.isNotEmpty()) {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, trimmedLang)
+                }
+            }
+            val stopGate = OfflineSpeechStopGate()
+            fun isCurrent() = activeConfig === config && speechRecognizer === recognizer
+            fun stopReadyRecognizer() {
+                runCatching { recognizer.stopListening() }.onFailure {
+                    finishSystemError(
+                        it.message?.takeIf { m -> m.isNotBlank() }
+                            ?: if (zh()) "无法停止语音识别。" else "Unable to stop speech recognition."
+                    )
+                }
+            }
+            stopSystemListening = {
+                if (isCurrent() && stopGate.requestStop()) stopReadyRecognizer()
+            }
+            fun onReady() {
+                if (isCurrent() && stopGate.ready()) stopReadyRecognizer()
+            }
+
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = onReady()
+                override fun onBeginningOfSpeech() = onReady()
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (activeConfig !== config || speechRecognizer !== recognizer) return
+                    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    _state.value = _state.value.copy(amplitude = normalized)
+                }
+
+                override fun onEndOfSpeech() {
+                    if (!isCurrent()) return
+                    stopGate.ended()
+                    _state.value = _state.value.copy(amplitude = 0f)
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (!isCurrent()) return
+                    onReady()
+                    if (!isCurrent()) return
+                    val text = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (text.isNotEmpty()) {
+                        _state.value = _state.value.copy(partialText = text)
+                        onPartialCallback?.invoke(text)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    if (activeConfig !== config || speechRecognizer !== recognizer) return
+                    val text = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    val finalCallback = onFinalCallback
+                    cleanupRecognizer()
+                    _state.value = DictationState(isRecording = false, partialText = text)
+                    if (text.isNotEmpty()) {
+                        finalCallback?.invoke(text)
+                    } else {
+                        reportError(if (zh()) "未检测到语音。" else "No speech detected.")
+                    }
+                }
+
+                override fun onError(error: Int) {
+                    if (!isCurrent()) return
+                    val fallbackText = _state.value.partialText.trim()
+                    val finalCallback = onFinalCallback
+                    cleanupRecognizer()
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH && fallbackText.isNotEmpty()) {
+                        _state.value = DictationState(isRecording = false, partialText = fallbackText)
+                        finalCallback?.invoke(fallbackText)
+                    } else {
+                        reportError(mapRecognizerError(error))
+                    }
+                }
+            })
+
+            runCatching { recognizer.startListening(intent) }.onFailure {
+                finishSystemError(
+                    it.message?.takeIf { m -> m.isNotBlank() }
+                        ?: if (zh()) "无法启动系统语音识别。" else "Unable to start system speech recognition."
+                )
+            }
+        }
+    }
+
     private fun startSystemRecognizer(config: DictationRequestConfig) {
         mainHandler.post {
             if (activeConfig !== config) return@post
             val language = offlineSpeechLanguage(config.language)
             if (language == null) {
-                finishSystemError("Invalid offline speech language. Use a language tag such as zh-CN or en-US.")
+                finishSystemError(
+                    if (zh()) "离线语音语言标签无效，请使用如 zh-CN 或 en-US 的格式。"
+                    else "Invalid offline speech language. Use a language tag such as zh-CN or en-US."
+                )
                 return@post
             }
             if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                finishSystemError("Microphone permission is required.")
+                finishSystemError(if (zh()) "需要麦克风权限。" else "Microphone permission is required.")
                 return@post
             }
+            fun fallbackToStandardOrError(message: String) {
+                if (activeConfig !== config) return
+                releaseSystemRecognizer()
+                if (SpeechRecognizer.isRecognitionAvailable(appContext)) {
+                    startStandardSystemRecognizer(config)
+                } else {
+                    finishSystemError(message)
+                }
+            }
             val recognizer = runCatching { createOfflineSpeechRecognizer(appContext) }.getOrElse {
-                finishSystemError("This device has no available Android offline speech service.")
+                fallbackToStandardOrError(
+                    if (zh()) "此设备没有可用的 Android 离线语音服务，请在语音设置中下载离线语言包或启用本地 SenseVoice。"
+                    else "This device has no available Android offline speech service. Download an offline pack or enable local SenseVoice in Voice settings."
+                )
                 return@post
             }
             speechRecognizer = recognizer
@@ -233,7 +373,10 @@ class VoiceDictationController(
             fun isCurrent() = activeConfig === config && speechRecognizer === recognizer
             fun stopReadyRecognizer() {
                 runCatching { recognizer.stopListening() }.onFailure {
-                    finishSystemError(it.message ?: "Unable to stop speech recognition.")
+                    finishSystemError(
+                        it.message?.takeIf { m -> m.isNotBlank() }
+                            ?: if (zh()) "无法停止语音识别。" else "Unable to stop speech recognition."
+                    )
                 }
             }
             stopSystemListening = {
@@ -247,11 +390,14 @@ class VoiceDictationController(
                 preparing = false
                 clearSpeechPreparationTimeout()
                 if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    finishSystemError("Microphone permission is required.")
+                    finishSystemError(if (zh()) "需要麦克风权限。" else "Microphone permission is required.")
                     return
                 }
                 runCatching { recognizer.startListening(intent) }.onFailure {
-                    finishSystemError(it.message ?: "Unable to start Android offline speech recognition.")
+                    fallbackToStandardOrError(
+                        it.message?.takeIf { m -> m.isNotBlank() }
+                            ?: if (zh()) "无法启动 Android 离线语音识别。" else "Unable to start Android offline speech recognition."
+                    )
                 }
             }
 
@@ -301,14 +447,23 @@ class VoiceDictationController(
                     if (text.isNotEmpty()) {
                         finalCallback?.invoke(text)
                     } else {
-                        reportError("No speech detected.")
+                        reportError(if (zh()) "未检测到语音。" else "No speech detected.")
                     }
                 }
 
                 override fun onError(error: Int) {
                     if (!isCurrent()) return
                     if (preparing) {
-                        finishSystemError(mapRecognizerError(error))
+                        if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                            error == SpeechRecognizer.ERROR_CLIENT ||
+                            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                        ) {
+                            preparing = false
+                            fallbackToStandardOrError(mapRecognizerError(error))
+                        } else {
+                            finishSystemError(mapRecognizerError(error))
+                        }
                         return
                     }
                     val fallbackText = _state.value.partialText.trim()
@@ -324,7 +479,13 @@ class VoiceDictationController(
             })
 
             val timeout = Runnable {
-                if (preparing && isCurrent()) finishSystemError("Android's offline speech service did not respond.")
+                if (preparing && isCurrent()) {
+                    preparing = false
+                    fallbackToStandardOrError(
+                        if (zh()) "Android 离线语音服务无响应，请下载离线语言包或在语音设置中启用本地 SenseVoice。"
+                        else "Android's offline speech service did not respond. Download an offline pack or enable local SenseVoice in Voice settings."
+                    )
+                }
             }
             speechPreparationTimeout = timeout
             mainHandler.postDelayed(timeout, OFFLINE_SPEECH_SUPPORT_TIMEOUT_MS)
@@ -333,10 +494,14 @@ class VoiceDictationController(
                     override fun onSupportResult(result: RecognitionSupport) {
                         if (!preparing || !isCurrent()) return
                         when (offlineSpeechStatus(language, result)) {
-                            SpeechPackPhase.AVAILABLE, SpeechPackPhase.SCHEDULED ->
-                                finishSystemError(mapRecognizerError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE))
-                            SpeechPackPhase.UNSUPPORTED ->
-                                finishSystemError(mapRecognizerError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED))
+                            SpeechPackPhase.AVAILABLE, SpeechPackPhase.SCHEDULED -> {
+                                preparing = false
+                                fallbackToStandardOrError(mapRecognizerError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE))
+                            }
+                            SpeechPackPhase.UNSUPPORTED -> {
+                                preparing = false
+                                fallbackToStandardOrError(mapRecognizerError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED))
+                            }
                             else -> beginListening()
                         }
                     }
@@ -344,12 +509,26 @@ class VoiceDictationController(
                     override fun onError(error: Int) {
                         if (!preparing || !isCurrent()) return
                         // Older offline engines may not expose an inventory, but the service is bound.
-                        if (error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT) beginListening()
-                        else finishSystemError(mapRecognizerError(error))
+                        if (error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT) {
+                            beginListening()
+                        } else if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                            error == SpeechRecognizer.ERROR_CLIENT ||
+                            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                        ) {
+                            preparing = false
+                            fallbackToStandardOrError(mapRecognizerError(error))
+                        } else {
+                            finishSystemError(mapRecognizerError(error))
+                        }
                     }
                 })
             }.onFailure {
-                finishSystemError(it.message ?: "Unable to check Android offline speech support.")
+                preparing = false
+                fallbackToStandardOrError(
+                    it.message?.takeIf { m -> m.isNotBlank() }
+                        ?: if (zh()) "无法检查 Android 离线语音支持。" else "Unable to check Android offline speech support."
+                )
             }
         }
     }
@@ -365,7 +544,10 @@ class VoiceDictationController(
             val token = tokenResult.getOrElse { err ->
                 withContext(Dispatchers.Main.immediate) {
                     if (activeConfig === config && !tryAutoFallback(config)) {
-                        reportError(err.message ?: "Claude sign-in required.")
+                        reportError(
+                            err.message?.takeIf { it.isNotBlank() }
+                                ?: if (zh()) "需要登录 Claude。" else "Claude sign-in required."
+                        )
                     }
                 }
                 return@launch
@@ -438,7 +620,7 @@ class VoiceDictationController(
                                 finishClaudeDelivery(config)
                             } else {
                                 activeConfig = null
-                                reportError("Claude voice connection closed.")
+                                reportError(if (zh()) "Claude 语音连接已关闭。" else "Claude voice connection closed.")
                             }
                         }
                     }
@@ -466,7 +648,10 @@ class VoiceDictationController(
                                 activeConfig = null
                                 stopAudioEngine()
                                 claudeVoiceClient.disconnect()
-                                reportError(err.message ?: "Audio recording failed.")
+                                reportError(
+                                    err.message?.takeIf { it.isNotBlank() }
+                                        ?: if (zh()) "音频录制失败。" else "Audio recording failed."
+                                )
                             }
                         }
                     }
@@ -477,7 +662,10 @@ class VoiceDictationController(
                     claudeVoiceClient.disconnect()
                     if (activeConfig === config) {
                         activeConfig = null
-                        reportError(err.message ?: "Microphone capture could not start.")
+                        reportError(
+                            err.message?.takeIf { it.isNotBlank() }
+                                ?: if (zh()) "无法启动麦克风采集。" else "Microphone capture could not start."
+                        )
                     }
                 }
             }
@@ -513,7 +701,7 @@ class VoiceDictationController(
             _state.value = DictationState(isRecording = false, partialText = finalText)
             finalCb?.invoke(finalText)
         } else {
-            val msg = "No speech recognized."
+            val msg = if (zh()) "未识别到语音。" else "No speech recognized."
             _state.value = DictationState(isRecording = false, error = msg)
             errCb?.invoke(msg)
         }
@@ -548,7 +736,10 @@ class VoiceDictationController(
                                     stopAudioEngine()
                                     activeConfig = null
                                     pcmBuffer = null
-                                    reportError("Recording too long. Try a shorter phrase.")
+                                    reportError(
+                                        if (zh()) "录音时间过长，请尝试说短一些。"
+                                        else "Recording too long. Try a shorter phrase."
+                                    )
                                 }
                             }
                             return@start
@@ -576,7 +767,10 @@ class VoiceDictationController(
                             stopAudioEngine()
                             activeConfig = null
                             pcmBuffer = null
-                            reportError(err.message ?: "Audio recording failed.")
+                            reportError(
+                                err.message?.takeIf { it.isNotBlank() }
+                                    ?: if (zh()) "音频录制失败。" else "Audio recording failed."
+                            )
                         }
                     }
                 }
@@ -585,7 +779,10 @@ class VoiceDictationController(
             activeConfig = null
             pcmBuffer = null
             stopAudioEngine()
-            reportError(err.message ?: "Microphone capture could not start.")
+            reportError(
+                err.message?.takeIf { it.isNotBlank() }
+                    ?: if (zh()) "无法启动麦克风采集。" else "Microphone capture could not start."
+            )
         }
     }
 
@@ -597,7 +794,7 @@ class VoiceDictationController(
 
         val pcmBytes = synchronized(buffer) { buffer.toByteArray() }
         if (pcmBytes.size < MIN_AUDIO_BYTES) {
-            reportError("Recording was too short.")
+            reportError(if (zh()) "录音时间太短。" else "Recording was too short.")
             return
         }
 
@@ -656,7 +853,7 @@ class VoiceDictationController(
                 result.onSuccess { text ->
                     val cleaned = text.trim()
                     if (cleaned.isBlank()) {
-                        val msg = "No speech recognized."
+                        val msg = if (zh()) "未识别到语音。" else "No speech recognized."
                         _state.value = DictationState(isRecording = false, error = msg)
                         errorCallback?.invoke(msg)
                     } else {
@@ -671,7 +868,8 @@ class VoiceDictationController(
                             throwable = err
                         )
                     } else {
-                        err.message?.takeIf { it.isNotBlank() } ?: "Transcription request failed."
+                        err.message?.takeIf { it.isNotBlank() }
+                            ?: if (zh()) "转写请求失败，请检查网络或 STT 服务设置。" else "Transcription request failed."
                     }
                     _state.value = DictationState(isRecording = false, error = msg)
                     errorCallback?.invoke(msg)
@@ -715,17 +913,30 @@ class VoiceDictationController(
     }
 
     private fun mapRecognizerError(code: Int): String = when (code) {
-        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "This device does not support that offline speech language."
-        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Download this language in Voice & Speech before using offline recognition."
-        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required."
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during speech recognition."
-        SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer is busy."
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
+            if (zh()) "当前设备不支持该离线语音语言，请在语音设置中启用本地 SenseVoice 或云端 STT。"
+            else "This device does not support that offline speech language. Enable local SenseVoice or cloud STT in Voice settings."
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+            if (zh()) "未下载该离线语音语言包，请在系统「语音」设置中下载或启用本地 SenseVoice。"
+            else "Download this language in Voice & Speech before using offline recognition, or enable local SenseVoice."
+        SpeechRecognizer.ERROR_AUDIO ->
+            if (zh()) "音频录制出错。" else "Audio recording error."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+            if (zh()) "需要麦克风权限。" else "Microphone permission is required."
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+            if (zh()) "语音识别网络错误，请检查网络或切换至本地 SenseVoice。"
+            else "Network error during speech recognition."
+        SpeechRecognizer.ERROR_NO_MATCH ->
+            if (zh()) "未检测到语音。" else "No speech detected."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+            if (zh()) "语音识别服务正忙，请稍后重试。" else "Speech recognizer is busy."
         SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
-            "Android's offline speech service is not responding. Check Voice & Speech and try again."
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out."
-        else -> "Speech recognition error ($code)."
+            if (zh()) "Android 离线语音服务无响应，请下载离线语言包或在语音设置中启用本地 SenseVoice。"
+            else "Android's offline speech service is not responding. Check Voice & Speech or enable local SenseVoice."
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+            if (zh()) "听写超时，未检测到语音。" else "Listening timed out."
+        else ->
+            if (zh()) "语音识别错误 ($code)。" else "Speech recognition error ($code)."
     }
 
     companion object {

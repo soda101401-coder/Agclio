@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
+import ai.antigem.data.agent.VoiceLiveSessionBridge
 import ai.antigem.data.agent.claude.readClaudeOAuthAccessToken
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
 import ai.antigem.data.local.LocalServerManager
@@ -44,7 +45,14 @@ internal class ChatVoiceBinding(
     val controller: VoiceModeSessionController,
     val toggleSpeech: (ChatMessage, String) -> Unit,
     val toggleDictation: (() -> Unit)?,
-    val startSession: (() -> Unit)?
+    val startSession: (() -> Unit)?,
+    val minimized: Boolean,
+    val setMinimized: (Boolean) -> Unit,
+    val activeVoiceName: String,
+    val availableVoices: List<String>,
+    val selectVoice: (String) -> Unit,
+    val captionsVisible: Boolean,
+    val toggleCaptions: () -> Unit
 )
 
 @Composable
@@ -293,10 +301,13 @@ internal fun rememberChatVoiceBinding(
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     var grantedBeforeResume by remember { mutableStateOf(false) }
 
-    fun atOrigin(): Boolean = foreground && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+    fun isOriginConversation(): Boolean =
         origin?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
 
-    fun canSendVoice() = atOrigin() && viewModel.currentConversation.value?.readOnly != true &&
+    fun atOrigin(): Boolean = foreground && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        isOriginConversation()
+
+    fun canSendVoice() = isOriginConversation() && viewModel.currentConversation.value?.readOnly != true &&
         viewModel.attachments.value.isEmpty() && viewModel.pendingThreadContexts.value.isEmpty() &&
         !viewModel.isCurrentChatActivelyRunning.value
 
@@ -330,10 +341,10 @@ internal fun rememberChatVoiceBinding(
                     accepted
                 }
             },
-            onInterruptAgent = { if (atOrigin() && beforeTurn != null) viewModel.stopStreaming() },
+            onInterruptAgent = { if (isOriginConversation() && beforeTurn != null) viewModel.stopStreaming() },
             resolveAutoEngine = { resolveEffectiveVoiceEngine(VoiceModeEngine.AUTO) },
             prepareAgyVoiceTarget = {
-                if (!atOrigin()) {
+                if (!isOriginConversation()) {
                     return@VoiceModeSessionController Result.failure(
                         IllegalStateException("The original voice conversation is no longer active.")
                     )
@@ -347,7 +358,7 @@ internal fun rememberChatVoiceBinding(
                     val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
                     val started = viewModel.agyBackend.ensureCascadeStartedForVoice(cid)
                         .getOrElse { return@VoiceModeSessionController Result.failure(it) }
-                    if (!atOrigin() || !started.isCurrent()) {
+                    if (!isOriginConversation() || !started.isCurrent()) {
                         return@VoiceModeSessionController Result.failure(
                             IllegalStateException("The original AGY voice connection is no longer active.")
                         )
@@ -355,14 +366,14 @@ internal fun rememberChatVoiceBinding(
                     val modelId = viewModel.agyBackend.modelOfChat(started.conversationId)
                     val target = buildAgyVoiceTarget(
                         started.conversationId, modelId, started.hubUrl, started.localBinding,
-                        isCurrent = { atOrigin() && started.isCurrent() },
+                        isCurrent = { isOriginConversation() && started.isCurrent() },
                     )
                     if (target.isCurrent()) Result.success(target)
                     else Result.failure(IllegalStateException("The original AGY voice connection is no longer active."))
                 }
             },
             onAgyConversationBound = { cascadeId ->
-                if (cascadeId.isNotBlank() && atOrigin()) {
+                if (cascadeId.isNotBlank() && isOriginConversation()) {
                     viewModel.agyBackend.startPersistentStream(cascadeId)
                 }
             },
@@ -449,27 +460,87 @@ internal fun rememberChatVoiceBinding(
         }
     }
 
-    // Stop active sessions on visibility, read-only, or conversation switches without permanently releasing engines.
+    // Stop active sessions on read-only or conversation switches; only cancel dictation/reader when hidden.
     var lastObservedConversationId by remember { mutableStateOf(conversationId) }
     LaunchedEffect(visible, readOnly, conversationId) {
         val conversationChanged = conversationId != lastObservedConversationId
         lastObservedConversationId = conversationId
-        if (!visible || readOnly || conversationChanged) {
+        if (readOnly || conversationChanged) {
             pending = null
             grantedBeforeResume = false
             stopAll()
+        } else if (!visible) {
+            pending = null
+            grantedBeforeResume = false
+            dictation.cancel()
+            reader.stop()
+        }
+    }
+
+    // Bind VoiceLiveSessionBridge controls for Live Island / lock-screen actions.
+    DisposableEffect(controller) {
+        VoiceLiveSessionBridge.bindControls(
+            onToggleMute = controller::toggleMute,
+            onEnd = controller::stop
+        )
+        onDispose {
+            VoiceLiveSessionBridge.unbindControls()
+        }
+    }
+
+    // Sync active voice session state to VoiceLiveSessionBridge (default Live Island).
+    LaunchedEffect(
+        session.phase,
+        session.engine,
+        session.isMuted,
+        session.isReconnecting,
+        session.activeVoiceName,
+        session.statusDetail,
+        settings.liveIslandEnabled,
+        conversationId
+    ) {
+        VoiceLiveSessionBridge.updateSession(
+            context = context,
+            active = session.phase != VoiceSessionPhase.IDLE && session.phase != VoiceSessionPhase.ERROR,
+            phase = session.phase,
+            engine = session.engine,
+            isMuted = session.isMuted,
+            isReconnecting = session.isReconnecting,
+            voiceName = session.activeVoiceName,
+            conversationId = conversationId,
+            statusDetail = session.statusDetail,
+            liveIslandEnabled = settings.liveIslandEnabled
+        )
+    }
+
+    // Minimize / reopen overlay state driven by user and Live Island taps.
+    var minimized by remember { mutableStateOf(false) }
+    LaunchedEffect(session.phase) {
+        if (session.phase == VoiceSessionPhase.IDLE) {
+            minimized = false
+        }
+    }
+    val reopenToken by VoiceLiveSessionBridge.reopenOverlayRequests.collectAsStateWithLifecycle()
+    LaunchedEffect(reopenToken) {
+        if (reopenToken > 0L && session.phase != VoiceSessionPhase.IDLE) {
+            minimized = false
         }
     }
 
     // Release underlying audio/TTS/recognizer engines only when the binding itself leaves composition.
+    // On PAUSE/STOP keep VoiceModeSessionController alive for background & lock-screen survival.
     DisposableEffect(lifecycle, controller, dictation, reader) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> if (pending == null) stopAll()
+                Lifecycle.Event.ON_PAUSE -> if (pending == null) {
+                    dictation.cancel()
+                    reader.stop()
+                }
                 Lifecycle.Event.ON_STOP -> {
                     pending = null
                     grantedBeforeResume = false
-                    stopAll()
+                    dictation.cancel()
+                    reader.stop()
                 }
                 Lifecycle.Event.ON_RESUME -> if (grantedBeforeResume) startPending()
                 else -> Unit
@@ -481,6 +552,19 @@ internal fun rememberChatVoiceBinding(
             pending = null
             grantedBeforeResume = false
             stopAll()
+            VoiceLiveSessionBridge.updateSession(
+                context = context,
+                active = false,
+                phase = VoiceSessionPhase.IDLE,
+                engine = controller.state.value.engine,
+                isMuted = false,
+                isReconnecting = false,
+                voiceName = controller.state.value.activeVoiceName,
+                conversationId = currentConversationId,
+                statusDetail = null,
+                liveIslandEnabled = VoicePreferences.settings.value.liveIslandEnabled
+            )
+            VoiceLiveSessionBridge.unbindControls()
             dictation.release()
             reader.release()
             controller.release()
@@ -558,7 +642,7 @@ internal fun rememberChatVoiceBinding(
         }
     }
     LaunchedEffect(reply?.id, reply?.content, reply?.isStreaming, running, previous, activeTask) {
-        if (reply != null && atOrigin()) {
+        if (reply != null && isOriginConversation()) {
             val streaming = reply.isStreaming || running
             if (activeTask != null) {
                 if (!streaming) {
@@ -577,6 +661,20 @@ internal fun rememberChatVoiceBinding(
             }
         }
     }
+    val localVoiceState by LocalVoiceServerManager.state.collectAsStateWithLifecycle()
+    val availableVoices = remember(session.engine, localVoiceState.phase, localVoiceState.hasTtsModel) {
+        when (session.engine) {
+            VoiceModeEngine.AGY_NATIVE -> VoiceSettings.AGY_OFFICIAL_VOICES
+            VoiceModeEngine.GEMINI_LIVE -> VoiceSettings.GEMINI_LIVE_VOICES
+            VoiceModeEngine.OPENAI_REALTIME -> VoiceSettings.OPENAI_REALTIME_VOICES
+            VoiceModeEngine.AGENT_CASCADED -> {
+                if (localVoiceState.phase == LocalVoiceServerPhase.RUNNING && localVoiceState.hasTtsModel) {
+                    VoiceSettings.LOCAL_TTS_VOICES
+                } else emptyList()
+            }
+            else -> emptyList()
+        }
+    }
     val dictationSupported = settings.dictationEnabled && !readOnly &&
         (settings.dictationProvider != SttProviderKind.AGY_NATIVE || agyDictationAvailable)
     return ChatVoiceBinding(
@@ -593,7 +691,16 @@ internal fun rememberChatVoiceBinding(
             }
         },
         toggleDictation = if (dictationSupported) ::toggleDictation else null,
-        startSession = if (!readOnly) ::startSession else null
+        startSession = if (!readOnly) ::startSession else null,
+        minimized = minimized,
+        setMinimized = { minimized = it },
+        activeVoiceName = session.activeVoiceName,
+        availableVoices = availableVoices,
+        selectVoice = { controller.updateVoice(it) },
+        captionsVisible = settings.captionsVisible,
+        toggleCaptions = {
+            VoicePreferences.update(context) { it.copy(captionsVisible = !it.captionsVisible) }
+        }
     )
 }
 

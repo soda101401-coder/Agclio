@@ -27,9 +27,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,19 +42,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -71,10 +83,32 @@ internal fun ChatVoiceOverlayHost(
     onSubmit: () -> Unit,
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)? = null,
+    activeVoiceName: String = "",
+    availableVoices: List<String> = emptyList(),
+    captionsVisible: Boolean = true,
+    onSelectVoice: (String) -> Unit = {},
+    onToggleCaptions: () -> Unit = {},
+    onMinimize: () -> Unit = {}
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
-    BackHandler(enabled = visible) { onEnd() }
+    var showVoicePicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible, availableVoices.isEmpty()) {
+        if (!visible || availableVoices.isEmpty()) {
+            showVoicePicker = false
+        }
+    }
+
+    BackHandler(enabled = visible) {
+        if (showVoicePicker) {
+            showVoicePicker = false
+        } else if (state.phase == VoiceSessionPhase.ERROR) {
+            onEnd()
+        } else {
+            onMinimize()
+        }
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -97,6 +131,7 @@ internal fun ChatVoiceOverlayHost(
         val highContrastFg = dsOnHighContrastFill()
         val cardFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHigh)
         val controlFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHighest)
+        val effectiveVoiceName = activeVoiceName.ifBlank { availableVoices.firstOrNull().orEmpty() }
 
         Box(
             modifier = Modifier.fillMaxSize().background(bgColor).pointerInput(Unit) {
@@ -112,13 +147,32 @@ internal fun ChatVoiceOverlayHost(
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Header: title + engine chip
+                // Header: minimize + title (left) | captions toggle + voice picker/engine chip (right)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        if (state.phase != VoiceSessionPhase.ERROR) {
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.Down,
+                                contentDescription = stringResource(R.string.voice_upgrade_minimize),
+                                onClick = onMinimize,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                containerColor = controlFill,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = BorderStroke(
+                                    AgclioDesign.borders.hairline,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                )
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
                         DsIcon(
                             kind = DsIconKind.AudioWave,
                             contentDescription = null,
@@ -130,20 +184,61 @@ internal fun ChatVoiceOverlayHost(
                             text = stringResource(R.string.voice_mode_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    VoiceEngineChip(engine = state.engine)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.WrapText,
+                            contentDescription = stringResource(
+                                if (captionsVisible) R.string.voice_upgrade_captions_hide
+                                else R.string.voice_upgrade_captions_show
+                            ),
+                            onClick = onToggleCaptions,
+                            size = 36.dp,
+                            iconSize = 18.dp,
+                            containerColor = if (captionsVisible) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else controlFill,
+                            contentColor = if (captionsVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            border = BorderStroke(
+                                AgclioDesign.borders.hairline,
+                                if (captionsVisible) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            )
+                        )
+
+                        if (availableVoices.isNotEmpty()) {
+                            VoicePickerPill(
+                                voiceName = effectiveVoiceName,
+                                onClick = { showVoicePicker = true }
+                            )
+                        } else {
+                            VoiceEngineChip(engine = state.engine)
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(20.dp))
 
                 // Phase status badge
-                if (state.isMuted && state.phase != VoiceSessionPhase.ERROR) {
-                    DsStatusPill(label = stringResource(R.string.voice_muted))
-                } else {
-                    VoicePhaseBadge(phase = state.phase)
+                when {
+                    state.isReconnecting -> {
+                        DsStatusPill(
+                            label = stringResource(R.string.voice_upgrade_reconnecting),
+                            dotColor = AppColors.warning
+                        )
+                    }
+                    state.isMuted && state.phase != VoiceSessionPhase.ERROR -> {
+                        DsStatusPill(label = stringResource(R.string.voice_muted))
+                    }
+                    else -> {
+                        VoicePhaseBadge(phase = state.phase)
+                    }
                 }
 
                 // Center reactive voice orb
@@ -191,7 +286,7 @@ internal fun ChatVoiceOverlayHost(
                         }
                     }
 
-                    if (state.userTranscript.isNotBlank()) {
+                    if (captionsVisible && state.userTranscript.isNotBlank()) {
                         TranscriptCard(
                             text = state.userTranscript,
                             containerColor = controlFill,
@@ -200,7 +295,7 @@ internal fun ChatVoiceOverlayHost(
                         )
                     }
 
-                    if (state.assistantTranscript.isNotBlank()) {
+                    if (captionsVisible && state.assistantTranscript.isNotBlank()) {
                         TranscriptCard(
                             text = state.assistantTranscript,
                             containerColor = cardFill,
@@ -271,8 +366,11 @@ internal fun ChatVoiceOverlayHost(
                             icon = DsRoundedIcons.Send,
                             contentDescription = stringResource(R.string.voice_mode_submit),
                             onClick = onSubmit,
-                            size = 56.dp, iconSize = 22.dp,
-                            containerColor = highContrastBg, contentColor = highContrastFg, border = null
+                            size = 56.dp,
+                            iconSize = 22.dp,
+                            containerColor = highContrastBg,
+                            contentColor = highContrastFg,
+                            border = null
                         )
                     }
                     if (state.phase == VoiceSessionPhase.SPEAKING) {
@@ -303,6 +401,285 @@ internal fun ChatVoiceOverlayHost(
                     )
                 }
             }
+
+            // In-overlay voice selector bottom sheet
+            AnimatedVisibility(
+                visible = showVoicePicker && availableVoices.isNotEmpty(),
+                enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)),
+                exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .clickable { showVoicePicker = false },
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    AnimatedVisibility(
+                        visible = showVoicePicker && availableVoices.isNotEmpty(),
+                        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+                    ) {
+                        VoicePickerSheet(
+                            voices = availableVoices,
+                            selectedVoice = effectiveVoiceName,
+                            onSelect = { voice ->
+                                onSelectVoice(voice)
+                                showVoicePicker = false
+                            },
+                            onDismiss = { showVoicePicker = false },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = false) {}
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MinimizedVoiceBar(
+    state: VoiceSessionState,
+    activeVoiceName: String,
+    onExpand: () -> Unit,
+    onToggleMute: () -> Unit,
+    onEnd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val statusColor = when {
+        state.phase == VoiceSessionPhase.ERROR -> AppColors.danger
+        state.isReconnecting -> AppColors.warning
+        state.isMuted -> MaterialTheme.colorScheme.onSurfaceVariant
+        state.phase == VoiceSessionPhase.THINKING || state.phase == VoiceSessionPhase.CONNECTING -> AppColors.warning
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val phaseLabel = when {
+        state.isReconnecting -> stringResource(R.string.voice_upgrade_reconnecting)
+        state.isMuted && state.phase != VoiceSessionPhase.ERROR -> stringResource(R.string.voice_muted)
+        else -> stringResource(voicePhaseLabelRes(state.phase))
+    }
+    val subtitle = activeVoiceName.takeIf { it.isNotBlank() }
+
+    Surface(
+        onClick = onExpand,
+        shape = RoundedCornerShape(999.dp),
+        color = dsMaterialCardColor(MaterialTheme.colorScheme.surface).copy(alpha = 0.96f),
+        border = BorderStroke(
+            AgclioDesign.borders.hairline,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        ),
+        shadowElevation = 6.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = phaseLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (state.phase != VoiceSessionPhase.ERROR) {
+                DsCircleIconButton(
+                    icon = if (state.isMuted) DsRoundedIcons.MicOff else DsRoundedIcons.Mic,
+                    contentDescription = stringResource(
+                        if (state.isMuted) R.string.voice_mode_unmute else R.string.voice_mode_mute
+                    ),
+                    onClick = onToggleMute,
+                    size = 34.dp,
+                    iconSize = 16.dp,
+                    containerColor = if (state.isMuted) dsHighContrastFill() else dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant),
+                    contentColor = if (state.isMuted) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface,
+                    border = null
+                )
+            }
+            DsCircleIconButton(
+                icon = DsRoundedIcons.Close,
+                contentDescription = stringResource(R.string.voice_mode_end),
+                onClick = onEnd,
+                size = 34.dp,
+                iconSize = 16.dp,
+                containerColor = AppColors.danger,
+                contentColor = Color.White,
+                border = null
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoicePickerPill(
+    voiceName: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant),
+        border = BorderStroke(
+            AgclioDesign.borders.hairline,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = voiceName,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            DsIcon(
+                kind = DsIconKind.Down,
+                contentDescription = stringResource(R.string.voice_upgrade_pick_voice),
+                size = 14.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoicePickerSheet(
+    voices: List<String>,
+    selectedVoice: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cardFill = dsMaterialCardColor(MaterialTheme.colorScheme.surface)
+    val itemFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant)
+
+    Surface(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = cardFill,
+        border = BorderStroke(
+            AgclioDesign.borders.hairline,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.voice_upgrade_pick_voice_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.voice_upgrade_minimize),
+                    onClick = onDismiss,
+                    size = 32.dp,
+                    iconSize = 16.dp,
+                    containerColor = itemFill,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    border = null
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                voices.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { voice ->
+                            val isSelected = voice == selectedVoice
+                            Surface(
+                                onClick = { onSelect(voice) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else itemFill,
+                                border = BorderStroke(
+                                    if (isSelected) 1.5.dp else AgclioDesign.borders.hairline,
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = voice,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isSelected) {
+                                        Spacer(Modifier.width(6.dp))
+                                        DsIcon(
+                                            kind = DsIconKind.Check,
+                                            contentDescription = null,
+                                            size = 16.dp,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -322,18 +699,28 @@ private fun VoiceEngineChip(
     DsStatusPill(label = stringResource(labelRes))
 }
 
+private fun voicePhaseLabelRes(phase: VoiceSessionPhase): Int = when (phase) {
+    VoiceSessionPhase.CONNECTING -> R.string.voice_mode_connecting
+    VoiceSessionPhase.LISTENING -> R.string.voice_mode_listening
+    VoiceSessionPhase.THINKING -> R.string.voice_mode_thinking
+    VoiceSessionPhase.SPEAKING -> R.string.voice_mode_speaking
+    VoiceSessionPhase.INTERRUPTED -> R.string.voice_mode_interrupted
+    VoiceSessionPhase.ERROR -> R.string.voice_error
+    VoiceSessionPhase.IDLE -> R.string.voice_mode_title
+}
+
 @Composable
 private fun VoicePhaseBadge(phase: VoiceSessionPhase) {
-    val (labelRes, dotColor) = when (phase) {
-        VoiceSessionPhase.CONNECTING -> R.string.voice_mode_connecting to AppColors.warning
-        VoiceSessionPhase.LISTENING -> R.string.voice_mode_listening to MaterialTheme.colorScheme.primary
-        VoiceSessionPhase.THINKING -> R.string.voice_mode_thinking to AppColors.warning
-        VoiceSessionPhase.SPEAKING -> R.string.voice_mode_speaking to MaterialTheme.colorScheme.primary
-        VoiceSessionPhase.INTERRUPTED -> R.string.voice_mode_interrupted to AppColors.warning
-        VoiceSessionPhase.ERROR -> R.string.voice_error to AppColors.danger
-        VoiceSessionPhase.IDLE -> R.string.voice_mode_title to MaterialTheme.colorScheme.onSurfaceVariant
+    val dotColor = when (phase) {
+        VoiceSessionPhase.CONNECTING -> AppColors.warning
+        VoiceSessionPhase.LISTENING -> MaterialTheme.colorScheme.primary
+        VoiceSessionPhase.THINKING -> AppColors.warning
+        VoiceSessionPhase.SPEAKING -> MaterialTheme.colorScheme.primary
+        VoiceSessionPhase.INTERRUPTED -> AppColors.warning
+        VoiceSessionPhase.ERROR -> AppColors.danger
+        VoiceSessionPhase.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    DsStatusPill(label = stringResource(labelRes), dotColor = dotColor)
+    DsStatusPill(label = stringResource(voicePhaseLabelRes(phase)), dotColor = dotColor)
 }
 
 @Composable

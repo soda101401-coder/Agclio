@@ -1,6 +1,7 @@
 package ai.antigem.core.voice
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -45,6 +46,8 @@ class OpenAiAudioClient(
     private fun clientFor(endpointUrl: String): OkHttpClient =
         if (isLoopbackUrl(endpointUrl)) loopbackHttpClient else httpClient
 
+    private class NonRetryableHttpException(val code: Int, message: String) : IOException(message)
+
     suspend fun transcribe(
         baseUrl: String,
         apiKey: String,
@@ -86,13 +89,32 @@ class OpenAiAudioClient(
                 .post(multipart)
                 .build()
 
-            clientFor(endpoint).newCall(request).execute().use { response ->
-                val bodyString = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    throw IOException("Transcription failed (${response.code})")
+            val retryDelaysMs = longArrayOf(500L, 1200L)
+            var attempt = 0
+            while (true) {
+                try {
+                    return@runCatching clientFor(endpoint).newCall(request).execute().use { response ->
+                        val bodyString = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) {
+                            val code = response.code
+                            val msg = "Transcription failed ($code)"
+                            if (code == 429 || code == 502 || code == 503 || code == 504) {
+                                throw IOException(msg)
+                            } else {
+                                throw NonRetryableHttpException(code, msg)
+                            }
+                        }
+                        parseTranscriptionText(bodyString)
+                    }
+                } catch (e: NonRetryableHttpException) {
+                    throw e
+                } catch (e: IOException) {
+                    if (attempt >= retryDelaysMs.size) throw e
+                    delay(retryDelaysMs[attempt])
+                    attempt++
                 }
-                parseTranscriptionText(bodyString)
             }
+            error("Unreachable")
         }
     }
 

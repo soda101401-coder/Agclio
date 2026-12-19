@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_upgrade_minimize">Minimize voice overlay</string>
+    <string name="voice_upgrade_expand">Expand voice overlay</string>
+    <string name="voice_upgrade_captions_show">Show captions</string>
+    <string name="voice_upgrade_captions_hide">Hide captions</string>
+    <string name="voice_upgrade_pick_voice">Switch voice</string>
+    <string name="voice_upgrade_pick_voice_title">Choose voice</string>
+    <string name="voice_upgrade_reconnecting">Reconnecting…</string>
+    <string name="voice_upgrade_live_island_title">Show in Live Island by default</string>
+    <string name="voice_upgrade_live_island_desc">Keep active voice sessions pinned to the floating island or live notification when minimized or locked.</string>
+</resources>

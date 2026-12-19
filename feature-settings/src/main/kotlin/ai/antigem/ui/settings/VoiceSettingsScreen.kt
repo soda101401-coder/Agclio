@@ -64,29 +64,6 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
     remember(context) { VoicePreferences.init(context) }
     val settings by VoicePreferences.settings.collectAsStateWithLifecycle()
 
-    // Silently normalize any legacy manual overrides back to per-model automatic routing.
-    LaunchedEffect(
-        settings.voiceModeEngine,
-        settings.dictationProvider,
-        settings.voiceModeSttProvider,
-        settings.ttsProvider
-    ) {
-        if (settings.voiceModeEngine != VoiceModeEngine.AUTO ||
-            settings.dictationProvider != SttProviderKind.AUTO ||
-            settings.voiceModeSttProvider != SttProviderKind.AUTO ||
-            settings.ttsProvider != TtsProviderKind.AUTO
-        ) {
-            VoicePreferences.update(context) {
-                it.copy(
-                    voiceModeEngine = VoiceModeEngine.AUTO,
-                    dictationProvider = SttProviderKind.AUTO,
-                    voiceModeSttProvider = SttProviderKind.AUTO,
-                    ttsProvider = TtsProviderKind.AUTO
-                )
-            }
-        }
-    }
-
     var micGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -290,6 +267,15 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     checked = settings.voiceConcisePromptEnabled,
                     onCheckedChange = { checked ->
                         VoicePreferences.update(context) { it.copy(voiceConcisePromptEnabled = checked) }
+                    }
+                )
+                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                VoiceSwitchRow(
+                    title = stringResource(R.string.voice_upgrade_live_island_title),
+                    subtitle = stringResource(R.string.voice_upgrade_live_island_desc),
+                    checked = settings.liveIslandEnabled,
+                    onCheckedChange = { checked ->
+                        VoicePreferences.update(context) { it.copy(liveIslandEnabled = checked) }
                     }
                 )
             }

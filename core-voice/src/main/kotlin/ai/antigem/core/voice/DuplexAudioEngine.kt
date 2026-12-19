@@ -41,6 +41,7 @@ class DuplexAudioEngine(
     private val lock = Any()
     private val running = AtomicBoolean(false)
     private val muted = AtomicBoolean(false)
+    private val focusPaused = AtomicBoolean(false)
 
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
@@ -66,16 +67,25 @@ class DuplexAudioEngine(
         scope: CoroutineScope,
         enablePlayback: Boolean = true,
         onCaptureFrame: (pcm16: ByteArray, rmsAmplitude: Float) -> Unit,
-        onError: (Throwable) -> Unit = {}
+        onError: (Throwable) -> Unit = {},
+        onFocusPaused: ((Boolean) -> Unit)? = null
     ) {
         synchronized(lock) {
             if (running.get()) return
             try {
-                configureAudioSession(enablePlayback = enablePlayback, onError = onError)
+                configureAudioSession(
+                    enablePlayback = enablePlayback,
+                    onError = onError,
+                    onFocusPaused = onFocusPaused
+                )
 
-                val (record, actualCaptureRate) = createAudioRecord(enablePlayback = enablePlayback)
+                val (record, actualCaptureRate, audioSource) = createAudioRecord(enablePlayback = enablePlayback)
                 audioRecord = record
-                attachHardwareEffects(record.audioSessionId, enableAec = enablePlayback && hardwareAecEnabled)
+                attachHardwareEffects(
+                    audioSessionId = record.audioSessionId,
+                    enableAec = enablePlayback && hardwareAecEnabled,
+                    audioSource = audioSource
+                )
 
                 if (enablePlayback) {
                     val track = buildLowLatencyTrack(playbackSampleRate)
@@ -109,7 +119,7 @@ class DuplexAudioEngine(
                                 } else {
                                     rawSlice
                                 }
-                                if (muted.get()) {
+                                if (muted.get() || focusPaused.get()) {
                                     onCaptureFrame(ByteArray(normalizedSlice.size), 0f)
                                 } else {
                                     val rms = WavEncoder.computeRmsAmplitude(normalizedSlice, normalizedSlice.size)
@@ -196,7 +206,7 @@ class DuplexAudioEngine(
     }
 
     @SuppressLint("MissingPermission")
-    private fun createAudioRecord(enablePlayback: Boolean): Pair<AudioRecord, Int> {
+    private fun createAudioRecord(enablePlayback: Boolean): Triple<AudioRecord, Int, Int> {
         val candidateRates = buildList {
             add(captureSampleRate)
             if (16_000 != captureSampleRate) add(16_000)
@@ -235,7 +245,7 @@ class DuplexAudioEngine(
                     )
                 }.onFailure { lastError = it }.getOrNull() ?: continue
                 if (candidate.state == AudioRecord.STATE_INITIALIZED) {
-                    return candidate to rate
+                    return Triple(candidate, rate, source)
                 }
                 runCatching { candidate.release() }
             }
@@ -248,6 +258,7 @@ class DuplexAudioEngine(
 
     private fun stopInternal() {
         running.set(false)
+        focusPaused.set(false)
         captureJob?.cancel()
         captureJob = null
         playbackJob?.cancel()
@@ -283,7 +294,11 @@ class DuplexAudioEngine(
         }
     }
 
-    private fun configureAudioSession(enablePlayback: Boolean, onError: (Throwable) -> Unit) {
+    private fun configureAudioSession(
+        enablePlayback: Boolean,
+        onError: (Throwable) -> Unit,
+        onFocusPaused: ((Boolean) -> Unit)? = null
+    ) {
         val am = audioManager ?: return
         val attrs = AudioAttributes.Builder()
             .setUsage(
@@ -300,9 +315,44 @@ class DuplexAudioEngine(
         val request = AudioFocusRequest.Builder(focusGain)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener { change ->
-                val fatalLoss = change == AudioManager.AUDIOFOCUS_LOSS ||
-                    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                if (fatalLoss && running.get()) onError(IllegalStateException("Audio focus lost."))
+                when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS -> {
+                        if (running.get()) onError(IllegalStateException("Audio focus lost."))
+                    }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                        if (running.get()) {
+                            focusPaused.set(true)
+                            synchronized(lock) {
+                                audioTrack?.let { track ->
+                                    runCatching {
+                                        if (track.state == AudioTrack.STATE_INITIALIZED &&
+                                            track.playState == AudioTrack.PLAYSTATE_PLAYING
+                                        ) {
+                                            track.pause()
+                                        }
+                                    }
+                                }
+                            }
+                            onFocusPaused?.invoke(true)
+                        }
+                    }
+                    AudioManager.AUDIOFOCUS_GAIN -> {
+                        if (focusPaused.compareAndSet(true, false)) {
+                            synchronized(lock) {
+                                if (running.get()) {
+                                    audioTrack?.let { track ->
+                                        runCatching {
+                                            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                                                track.play()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            onFocusPaused?.invoke(false)
+                        }
+                    }
+                }
             }
             .build()
         focusRequest = request
@@ -354,7 +404,7 @@ class DuplexAudioEngine(
         return devices.firstOrNull()
     }
 
-    private fun attachHardwareEffects(audioSessionId: Int, enableAec: Boolean) {
+    private fun attachHardwareEffects(audioSessionId: Int, enableAec: Boolean, audioSource: Int) {
         if (enableAec && AcousticEchoCanceler.isAvailable()) {
             runCatching {
                 AcousticEchoCanceler.create(audioSessionId)?.also { effect ->
@@ -365,7 +415,9 @@ class DuplexAudioEngine(
                 }
             }
         }
-        if (NoiseSuppressor.isAvailable()) {
+        // Avoid double noise suppression when HAL multi-mic beamforming/NS is already active
+        // (VOICE_COMMUNICATION) or during pure dictation (!enableAec / VOICE_RECOGNITION).
+        if (enableAec && audioSource != MediaRecorder.AudioSource.VOICE_COMMUNICATION && NoiseSuppressor.isAvailable()) {
             runCatching {
                 NoiseSuppressor.create(audioSessionId)?.also { effect ->
                     if (!effect.enabled) {
@@ -375,11 +427,12 @@ class DuplexAudioEngine(
                 }
             }
         }
-        if (AutomaticGainControl.isAvailable()) {
+        // Only create/enable AGC when explicitly requested; creating it just to set enabled = false
+        // can suppress built-in HAL gain on multi-mic Android phones.
+        if (automaticGainControlEnabled && AutomaticGainControl.isAvailable()) {
             runCatching {
                 AutomaticGainControl.create(audioSessionId)?.also { effect ->
-                    // Disable AGC by default so room noise isn't lifted during speech pauses.
-                    effect.enabled = automaticGainControlEnabled
+                    effect.enabled = true
                     agc = effect
                 }
             }

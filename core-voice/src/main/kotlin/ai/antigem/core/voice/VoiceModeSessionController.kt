@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,10 +73,23 @@ class VoiceModeSessionController(
     @Volatile private var sessionActive = false
     @Volatile private var generation = 0L
     @Volatile private var liveReady = false
+    private var reconnectAttempts = 0
+    private var reconnectJob: Job? = null
     private var pendingTranscript: String? = null
     private var awaitingAnswer = false
     private var lastBoundAgyCascadeId: String? = null
     private var lastAgyAssistantSeq: Int = -1
+
+    private fun zh(): Boolean = java.util.Locale.getDefault().language == "zh"
+
+    private fun voiceNameFor(engine: VoiceModeEngine, settings: VoiceSettings): String = when (engine) {
+        VoiceModeEngine.AGY_NATIVE -> AgyVoiceClient.sanitizeVoiceName(settings.agyVoiceName)
+        VoiceModeEngine.GEMINI_LIVE -> settings.geminiLiveVoice.ifBlank { "Puck" }
+        VoiceModeEngine.OPENAI_REALTIME -> settings.realtimeVoice.ifBlank { "marin" }
+        VoiceModeEngine.AGENT_CASCADED -> settings.ttsVoice.ifBlank { "marin" }
+        VoiceModeEngine.CODEX_NATIVE -> ""
+        VoiceModeEngine.AUTO -> ""
+    }
 
     fun start() {
         stop()
@@ -97,7 +111,9 @@ class VoiceModeSessionController(
             engine = resolvedEngine,
             isMuted = false,
             manualSend = resolvedEngine == VoiceModeEngine.AGENT_CASCADED && !settings.autoSendOnSilence,
-            statusDetail = "Starting ${resolvedEngine.name.lowercase().replace('_', ' ')}..."
+            statusDetail = if (zh()) "正在连接…" else "Connecting...",
+            isReconnecting = false,
+            activeVoiceName = voiceNameFor(resolvedEngine, settings)
         )
 
         runCatching {
@@ -112,12 +128,44 @@ class VoiceModeSessionController(
         }.onFailure { err ->
             failSession(
                 err.message?.takeIf { it.isNotBlank() }
-                    ?: "Voice startup failed. Check the endpoint and device settings."
+                    ?: if (zh()) "语音启动失败，请检查服务端点与设备设置。"
+                    else "Voice startup failed. Check the endpoint and device settings."
             )
         }
     }
 
+    fun updateVoice(voiceName: String) {
+        val clean = voiceName.trim()
+        if (clean.isEmpty()) return
+        val targetEngine = activeEngine
+        VoicePreferences.update(appContext) { current ->
+            when (targetEngine) {
+                VoiceModeEngine.AGY_NATIVE -> current.copy(agyVoiceName = AgyVoiceClient.sanitizeVoiceName(clean))
+                VoiceModeEngine.GEMINI_LIVE -> current.copy(geminiLiveVoice = clean)
+                VoiceModeEngine.OPENAI_REALTIME -> current.copy(realtimeVoice = clean)
+                VoiceModeEngine.AGENT_CASCADED -> current.copy(ttsVoice = clean)
+                VoiceModeEngine.CODEX_NATIVE,
+                VoiceModeEngine.AUTO -> current
+            }
+        }
+        val updated = VoicePreferences.settings.value
+        activeSettings = updated
+        _state.value = _state.value.copy(activeVoiceName = voiceNameFor(targetEngine, updated))
+
+        if (sessionActive && (
+                targetEngine == VoiceModeEngine.AGY_NATIVE ||
+                    targetEngine == VoiceModeEngine.GEMINI_LIVE ||
+                    targetEngine == VoiceModeEngine.OPENAI_REALTIME
+                )
+        ) {
+            start()
+        }
+    }
+
     fun stop() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempts = 0
         val engineToStop: DuplexAudioEngine?
         synchronized(engineLock) {
             generation++
@@ -157,7 +205,8 @@ class VoiceModeSessionController(
 
         _state.value = VoiceSessionState(
             phase = VoiceSessionPhase.IDLE,
-            engine = activeEngine
+            engine = activeEngine,
+            activeVoiceName = voiceNameFor(activeEngine, activeSettings)
         )
     }
 
@@ -195,7 +244,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.INTERRUPTED,
                     outputAmplitude = 0f,
-                    statusDetail = "Interrupted"
+                    statusDetail = if (zh()) "已打断" else "Interrupted"
                 )
                 beginCascadedListening(activeSettings)
             }
@@ -206,7 +255,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
-                    statusDetail = "Listening"
+                    statusDetail = if (zh()) "正在聆听" else "Listening"
                 )
             }
 
@@ -217,7 +266,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
-                    statusDetail = "Listening"
+                    statusDetail = if (zh()) "正在聆听" else "Listening"
                 )
             }
         }
@@ -298,7 +347,7 @@ class VoiceModeSessionController(
         }
         _state.value = _state.value.copy(
             phase = VoiceSessionPhase.LISTENING,
-            statusDetail = "Listening",
+            statusDetail = if (zh()) "正在聆听" else "Listening",
             error = null
         )
         val config = if (settings.voiceModeSttProvider == SttProviderKind.AUTO) {
@@ -336,7 +385,11 @@ class VoiceModeSessionController(
             },
             onError = { err ->
                 if (!sessionActive) return@startWithConfig
-                if (err.contains("No speech", ignoreCase = true) || err.contains("timed out", ignoreCase = true)) {
+                if (err.contains("No speech", ignoreCase = true) ||
+                    err.contains("timed out", ignoreCase = true) ||
+                    err.contains("未检测到语音") ||
+                    err.contains("超时")
+                ) {
                     beginCascadedListening(settings)
                 } else {
                     _state.value = _state.value.copy(
@@ -369,7 +422,7 @@ class VoiceModeSessionController(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    failSession("Read-aloud failed.")
+                    failSession(if (zh()) "朗读失败。" else "Read-aloud failed.")
                     break
                 }
                 _state.value = _state.value.copy(outputAmplitude = 0f)
@@ -380,7 +433,10 @@ class VoiceModeSessionController(
     private fun startOpenAiRealtimeSession(settings: VoiceSettings) {
         val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.OPENAI_REALTIME)
         if (apiKey.isBlank()) {
-            failSession("OpenAI Realtime API key is not configured.")
+            failSession(
+                if (zh()) "未配置 OpenAI Realtime API Key。"
+                else "OpenAI Realtime API key is not configured."
+            )
             return
         }
         val ticket = generation
@@ -400,7 +456,12 @@ class VoiceModeSessionController(
             onEvent = { event -> if (generation == ticket) handleRealtimeEvent(event, settings, ticket) },
             onClosed = { reason ->
                 scope.launch {
-                    if (sessionActive && generation == ticket) failSession(reason ?: "Voice connection closed.")
+                    if (sessionActive && generation == ticket) {
+                        val msg = reason ?: if (zh()) "语音连接已断开。" else "Voice connection closed."
+                        if (!scheduleReconnectIfAllowed(VoiceModeEngine.OPENAI_REALTIME, settings, ticket, msg)) {
+                            failSession(msg)
+                        }
+                    }
                 }
             }
         )
@@ -411,7 +472,13 @@ class VoiceModeSessionController(
         when (event) {
             RealtimeServerEvent.SessionReady -> {
                 liveReady = true
-                _state.value = _state.value.copy(phase = VoiceSessionPhase.LISTENING, statusDetail = "Connected · Listening")
+                reconnectAttempts = 0
+                _state.value = _state.value.copy(
+                    phase = VoiceSessionPhase.LISTENING,
+                    isReconnecting = false,
+                    error = null,
+                    statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening"
+                )
             }
 
             RealtimeServerEvent.SpeechStarted -> {
@@ -420,12 +487,15 @@ class VoiceModeSessionController(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
                     assistantTranscript = "",
-                    statusDetail = "Listening"
+                    statusDetail = if (zh()) "正在聆听" else "Listening"
                 )
             }
 
             RealtimeServerEvent.SpeechStopped ->
-                _state.value = _state.value.copy(phase = VoiceSessionPhase.THINKING, statusDetail = "Thinking...")
+                _state.value = _state.value.copy(
+                    phase = VoiceSessionPhase.THINKING,
+                    statusDetail = if (zh()) "思考中…" else "Thinking..."
+                )
 
             is RealtimeServerEvent.InputTranscriptCompleted ->
                 _state.value = _state.value.copy(userTranscript = event.transcript)
@@ -435,7 +505,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
-                    statusDetail = "Speaking"
+                    statusDetail = if (zh()) "正在说话" else "Speaking"
                 )
             }
 
@@ -450,17 +520,26 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
-                    statusDetail = "Listening"
+                    statusDetail = if (zh()) "正在聆听" else "Listening"
                 )
 
-            is RealtimeServerEvent.Error -> failSession(event.message)
+            is RealtimeServerEvent.Error -> {
+                if (isPermanentReconnectError(event.message) ||
+                    !scheduleReconnectIfAllowed(VoiceModeEngine.OPENAI_REALTIME, settings, ticket, event.message)
+                ) {
+                    failSession(event.message)
+                }
+            }
         }
     }
 
     private fun startGeminiLiveSession(settings: VoiceSettings) {
         val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.GEMINI_LIVE)
         if (apiKey.isBlank()) {
-            failSession("Gemini Live API key is not configured.")
+            failSession(
+                if (zh()) "未配置 Gemini Live API Key。"
+                else "Gemini Live API key is not configured."
+            )
             return
         }
         val ticket = generation
@@ -476,21 +555,32 @@ class VoiceModeSessionController(
             systemPrompt = buildTalkerSystemPrompt(settings.systemPrompt, bridgeEnabled),
             bargeInEnabled = settings.bargeInEnabled,
             enableAgentBridge = bridgeEnabled,
-            onEvent = { event -> if (generation == ticket) handleGeminiLiveEvent(event, ticket) },
+            onEvent = { event -> if (generation == ticket) handleGeminiLiveEvent(event, settings, ticket) },
             onClosed = { reason ->
                 scope.launch {
-                    if (sessionActive && generation == ticket) failSession(reason ?: "Voice connection closed.")
+                    if (sessionActive && generation == ticket) {
+                        val msg = reason ?: if (zh()) "语音连接已断开。" else "Voice connection closed."
+                        if (!scheduleReconnectIfAllowed(VoiceModeEngine.GEMINI_LIVE, settings, ticket, msg)) {
+                            failSession(msg)
+                        }
+                    }
                 }
             }
         )
     }
 
-    private fun handleGeminiLiveEvent(event: GeminiLiveEvent, ticket: Long) {
+    private fun handleGeminiLiveEvent(event: GeminiLiveEvent, settings: VoiceSettings, ticket: Long) {
         if (!sessionActive) return
         when (event) {
             GeminiLiveEvent.SetupComplete -> {
                 liveReady = true
-                _state.value = _state.value.copy(phase = VoiceSessionPhase.LISTENING, statusDetail = "Connected · Listening")
+                reconnectAttempts = 0
+                _state.value = _state.value.copy(
+                    phase = VoiceSessionPhase.LISTENING,
+                    isReconnecting = false,
+                    error = null,
+                    statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening"
+                )
             }
 
             GeminiLiveEvent.Interrupted -> {
@@ -498,7 +588,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.INTERRUPTED,
                     outputAmplitude = 0f,
-                    statusDetail = "Interrupted"
+                    statusDetail = if (zh()) "已打断" else "Interrupted"
                 )
             }
 
@@ -517,7 +607,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
-                    statusDetail = "Speaking"
+                    statusDetail = if (zh()) "正在说话" else "Speaking"
                 )
             }
 
@@ -525,10 +615,16 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
-                    statusDetail = "Listening"
+                    statusDetail = if (zh()) "正在聆听" else "Listening"
                 )
 
-            is GeminiLiveEvent.Error -> failSession(event.message)
+            is GeminiLiveEvent.Error -> {
+                if (isPermanentReconnectError(event.message) ||
+                    !scheduleReconnectIfAllowed(VoiceModeEngine.GEMINI_LIVE, settings, ticket, event.message)
+                ) {
+                    failSession(event.message)
+                }
+            }
         }
     }
 
@@ -542,7 +638,10 @@ class VoiceModeSessionController(
             respond("No task instruction was provided.")
             return
         }
-        _state.value = _state.value.copy(phase = VoiceSessionPhase.THINKING, statusDetail = "Running agent task...")
+        _state.value = _state.value.copy(
+            phase = VoiceSessionPhase.THINKING,
+            statusDetail = if (zh()) "正在执行 Agent 任务…" else "Running agent task..."
+        )
         scope.launch(Dispatchers.IO) {
             val raw = runCatching { executor(clean) }
                 .getOrElse { err -> "Task failed: ${err.message ?: "unknown error"}" }
@@ -561,7 +660,9 @@ class VoiceModeSessionController(
             engine = VoiceModeEngine.AGENT_CASCADED,
             manualSend = !settings.autoSendOnSilence,
             statusDetail = reasonNote,
-            error = null
+            error = null,
+            isReconnecting = false,
+            activeVoiceName = voiceNameFor(VoiceModeEngine.AGENT_CASCADED, settings)
         )
         startCascadedSession(settings)
         return true
@@ -695,18 +796,21 @@ class VoiceModeSessionController(
                     liveReady = true
                 }
             },
-            onEvent = { event -> if (generation == ticket) handleAgyVoiceEvent(event, settings) },
+            onEvent = { event -> if (generation == ticket) handleAgyVoiceEvent(event, settings, ticket) },
             onClosed = { reason ->
                 scope.launch {
                     if (sessionActive && generation == ticket) {
-                        failSession(reason ?: "AGY voice connection closed.")
+                        val msg = reason ?: if (zh()) "AGY 语音连接已断开。" else "AGY voice connection closed."
+                        if (!scheduleReconnectIfAllowed(VoiceModeEngine.AGY_NATIVE, settings, ticket, msg)) {
+                            failSession(msg)
+                        }
                     }
                 }
             }
         )
     }
 
-    private fun handleAgyVoiceEvent(event: AgyVoiceEvent, settings: VoiceSettings) {
+    private fun handleAgyVoiceEvent(event: AgyVoiceEvent, settings: VoiceSettings, ticket: Long) {
         if (!sessionActive) return
         when (event) {
             is AgyVoiceEvent.Status -> {
@@ -718,7 +822,7 @@ class VoiceModeSessionController(
                     AgyVoiceState.STARTING -> {
                         _state.value = _state.value.copy(
                             phase = VoiceSessionPhase.CONNECTING,
-                            statusDetail = event.message.ifBlank { "Connecting..." }
+                            statusDetail = event.message.ifBlank { if (zh()) "正在连接…" else "Connecting..." }
                         )
                     }
                     AgyVoiceState.RETRYING -> {
@@ -726,27 +830,38 @@ class VoiceModeSessionController(
                             failSession(event.userFacingError())
                         } else {
                             val retryLabel = if (event.attempt > 0 && event.maxAttempts > 0) {
-                                "Reconnecting (${event.attempt}/${event.maxAttempts})…"
+                                if (zh()) "正在重连 (${event.attempt}/${event.maxAttempts})…"
+                                else "Reconnecting (${event.attempt}/${event.maxAttempts})…"
                             } else {
-                                "Reconnecting…"
+                                if (zh()) "正在重连…" else "Reconnecting…"
                             }
                             _state.value = _state.value.copy(
                                 phase = VoiceSessionPhase.CONNECTING,
+                                isReconnecting = true,
                                 statusDetail = event.message.ifBlank { retryLabel }
                             )
                         }
                     }
                     AgyVoiceState.LISTENING -> {
                         liveReady = true
+                        reconnectAttempts = 0
                         _state.value = _state.value.copy(
                             phase = VoiceSessionPhase.LISTENING,
                             outputAmplitude = 0f,
-                            statusDetail = "Connected · Listening",
+                            isReconnecting = false,
+                            statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
                             error = null
                         )
                     }
                     AgyVoiceState.STOPPING -> scope.launch { stop() }
-                    AgyVoiceState.FAILED -> failSession(event.userFacingError())
+                    AgyVoiceState.FAILED -> {
+                        val msg = event.userFacingError()
+                        if (event.failureKind.isPermanent ||
+                            !scheduleReconnectIfAllowed(VoiceModeEngine.AGY_NATIVE, settings, ticket, msg)
+                        ) {
+                            failSession(msg)
+                        }
+                    }
                     AgyVoiceState.UNSPECIFIED -> Unit
                 }
             }
@@ -756,7 +871,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
-                    statusDetail = "Speaking"
+                    statusDetail = if (zh()) "正在说话" else "Speaking"
                 )
             }
 
@@ -765,7 +880,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
-                    statusDetail = "Listening"
+                    statusDetail = if (zh()) "正在聆听" else "Listening"
                 )
             }
 
@@ -782,7 +897,13 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.text)
             }
 
-            is AgyVoiceEvent.Error -> failSession(event.message)
+            is AgyVoiceEvent.Error -> {
+                if (isPermanentReconnectError(event.message) ||
+                    !scheduleReconnectIfAllowed(VoiceModeEngine.AGY_NATIVE, settings, ticket, event.message)
+                ) {
+                    failSession(event.message)
+                }
+            }
         }
     }
 
@@ -855,7 +976,8 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
                     outputAmplitude = 0f,
-                    statusDetail = "Connected · Listening",
+                    isReconnecting = false,
+                    statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
                     error = null
                 )
             }
@@ -864,7 +986,7 @@ class VoiceModeSessionController(
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.SPEAKING,
                     outputAmplitude = outRms,
-                    statusDetail = "Speaking"
+                    statusDetail = if (zh()) "正在说话" else "Speaking"
                 )
             }
             is CodexRealtimeEvent.TranscriptDelta -> {
@@ -896,6 +1018,90 @@ class VoiceModeSessionController(
         }
     }
 
+    private fun isPermanentReconnectError(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("401") ||
+            lower.contains("403") ||
+            lower.contains("unauthorized") ||
+            lower.contains("forbidden") ||
+            lower.contains("invalid api key") ||
+            lower.contains("api key") ||
+            lower.contains("auth") ||
+            lower.contains("quota") ||
+            lower.contains("billing") ||
+            lower.contains("insufficient_quota")
+    }
+
+    private fun scheduleReconnectIfAllowed(
+        engine: VoiceModeEngine,
+        settings: VoiceSettings,
+        ticket: Long,
+        reason: String
+    ): Boolean {
+        if (!sessionActive || generation != ticket) return false
+        if (engine != VoiceModeEngine.AGY_NATIVE &&
+            engine != VoiceModeEngine.GEMINI_LIVE &&
+            engine != VoiceModeEngine.OPENAI_REALTIME
+        ) {
+            return false
+        }
+        if (isPermanentReconnectError(reason)) return false
+        if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) return false
+
+        val attempt = reconnectAttempts + 1
+        reconnectAttempts = attempt
+        val delayMs = RECONNECT_DELAYS_MS[(attempt - 1).coerceIn(0, RECONNECT_DELAYS_MS.lastIndex)]
+
+        val engineToStop: DuplexAudioEngine?
+        val nextTicket: Long
+        synchronized(engineLock) {
+            generation++
+            nextTicket = generation
+            liveReady = false
+            engineToStop = duplexEngine
+            duplexEngine = null
+        }
+
+        realtimeClient.disconnect()
+        geminiLiveClient.disconnect()
+        agyPrepareJob?.cancel()
+        agyPrepareJob = null
+        agyVoiceClient.disconnect()
+        engineToStop?.stop()
+
+        _state.value = _state.value.copy(
+            phase = VoiceSessionPhase.CONNECTING,
+            isReconnecting = true,
+            inputAmplitude = 0f,
+            outputAmplitude = 0f,
+            error = null,
+            statusDetail = if (zh()) "网络波动，正在重连 ($attempt/$MAX_RECONNECT_ATTEMPTS)…"
+            else "Network hiccup, reconnecting ($attempt/$MAX_RECONNECT_ATTEMPTS)…"
+        )
+
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(delayMs)
+            if (!sessionActive || generation != nextTicket) return@launch
+            runCatching {
+                when (engine) {
+                    VoiceModeEngine.AGY_NATIVE -> startAgyNativeSession(settings)
+                    VoiceModeEngine.GEMINI_LIVE -> startGeminiLiveSession(settings)
+                    VoiceModeEngine.OPENAI_REALTIME -> startOpenAiRealtimeSession(settings)
+                    else -> Unit
+                }
+            }.onFailure { err ->
+                if (sessionActive && generation == nextTicket) {
+                    failSession(
+                        err.message?.takeIf { it.isNotBlank() }
+                            ?: if (zh()) "重连失败。" else "Reconnect failed."
+                    )
+                }
+            }
+        }
+        return true
+    }
+
     private fun startDuplexAudio(
         ticket: Long, captureRate: Int, hardwareAec: Boolean, onUnmutedFrame: (ByteArray, Float) -> Unit
     ): DuplexAudioEngine? {
@@ -911,7 +1117,24 @@ class VoiceModeSessionController(
                 },
                 onError = { err ->
                     scope.launch {
-                        if (synchronized(engineLock) { duplexEngine === engine }) failSession(err.message ?: "Audio capture error")
+                        if (synchronized(engineLock) { duplexEngine === engine }) {
+                            failSession(err.message ?: if (zh()) "音频采集出错。" else "Audio capture error")
+                        }
+                    }
+                },
+                onFocusPaused = { paused ->
+                    scope.launch {
+                        if (sessionActive && synchronized(engineLock) { duplexEngine === engine }) {
+                            _state.value = _state.value.copy(
+                                inputAmplitude = if (paused) 0f else _state.value.inputAmplitude,
+                                outputAmplitude = if (paused) 0f else _state.value.outputAmplitude,
+                                statusDetail = if (paused) {
+                                    if (zh()) "音频焦点暂时中断，已暂停…" else "Audio focus paused..."
+                                } else {
+                                    if (zh()) "已恢复 · 聆听中" else "Resumed · Listening"
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -922,7 +1145,7 @@ class VoiceModeSessionController(
             engine
         }.getOrElse { err ->
             engine.stop()
-            failSession(err.message ?: "Unable to start duplex audio.")
+            failSession(err.message ?: if (zh()) "无法启动双工音频。" else "Unable to start duplex audio.")
             null
         }
     }
@@ -931,7 +1154,7 @@ class VoiceModeSessionController(
         stop()
         _state.value = _state.value.copy(
             phase = VoiceSessionPhase.ERROR, inputAmplitude = 0f, outputAmplitude = 0f,
-            statusDetail = message, error = message
+            statusDetail = message, error = message, isReconnecting = false
         )
     }
 
@@ -939,5 +1162,7 @@ class VoiceModeSessionController(
         // 100 ms of 24 kHz mono PCM16 (4800 bytes) to avoid flooding bridge /rpc with 20 ms frames.
         const val CODEX_AUDIO_BATCH_BYTES = 4_800
         const val MAX_TOOL_RESULT_CHARS = 2_000
+        const val MAX_RECONNECT_ATTEMPTS = 3
+        val RECONNECT_DELAYS_MS = longArrayOf(1_200L, 2_500L, 5_000L)
     }
 }
