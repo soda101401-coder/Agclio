@@ -417,11 +417,15 @@ object ThemeManager {
     fun find(idOrName: String?): AppTheme? {
         val q = idOrName?.trim().orEmpty()
         if (q.isEmpty()) return null
-        val list = all()
-        val norm = q.lowercase().replace(' ', '_')
-        return list.firstOrNull { it.id == q } ?: list.firstOrNull { it.id == norm }
+        val builtIn = BuiltInThemes.all
+        val custom = customThemes
+        (builtIn.firstOrNull { it.id == q } ?: custom.firstOrNull { it.id == q })?.let { return it }
+        val list = builtIn + custom
+        val lower = q.lowercase()
+        val norm = lower.replace(' ', '_')
+        return list.firstOrNull { it.id == norm }
             ?: list.firstOrNull { it.name.equals(q, true) }
-            ?: list.firstOrNull { it.name.lowercase().contains(q.lowercase()) }
+            ?: list.firstOrNull { it.name.lowercase().contains(lower) }
     }
 
     /** The theme used for the light or the dark side. */
