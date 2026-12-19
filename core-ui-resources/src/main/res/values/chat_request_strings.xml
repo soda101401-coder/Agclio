@@ -43,4 +43,6 @@
     <string name="agclio_chat_eli_yes">Yes</string>
     <string name="agclio_chat_eli_no">No</string>
     <string name="agclio_chat_eli_no_credentials">Do not enter passwords, keys, or other sign-in credentials in this form.</string>
+    <string name="agclio_chat_btw_thinking">Thinking about your side question…</string>
+    <string name="agclio_chat_btw_generating">Generating…</string>
 </resources>

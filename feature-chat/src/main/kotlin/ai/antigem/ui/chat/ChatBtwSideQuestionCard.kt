@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -189,7 +191,7 @@ internal fun ChatBtwSideQuestionCard(
                     )
                     DsCircleIconButton(
                         icon = DsRoundedIcons.Close,
-                        contentDescription = "关闭",
+                        contentDescription = stringResource(R.string.accounts_ui_close),
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onDismiss()
@@ -228,7 +230,10 @@ internal fun ChatBtwSideQuestionCard(
                         }
                         if (current.isRunning) {
                             DsLoadingRow(
-                                label = if (current.answer.isBlank()) "正在思考旁白问题…" else "正在生成…",
+                                label = stringResource(
+                                    if (current.answer.isBlank()) R.string.agclio_chat_btw_thinking
+                                    else R.string.agclio_chat_btw_generating,
+                                ),
                             )
                         }
                         val errorText = current.error?.takeIf { it.isNotBlank() }

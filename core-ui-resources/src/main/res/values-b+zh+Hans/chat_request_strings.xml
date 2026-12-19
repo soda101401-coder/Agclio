@@ -43,4 +43,6 @@
     <string name="agclio_chat_eli_yes">是</string>
     <string name="agclio_chat_eli_no">否</string>
     <string name="agclio_chat_eli_no_credentials">请勿在表单中填写密码、密钥或其他登录凭据。</string>
+    <string name="agclio_chat_btw_thinking">正在思考旁白问题…</string>
+    <string name="agclio_chat_btw_generating">正在生成…</string>
 </resources>
