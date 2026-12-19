@@ -4,8 +4,10 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,10 +65,16 @@ class VoiceModeSessionController(
     internal val _state = MutableStateFlow(VoiceSessionState())
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
 
+    private data class CascadedSentence(val turnGen: Long, val text: String)
+
     internal val engineLock = Any()
     internal var duplexEngine: DuplexAudioEngine? = null
-    private var sentenceChannel: Channel<String>? = null
-    private var ttsConsumerJob: Job? = null
+    private var sentenceChannel: Channel<CascadedSentence>? = null
+    private var playbackChannel: Channel<CascadedPlaybackItem>? = null
+    private var ttsSynthesizerJob: Job? = null
+    private var ttsPlayerJob: Job? = null
+    private var cascadedTtsSession: CascadedTtsSession? = null
+    private val ttsTurnGeneration = AtomicLong(0L)
     private var amplitudeCollectorJob: Job? = null
 
     private var activeSettings: VoiceSettings = VoiceSettings()
@@ -185,10 +193,17 @@ class VoiceModeSessionController(
 
         amplitudeCollectorJob?.cancel()
         amplitudeCollectorJob = null
-        ttsConsumerJob?.cancel()
-        ttsConsumerJob = null
+        ttsTurnGeneration.incrementAndGet()
+        ttsSynthesizerJob?.cancel()
+        ttsSynthesizerJob = null
+        ttsPlayerJob?.cancel()
+        ttsPlayerJob = null
         sentenceChannel?.close()
         sentenceChannel = null
+        playbackChannel?.close()
+        playbackChannel = null
+        cascadedTtsSession?.close()
+        cascadedTtsSession = null
 
         dictationController.cancel()
         readAloudController.stop()
@@ -231,8 +246,9 @@ class VoiceModeSessionController(
         val channel = sentenceChannel ?: return
         dictationController.cancel()
         _state.value = _state.value.copy(phase = VoiceSessionPhase.SPEAKING, inputAmplitude = 0f)
-        channel.trySend(announcement)
-        channel.trySend("")
+        val turnGen = ttsTurnGeneration.get()
+        channel.trySend(CascadedSentence(turnGen, announcement))
+        channel.trySend(CascadedSentence(turnGen, ""))
     }
 
     fun updateCascadedWorkingStatus(toolLabel: String?) {
@@ -272,10 +288,14 @@ class VoiceModeSessionController(
         when (activeEngine) {
             VoiceModeEngine.AUTO,
             VoiceModeEngine.AGENT_CASCADED -> {
-                readAloudController.stop()
-                ttsConsumerJob?.cancel()
+                ttsTurnGeneration.incrementAndGet()
+                cascadedTtsSession?.flushImmediate()
+                readAloudController.stopSystemTts()
+                ttsSynthesizerJob?.cancel()
+                ttsPlayerJob?.cancel()
                 sentenceChannel?.close()
-                startCascadedTtsConsumer(activeSettings)
+                playbackChannel?.close()
+                startCascadedTtsPipeline()
                 spokenSentenceCount = 0
                 awaitingAnswer = false
                 onInterruptAgent()
@@ -319,13 +339,14 @@ class VoiceModeSessionController(
         )
         _state.value = _state.value.copy(assistantTranscript = filtered)
 
-        val sentences = SpeakableTextFilter.splitSentences(filtered)
+        val sentences = SpeakableTextFilter.splitStreamingChunks(filtered, aggressiveFirstClause = true)
         val readyCount = if (isStreaming) (sentences.size - 1).coerceAtLeast(0) else sentences.size
+        val turnGen = ttsTurnGeneration.get()
 
         if (readyCount > spokenSentenceCount) {
             val channel = sentenceChannel
             for (index in spokenSentenceCount until readyCount) {
-                channel?.trySend(sentences[index])
+                channel?.trySend(CascadedSentence(turnGen, sentences[index]))
             }
             spokenSentenceCount = readyCount
         }
@@ -333,7 +354,23 @@ class VoiceModeSessionController(
         if (!isStreaming) {
             awaitingAnswer = false
             // Queue an end-of-turn marker behind the last utterance, including an empty reply.
-            sentenceChannel?.trySend("")
+            sentenceChannel?.trySend(CascadedSentence(turnGen, ""))
+        }
+    }
+
+    /**
+     * Recovers cleanly from THINKING back to LISTENING when the underlying agent turn errors,
+     * cancels, or ends without producing any assistant message.
+     */
+    fun onAgentTurnEndedWithoutReply() {
+        if (!sessionActive || !awaitingAnswer || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
+        awaitingAnswer = false
+        spokenSentenceCount = 0
+        val channel = sentenceChannel
+        if (channel != null) {
+            channel.trySend(CascadedSentence(ttsTurnGeneration.get(), ""))
+        } else {
+            beginCascadedListening(activeSettings)
         }
     }
 
@@ -344,7 +381,9 @@ class VoiceModeSessionController(
     }
 
     private fun startCascadedSession(settings: VoiceSettings) {
-        startCascadedTtsConsumer(settings)
+        cascadedTtsSession?.close()
+        cascadedTtsSession = readAloudController.openCascadedTtsSession()
+        startCascadedTtsPipeline()
         amplitudeCollectorJob = scope.launch {
             dictationController.state.collect { dState ->
                 if (sessionActive && activeEngine == VoiceModeEngine.AGENT_CASCADED) {
@@ -452,30 +491,129 @@ class VoiceModeSessionController(
         )
     }
 
-    private fun startCascadedTtsConsumer(settings: VoiceSettings) {
-        val channel = Channel<String>(Channel.UNLIMITED)
-        sentenceChannel = channel
-        ttsConsumerJob = scope.launch {
-            for (sentence in channel) {
+    private fun startCascadedTtsPipeline() {
+        val sentences = Channel<CascadedSentence>(Channel.UNLIMITED)
+        val playback = Channel<CascadedPlaybackItem>(capacity = 2)
+        sentenceChannel = sentences
+        playbackChannel = playback
+        val ttsSession = cascadedTtsSession ?: readAloudController.openCascadedTtsSession().also {
+            cascadedTtsSession = it
+        }
+
+        // Coroutine 1: Prefetch synthesizer — streams current clause PCM and pre-synthesizes up to 2 next clauses.
+        ttsSynthesizerJob = scope.launch(Dispatchers.IO) {
+            try {
+                for (entry in sentences) {
+                    if (!isActive || !sessionActive) break
+                    if (entry.turnGen != ttsTurnGeneration.get()) continue
+                    if (entry.text.isEmpty()) {
+                        playback.send(CascadedPlaybackItem.EndOfTurn(entry.turnGen))
+                        continue
+                    }
+                    val config = readAloudController.resolveEffectiveTtsConfig(activeSettings)
+                    if (config.provider == TtsProviderKind.OPENAI_COMPATIBLE) {
+                        val chunks = Channel<ByteArray>(capacity = 32)
+                        val synthesisError = CompletableDeferred<Throwable?>()
+                        playback.send(
+                            CascadedPlaybackItem.OpenAiStream(
+                                turnGen = entry.turnGen,
+                                sentence = entry.text,
+                                config = config,
+                                chunks = chunks,
+                                synthesisError = synthesisError
+                            )
+                        )
+                        try {
+                            readAloudController.synthesizeOpenAiPcm(entry.text, config) { pcm ->
+                                if (entry.turnGen == ttsTurnGeneration.get()) {
+                                    chunks.send(pcm)
+                                }
+                            }
+                            synthesisError.complete(null)
+                            chunks.close()
+                        } catch (cancelled: CancellationException) {
+                            synthesisError.complete(cancelled)
+                            chunks.close(cancelled)
+                            throw cancelled
+                        } catch (err: Throwable) {
+                            synthesisError.complete(err)
+                            chunks.close()
+                        }
+                    } else {
+                        playback.send(
+                            CascadedPlaybackItem.SystemSpeak(
+                                turnGen = entry.turnGen,
+                                sentence = entry.text,
+                                speed = config.speed
+                            )
+                        )
+                    }
+                }
+            } finally {
+                playback.close()
+            }
+        }
+
+        // Coroutine 2: Continuous player — writes prefetched PCM to the single persistent AudioTrack.
+        ttsPlayerJob = scope.launch(Dispatchers.IO) {
+            for (item in playback) {
                 if (!isActive || !sessionActive) break
-                if (sentence.isEmpty()) {
-                    beginCascadedListening(settings)
+                if (item.turnGen != ttsTurnGeneration.get()) {
+                    if (item is CascadedPlaybackItem.OpenAiStream) item.chunks.cancel()
                     continue
                 }
-                _state.value = _state.value.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null)
-                try {
-                    kotlinx.coroutines.withContext(Dispatchers.IO) {
-                        readAloudController.speakSentence(sentence, settings) { amp ->
-                            _state.value = _state.value.copy(outputAmplitude = amp)
+                when (item) {
+                    is CascadedPlaybackItem.EndOfTurn -> {
+                        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                            if (sessionActive && item.turnGen == ttsTurnGeneration.get()) {
+                                beginCascadedListening(activeSettings)
+                            }
                         }
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    failSession(if (zh()) "朗读失败。" else "Read-aloud failed.")
-                    break
+
+                    is CascadedPlaybackItem.OpenAiStream -> {
+                        _state.value = _state.value.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null)
+                        try {
+                            for (pcm in item.chunks) {
+                                if (!isActive || !sessionActive || item.turnGen != ttsTurnGeneration.get()) break
+                                ttsSession.writePcm(pcm, item.turnGen, ttsTurnGeneration::get) { amp ->
+                                    _state.value = _state.value.copy(outputAmplitude = amp)
+                                }
+                            }
+                            val synthErr = item.synthesisError.await()
+                            if (synthErr != null && synthErr !is CancellationException &&
+                                sessionActive && item.turnGen == ttsTurnGeneration.get()
+                            ) {
+                                if (item.config.allowSystemFallback) {
+                                    readAloudController.speakSystemSentence(item.sentence, item.config.speed)
+                                } else {
+                                    throw synthErr
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            failSession(if (zh()) "朗读失败。" else "Read-aloud failed.")
+                            break
+                        } finally {
+                            _state.value = _state.value.copy(outputAmplitude = 0f)
+                        }
+                    }
+
+                    is CascadedPlaybackItem.SystemSpeak -> {
+                        _state.value = _state.value.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null)
+                        try {
+                            readAloudController.speakSystemSentence(item.sentence, item.speed)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            failSession(if (zh()) "朗读失败。" else "Read-aloud failed.")
+                            break
+                        } finally {
+                            _state.value = _state.value.copy(outputAmplitude = 0f)
+                        }
+                    }
                 }
-                _state.value = _state.value.copy(outputAmplitude = 0f)
             }
         }
     }

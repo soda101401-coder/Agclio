@@ -32,6 +32,30 @@ fun isSubagentToolCall(toolCall: ToolCall): Boolean {
     return name in SUBAGENT_TOOL_NAMES || name.contains("subagent") || name.contains("collabagent")
 }
 
+/** Shared localized action label resource for any tool call across chat cards and voice call status. */
+fun toolActionLabelResource(toolCall: ToolCall): Int {
+    val isObserve = isObserveToolCall(toolCall)
+    if (isObserve) return R.string.agclio_chat_tool_action_background_observe
+    if (isSubagentToolCall(toolCall)) return R.string.agclio_chat_tool_action_subagent
+    if (toolCall.toolType == ToolType.SYSTEM_NOTIFICATION || toolCall.name == "system_notice") {
+        return R.string.agclio_chat_tool_action_system_event
+    }
+    return when (toolCall.toolType) {
+        ToolType.BASH -> bashActionResource(toolCall.command, toolCall.name)
+        ToolType.MCP -> R.string.agclio_chat_tool_action_mcp
+        ToolType.EDIT_FILE -> R.string.agclio_chat_tool_action_edit
+        ToolType.VIEW_FILE -> R.string.agclio_chat_tool_action_read
+        ToolType.LIST_DIR -> R.string.agclio_chat_tool_action_directory_view
+        ToolType.FIND, ToolType.GREP_SEARCH -> R.string.agclio_chat_tool_action_code_search
+        ToolType.SEARCH_WEB -> R.string.agclio_chat_tool_action_web_search
+        ToolType.READ_URL -> R.string.agclio_chat_tool_action_page_read
+        ToolType.GENERATE_IMAGE -> R.string.agclio_chat_tool_action_image_generation
+        ToolType.MATH -> R.string.agclio_chat_tool_action_calculation
+        ToolType.SYSTEM_NOTIFICATION -> R.string.agclio_chat_tool_action_system_event
+        ToolType.UNKNOWN -> R.string.agclio_chat_tool_action_tool
+    }
+}
+
 /** Maps common shell commands to the shared, localized action description. */
 fun bashActionResource(command: String, toolName: String = ""): Int {
     val normalizedTool = toolName.trim().lowercase()

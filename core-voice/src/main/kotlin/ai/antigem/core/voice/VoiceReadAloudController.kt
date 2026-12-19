@@ -8,6 +8,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +31,127 @@ data class TtsRequestConfig(
     val speed: Float,
     val allowSystemFallback: Boolean = false
 )
+
+internal sealed class CascadedPlaybackItem {
+    abstract val turnGen: Long
+
+    data class OpenAiStream(
+        override val turnGen: Long,
+        val sentence: String,
+        val config: TtsRequestConfig,
+        val chunks: Channel<ByteArray>,
+        val synthesisError: CompletableDeferred<Throwable?>
+    ) : CascadedPlaybackItem()
+
+    data class SystemSpeak(
+        override val turnGen: Long,
+        val sentence: String,
+        val speed: Float
+    ) : CascadedPlaybackItem()
+
+    data class EndOfTurn(override val turnGen: Long) : CascadedPlaybackItem()
+}
+
+/**
+ * Session-scoped persistent 24kHz mono PCM16 AudioTrack for AGENT_CASCADED voice calls.
+ * Eliminates per-sentence HAL open/close clicks and supports 0ms pause/flush/play barge-in
+ * plus non-blocking coroutine-cancellable writes and ERROR_DEAD_OBJECT recovery.
+ */
+internal class CascadedTtsSession {
+    private val trackLock = Any()
+    private var track: AudioTrack? = null
+    @Volatile
+    private var closed = false
+
+    private fun ensureTrack(): AudioTrack? = synchronized(trackLock) {
+        if (closed) return null
+        val existing = track
+        if (existing != null && existing.state == AudioTrack.STATE_INITIALIZED) {
+            return existing
+        }
+        releaseTrackLocked()
+        return createAndStartTrackLocked()
+    }
+
+    private fun recreateTrack(): AudioTrack? = synchronized(trackLock) {
+        releaseTrackLocked()
+        if (closed) return null
+        return createAndStartTrackLocked()
+    }
+
+    private fun createAndStartTrackLocked(): AudioTrack? {
+        val created = runCatching { DuplexAudioEngine.buildLowLatencyTrack(24_000) }.getOrNull() ?: return null
+        if (created.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { created.release() }
+            return null
+        }
+        runCatching { created.play() }.onFailure {
+            runCatching { created.release() }
+            return null
+        }
+        track = created
+        return created
+    }
+
+    private fun releaseTrackLocked() {
+        val existing = track ?: return
+        track = null
+        runCatching {
+            if (existing.state == AudioTrack.STATE_INITIALIZED) {
+                existing.pause()
+                existing.flush()
+                existing.stop()
+            }
+        }
+        runCatching { existing.release() }
+    }
+
+    suspend fun writePcm(
+        pcm: ByteArray,
+        turnGen: Long,
+        currentTurnGen: () -> Long,
+        onAmplitude: (Float) -> Unit
+    ) {
+        if (pcm.isEmpty() || closed || currentTurnGen() != turnGen) return
+        onAmplitude(WavEncoder.computeRmsAmplitude(pcm))
+        var active = ensureTrack() ?: return
+        var offset = 0
+        var deadObjectRetried = false
+        while (offset < pcm.size && !closed && currentCoroutineContext().isActive && currentTurnGen() == turnGen) {
+            val written = active.write(
+                pcm,
+                offset,
+                pcm.size - offset,
+                AudioTrack.WRITE_NON_BLOCKING
+            )
+            when {
+                written > 0 -> offset += written
+                written == 0 -> delay(5L)
+                written == AudioTrack.ERROR_DEAD_OBJECT && !deadObjectRetried -> {
+                    deadObjectRetried = true
+                    active = recreateTrack() ?: break
+                }
+                else -> break
+            }
+        }
+    }
+
+    fun flushImmediate() = synchronized(trackLock) {
+        val current = track ?: return
+        if (current.state == AudioTrack.STATE_INITIALIZED) {
+            runCatching {
+                current.pause()
+                current.flush()
+                current.play()
+            }
+        }
+    }
+
+    fun close() = synchronized(trackLock) {
+        closed = true
+        releaseTrackLocked()
+    }
+}
 
 /**
  * Reads assistant messages aloud using automatic local-first routing (local Kokoro TTS when running,
@@ -97,8 +221,7 @@ class VoiceReadAloudController(
     fun stop() {
         speakJob?.cancel()
         speakJob = null
-        runCatching { ttsEngine?.stop() }
-        completeAllUtterances()
+        stopSystemTts()
         releaseActiveTrack()
         _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false, error = null)
     }
@@ -119,7 +242,36 @@ class VoiceReadAloudController(
         speakSentencesWithConfig(listOf(sentence), resolveEffectiveTtsConfig(settings), onAmplitude)
     }
 
-    private fun resolveEffectiveTtsConfig(settings: VoiceSettings): TtsRequestConfig {
+    internal fun openCascadedTtsSession(): CascadedTtsSession = CascadedTtsSession()
+
+    internal fun stopSystemTts() {
+        runCatching { ttsEngine?.stop() }
+        completeAllUtterances()
+    }
+
+    internal suspend fun synthesizeOpenAiPcm(
+        sentence: String,
+        config: TtsRequestConfig,
+        onChunk: suspend (ByteArray) -> Unit
+    ) {
+        val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.VOICE_MODE_TTS)
+        audioClient.synthesizeToStream(
+            baseUrl = config.baseUrl,
+            apiKey = apiKey,
+            model = config.model,
+            voice = config.voice,
+            text = sentence,
+            speed = config.speed,
+            onPcmChunk = onChunk
+        ).getOrThrow()
+    }
+
+    internal suspend fun speakSystemSentence(sentence: String, speed: Float) {
+        if (sentence.isBlank()) return
+        speakViaSystemTts(listOf(sentence), speed)
+    }
+
+    internal fun resolveEffectiveTtsConfig(settings: VoiceSettings): TtsRequestConfig {
         if (settings.ttsProvider == TtsProviderKind.AUTO) {
             val resolved = resolveAutoConfig?.invoke(settings)
             if (resolved != null && resolved.provider != TtsProviderKind.AUTO) return resolved

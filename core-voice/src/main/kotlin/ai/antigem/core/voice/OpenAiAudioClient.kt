@@ -1,6 +1,9 @@
 package ai.antigem.core.voice
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -129,9 +132,9 @@ class OpenAiAudioClient(
         voice: String,
         text: String,
         speed: Float = 1.0f,
-        onPcmChunk: (ByteArray) -> Unit
+        onPcmChunk: suspend (ByteArray) -> Unit
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val endpoint = "${normalizeBaseUrl(baseUrl)}/audio/speech"
             val payloadJson = buildSpeechRequestJson(
                 model = model,
@@ -149,7 +152,12 @@ class OpenAiAudioClient(
                 .post(payloadJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
 
-            clientFor(endpoint).newCall(request).execute().use { response ->
+            val call = clientFor(endpoint).newCall(request)
+            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+                if (cause != null) call.cancel()
+            }
+            try {
+                call.execute().use { response ->
                 if (!response.isSuccessful) {
                     val detail = runCatching { response.body?.string().orEmpty() }.getOrDefault("")
                         .trim().replace(Regex("\\s+"), " ").take(140)
@@ -185,7 +193,17 @@ class OpenAiAudioClient(
                         )
                     }
                 }
+                if (!isActive) throw CancellationException("TTS synthesis cancelled")
             }
+            Result.success(Unit)
+            } finally {
+                cancelHandle?.dispose()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            if (!isActive) throw CancellationException("TTS synthesis cancelled", t)
+            Result.failure(t)
         }
     }
 

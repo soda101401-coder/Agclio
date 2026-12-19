@@ -2,7 +2,7 @@ package ai.antigem.core.voice
 
 /**
  * Converts Markdown/code-rich agent responses into clean, natural text suitable for TTS,
- * and splits text into incremental sentences for low-latency streaming playback.
+ * and splits text into incremental sentences or streaming clauses for low-latency playback.
  */
 object SpeakableTextFilter {
     private val fencedCodeRegex = Regex("```[\\s\\S]*?```|~~~[\\s\\S]*?~~~")
@@ -26,6 +26,9 @@ object SpeakableTextFilter {
     private val commonAbbreviations = setOf(
         "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "vs.", "etc.", "e.g.", "i.e.", "st."
     )
+
+    private const val FIRST_CLAUSE_MIN_CJK_CHARS = 10
+    private const val FIRST_CLAUSE_MIN_NON_WS_CHARS = 24
 
     fun toSpeakableText(raw: String, skipCodeBlocks: Boolean = true): String {
         if (raw.isBlank()) return ""
@@ -76,7 +79,16 @@ object SpeakableTextFilter {
         return multiBlankLinesRegex.replace(text, "\n").trim()
     }
 
-    fun splitSentences(text: String): List<String> {
+    fun splitSentences(text: String): List<String> =
+        splitStreamingChunks(text, aggressiveFirstClause = false)
+
+    /**
+     * Splits speakable text into chunks for streaming TTS playback.
+     * When [aggressiveFirstClause] is enabled, the first chunk can flush early at soft clause
+     * punctuation once a safe minimum character floor is reached (keeping trailing punctuation
+     * for natural Kokoro/OpenAI prosody), then switches to hard sentence boundaries for later chunks.
+     */
+    fun splitStreamingChunks(text: String, aggressiveFirstClause: Boolean = true): List<String> {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return emptyList()
 
@@ -97,26 +109,73 @@ object SpeakableTextFilter {
             val isCjkEnd = ch == '。' || ch == '！' || ch == '？'
 
             if (isCjkEnd) {
+                i = absorbClosingPunctuation(cleaned, i, current)
                 flushSentence(current, result)
             } else if (isAsciiEnd) {
                 val next = cleaned.getOrNull(i + 1)
                 val prev = cleaned.getOrNull(i - 1)
                 val isDecimalOrVersion = ch == '.' && prev?.isDigit() == true && next?.isDigit() == true
                 val isEllipsis = ch == '.' && (next == '.' || prev == '.')
-                val isBoundary = next == null || next.isWhitespace() || next == '"' || next == '\'' || next == ')'
+                val isBoundary = next == null || next.isWhitespace() || isClosingPunctuation(next)
                 if (!isDecimalOrVersion && !isEllipsis && isBoundary && !endsWithAbbreviation(current)) {
-                    if (next == '"' || next == '\'' || next == ')') {
-                        current.append(next)
-                        i++
-                    }
+                    i = absorbClosingPunctuation(cleaned, i, current)
                     flushSentence(current, result)
                 }
+            } else if (aggressiveFirstClause && result.isEmpty() && isFirstClauseSoftBoundary(ch, cleaned, i, current)) {
+                if (ch == '—' && cleaned.getOrNull(i + 1) == '—') {
+                    current.append('—')
+                    i++
+                }
+                i = absorbClosingPunctuation(cleaned, i, current)
+                flushSentence(current, result)
             }
             i++
         }
 
         flushSentence(current, result)
         return result
+    }
+
+    private fun isFirstClauseSoftBoundary(ch: Char, cleaned: String, index: Int, buffer: StringBuilder): Boolean {
+        val next = cleaned.getOrNull(index + 1) ?: return false
+        val prev = cleaned.getOrNull(index - 1)
+        val isSoftPunct = when (ch) {
+            '，', '；', '：', '、' -> true
+            '—' -> next != '—' || cleaned.getOrNull(index + 2) != null
+            ',' -> !(prev?.isDigit() == true && next.isDigit()) && next.isWhitespace()
+            ';' -> next.isWhitespace()
+            ':' -> !(prev?.isDigit() == true && next.isDigit()) &&
+                next != '/' &&
+                (next.isWhitespace() || isCjkChar(next))
+            else -> false
+        }
+        if (!isSoftPunct) return false
+
+        var cjkCount = 0
+        var nonWsCount = 0
+        for (idx in 0 until buffer.length) {
+            val c = buffer[idx]
+            if (!c.isWhitespace()) {
+                nonWsCount++
+                if (isCjkChar(c)) cjkCount++
+            }
+        }
+        return cjkCount >= FIRST_CLAUSE_MIN_CJK_CHARS || nonWsCount >= FIRST_CLAUSE_MIN_NON_WS_CHARS
+    }
+
+    private fun isCjkChar(ch: Char): Boolean = ch in '\u4E00'..'\u9FFF'
+
+    private fun isClosingPunctuation(ch: Char): Boolean =
+        ch == '"' || ch == '\'' || ch == ')' || ch == '”' || ch == '’' || ch == '）' || ch == '」' || ch == '』'
+
+    private fun absorbClosingPunctuation(cleaned: String, index: Int, buffer: StringBuilder): Int {
+        var cursor = index
+        val next = cleaned.getOrNull(cursor + 1)
+        if (next != null && isClosingPunctuation(next)) {
+            buffer.append(next)
+            cursor++
+        }
+        return cursor
     }
 
     private fun endsWithAbbreviation(buffer: StringBuilder): Boolean {

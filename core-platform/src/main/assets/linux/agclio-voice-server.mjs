@@ -248,12 +248,32 @@ function encodeWavFromPcm16(pcmBuf, sampleRate) {
   return Buffer.concat([header, pcmBuf]);
 }
 
+const KOKORO_NAMED_SPEAKER_IDS = {
+  // Kokoro v1.1 English speakers (0..2)
+  af_maple: 0,
+  af_sol: 1,
+  bf_vale: 2,
+  // Kokoro v1.1 Chinese female speakers (3..57) matching LOCAL_TTS_VOICES
+  zf_xiaobei: 45,
+  zf_xiaoni: 46,
+  zf_xiaoxiao: 50,
+  zf_xiaoyi: 51,
+  // Kokoro v1.1 Chinese male speakers (58..102) matching LOCAL_TTS_VOICES
+  zm_yunjian: 90,
+  zm_yunxi: 91,
+  zm_yunxia: 92,
+  zm_yunyang: 95,
+};
+
 function resolveKokoroSpeakerId(voice, text, numSpeakers) {
   const maxSid = Math.max(0, (numSpeakers || 103) - 1);
   const v = String(voice || '').trim().toLowerCase();
   const numericMatch = /^(?:sid:)?(\d+)$/.exec(v);
   if (numericMatch) {
     return Math.max(0, Math.min(maxSid, Number(numericMatch[1])));
+  }
+  if (Object.prototype.hasOwnProperty.call(KOKORO_NAMED_SPEAKER_IDS, v)) {
+    return Math.max(0, Math.min(maxSid, KOKORO_NAMED_SPEAKER_IDS[v]));
   }
   const hasCjk = /[\u4e00-\u9fff]/.test(text);
   let sid;
@@ -281,18 +301,18 @@ function resolveKokoroSpeakerId(voice, text, numSpeakers) {
       case 'ash':
       case 'echo':
       case 'onyx':
-        sid = 11; // English male
+        sid = 2; // English (bf_vale)
         break;
       case 'coral':
       case 'shimmer':
-        sid = 3; // English female
+        sid = 1; // English female (af_sol)
         break;
       case 'sage':
       case 'ballad':
-        sid = 5; // English female
+        sid = 1; // English female (af_sol)
         break;
       default:
-        sid = 0; // English female
+        sid = 0; // English female (af_maple)
         break;
     }
   }
@@ -431,9 +451,77 @@ const server = http.createServer(async (req, res) => {
 
       const tts = getTts();
       const sid = resolveKokoroSpeakerId(payload && payload.voice, text, tts.numSpeakers || 103);
+      const ttsSampleRate = tts.sampleRate || TARGET_TTS_SAMPLE_RATE;
+
+      // Prefer non-blocking chunked PCM streaming when sherpa-onnx-node supports generateAsync.
+      if (responseFormat !== 'wav' && typeof tts.generateAsync === 'function') {
+        let clientAborted = false;
+        let streamedAnyChunk = false;
+        let headersSent = false;
+        const onClientClose = () => { clientAborted = true; };
+        req.on('close', onClientClose);
+        res.on('close', onClientClose);
+        try {
+          const audio = await tts.generateAsync({
+            text,
+            sid,
+            speed,
+            enableExternalBuffer: true,
+            onProgress: (ev) => {
+              if (clientAborted || res.destroyed) return 0;
+              const chunkSamples = ev && ev.samples;
+              if (chunkSamples && chunkSamples.length > 0) {
+                const samples24k = resampleLinear(chunkSamples, ttsSampleRate, TARGET_TTS_SAMPLE_RATE);
+                const pcmChunk = floatToPcm16Buffer(samples24k);
+                if (pcmChunk.length > 0) {
+                  if (!headersSent) {
+                    headersSent = true;
+                    res.writeHead(200, {
+                      'Content-Type': 'audio/pcm',
+                      'Cache-Control': 'no-cache',
+                    });
+                    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+                  }
+                  streamedAnyChunk = true;
+                  res.write(pcmChunk);
+                }
+              }
+              return clientAborted || res.destroyed ? 0 : 1;
+            },
+          });
+          if (clientAborted || res.destroyed) {
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          if (!streamedAnyChunk) {
+            const rawSamples = audio && audio.samples ? audio.samples : new Float32Array(0);
+            const srcRate = (audio && audio.sampleRate) || ttsSampleRate;
+            const samples24k = resampleLinear(rawSamples, srcRate, TARGET_TTS_SAMPLE_RATE);
+            const pcmBuf = floatToPcm16Buffer(samples24k);
+            if (!headersSent) {
+              res.writeHead(200, {
+                'Content-Type': 'audio/pcm',
+                'Content-Length': pcmBuf.length,
+              });
+            }
+            return res.end(pcmBuf);
+          }
+          return res.end();
+        } catch (asyncErr) {
+          if (headersSent || clientAborted || res.destroyed) {
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          // Fall through to synchronous tts.generate below if generateAsync rejected before headers.
+        } finally {
+          req.off('close', onClientClose);
+          res.off('close', onClientClose);
+        }
+      }
+
       const audio = tts.generate({ text, sid, speed });
       const rawSamples = audio && audio.samples ? audio.samples : new Float32Array(0);
-      const srcRate = (audio && audio.sampleRate) || TARGET_TTS_SAMPLE_RATE;
+      const srcRate = (audio && audio.sampleRate) || ttsSampleRate;
       const samples24k = resampleLinear(rawSamples, srcRate, TARGET_TTS_SAMPLE_RATE);
       const pcmBuf = floatToPcm16Buffer(samples24k);
 

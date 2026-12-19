@@ -20,6 +20,7 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.pauseChatMediaForVoice
+import ai.antigem.ui.components.toolActionLabelResource
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +38,7 @@ import exa.language_server_pb.GetTranscriptionRequest
 import exa.language_server_pb.Metadata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.ByteString.Companion.toByteString
@@ -707,8 +709,15 @@ internal fun rememberChatVoiceBinding(
             it.role == MessageRole.ASSISTANT && it.conversationId == conversationId && it.id !in previous
         }
     }
-    LaunchedEffect(reply?.id, reply?.content, reply?.isStreaming, running, previous, activeTask) {
-        if (reply != null && isOriginConversation()) {
+    var sawRunningForTurn by remember(previous, dispatchedPrompt) { mutableStateOf(false) }
+    LaunchedEffect(running, reply?.isStreaming, watchingTurn) {
+        if (watchingTurn && (running || reply?.isStreaming == true)) {
+            sawRunningForTurn = true
+        }
+    }
+    LaunchedEffect(reply?.id, reply?.content, reply?.isStreaming, running, previous, activeTask, watchingTurn, sawRunningForTurn) {
+        if (!isOriginConversation()) return@LaunchedEffect
+        if (reply != null) {
             val streaming = reply.isStreaming || running
             if (activeTask != null) {
                 if (!streaming) {
@@ -723,6 +732,21 @@ internal fun rememberChatVoiceBinding(
                 if (!streaming) {
                     beforeTurn = null
                     dispatchedPrompt = null
+                }
+            }
+        } else if (watchingTurn && !running) {
+            if (!sawRunningForTurn) {
+                // Allow a short grace window for the backend to transition into running after send.
+                delay(2_500L)
+            }
+            if (isOriginConversation()) {
+                beforeTurn = null
+                dispatchedPrompt = null
+                if (activeTask != null) {
+                    pendingTaskResult = null
+                    activeTask.complete("Task ended without a text reply.")
+                } else {
+                    controller.onAgentTurnEndedWithoutReply()
                 }
             }
         }
@@ -742,19 +766,33 @@ internal fun rememberChatVoiceBinding(
                 tc.status.equals("RUNNING", ignoreCase = true) ||
                     tc.status.equals("PENDING", ignoreCase = true)
             }
-            controller.updateCascadedWorkingStatus(activeTool?.name)
+            val label = activeTool?.let { context.getString(toolActionLabelResource(it)) }
+            controller.updateCascadedWorkingStatus(label)
         }
     }
 
-    val availableVoices = remember(session.engine, localVoiceState.phase, localVoiceState.hasTtsModel) {
+    val availableVoices = remember(
+        session.engine,
+        localVoiceState.phase,
+        localVoiceState.hasTtsModel,
+        settings.ttsProvider,
+        settings.ttsBaseUrl,
+        settings.ttsVoice
+    ) {
         when (session.engine) {
             VoiceModeEngine.AGY_NATIVE -> VoiceSettings.AGY_OFFICIAL_VOICES
             VoiceModeEngine.GEMINI_LIVE -> VoiceSettings.GEMINI_LIVE_VOICES
             VoiceModeEngine.OPENAI_REALTIME -> VoiceSettings.OPENAI_REALTIME_VOICES
             VoiceModeEngine.AGENT_CASCADED -> {
-                if (localVoiceState.phase == LocalVoiceServerPhase.RUNNING && localVoiceState.hasTtsModel) {
-                    VoiceSettings.LOCAL_TTS_VOICES
-                } else emptyList()
+                when {
+                    hasExternalTtsConfigured(settings) ->
+                        (VoiceSettings.OPENAI_REALTIME_VOICES + settings.ttsVoice.trim())
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                    localVoiceState.phase == LocalVoiceServerPhase.RUNNING && localVoiceState.hasTtsModel ->
+                        VoiceSettings.LOCAL_TTS_VOICES
+                    else -> emptyList()
+                }
             }
             else -> emptyList()
         }

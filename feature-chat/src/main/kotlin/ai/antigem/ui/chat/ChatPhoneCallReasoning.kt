@@ -62,9 +62,25 @@ internal fun PhoneCallReasoningEffect(
     origin: SendOriginSnapshot?,
 ) {
     val modelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
+    val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
+    val paseoSessionControls by viewModel.paseoBackend.sessionControls.collectAsStateWithLifecycle()
+    val effectiveModelId = when {
+        origin?.paseo == true -> {
+            val convId = origin.conversationId
+            val isDraft = convId?.startsWith("paseo-draft:") == true
+            if (isDraft) {
+                currentConv?.modelId?.takeIf { it.isNotBlank() }.orEmpty()
+            } else {
+                convId?.let { paseoSessionControls[it]?.model }?.takeIf { it.isNotBlank() }
+                    ?: currentConv?.modelId?.takeIf { it.isNotBlank() }
+                    ?: ""
+            }
+        }
+        else -> modelId
+    }
     val desired = settings.voiceCallThinkingTier.takeIf { active && settings.voiceCallAutoLowThinking }
     DisposableEffect(reasoning) { onDispose { reasoning.restore() } }
-    LaunchedEffect(origin, modelId, desired) {
+    LaunchedEffect(origin, effectiveModelId, desired) {
         controller.updatePhoneCallThinkingTier(null)
         if (desired == null || origin == null) {
             reasoning.restore()
@@ -99,9 +115,9 @@ internal fun PhoneCallReasoningEffect(
             val conversation = viewModel.currentConversation.value
             val backend = viewModel.nativeChatOptionsBackend(conversation, viewModel.newChatAgent.value)
                 ?: return@LaunchedEffect
-            if (modelId.isBlank()) return@LaunchedEffect
-            backend.observeChatOptions(modelId).collect { options ->
-                observe(viewModel.nativeControlSurface(backend, origin.conversationId, modelId), options)
+            if (effectiveModelId.isBlank()) return@LaunchedEffect
+            backend.observeChatOptions(effectiveModelId).collect { options ->
+                observe(viewModel.nativeControlSurface(backend, origin.conversationId, effectiveModelId), options)
             }
         }
     }

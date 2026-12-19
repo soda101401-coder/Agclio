@@ -372,4 +372,39 @@ class VoiceProtocolTest {
         }.isFailure
         assertTrue(remoteHttpRejected)
     }
+
+    @Test
+    fun `speakable text filter splits aggressive first clause deterministically while preserving punctuation`() {
+        val cjk = "你好，我正在帮你检查这次构建失败的原因，稍等片刻。我已经定位到问题，正在修复中。"
+        val chunks = SpeakableTextFilter.splitStreamingChunks(cjk, aggressiveFirstClause = true)
+        // First short comma ("你好，") is below the 10-CJK floor; flushes on the second comma and keeps punctuation.
+        assertEquals(
+            listOf(
+                "你好，我正在帮你检查这次构建失败的原因，",
+                "稍等片刻。",
+                "我已经定位到问题，正在修复中。"
+            ),
+            chunks
+        )
+        // Subsequent chunks use hard sentence boundaries (do not split the third chunk's comma).
+        assertEquals(chunks[0], SpeakableTextFilter.splitStreamingChunks(cjk.substring(0, 22), aggressiveFirstClause = true)[0])
+
+        // Legacy splitSentences remains hard-sentence only.
+        assertEquals(
+            listOf("你好，我正在帮你检查这次构建失败的原因，稍等片刻。", "我已经定位到问题，正在修复中。"),
+            SpeakableTextFilter.splitSentences(cjk)
+        )
+
+        // English decimal, thousand separator, and time must not trigger false splits.
+        val en = "At 12:30 we processed 1,000 records for v2.5, then we deployed cleanly. Next step is verification, and monitoring."
+        val enChunks = SpeakableTextFilter.splitStreamingChunks(en, aggressiveFirstClause = true)
+        assertEquals(
+            listOf(
+                "At 12:30 we processed 1,000 records for v2.5,",
+                "then we deployed cleanly.",
+                "Next step is verification, and monitoring."
+            ),
+            enChunks
+        )
+    }
 }
