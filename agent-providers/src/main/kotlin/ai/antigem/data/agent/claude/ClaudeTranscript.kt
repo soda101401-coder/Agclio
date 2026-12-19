@@ -186,7 +186,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
                     "Read" -> AgentRunPhase.READING
                     "Grep", "Glob", "WebSearch", "WebFetch" -> AgentRunPhase.SEARCHING
                     "Write", "Edit", "MultiEdit" -> AgentRunPhase.EDITING
-                    "Bash" -> AgentRunPhase.RUNNING_COMMAND
+                    "Bash", "BashOutput", "TaskOutput", "Monitor", "ScheduleWakeup", "Sleep" -> AgentRunPhase.RUNNING_COMMAND
                     "Task", "Agent" -> AgentRunPhase.DELEGATING
                     else -> AgentRunPhase.GENERATING
                 }
@@ -195,10 +195,14 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
             turn?.parts.isNullOrEmpty() -> AgentRunPhase.WAITING_MODEL
             else -> AgentRunPhase.GENERATING
         }
+        val observeLabel = if (tool?.name in setOf("BashOutput", "TaskOutput", "Monitor", "ScheduleWakeup", "Sleep")) {
+            "后台观察中"
+        } else ""
         return AgentRunSnapshot(
             conversationId = conversationId,
             agent = AgentKind.CLAUDE,
             phase = phase,
+            label = observeLabel,
             targetObject = tool?.name.takeIf { phase.isActive && !phase.needsAttention },
             turnId = turn?.id ?: nativeResultTurnId,
             terminalConfirmed = phase.isTerminal && turn == null && nativeResultTurnId != null,

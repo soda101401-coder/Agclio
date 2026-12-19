@@ -856,7 +856,13 @@ private fun liveTraceHeadline(
     snapshot: ai.antigem.domain.model.AgentRunSnapshot?,
     fallback: String,
 ): String = liveTraceActionResource(records)?.let { action ->
-    stringResource(R.string.agclio_chat_trace_action_in_progress, stringResource(action))
+    when (action) {
+        R.string.agclio_chat_tool_action_background_observe ->
+            stringResource(R.string.agclio_chat_tool_action_background_observing)
+        R.string.agclio_chat_tool_action_system_event ->
+            stringResource(R.string.agclio_chat_tool_action_system_event_in_progress).removeSuffix("…")
+        else -> stringResource(R.string.agclio_chat_trace_action_in_progress, stringResource(action))
+    }
 } ?: ai.antigem.ui.components.agentWorkingStatusLabel(snapshot, fallback)
 
 internal fun liveTraceActionResource(records: List<ChatFeedItem>): Int? {
@@ -864,16 +870,24 @@ internal fun liveTraceActionResource(records: List<ChatFeedItem>): Int? {
         val block = (item as? ChatFeedItem.Structured)?.block as? ai.antigem.domain.model.StructuredBlock.ToolExecution
         block?.toolCall?.takeIf { it.status.equals("RUNNING", ignoreCase = true) }
     } ?: return null
+    if (ai.antigem.ui.components.isObserveToolCall(runningTool)) {
+        return R.string.agclio_chat_tool_action_background_observe
+    }
+    if (ai.antigem.ui.components.isSubagentToolCall(runningTool)) {
+        return R.string.agclio_chat_tool_action_subagent
+    }
     return when (runningTool.toolType) {
         ToolType.VIEW_FILE -> R.string.agclio_chat_tool_action_read
         ToolType.EDIT_FILE -> R.string.agclio_chat_tool_action_code_edit
         ToolType.LIST_DIR -> R.string.agclio_chat_tool_action_directory_view
         ToolType.GREP_SEARCH, ToolType.FIND -> R.string.agclio_chat_tool_action_code_search
-        ToolType.BASH -> bashActionResource(runningTool.command)
+        ToolType.BASH -> bashActionResource(runningTool.command, runningTool.name)
         ToolType.SEARCH_WEB -> R.string.agclio_chat_tool_action_live_web_search
         ToolType.READ_URL -> R.string.agclio_chat_tool_action_live_web_read
         ToolType.MCP -> R.string.agclio_chat_tool_action_live_tool_call
         ToolType.GENERATE_IMAGE -> R.string.agclio_chat_tool_action_image_generation
+        ToolType.MATH -> R.string.agclio_chat_tool_action_calculation
+        ToolType.SYSTEM_NOTIFICATION -> R.string.agclio_chat_tool_action_system_event
         else -> null
     }
 }

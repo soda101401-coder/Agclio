@@ -688,7 +688,7 @@ internal fun TrajectoryEngine.updateRunState(
                     }
                     effectiveHook != null -> {
                         phase = AgentRunPhase.RUNNING_COMMAND
-                        label = if (activeHookName != null) "正在执行钩子 · $activeHookName" else "正在执行钩子"
+                        label = "正在执行钩子"
                     }
                     initLabel != null && executingEntry == null -> {
                         phase = AgentRunPhase.QUEUED; label = initLabel
@@ -701,7 +701,7 @@ internal fun TrajectoryEngine.updateRunState(
                     else -> {
                         phase = AgentRunPhase.WAITING_MODEL
                         if (activeSlashCommand != null) {
-                            label = "正在执行 /$activeSlashCommand"
+                            label = "正在执行指令"
                         }
                     }
                 }
@@ -718,12 +718,7 @@ internal fun TrajectoryEngine.updateRunState(
                 primaryTask.step?.type == CortexStepType.CORTEX_STEP_TYPE_BROWSER_SUBAGENT ||
                 snap?.tool_name?.contains("subagent", ignoreCase = true) == true
             phase = if (isSubagentTask) AgentRunPhase.DELEGATING else AgentRunPhase.RUNNING_COMMAND
-            label = when {
-                isDaemonWatcher && activeBgCount == 1 -> primaryBgSummary?.let { "后台观察中 · $it" } ?: "后台观察中"
-                isDaemonWatcher -> "后台观察中 ($activeBgCount)"
-                activeBgCount == 1 -> primaryBgSummary ?: "后台任务运行中"
-                else -> "后台任务运行中 ($activeBgCount)"
-            }
+            label = if (activeBgCount > 1) "后台观察中 ($activeBgCount)" else "后台观察中"
             targetObject = snap?.description?.takeIf { it.isNotBlank() && it != label }
                 ?: snap?.tool_name?.takeIf { it.isNotBlank() }
         }

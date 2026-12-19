@@ -155,8 +155,7 @@ fun BackgroundTaskStatusCard(
     modifier: Modifier = Modifier,
     summary: String? = null,
 ) {
-    val cleanSummary = summary?.trim()?.takeIf { it.isNotBlank() }
-    val label = if (cleanSummary != null) "后台观察中 · $cleanSummary" else "后台观察中"
+    val label = if (count > 1) "后台观察中 ($count)" else "后台观察中"
     val foreground = chatContentColors().execution
     val isAnimating = !AgclioDesign.reducedMotion
     Row(

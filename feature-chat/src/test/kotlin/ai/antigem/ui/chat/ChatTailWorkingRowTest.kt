@@ -265,6 +265,55 @@ class ChatTailWorkingRowTest {
             liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 2, buildTool)))
         )
 
+        val sleepTool = StructuredBlock.ToolExecution(
+            id = "b3",
+            toolCallId = "b3",
+            nativeEventId = "b3",
+            toolCall = ToolCall(
+                id = "b3",
+                toolType = ToolType.BASH,
+                command = "sleep 60",
+                status = "RUNNING"
+            )
+        )
+        assertEquals(
+            R.string.agclio_chat_tool_action_background_observe,
+            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 3, sleepTool)))
+        )
+
+        val monitorTool = StructuredBlock.ToolExecution(
+            id = "b4",
+            toolCallId = "b4",
+            nativeEventId = "b4",
+            toolCall = ToolCall(
+                id = "b4",
+                name = "Monitor",
+                toolType = ToolType.UNKNOWN,
+                command = "tail -f app.log",
+                status = "RUNNING"
+            )
+        )
+        assertEquals(
+            R.string.agclio_chat_tool_action_background_observe,
+            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 4, monitorTool)))
+        )
+
+        val envBuildTool = StructuredBlock.ToolExecution(
+            id = "b5",
+            toolCallId = "b5",
+            nativeEventId = "b5",
+            toolCall = ToolCall(
+                id = "b5",
+                toolType = ToolType.BASH,
+                command = "ORG_GRADLE_PROJECT_foo=1 ./gradlew assembleDebug",
+                status = "RUNNING"
+            )
+        )
+        assertEquals(
+            R.string.agclio_chat_tool_action_project_build,
+            liveTraceActionResource(listOf(ChatFeedItem.Structured("a1", 5, envBuildTool)))
+        )
+
         // 3. Streaming thought does not leak raw/English thinking text into the live trace headline
         val thought = ChatFeedItem.AssistantThinking(
             messageId = "a1",

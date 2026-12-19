@@ -96,7 +96,7 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
                 "agentMessage", "plan" -> AgentRunPhase.GENERATING
                 "sleep" -> {
                     if (lastItem.streaming || activeTurn.status == "inProgress") {
-                        customLabel = "等待中"
+                        customLabel = "后台观察中"
                     }
                     AgentRunPhase.WAITING_MODEL
                 }

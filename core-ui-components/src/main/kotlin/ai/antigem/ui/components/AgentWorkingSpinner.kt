@@ -105,7 +105,7 @@ fun agentWorkingStatusLabel(
     snapshot.label.isNotBlank() -> snapshot.label
     !snapshot.activeHookName.isNullOrBlank() &&
         (snapshot.phase == AgentRunPhase.RUNNING_COMMAND || snapshot.phase == AgentRunPhase.WAITING_MODEL) ->
-        "正在执行钩子 · ${snapshot.activeHookName}"
+        "正在执行钩子"
     snapshot.phase == AgentRunPhase.DELEGATING && snapshot.activeSubagentCount > 1 ->
         "${snapshot.phase.defaultLabel()} (${snapshot.activeSubagentCount})"
     else -> snapshot.effectiveLabel
