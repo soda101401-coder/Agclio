@@ -32,6 +32,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.designsystem.dsStatusContentColor
@@ -122,12 +123,14 @@ internal fun PortForwardsCard(
         title = stringResource(if (formIndex < 0) R.string.forward_add else R.string.forward_edit),
         label = "port_forward_expand_card"
     ) {
+        DsTextField(
+            label = stringResource(R.string.forward_name_optional),
+            value = name,
+            onValueChange = { name = it.take(40) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
         DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.forward_name_optional),
-                value = name,
-                onValueChange = { name = it.take(40) }
-            )
             DsFormFieldRow(
                 label = stringResource(R.string.forward_server_port),
                 value = serverPort,

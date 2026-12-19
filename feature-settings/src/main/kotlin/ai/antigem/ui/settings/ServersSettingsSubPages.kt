@@ -16,6 +16,8 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -366,23 +368,20 @@ internal fun ServersRemoteConnectionPage(
     }
     if (remote && !tunnel) RuntimeFormCard {
         Text(stringResource(R.string.servers_settings_screen_ports_on_the_server), style = AgclioDesign.typography.rowTitle)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsTextField(
+        DsFormGroup {
+            DsFormFieldRow(
                 value = listenBridge,
                 onValueChange = { onListenBridgeChange(it.filter(Char::isDigit)); onClearSaveFeedback() },
                 label = stringResource(R.string.servers_settings_screen_bridge_listens_on),
                 placeholder = ai.antigem.data.preferences.AppBuildConfig.bridgePort.toString(),
-                modifier = Modifier.weight(1f),
-                singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
-            DsTextField(
+            DsFormFieldRow(
                 value = listenHub,
                 onValueChange = { onListenHubChange(it.filter(Char::isDigit)); onClearSaveFeedback() },
                 label = stringResource(R.string.servers_settings_screen_hub_listens_on),
                 placeholder = ai.antigem.data.preferences.AppBuildConfig.hubPort.toString(),
-                modifier = Modifier.weight(1f),
-                singleLine = true,
+                showDivider = false,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
         }
@@ -524,22 +523,21 @@ internal fun ServersSshPage(
                     Text(stringResource(R.string.servers_settings_screen_ssh_access), style = AgclioDesign.typography.rowTitle)
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsTextField(
-                    value = sshHost,
-                    onValueChange = { onSshHostChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
-                    label = stringResource(R.string.servers_settings_screen_ssh_host),
-                    placeholder = stringResource(R.string.servers_settings_screen_server_host_or_ip),
-                    modifier = Modifier.weight(2f),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-                )
-                DsTextField(
+            DsTextField(
+                value = sshHost,
+                onValueChange = { onSshHostChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
+                label = stringResource(R.string.servers_settings_screen_ssh_host),
+                placeholder = stringResource(R.string.servers_settings_screen_server_host_or_ip),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+            )
+            DsFormGroup {
+                DsFormFieldRow(
                     value = sshPort,
                     onValueChange = { onSshPortChange(it.filter(Char::isDigit)); onSshTestStatusChange(null); onClearSaveFeedback() },
                     label = stringResource(R.string.cloud_preview_port),
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
+                    showDivider = false,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     placeholder = "22"
                 )
