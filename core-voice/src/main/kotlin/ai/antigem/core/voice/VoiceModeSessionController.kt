@@ -114,6 +114,7 @@ class VoiceModeSessionController(
             engine = resolvedEngine,
             isMuted = false,
             manualSend = resolvedEngine == VoiceModeEngine.AGENT_CASCADED && !settings.autoSendOnSilence,
+            discussOnly = resolvedEngine == VoiceModeEngine.AGENT_CASCADED && settings.voiceCallDiscussOnly,
             statusDetail = if (zh()) "正在连接…" else "Connecting...",
             isReconnecting = false,
             activeVoiceName = voiceNameFor(resolvedEngine, settings)
@@ -207,6 +208,33 @@ class VoiceModeSessionController(
             engine = activeEngine,
             activeVoiceName = voiceNameFor(activeEngine, activeSettings)
         )
+    }
+
+    fun toggleDiscussOnly() {
+        if (!sessionActive || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
+        val next = !_state.value.discussOnly
+        _state.value = _state.value.copy(discussOnly = next)
+        VoicePreferences.update(appContext) { it.copy(voiceCallDiscussOnly = next) }
+    }
+
+    fun updateLowThinkingActive(active: Boolean) {
+        if (!sessionActive || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
+        if (_state.value.lowThinkingActive != active) {
+            _state.value = _state.value.copy(lowThinkingActive = active)
+        }
+    }
+
+    fun updateCascadedWorkingStatus(toolLabel: String?) {
+        if (!sessionActive || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
+        if (_state.value.phase != VoiceSessionPhase.THINKING) return
+        val detail = if (!toolLabel.isNullOrBlank()) {
+            if (zh()) "正在处理：$toolLabel…" else "Working: $toolLabel…"
+        } else {
+            null
+        }
+        if (_state.value.statusDetail != detail) {
+            _state.value = _state.value.copy(statusDetail = detail)
+        }
     }
 
     fun toggleMute() {
@@ -344,7 +372,7 @@ class VoiceModeSessionController(
         _state.value = _state.value.copy(
             phase = VoiceSessionPhase.THINKING, assistantTranscript = "", statusDetail = null
         )
-        val dispatched = formatCascadedVoicePrompt(text, activeSettings.voiceConcisePromptEnabled)
+        val dispatched = formatCascadedVoicePrompt(text, activeSettings.voiceConcisePromptEnabled, _state.value.discussOnly)
         if (!onDispatchAgentPrompt(dispatched)) failSession("The current conversation is not ready to send.")
     }
 

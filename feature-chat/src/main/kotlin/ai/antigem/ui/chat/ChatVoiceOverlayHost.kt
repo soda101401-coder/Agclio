@@ -92,6 +92,7 @@ internal fun ChatVoiceOverlayHost(
     captionsVisible: Boolean = true,
     onSelectVoice: (String) -> Unit = {},
     onToggleCaptions: () -> Unit = {},
+    onToggleDiscussOnly: () -> Unit = {},
     onMinimize: () -> Unit = {},
     onOpenVoiceSettings: () -> Unit = {}
 ) {
@@ -245,6 +246,37 @@ internal fun ChatVoiceOverlayHost(
                     }
                     else -> {
                         VoicePhaseBadge(phase = state.phase)
+                    }
+                }
+
+                if (state.engine == VoiceModeEngine.AGENT_CASCADED && state.phase != VoiceSessionPhase.ERROR) {
+                    val c = MaterialTheme.colorScheme
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = onToggleDiscussOnly,
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (state.discussOnly) c.primaryContainer else c.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (state.discussOnly) R.string.voice_call_discuss_only_on
+                                    else R.string.voice_call_discuss_only_off
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.discussOnly) c.onPrimaryContainer else c.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        if (state.lowThinkingActive) {
+                            DsStatusPill(
+                                label = stringResource(R.string.voice_call_low_thinking_badge),
+                                dotColor = c.primary
+                            )
+                        }
                     }
                 }
 

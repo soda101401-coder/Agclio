@@ -776,6 +776,7 @@ fun ChatScreen(
                 captionsVisible = voice.captionsVisible,
                 onSelectVoice = voice.selectVoice,
                 onToggleCaptions = voice.toggleCaptions,
+                onToggleDiscussOnly = voice.toggleDiscussOnly,
                 onMinimize = { voice.setMinimized(true) },
                 onOpenVoiceSettings = {
                     dialogs.settingsRequest = ChatSettingsRequest(

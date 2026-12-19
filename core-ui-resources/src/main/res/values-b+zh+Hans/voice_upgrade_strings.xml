@@ -44,4 +44,7 @@
     <string name="voice_ext_tts_api_key">TTS API Key</string>
     <string name="voice_ext_test_tts">测试语音朗读连接</string>
     <string name="voice_ext_test_tts_ok">语音朗读接口连接成功</string>
+    <string name="voice_call_discuss_only_on">仅口头讨论 · 已开</string>
+    <string name="voice_call_discuss_only_off">仅口头讨论</string>
+    <string name="voice_call_low_thinking_badge">已切低思考</string>
 </resources>

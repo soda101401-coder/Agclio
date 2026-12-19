@@ -76,6 +76,8 @@ data class VoiceSettings(
     val autoSendOnSilence: Boolean = true,
     val liveAgentBridgeEnabled: Boolean = true,
     val voiceConcisePromptEnabled: Boolean = true,
+    val voiceCallDiscussOnly: Boolean = false,
+    val voiceCallAutoLowThinking: Boolean = true,
     val captionsVisible: Boolean = true,
     val liveIslandEnabled: Boolean = true,
     val systemPrompt: String = "You are a concise, natural voice assistant for an AI coding workspace."
@@ -163,5 +165,7 @@ data class VoiceSessionState(
     val error: String? = null,
     val isReconnecting: Boolean = false,
     val activeVoiceName: String = "",
-    val needsVoiceModelSetup: Boolean = false
+    val needsVoiceModelSetup: Boolean = false,
+    val discussOnly: Boolean = false,
+    val lowThinkingActive: Boolean = false
 )

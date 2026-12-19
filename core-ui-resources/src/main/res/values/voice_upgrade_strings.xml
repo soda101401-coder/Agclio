@@ -44,4 +44,7 @@
     <string name="voice_ext_tts_api_key">TTS API Key</string>
     <string name="voice_ext_test_tts">Test TTS connection</string>
     <string name="voice_ext_test_tts_ok">TTS connection succeeded</string>
+    <string name="voice_call_discuss_only_on">Discuss only: ON</string>
+    <string name="voice_call_discuss_only_off">Discuss only</string>
+    <string name="voice_call_low_thinking_badge">Fast low thinking</string>
 </resources>

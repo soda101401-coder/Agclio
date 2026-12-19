@@ -2,6 +2,9 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
+import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.VoiceLiveSessionBridge
 import ai.antigem.data.agent.claude.readClaudeOAuthAccessToken
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
@@ -36,6 +39,7 @@ import exa.language_server_pb.GetTranscriptionRequest
 import exa.language_server_pb.Metadata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.ByteString.Companion.toByteString
@@ -57,7 +61,8 @@ internal class ChatVoiceBinding(
     val toggleCaptions: () -> Unit,
     val voiceEnabled: Boolean = true,
     val needsVoiceModelSetup: Boolean = false,
-    val dismissVoiceModelGuide: () -> Unit = {}
+    val dismissVoiceModelGuide: () -> Unit = {},
+    val toggleDiscussOnly: () -> Unit = {}
 )
 
 @Composable
@@ -724,6 +729,53 @@ internal fun rememberChatVoiceBinding(
         }
     }
     val localVoiceState by LocalVoiceServerManager.state.collectAsStateWithLifecycle()
+    // Auto-drop thinking/reasoning level to lowest during AGENT_CASCADED calls (Claude/OpenCode/DSH/ACP)
+    // and automatically restore the user's original choice when the call ends. Never touches AGY/Codex native calls.
+    var savedReasoningRestore by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val cascadedCallActive = session.engine == VoiceModeEngine.AGENT_CASCADED &&
+        session.phase != VoiceSessionPhase.IDLE &&
+        session.phase != VoiceSessionPhase.ERROR
+
+    LaunchedEffect(cascadedCallActive, settings.voiceCallAutoLowThinking) {
+        if (cascadedCallActive && settings.voiceCallAutoLowThinking) {
+            if (savedReasoningRestore == null) {
+                val snap = origin ?: viewModel.currentSendOrigin().snapshot()
+                val conv = viewModel.currentConversation.value
+                val agent = conv?.agent ?: viewModel.newChatAgent.value
+                if (agent != AgentKind.AGY && agent != AgentKind.CODEX) {
+                    val applied = applyLowestReasoningForVoiceCall(viewModel, conv?.id, agent, snap.acpProvider != null)
+                    if (applied != null) {
+                        savedReasoningRestore = applied
+                        controller.updateLowThinkingActive(true)
+                    }
+                }
+            }
+        } else {
+            savedReasoningRestore?.invoke()
+            savedReasoningRestore = null
+            controller.updateLowThinkingActive(false)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            savedReasoningRestore?.invoke()
+            savedReasoningRestore = null
+        }
+    }
+
+    // Surface live tool-execution status during cascaded voice calls so the user never sees a frozen screen.
+    LaunchedEffect(messages, session.phase, session.engine) {
+        if (session.engine == VoiceModeEngine.AGENT_CASCADED && session.phase == VoiceSessionPhase.THINKING) {
+            val activeAssistant = messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+            val activeTool = activeAssistant?.toolCalls?.lastOrNull { tc ->
+                tc.status.equals("RUNNING", ignoreCase = true) ||
+                    tc.status.equals("PENDING", ignoreCase = true)
+            }
+            controller.updateCascadedWorkingStatus(activeTool?.name)
+        }
+    }
+
     val availableVoices = remember(session.engine, localVoiceState.phase, localVoiceState.hasTtsModel) {
         when (session.engine) {
             VoiceModeEngine.AGY_NATIVE -> VoiceSettings.AGY_OFFICIAL_VOICES
@@ -766,7 +818,8 @@ internal fun rememberChatVoiceBinding(
         },
         voiceEnabled = settings.voiceEnabled,
         needsVoiceModelSetup = settings.voiceEnabled && dictationState.needsVoiceModelSetup,
-        dismissVoiceModelGuide = { dictation.clearNeedsModelSetup() }
+        dismissVoiceModelGuide = { dictation.clearNeedsModelSetup() },
+        toggleDiscussOnly = controller::toggleDiscussOnly
     )
 }
 
@@ -787,4 +840,79 @@ private fun isCjk(ch: Char): Boolean {
         block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION ||
         block == Character.UnicodeBlock.HIRAGANA ||
         block == Character.UnicodeBlock.KATAKANA
+}
+
+
+private suspend fun applyLowestReasoningForVoiceCall(
+    viewModel: ChatViewModel,
+    conversationId: String?,
+    agent: AgentKind,
+    isAcp: Boolean
+): (() -> Unit)? {
+    if (isAcp) {
+        val controls = viewModel.activeControls.value ?: return null
+        val surface = viewModel.routedControlSurface(controls) ?: return null
+        val option = findReasoningOption(controls.options) ?: return null
+        val lowest = pickLowestReasoningChoice(option) ?: return null
+        val original = option.selectedId ?: return null
+        if (original == lowest.id) return null
+        val binding = viewModel.captureControlBinding(surface, option) ?: return null
+        viewModel.selectComposerControl(surface, option, lowest.id, binding)
+        return {
+            val restoreBinding = viewModel.captureControlBinding(surface, option)
+            if (restoreBinding != null) {
+                viewModel.selectComposerControl(surface, option, original, restoreBinding)
+            }
+        }
+    }
+    val nativeBackend: AgentChatOptionsBackend = when (agent) {
+        AgentKind.CLAUDE -> viewModel.claudeBackend
+        AgentKind.OPENCODE -> viewModel.openCodeBackend
+        AgentKind.DSH -> viewModel.dshBackend
+        else -> return null
+    }
+    val modelId = viewModel.selectedModelId.value.takeIf { it.isNotBlank() } ?: return null
+    val options = runCatching {
+        withTimeoutOrNull(1_500L) { nativeBackend.observeChatOptions(modelId).first() }
+    }.getOrNull().orEmpty()
+    val option = findReasoningOption(options) ?: return null
+    val lowest = pickLowestReasoningChoice(option) ?: return null
+    val original = option.selectedId ?: return null
+    if (original == lowest.id) return null
+    val surface = viewModel.nativeControlSurface(nativeBackend, conversationId, modelId) ?: return null
+    val binding = viewModel.captureControlBinding(surface, option) ?: return null
+    viewModel.selectComposerControl(surface, option, lowest.id, binding)
+    return {
+        val restoreSurface = viewModel.nativeControlSurface(nativeBackend, conversationId, modelId)
+        val restoreBinding = restoreSurface?.let { viewModel.captureControlBinding(it, option) }
+        if (restoreSurface != null && restoreBinding != null) {
+            viewModel.selectComposerControl(restoreSurface, option, original, restoreBinding)
+        }
+    }
+}
+
+private fun findReasoningOption(options: List<AgentControl>): AgentControl? =
+    options.firstOrNull { opt ->
+        opt.choices.size >= 2 && (
+            AgentControlCategory.fromWire(opt.category) == AgentControlCategory.REASONING ||
+                opt.id.contains("reason", ignoreCase = true) ||
+                opt.id.contains("think", ignoreCase = true) ||
+                opt.id.contains("effort", ignoreCase = true)
+            )
+    }
+
+private fun pickLowestReasoningChoice(option: AgentControl): ai.antigem.data.agent.AgentControlChoice? {
+    val priorities = listOf(
+        setOf("off", "none", "disabled", "0", "no"),
+        setOf("minimal", "min", "lowest"),
+        setOf("low", "fast", "brief")
+    )
+    for (tier in priorities) {
+        option.choices.firstOrNull { ch ->
+            val id = ch.id.trim().lowercase()
+            val label = ch.label.trim().lowercase()
+            id in tier || label in tier
+        }?.let { return it }
+    }
+    return option.choices.firstOrNull()
 }

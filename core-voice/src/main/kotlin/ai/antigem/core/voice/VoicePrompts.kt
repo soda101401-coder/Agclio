@@ -13,9 +13,16 @@ private const val TALKER_BRIDGE_ADDENDUM =
         "with a clear instruction, and summarize the returned result in 1-2 spoken sentences."
 
 private const val CASCADED_VOICE_PREFIX =
-    "[Voice mode: reply in natural, brief spoken language (1-3 short sentences), like a phone call. " +
-        "Do not output markdown headings, bullet lists, tables, or raw code blocks unless explicitly asked. " +
-        "Match the user's language. If the request needs code or file work, complete it directly and summarize the outcome in 1-2 spoken sentences.]"
+    "[Live Voice Call — respond as yourself on a real phone call: " +
+        "1) Speak naturally in 1-3 short, conversational sentences matching the user's language. " +
+        "2) Never output markdown headings, bullet lists, tables, raw code blocks, or long file paths; phrase numbers and abbreviations as spoken words. " +
+        "3) Answer questions directly. If the user asks for concrete workspace or coding work, execute it or delegate to a subagent/team member, then summarize the result in 1-2 brief spoken sentences.]"
+
+private const val CASCADED_VOICE_DISCUSS_ONLY_PREFIX =
+    "[Live Voice Call (Discussion-Only Mode) — respond as yourself on a real phone call: " +
+        "1) Speak naturally in 1-3 short, conversational sentences matching the user's language. " +
+        "2) Do NOT edit files, run terminal commands, or start long tool executions — focus purely on fast verbal discussion, brainstorming, and confirming plans. " +
+        "3) Never output markdown headings, bullet lists, tables, raw code blocks, or raw file paths.]"
 
 fun buildTalkerSystemPrompt(basePrompt: String, enableAgentBridge: Boolean): String {
     val trimmed = basePrompt.trim()
@@ -23,8 +30,14 @@ fun buildTalkerSystemPrompt(basePrompt: String, enableAgentBridge: Boolean): Str
     return if (trimmed.isEmpty()) TALKER_BRIDGE_ADDENDUM else "$trimmed\n\n$TALKER_BRIDGE_ADDENDUM"
 }
 
-fun formatCascadedVoicePrompt(userSpeech: String, conciseEnabled: Boolean): String {
+fun formatCascadedVoicePrompt(
+    userSpeech: String,
+    conciseEnabled: Boolean,
+    discussOnly: Boolean = false
+): String {
     val trimmed = userSpeech.trim()
-    if (!conciseEnabled || trimmed.isEmpty()) return trimmed
+    if (trimmed.isEmpty()) return trimmed
+    if (discussOnly) return "$CASCADED_VOICE_DISCUSS_ONLY_PREFIX\n\n$trimmed"
+    if (!conciseEnabled) return trimmed
     return "$CASCADED_VOICE_PREFIX\n\n$trimmed"
 }
