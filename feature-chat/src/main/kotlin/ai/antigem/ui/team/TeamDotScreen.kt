@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -126,6 +127,7 @@ private fun toggleMentionInDraft(draft: String, handle: String): String {
  * Clean 3-point floating header (Back | Center Avatar + Name pill | Call) +
  * pure right/left chat bubbles + clean floating pill composer.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun TeamDotScreen(
     controller: TeamDotController,

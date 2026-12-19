@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
  * Keeps model selection (plain model names, zero engineering knobs) and optional
  * background task controls neatly tucked away from the pure IM chat stream.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TeamDotHubSheet(
     state: TeamDotUiState,
@@ -490,6 +492,7 @@ internal fun nodeStatusTone(status: TeamControlNodeStatus): DsStatusTone = when 
     else -> DsStatusTone.NEUTRAL
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TeamDotBuiltInPromptSheet(
     state: TeamDotUiState,

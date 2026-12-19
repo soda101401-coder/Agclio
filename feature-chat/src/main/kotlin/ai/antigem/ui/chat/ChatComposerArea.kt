@@ -550,15 +550,16 @@ internal fun ChatComposerArea(
                         replace(0, length, recovered.text)
                         selection = recovered.selection
                     }
-                }
-            ) { result ->
-                if (result == SendMessageResult.SUBMITTED) {
-                    callbacks.onUserSentMessage()
-                    val liveDraft = if (latestConversationKey == originKey)
-                        androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                    if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft)) inputState.clearText()
-                }
-            }
+                },
+                onOutcome = { result ->
+                    if (result == SendMessageResult.SUBMITTED) {
+                        callbacks.onUserSentMessage()
+                        val liveDraft = if (latestConversationKey == originKey)
+                            androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
+                        if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft)) inputState.clearText()
+                    }
+                },
+            )
         },
         onStopStreaming = { callbacks.onOpenStopConfirm() },
         attachments = attachments,
