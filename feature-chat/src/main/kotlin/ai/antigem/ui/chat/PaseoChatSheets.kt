@@ -62,7 +62,7 @@ fun PaseoModelSelectorSheet(
         actions = {
             ai.antigem.ui.designsystem.DsIconButton(
                 icon = DsRoundedIcons.Settings,
-                label = "Paseo 设置",
+                label = stringResource(R.string.agclio_team_open_settings),
                 onClick = { onDismiss(); onOpenSettings() }
             )
         }
@@ -107,13 +107,15 @@ fun PaseoModelSelectorSheet(
                 first = false
                 item("unavailable:${provider.id}") {
                     ai.antigem.ui.models.ModelChoiceGroupLabel(provider.id, 0, firstGroup)
-                    val message = provider.error ?: when (provider.status) {
-                        "loading" -> "Paseo 正在探测此 Provider。"
-                        "disabled" -> "此 Provider 已停用。"
-                        "unavailable" -> "当前 Daemon 无法启动此 Provider。"
-                        "error" -> "Paseo 获取模型失败。"
-                        else -> "暂未返回可选模型，请稍后再试。"
-                    }
+                    val message = provider.error ?: stringResource(
+                        when (provider.status) {
+                            "loading" -> R.string.paseo_picker_provider_loading
+                            "disabled" -> R.string.paseo_picker_provider_disabled
+                            "unavailable" -> R.string.paseo_picker_provider_unavailable
+                            "error" -> R.string.paseo_picker_provider_error
+                            else -> R.string.paseo_picker_provider_no_models
+                        }
+                    )
                     ai.antigem.ui.models.ModelChoiceMessage(message, error = provider.status == "error")
                 }
             }
@@ -131,16 +133,16 @@ fun PaseoModelSelectorSheet(
                 val modelId = explicitModel ?: activeModelId.takeIf { profile.provider == activeProviderId }
                 val model = provider?.models?.firstOrNull { it.id == modelId }
                 val unavailable = when {
-                    provider?.available != true -> "Provider 暂不可用"
+                    provider?.available != true -> stringResource(R.string.paseo_picker_profile_provider_unavailable)
                     explicitModel == null && model == null -> stringResource(R.string.agent_control_select_provider_model)
-                    model == null -> "模型未在当前目录中返回"
-                    !model.isSelectable -> "模型不可选择"
+                    model == null -> stringResource(R.string.paseo_picker_profile_model_missing)
+                    !model.isSelectable -> stringResource(R.string.paseo_picker_profile_model_unselectable)
                     else -> null
                 }
                 val modelLabel = model?.label?.takeIf { it.isNotBlank() } ?: explicitModel
                 ai.antigem.ui.models.ModelChoiceRow(
                     title = profile.name,
-                    description = listOfNotNull(profile.provider.takeIf { it.isNotBlank() }, modelLabel ?: "沿用当前模型", unavailable).joinToString(" · "),
+                    description = listOfNotNull(profile.provider.takeIf { it.isNotBlank() }, modelLabel ?: stringResource(R.string.paseo_picker_profile_current_model), unavailable).joinToString(" · "),
                     index = index,
                     count = profiles.size,
                     selected = selection.profileId == profile.id,
@@ -152,7 +154,7 @@ fun PaseoModelSelectorSheet(
             }
         }
         if (first) item("empty") {
-            ai.antigem.ui.models.ModelChoiceMessage(if (query.isNotEmpty()) noMatches else "暂无可用模型，请检查 Paseo 连接状态。")
+            ai.antigem.ui.models.ModelChoiceMessage(if (query.isNotEmpty()) noMatches else stringResource(R.string.paseo_picker_empty))
         }
     }
 }
