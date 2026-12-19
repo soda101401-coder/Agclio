@@ -183,6 +183,8 @@ Install DSH from Shared Tools. The progress bar shows the current step even when
 
 ### DeepSeek Harness (DSH) provider settings
 
+Changing the default subagent model does not change whether subagents can choose a model or replace their allowed-model list. Settings you did not edit still follow the engine's defaults if inherited.
+
 If saving **Web Search & Fetch** in the DSH engine settings fails, the reason appears in the open form. Correct the settings there and try again.
 
 If provider settings save but the API key does not, correct the key and save again from the same editor. Settings that already saved are not sent again.

@@ -348,13 +348,15 @@ internal fun SubagentSettingsCard(
                 }
                 val modelOps = buildList {
                     if (modelNs != null && modelsDirty) {
-                        add(DshSettingsOp.Set(listOf("enabled"), JsonPrimitive(modelEnabled)))
-                        val selectedRoutes = allowedKeys.mapNotNull { key -> choiceByKey[key]?.route }
-                        add(
+                        // Write only changed fields; other effective values may be inherited.
+                        if (modelEnabled != savedModelEnabled) {
+                            add(DshSettingsOp.Set(listOf("enabled"), JsonPrimitive(modelEnabled)))
+                        }
+                        if (allowedKeys != savedAllowedKeySet) add(
                             DshSettingsOp.Set(
                                 path = listOf("allowedModels"),
                                 value = buildJsonArray {
-                                    selectedRoutes.forEach { route ->
+                                    allowedKeys.mapNotNull { key -> choiceByKey[key]?.route }.forEach { route ->
                                         add(
                                             buildJsonObject {
                                                 put("provider", JsonPrimitive(route.provider))
