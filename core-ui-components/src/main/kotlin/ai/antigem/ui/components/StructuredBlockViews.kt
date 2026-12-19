@@ -368,7 +368,9 @@ fun TurnExecutionSummaryCard(
         isLiveExpanded -> when {
             countsLabel.isNotBlank() -> "进行中 · $countsLabel"
             stepCount > 0 -> "进行中 · $stepCount 步"
-            else -> "进行中"
+            else -> summaryText.takeIf { it.isNotBlank() }
+                ?: activePhase?.defaultLabel()
+                ?: "进行中"
         }
         isRunning -> summaryText.takeIf { it.isNotBlank() }
             ?: activePhase?.defaultLabel()
@@ -460,16 +462,6 @@ fun TurnExecutionSummaryCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-            if (isRunning && !isLiveExpanded && stepCount > 0) {
-                Text(
-                    text = stringResource(R.string.agent_working_spinner_steps, stepCount),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Medium,
-                    color = liveForeground.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    softWrap = false
-                )
             }
             if (content != null && (hasDetails || stepCount > 0 || expanded)) {
                 Icon(

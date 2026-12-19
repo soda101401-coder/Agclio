@@ -225,19 +225,19 @@ class ChatTailWorkingRowTest {
         assertEquals(AgentRunPhase.GENERATING, phase(listOf(user, reply.copy(content = "Checking files"))))
     }
 
-    @Test fun traceAutoExpandsWhileLiveAndAutoFoldsOnSettle() {
-        // Live trace with records auto-expands
-        assertTrue(
+    @Test fun traceStaysCollapsedWhileLiveExpandsOnTapAndFoldsOnSettle() {
+        // Live trace stays collapsed by default so the header shows only live action
+        assertFalse(
             resolveTraceExpanded(
                 isLiveTrace = true,
                 hasRecords = true,
                 feedExpanded = false,
                 firstBlockKey = "w1",
                 expandedToolRuns = emptySet(),
-                collapsedLiveTraceKeys = emptySet()
+                expandedLiveTraceKeys = emptySet()
             )
         )
-        // Live trace without records stays collapsed
+        // Live trace without records stays collapsed even if tapped
         assertFalse(
             resolveTraceExpanded(
                 isLiveTrace = true,
@@ -245,18 +245,18 @@ class ChatTailWorkingRowTest {
                 feedExpanded = false,
                 firstBlockKey = "w1",
                 expandedToolRuns = emptySet(),
-                collapsedLiveTraceKeys = emptySet()
+                expandedLiveTraceKeys = setOf("w1")
             )
         )
-        // User manually collapses live trace -> stays collapsed while live
-        assertFalse(
+        // User taps live trace -> expands in place to show counts + steps/changes
+        assertTrue(
             resolveTraceExpanded(
                 isLiveTrace = true,
                 hasRecords = true,
                 feedExpanded = false,
                 firstBlockKey = "w1",
                 expandedToolRuns = emptySet(),
-                collapsedLiveTraceKeys = setOf("w1")
+                expandedLiveTraceKeys = setOf("w1")
             )
         )
         // Turn settles or prose starts -> auto-folds shut in place
@@ -267,7 +267,7 @@ class ChatTailWorkingRowTest {
                 feedExpanded = false,
                 firstBlockKey = "w1",
                 expandedToolRuns = emptySet(),
-                collapsedLiveTraceKeys = emptySet()
+                expandedLiveTraceKeys = setOf("w1")
             )
         )
         // User taps settled trace -> opens vertical rail on demand
@@ -278,7 +278,7 @@ class ChatTailWorkingRowTest {
                 feedExpanded = false,
                 firstBlockKey = "w1",
                 expandedToolRuns = setOf("w1"),
-                collapsedLiveTraceKeys = emptySet()
+                expandedLiveTraceKeys = emptySet()
             )
         )
     }

@@ -192,7 +192,7 @@ internal fun ChatTimeline(
     val showTailWorkingSpinner = remember(feedItems, workingSnapshot, activeTraceKey) {
         workingSnapshot != null && activeTraceKey == null && !isStreamingProseAtTail(feedItems, workingSnapshot)
     }
-    var collapsedLiveTraceKeys by remember(currentConv?.id) { mutableStateOf(emptySet<String>()) }
+    var expandedLiveTraceKeys by remember(currentConv?.id) { mutableStateOf(emptySet<String>()) }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
 
     fun rejectTool(toolCall: ToolCall, messageId: String) {
@@ -420,8 +420,7 @@ internal fun ChatTimeline(
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
                                                     durationMs = feedItem.durationMs,
-                                                    isStreaming = feedItem.isStreaming,
-                                                    standalone = true
+                                                    isStreaming = feedItem.isStreaming
                                                 )
                                             }
                                         }
@@ -434,7 +433,7 @@ internal fun ChatTimeline(
                                                 feedExpanded = feedItem.expanded,
                                                 firstBlockKey = feedItem.firstBlockKey,
                                                 expandedToolRuns = expandedToolRuns,
-                                                collapsedLiveTraceKeys = collapsedLiveTraceKeys
+                                                expandedLiveTraceKeys = expandedLiveTraceKeys
                                             )
                                             if (isLiveTrace || feedItem.count > 0 || isExpanded) {
                                                 val liveSummary = if (isLiveTrace) {
@@ -462,9 +461,9 @@ internal fun ChatTimeline(
                                                         isRunning = isLiveTrace,
                                                         onToggle = {
                                                             if (isLiveTrace) {
-                                                                collapsedLiveTraceKeys =
-                                                                    if (isExpanded) collapsedLiveTraceKeys + feedItem.firstBlockKey
-                                                                    else collapsedLiveTraceKeys - feedItem.firstBlockKey
+                                                                expandedLiveTraceKeys =
+                                                                    if (isExpanded) expandedLiveTraceKeys - feedItem.firstBlockKey
+                                                                    else expandedLiveTraceKeys + feedItem.firstBlockKey
                                                             } else {
                                                                 callbacks.onSetExpandedToolRuns(
                                                                     if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
@@ -842,9 +841,9 @@ internal fun isStreamingProseAtTail(
 
 /**
  * Determines whether a unified Trace block should display its vertical-rail step list:
- * - While actively running at the turn tail with at least one record, it auto-expands
- *   so the user can watch steps live unless manually collapsed.
- * - The instant prose begins after the block or the turn settles, it auto-folds shut in place
+ * - While actively running at the turn tail, it stays collapsed by default (showing only
+ *   the crisp live action) and expands on tap to switch to counts + step/diff details.
+ * - The instant prose begins after the block or the turn settles, it folds shut in place
  *   unless explicitly expanded in settled history.
  */
 internal fun resolveTraceExpanded(
@@ -853,10 +852,10 @@ internal fun resolveTraceExpanded(
     feedExpanded: Boolean,
     firstBlockKey: String,
     expandedToolRuns: Set<String>,
-    collapsedLiveTraceKeys: Set<String>
+    expandedLiveTraceKeys: Set<String>
 ): Boolean {
     if (isLiveTrace && hasRecords) {
-        return firstBlockKey !in collapsedLiveTraceKeys
+        return firstBlockKey in expandedLiveTraceKeys
     }
     return feedExpanded || firstBlockKey in expandedToolRuns
 }

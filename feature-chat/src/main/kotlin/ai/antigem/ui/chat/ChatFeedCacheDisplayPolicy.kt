@@ -138,10 +138,11 @@ private inline fun forEachFoldRun(
             }
             end++
         }
-        // In Standard, thought-only runs use the same timeline rows while streaming
-        // and after completion. Concise still keeps active runs and omits pure history.
+        // Live pure-thinking always uses the unified CompletedTools trace slot across
+        // Standard and Concise so every agent transitions in place without layout jump.
+        // Settled thought-only turns stay inline in Standard and are omitted in Concise.
         val pureThinking = records.isNotEmpty() && records.all { it.isThinkingStep() }
-        if (pureThinking && (!omitPureThinking || records.none { it.isLiveProcess() })) {
+        if (pureThinking && records.none { it.isLiveProcess() }) {
             if (omitPureThinking) {
                 emitNonExecutionItems(items, start, end, onPlain)
             } else {

@@ -15,8 +15,7 @@ fun ThinkingAccordion(
     thoughtText: String,
     durationMs: Long?,
     isStreaming: Boolean,
-    modifier: Modifier = Modifier,
-    standalone: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by rememberSaveable(detailed) { mutableStateOf(detailed) }
@@ -37,7 +36,6 @@ fun ThinkingAccordion(
         modifier = modifier,
         isStreaming = isStreaming,
         summary = liveElapsed,
-        standalone = standalone,
     ) {
         CompositionLocalProvider(LocalChatVisualStyle provides null, LocalChatContentMuted provides true) {
             SelectionContainer {

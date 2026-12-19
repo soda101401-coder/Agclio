@@ -3,17 +3,30 @@ package ai.antigem.ui.chat
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.components.*
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -146,6 +159,8 @@ internal fun executionRecordRenderer(
     }
 }
 
+private enum class ExecutionGhostTab { STEPS, CHANGES }
+
 @Composable
 internal fun ExecutionRecordDetails(
     records: List<ChatFeedItem>,
@@ -158,25 +173,231 @@ internal fun ExecutionRecordDetails(
             block?.isVisibleInChat() != false
         }
     }
+    val mergedDiffs = remember(visibleRecords) { mergeTurnFileDiffs(visibleRecords) }
+    val hasChanges = mergedDiffs.isNotEmpty()
+    var selectedTab by remember(hasChanges) { mutableStateOf(ExecutionGhostTab.STEPS) }
+    val activeTab = if (hasChanges) selectedTab else ExecutionGhostTab.STEPS
+    val visible = if (activeTab == ExecutionGhostTab.CHANGES) mergedDiffs else visibleRecords
+    val diffEntries = remember(mergedDiffs) {
+        mergedDiffs.filterIsInstance<ChatFeedItem.Structured>()
+            .mapNotNull { it.block as? StructuredBlock.FileDiff }
+            .flatMap { it.entries }
+    }
+    val totalAdded = remember(diffEntries) { diffEntries.sumOf { it.addedLines ?: 0 } }
+    val totalRemoved = remember(diffEntries) { diffEntries.sumOf { it.removedLines ?: 0 } }
     val spacing = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-    when {
-        visibleRecords.isEmpty() -> Text(
-            stringResource(R.string.agclio_execution_no_records),
-            modifier = modifier,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        visibleRecords.size > 8 -> LazyColumn(
-            modifier = modifier.fillMaxWidth(),
-            verticalArrangement = spacing
-        ) {
-            items(visibleRecords, key = { it.key }, contentType = { it.contentType }) { renderRecord(it) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+    ) {
+        if (hasChanges) {
+            ExecutionGhostTabBar(
+                selected = activeTab,
+                stepsCount = visibleRecords.size,
+                changesFileCount = diffEntries.size,
+                totalAdded = totalAdded,
+                totalRemoved = totalRemoved,
+                onSelect = { selectedTab = it }
+            )
         }
-        else -> Column(
-            modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = spacing
-        ) {
-            visibleRecords.forEach { record -> key(record.key) { renderRecord(record) } }
+        when {
+            visible.isEmpty() -> Text(
+                stringResource(R.string.agclio_execution_no_records),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            visible.size > 8 -> LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                verticalArrangement = spacing
+            ) {
+                items(visible, key = { it.key }, contentType = { it.contentType }) { renderRecord(it) }
+            }
+            else -> Column(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = spacing
+            ) {
+                visible.forEach { record -> key(activeTab, record.key) { renderRecord(record) } }
+            }
         }
     }
+}
+
+@Composable
+private fun ExecutionGhostTabBar(
+    selected: ExecutionGhostTab,
+    stepsCount: Int,
+    changesFileCount: Int,
+    totalAdded: Int,
+    totalRemoved: Int,
+    onSelect: (ExecutionGhostTab) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val contentColors = chatContentColors()
+    val stepsLabel = stringResource(R.string.agclio_execution_steps)
+    val changesLabel = stringResource(R.string.agclio_execution_changes)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup()
+                .padding(bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ExecutionGhostTabItem(
+                selected = selected == ExecutionGhostTab.STEPS,
+                label = stepsLabel,
+                count = stepsCount,
+                added = 0,
+                removed = 0,
+                onClick = { onSelect(ExecutionGhostTab.STEPS) }
+            )
+            ExecutionGhostTabItem(
+                selected = selected == ExecutionGhostTab.CHANGES,
+                label = changesLabel,
+                count = changesFileCount,
+                added = totalAdded,
+                removed = totalRemoved,
+                addColor = contentColors.success,
+                removeColor = contentColors.error,
+                onClick = { onSelect(ExecutionGhostTab.CHANGES) }
+            )
+        }
+        DsHairlineDivider(color = scheme.onSurface.copy(alpha = 0.08f))
+    }
+}
+
+@Composable
+private fun ExecutionGhostTabItem(
+    selected: Boolean,
+    label: String,
+    count: Int,
+    added: Int,
+    removed: Int,
+    addColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    removeColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val textColor = if (selected) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.72f)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.Tab,
+                interactionSource = interactionSource,
+                indication = null
+            )
+            .padding(top = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = textColor,
+                maxLines = 1
+            )
+            if (count > 0) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = textColor.copy(alpha = 0.75f),
+                    maxLines = 1
+                )
+            }
+            if (added > 0) {
+                Text(
+                    text = "+$added",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = addColor,
+                    maxLines = 1
+                )
+            }
+            if (removed > 0) {
+                Text(
+                    text = "-$removed",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = removeColor,
+                    maxLines = 1
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .width(if (selected) 24.dp else 0.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(if (selected) scheme.onSurface else androidx.compose.ui.graphics.Color.Transparent)
+        )
+    }
+}
+
+private fun mergeTurnFileDiffs(records: List<ChatFeedItem>): List<ChatFeedItem> {
+    val diffItems = records.mapNotNull { item ->
+        val structured = item as? ChatFeedItem.Structured ?: return@mapNotNull null
+        val diff = structured.block as? StructuredBlock.FileDiff ?: return@mapNotNull null
+        structured to diff
+    }
+    if (diffItems.isEmpty()) return emptyList()
+    if (diffItems.size == 1) return listOf(diffItems.single().first)
+    val grouped = LinkedHashMap<String, MutableList<ai.antigem.domain.model.FileDiffEntry>>()
+    diffItems.forEach { (_, diff) ->
+        diff.entries.forEach { entry ->
+            val key = entry.path.trim().ifBlank { "未命名文件" }
+            grouped.getOrPut(key) { mutableListOf() }.add(entry)
+        }
+    }
+    val mergedEntries = grouped.map { (path, list) ->
+        val first = list.first()
+        val last = list.last()
+        val changeType = when {
+            last.changeType == "delete" -> "delete"
+            first.changeType == "add" -> "add"
+            else -> last.changeType.ifBlank { first.changeType }
+        }
+        val anyAdded = list.any { it.addedLines != null }
+        val anyRemoved = list.any { it.removedLines != null }
+        val previews = list.map { it.diffPreview.trimEnd() }.filter { it.isNotBlank() }
+        ai.antigem.domain.model.FileDiffEntry(
+            path = path,
+            changeType = changeType,
+            addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
+            removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
+            diffPreview = previews.joinToString("\n")
+        )
+    }
+    val firstItem = diffItems.first().first
+    val firstBlock = diffItems.first().second
+    val lastBlock = diffItems.last().second
+    val mergedStatus = when {
+        diffItems.any { it.second.status.isActive } -> ai.antigem.domain.model.ExecutionState.RUNNING
+        diffItems.any { it.second.status == ai.antigem.domain.model.ExecutionState.FAILED } -> ai.antigem.domain.model.ExecutionState.FAILED
+        else -> lastBlock.status
+    }
+    val mergedBlock = StructuredBlock.FileDiff(
+        id = "merged_diff_${firstBlock.id}",
+        sequence = firstBlock.sequence,
+        timestampMs = lastBlock.timestampMs,
+        status = mergedStatus,
+        entries = mergedEntries,
+        summary = "本轮文件变更汇总（${mergedEntries.size} 个文件）"
+    )
+    return listOf(firstItem.copy(block = mergedBlock))
 }

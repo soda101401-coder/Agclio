@@ -711,15 +711,17 @@ class ChatDisplayPolicyTest {
         val tool1 = tool(1, status = "RUNNING")
         val tool2 = tool(2, status = "SUCCESS")
 
-        // STANDARD: pure thinking sits at slot 1 before prose; once a tool arrives,
-        // CompletedTools replaces it in the exact same slot 1 without jumping across text1.
+        // STANDARD: live pure thinking already occupies top-of-turn CompletedTools with the same key;
+        // once a tool arrives, the same CompletedTools slot updates in place with zero jump.
         val beforeTool = display(listOf(prompt, liveThought, text1), ChatDisplayMode.STANDARD)
-        assertEquals(listOf(prompt, liveThought, text1), beforeTool)
+        val capsule0 = beforeTool.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(listOf(prompt, capsule0, text1), beforeTool)
+        assertEquals(prompt.key, capsule0.firstBlockKey)
 
         val afterTool1 = display(listOf(prompt, doneThought, text1, tool1), ChatDisplayMode.STANDARD)
         val capsule1 = afterTool1.filterIsInstance<ChatFeedItem.CompletedTools>().single()
         assertEquals(listOf(prompt, capsule1, text1), afterTool1)
-        assertEquals(prompt.key, capsule1.firstBlockKey)
+        assertEquals(capsule0.key, capsule1.key)
         assertEquals(listOf(doneThought, tool1), capsule1.records)
 
         val afterTool2 = display(listOf(prompt, doneThought, text1, tool1, tool2), ChatDisplayMode.STANDARD)

@@ -165,7 +165,6 @@ fun AgentExecutionGroup(
     headerContentColor: Color? = null,
     active: Boolean = false,
     inlineRow: Boolean = false,
-    pillFrame: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val body: @Composable ColumnScope.() -> Unit = {
@@ -180,9 +179,9 @@ fun AgentExecutionGroup(
                 leading = leading,
                 compact = compact,
                 contentColor = headerContentColor,
-                minHeight = if (compact && !pillFrame) AgclioDesign.sizes.agentExecutionCompactRow
+                minHeight = if (compact) AgclioDesign.sizes.agentExecutionCompactRow
                     else AgclioDesign.sizes.agentExecutionRow,
-                cornerRadius = if (pillFrame) AgclioDesign.radii.lg else AgclioDesign.radii.sm
+                cornerRadius = AgclioDesign.radii.sm
             )
             if (content != null) DsExpandableContent(expanded) {
                 Column(
@@ -196,10 +195,7 @@ fun AgentExecutionGroup(
             }
         }
     }
-    // The outer shape stays constant while the content expands and while thinking stops.
-    if (pillFrame) AgentExecutionSurface(active = false, modifier = modifier,
-        cornerRadius = AgclioDesign.radii.lg, content = body)
-    else if (inlineRow) Column(modifier = modifier, content = body)
+    if (inlineRow) Column(modifier = modifier, content = body)
     else AgentExecutionSurface(active = active, modifier = modifier, content = body)
 }
 
@@ -270,7 +266,6 @@ fun AgentThinkingDisclosure(
     modifier: Modifier = Modifier,
     isStreaming: Boolean = false,
     summary: String? = null,
-    standalone: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val foreground = if (isStreaming) agentThinkingForeground(true) else MaterialTheme.colorScheme.onSurface
@@ -305,8 +300,7 @@ fun AgentThinkingDisclosure(
         },
         compact = true,
         headerContentColor = foreground,
-        inlineRow = !standalone,
-        pillFrame = standalone
+        inlineRow = true
     ) {
         content()
     }
