@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
@@ -46,8 +47,7 @@ internal fun ChatInputCollapsedCapsule(
     isDark: Boolean,
     isStreaming: Boolean,
     isBackgroundActive: Boolean,
-    collapsedStatusNeedsAttention: Boolean,
-    collapsedStatusLabel: String?,
+    collapsedStatusPhase: AgentRunPhase?,
     collapsedStatusMeta: String?,
     onExpandComposer: (() -> Unit)?,
     onStopStreaming: () -> Unit,
@@ -58,7 +58,9 @@ internal fun ChatInputCollapsedCapsule(
         val pillBase = ai.antigem.ui.designsystem.dsGroupedCardColor()
         val pillRunning = isStreaming || isBackgroundActive
         val pillColor = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase)
-        val pillAttention = pillRunning && collapsedStatusNeedsAttention
+        val activePhase = collapsedStatusPhase?.takeIf { pillRunning && it.isActive }
+        val pillAttention = activePhase?.needsAttention == true ||
+            activePhase == AgentRunPhase.RETRYING || activePhase == AgentRunPhase.RECONNECTING
         val showStop = pillRunning && !pillAttention
         val pillBorder = if (pillAttention) {
             BorderStroke(0.8.dp, ai.antigem.theme.AppColors.warning.copy(alpha = if (isDark) 0.42f else 0.36f))
@@ -71,7 +73,11 @@ internal fun ChatInputCollapsedCapsule(
                 if (pillGlass) Modifier.dsMaterialBackdrop(CircleShape, pillBase, pressedScale = 1.04f)
                 else Modifier.dsSubtleSpecularHighlight(CircleShape, enabled = true)
             )
-        val resolvedLabel = collapsedStatusLabel?.takeIf { pillAttention && it.isNotBlank() }
+        val labelRes = when {
+            activePhase != null -> activePhase.compactLabelResource()
+            pillRunning -> R.string.composer_scroll_pill_running
+            else -> R.string.composer_scroll_pill_reply
+        }
         val labelColor = if (pillAttention) ai.antigem.theme.AppColors.warning else MaterialTheme.colorScheme.onSurface
         val stopDescription = stringResource(R.string.chat_input_bar_stop)
 
@@ -104,33 +110,24 @@ internal fun ChatInputCollapsedCapsule(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    if (resolvedLabel != null) {
-                        Text(
-                            text = resolvedLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = labelColor,
-                            maxLines = 1
+                    Icon(
+                        imageVector = if (pillRunning) workingPhaseIcon(activePhase) else DsRoundedIcons.Edit,
+                        contentDescription = null,
+                        tint = if (pillAttention) labelColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (pillAttention) FontWeight.SemiBold else FontWeight.Medium,
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.agentLabelShimmer(
+                            active = pillRunning && !pillAttention,
+                            color = labelColor
                         )
-                    } else {
-                        Icon(
-                            imageVector = DsRoundedIcons.Edit,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.composer_scroll_pill_reply),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = labelColor,
-                            maxLines = 1,
-                            modifier = Modifier.agentLabelShimmer(
-                                active = pillRunning && !pillAttention,
-                                color = labelColor
-                            )
-                        )
-                    }
+                    )
                     if (!collapsedStatusMeta.isNullOrBlank()) {
                         Text(
                             text = "·",

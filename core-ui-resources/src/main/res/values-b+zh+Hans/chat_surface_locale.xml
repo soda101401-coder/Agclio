@@ -82,7 +82,6 @@
     <string name="composer_scroll_pill_executing">执行中</string>
     <string name="composer_scroll_pill_generating">生成中</string>
     <string name="composer_scroll_pill_compacting">整理上下文</string>
-    <string name="composer_scroll_pill_attention">需处理</string>
     <string name="composer_scroll_pill_retrying">重试中</string>
     <string name="composer_scroll_pill_subagents">%1$d 子任务</string>
     <string name="composer_scroll_pill_plan_mode">计划</string>

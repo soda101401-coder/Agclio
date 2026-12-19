@@ -82,7 +82,6 @@
     <string name="composer_scroll_pill_executing">Working</string>
     <string name="composer_scroll_pill_generating">Replying</string>
     <string name="composer_scroll_pill_compacting">Compacting</string>
-    <string name="composer_scroll_pill_attention">Needs you</string>
     <string name="composer_scroll_pill_retrying">Retrying</string>
     <string name="composer_scroll_pill_subagents">%1$d tasks</string>
     <string name="composer_scroll_pill_plan_mode">Plan</string>

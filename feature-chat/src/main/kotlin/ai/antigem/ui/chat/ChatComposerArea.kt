@@ -367,16 +367,6 @@ internal fun ChatComposerArea(
         !state.isModelPopoverOpen &&
         !state.isAttachmentMenuOpen &&
         !petEnabled
-    val activePhase = visibleRunSnapshot?.phase
-    val collapsedNeedsAttention = activePhase?.needsAttention == true ||
-        activePhase == AgentRunPhase.RETRYING ||
-        activePhase == AgentRunPhase.RECONNECTING
-    val collapsedStatusLabel = when (activePhase) {
-        AgentRunPhase.WAITING_APPROVAL,
-        AgentRunPhase.WAITING_INPUT,
-        AgentRunPhase.RATE_LIMITED -> stringResource(R.string.composer_scroll_pill_attention)
-        else -> null
-    }
     val activeSubagentCount = maxOf(
         activeSubagents.count { it.status.isActive },
         visibleRunSnapshot?.activeSubagentCount ?: 0
@@ -453,9 +443,8 @@ internal fun ChatComposerArea(
         showModelSelector = true,
         workspaceCapsuleVisible = workspaceCapsuleVisible || workspaceExpanded || WindowInsets.isImeVisible || !availability.isOnline || !availability.isAuth,
         scrollCollapseComposer = scrollCollapseAllowed,
-        collapsedStatusLabel = collapsedStatusLabel,
+        collapsedStatusPhase = visibleRunSnapshot?.phase,
         collapsedStatusMeta = collapsedStatusMeta,
-        collapsedStatusNeedsAttention = collapsedNeedsAttention,
         onExpandComposer = onExpandComposer,
         workspaceStatusOverhang = petEnabled,
         workspaceStatus = if (petEnabled) {

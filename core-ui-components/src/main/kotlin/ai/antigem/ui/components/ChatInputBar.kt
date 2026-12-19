@@ -16,6 +16,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsLoadingRow
 
 import ai.antigem.core.resources.R
+import ai.antigem.domain.model.AgentRunPhase
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -164,9 +165,8 @@ fun ChatInputBar(
     workspaceCapsuleVisible: Boolean = true,
     workspaceStatus: (@Composable () -> Unit)? = null,
     scrollCollapseComposer: Boolean = false,
-    collapsedStatusLabel: String? = null,
+    collapsedStatusPhase: AgentRunPhase? = null,
     collapsedStatusMeta: String? = null,
-    collapsedStatusNeedsAttention: Boolean = false,
     onExpandComposer: (() -> Unit)? = null,
     isDictating: Boolean = false,
     onToggleDictation: (() -> Unit)? = null,
@@ -832,8 +832,7 @@ fun ChatInputBar(
                 isDark = isDark,
                 isStreaming = isStreaming,
                 isBackgroundActive = isBackgroundActive,
-                collapsedStatusNeedsAttention = collapsedStatusNeedsAttention,
-                collapsedStatusLabel = collapsedStatusLabel,
+                collapsedStatusPhase = collapsedStatusPhase,
                 collapsedStatusMeta = collapsedStatusMeta,
                 onExpandComposer = onExpandComposer,
                 onStopStreaming = onStopStreaming,

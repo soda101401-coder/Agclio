@@ -11,7 +11,7 @@
 - 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、会话用量、可折叠会话级 MCP 状态 `HudMcpSection` 及 Diff/终端/服务日志入口）；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭；原生 CLI 入口留在输入框加号菜单。
 - 单条回复底栏（`AssistantMessageFooter`）统一使用 `onSurface` 72% 不透明度的公共图标（复制、全文选择、朗读、二次确认重新生成、原始载荷与产物入口），右侧仅通过 `ReplyUsageLink` 露实际耗时，金额、额度和估算放二级详情。
 - 两种工作区布局都在输入框上方右侧使用同一个计划/子任务短胶囊（`ChatComposerExecutionPlanSlot`），点击向上展开实底浮层，正文共用 `UnifiedExecutionStatusBody`。工作区按钮按偏好留在底栏左侧（`ChatComposerWorkspaceControl`）或右上角，不在中间另放状态胶囊。
-- **滚动折叠液态玻璃胶囊（`ChatInputCollapsedCapsule`）**：仅在无草稿、无附件、无排队消息、无菜单/听写及无阻塞性审批/离线态时允许随滚动收起，并同步收起上方工作区行、运行状态入口与 `PlanModeStatusBar`。胶囊复用 `DsMaterial` 液态玻璃背板（无背板时回退 `dsSubtleSpecularHighlight`）+ `dsFloatingControlBorder()` + `dsFloatingControlElevation()`；运行态显示带 `agentLabelShimmer` 扫光的「回复」文案、最多 2 项精简元信息（计划进度 / 活跃子任务数 / 计划模式）与独立 `42.dp` 圆形停止按钮；等待审批、等待输入或限流态切为警告描边与提示文案并隐藏停止按钮。
+- **滚动折叠液态玻璃胶囊（`ChatInputCollapsedCapsule`）**：仅在无草稿、无附件、无排队消息、无菜单/听写及无阻塞性审批/离线态时允许随滚动收起，并同步收起上方工作区行、运行状态入口与 `PlanModeStatusBar`。胶囊复用 `DsMaterial` 液态玻璃背板（无背板时回退 `dsSubtleSpecularHighlight`）+ `dsFloatingControlBorder()` + `dsFloatingControlElevation()`。运行时显示共用的阶段图标和文案，文案带 `agentLabelShimmer` 扫光，缺少活动阶段时显示「正在运行…」。胶囊可显示最多 2 项精简元信息（计划进度 / 活跃子任务数 / 计划模式），停止按钮为独立的 `42.dp` 圆钮。等待审批、等待输入、限流、重试和重连时显示对应的警告文案，暂停扫光并隐藏停止按钮。空闲时显示「回复」。
 - 快捷面板按运行方式、模式、推理和权限的统一顺序按整行呈现，按当前会话能力显示。Claude 的执行和计划独立展示，计划期间调整的执行权限在退出计划时应用。可用的速度放在权限之后。Paseo 的 Codex 计划设置归入模式，独立的审批预设归入权限。
 - Codex「持续执行」只在原生模型支持时从快捷面板开关，不列为推理档；开启时不显示普通推理档。
 - Claude 会话提供原生 Ultracode 开关时显示在快捷面板。DSH 在原生会话支持 `/plan` 时显示「执行 / 计划」，Agent 预设单独呈现。Paseo 工具步骤的折叠状态也在面板内直接切换。
