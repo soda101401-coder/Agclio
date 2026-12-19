@@ -25,7 +25,9 @@ internal fun chatChromeTaskMessages(
 private fun Conversation.toSubagentExecutionState(): ExecutionState {
     val raw = runStatus.orEmpty().uppercase()
     return when {
-        raw.contains("WAITING") -> ExecutionState.WAITING_APPROVAL
+        awaitingApproval && (waitingInteractionType == "ask_question" || waitingInteractionType == "elicitation") -> ExecutionState.WAITING_INPUT
+        awaitingApproval || raw.contains("WAITING") -> ExecutionState.WAITING_APPROVAL
+        raw == "CASCADE_RUN_STATUS_BUSY" || raw == "CASCADE_RUN_STATUS_CANCELING" -> ExecutionState.RUNNING
         isRunning || notFullyIdle -> ExecutionState.RUNNING
         raw.contains("ERROR") || raw.contains("FAIL") -> ExecutionState.FAILED
         raw.contains("CANCEL") -> ExecutionState.CANCELED

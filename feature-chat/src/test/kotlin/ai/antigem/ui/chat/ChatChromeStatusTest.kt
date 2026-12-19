@@ -47,6 +47,21 @@ class ChatChromeStatusTest {
     }
 
     @Test
+    fun hubBusyCancelingAndWaitingChildrenRemainVisibleUntilTheyFinish() {
+        val child = Conversation(id = "child", parentConversationId = "parent", subagentRole = "worker")
+        fun state(child: Conversation) =
+            mergeHubSubagentConversations(emptyList(), listOf(child)).singleOrNull()?.status
+
+        assertEquals(ExecutionState.RUNNING, state(child.copy(runStatus = "CASCADE_RUN_STATUS_BUSY")))
+        assertEquals(ExecutionState.RUNNING, state(child.copy(runStatus = "CASCADE_RUN_STATUS_CANCELING")))
+        assertEquals(ExecutionState.WAITING_APPROVAL, state(child.copy(isRunning = true, awaitingApproval = true)))
+        for (type in listOf("ask_question", "elicitation")) {
+            assertEquals(ExecutionState.WAITING_INPUT, state(child.copy(awaitingApproval = true, waitingInteractionType = type)))
+        }
+        assertTrue(state(child) == null)
+    }
+
+    @Test
     fun mergeHubSubagentConversationsOverlaysLiveStateAndKeepsRunningChildren() {
         val projected = listOf(
             StructuredBlock.SubagentActivity(
