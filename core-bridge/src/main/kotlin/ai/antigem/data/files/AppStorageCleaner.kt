@@ -118,9 +118,6 @@ object AppStorageCleaner {
             safeDirSize(File(filesDir, "render-bundle")) +
             safeDirSize(File(filesDir, "${AgentPersistentStorage.HOST_DIR_NAME}/${AgentPersistentStorage.ACP_TOOLS_DIR_NAME}"))
 
-        val acpHistoryBytes = safeDirSize(File(filesDir, "acp-transcripts")) +
-            safeDirSize(File(filesDir, "acp-attachments"))
-
         val linuxPackageCacheBytes = scanLinuxPackageCacheBytes(filesDir, now)
         val installStagingBytes = scanInstallStagingTargets(filesDir, cacheDir).sumOf { safeDirSize(it) }
 
@@ -140,7 +137,7 @@ object AppStorageCleaner {
             sharedComponentsBytes = sharedComponentsBytes,
             agentPersistentBytes = baseBreakdown.agentPersistentBytes,
             chatAttachmentsBytes = baseBreakdown.chatAttachmentsBytes,
-            acpHistoryBytes = acpHistoryBytes,
+            acpHistoryBytes = history.acpBytes,
             safeCache = safeCache,
             orphanFilesCount = baseBreakdown.orphanFilesCount,
             orphanFilesBytes = baseBreakdown.orphanFilesBytes,
@@ -448,6 +445,9 @@ object AppStorageCleaner {
     private fun readOnlyProfileAgentDir(context: Context, scope: AgentPersistentStorage.AgentScope, profile: String): File =
         File(context.applicationContext.filesDir, "${AgentPersistentStorage.HOST_DIR_NAME}/profiles/$profile/${scope.dirName}")
 
+    private fun acpHistoryPaths(filesDir: File): List<File> =
+        listOf(File(filesDir, "acp-transcripts"), File(filesDir, "acp-attachments"))
+
     private fun whitelistedHistoryPaths(context: Context, target: AgentHistoryTarget): List<File> {
         val profile = AgentPersistentStorage.activeProfile(context)
         val filesDir = context.applicationContext.filesDir
@@ -501,9 +501,7 @@ object AppStorageCleaner {
             AgentHistoryTarget.UNIFIED_AND_ACP -> {
                 listOf(
                     readOnlyProfileAgentDir(context, AgentPersistentStorage.AgentScope.CONVERSATIONS, profile),
-                    File(filesDir, "acp-transcripts"),
-                    File(filesDir, "acp-attachments"),
-                )
+                ) + acpHistoryPaths(filesDir)
             }
         }
     }
@@ -512,6 +510,7 @@ object AppStorageCleaner {
         val agents: List<AgentHistorySummary>,
         val olderThan30DaysBytes: Long,
         val olderThan90DaysBytes: Long,
+        val acpBytes: Long,
     )
 
     private fun inspectAgentHistories(context: Context, now: Long): HistoryInspection {
@@ -519,14 +518,18 @@ object AppStorageCleaner {
         val cutoff90 = now - 90L * DAY_MS
         var olderThan30DaysBytes = 0L
         var olderThan90DaysBytes = 0L
+        var acpBytes = 0L
+        val unscannedAcpPaths = acpHistoryPaths(context.filesDir).toMutableSet()
         val agents = AgentHistoryTarget.entries.map { target ->
             var bytes = 0L
             var count = 0
             whitelistedHistoryPaths(context, target).forEach { path ->
+                val countAcp = unscannedAcpPaths.remove(path)
                 walkRegularFiles(path) { file ->
                     val size = file.length()
                     val modified = file.lastModified()
                     bytes += size
+                    if (countAcp) acpBytes += size
                     count += 1
                     if (modified in 1L until cutoff30) olderThan30DaysBytes += size
                     if (modified in 1L until cutoff90) olderThan90DaysBytes += size
@@ -543,7 +546,9 @@ object AppStorageCleaner {
                 description = desc,
             )
         }
-        return HistoryInspection(agents, olderThan30DaysBytes, olderThan90DaysBytes)
+        // A Context with a different filesDir still gets its original ACP inventory.
+        acpBytes += unscannedAcpPaths.sumOf(::safeDirSize)
+        return HistoryInspection(agents, olderThan30DaysBytes, olderThan90DaysBytes, acpBytes)
     }
 
     /**
