@@ -33,9 +33,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.SettingsGlyphTone
 
@@ -53,7 +58,6 @@ internal fun MainSettingsMenuScreen(
     val initialThemeMode = remember(authPrefs) { authPrefs.getThemeModeSync() }
     val themeMode by authPrefs.themeMode.collectAsState(initial = initialThemeMode)
     MainSettingsMenu(
-        runtimeLabel = currentSettingsRuntimeLabel(),
         themeMode = themeMode,
         useSshTerminal = useSshTerminal,
         cardBg = cardBg,
@@ -70,6 +74,12 @@ internal fun currentSettingsRuntimeLabel(): String {
     val initialRuntime = remember(context) { ai.antigem.data.local.RuntimeEnvironments.current(context) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = initialRuntime)
+    return currentSettingsRuntimeLabel(runtime)
+}
+
+@Composable
+private fun currentSettingsRuntimeLabel(runtime: RuntimeEnvironment): String {
+    val context = LocalContext.current
     val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsState()
     return when {
         AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
@@ -193,7 +203,6 @@ internal fun AgyCliSettingsRoute(
  */
 @Composable
 private fun MainSettingsMenu(
-    runtimeLabel: String,
     themeMode: String,
     useSshTerminal: Boolean,
     cardBg: Color,
@@ -278,9 +287,15 @@ private fun MainSettingsMenu(
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsState()
     val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsState()
     LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
-    val initialLocalToolsInstalled = remember(context) { ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled }
-    val isLocalToolsInstalled by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeInstalled(context) }
-        .collectAsState(initial = initialLocalToolsInstalled)
+    val initialRuntime = remember(context) {
+        RuntimeEnvironments.current(context).let { it to it.isInstalled }
+    }
+    val (runtime, isLocalToolsInstalled) = remember(context) {
+        RuntimeEnvironments.observeCurrent(context)
+            .map { it to it.isInstalled }
+            .flowOn(Dispatchers.IO)
+    }.collectAsState(initial = initialRuntime).value
+    val runtimeLabel = currentSettingsRuntimeLabel(runtime)
     val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
     val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsState()
     var hasLegacyHistory by remember(storageScope) { mutableStateOf(false) }
