@@ -82,6 +82,14 @@ private val AUDIO_OPEN_TAG_REGEX = Regex("<audio\\b[^>]*>", RegexOption.IGNORE_C
 private val SOURCE_TAG_REGEX = Regex("<source\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val HTML_SRC_ATTR_REGEX = Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 private val HTML_TITLE_ATTR_REGEX = Regex("""\b(title|aria-label)\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+private val MARKDOWN_LINKED_IMAGE_REGEX = Regex("""^\s*\[!\[(.*?)\]\((.*?)\)\]\((.*?)\)\s*$""", RegexOption.IGNORE_CASE)
+private val MARKDOWN_VIDEO_REGEX = Regex("^\\s*!\\[(.*?)\\]\\(([^\\s)]+\\.(?:mp4|webm|mov|m4v|3gp|mkv|m3u8)(?:\\?[^\\s)]*)?)\\)\\s*$", RegexOption.IGNORE_CASE)
+private val MARKDOWN_AUDIO_REGEX = Regex(
+    "^\\s*!\\[(.*?)\\]\\(((?:[^\\s)]+\\.(?:mp3|wav|m4a|ogg|oga|opus|flac|aac)(?:\\?[^\\s)]*)?|data:audio/[^\\s)]+))\\)\\s*$",
+    RegexOption.IGNORE_CASE
+)
+private val MARKDOWN_IMAGE_URL_REGEX = Regex("""^\s*!\[(.*?)\]\(((?:https?://|file://|content://|data:image/)[^\s)]+)\)\s*$""", RegexOption.IGNORE_CASE)
+private val MARKDOWN_IMAGE_PATH_REGEX = Regex("^\\s*!\\[(.*?)\\]\\(([^\\s)]+\\.(?:png|jpe?g|webp|gif|svg)(?:\\?[^\\s)]*)?)\\)\\s*$", RegexOption.IGNORE_CASE)
 internal val CHAT_TITLE_REGEX = Regex("<chat_title>[\\s\\S]*?</chat_title>\\s*", RegexOption.IGNORE_CASE)
 private val INFLIGHT_CHAT_TITLE_REGEX = Regex("<\\s*chat_title[\\s\\S]*", RegexOption.IGNORE_CASE)
 
@@ -509,7 +517,7 @@ internal fun parseMarkdownBlocksBody(
         }
 
         // 5a. Linked Markdown Images: [![alt](imgUrl)](linkUrl)
-        val linkedImageMatch = Regex("""^\s*\[!\[(.*?)\]\((.*?)\)\]\((.*?)\)\s*$""", RegexOption.IGNORE_CASE).find(line)
+        val linkedImageMatch = MARKDOWN_LINKED_IMAGE_REGEX.find(line)
         if (linkedImageMatch != null) {
             val alt = linkedImageMatch.groupValues[1]
             val imgUrl = linkedImageMatch.groupValues[2]
@@ -533,7 +541,7 @@ internal fun parseMarkdownBlocksBody(
 
         // 5a-2. Video files: ![alt](path.mp4) plays; a link [alt](path.mp4) stays a link (models often write both).
         // .m3u8 = an HLS stream (e.g. a ClipPolish preview that plays while it renders); Android's player streams it.
-        val videoMatch = Regex("^\\s*!\\[(.*?)\\]\\(([^\\s)]+\\.(?:mp4|webm|mov|m4v|3gp|mkv|m3u8)(?:\\?[^\\s)]*)?)\\)\\s*$", RegexOption.IGNORE_CASE).find(line)
+        val videoMatch = MARKDOWN_VIDEO_REGEX.find(line)
         if (videoMatch != null) {
             addSpecial(MarkdownBlock.Video(alt = videoMatch.groupValues[1], url = videoMatch.groupValues[2]))
             i++
@@ -541,10 +549,7 @@ internal fun parseMarkdownBlocksBody(
         }
 
         // 5a-3. Audio files: ![alt](path.mp3) or ![alt](data:audio/...) plays inline (must precede imageMatch).
-        val audioMatch = Regex(
-            "^\\s*!\\[(.*?)\\]\\(((?:[^\\s)]+\\.(?:mp3|wav|m4a|ogg|oga|opus|flac|aac)(?:\\?[^\\s)]*)?|data:audio/[^\\s)]+))\\)\\s*$",
-            RegexOption.IGNORE_CASE
-        ).find(line)
+        val audioMatch = MARKDOWN_AUDIO_REGEX.find(line)
         if (audioMatch != null) {
             addSpecial(MarkdownBlock.Audio(alt = audioMatch.groupValues[1], url = audioMatch.groupValues[2]))
             i++
@@ -552,7 +557,7 @@ internal fun parseMarkdownBlocksBody(
         }
 
         // 5b. Standalone Markdown Images: ![alt](url)
-        val imageMatch = Regex("""^\s*!\[(.*?)\]\(((?:https?://|file://|content://|data:image/)[^\s)]+)\)\s*$""", RegexOption.IGNORE_CASE).find(line)
+        val imageMatch = MARKDOWN_IMAGE_URL_REGEX.find(line)
         if (imageMatch != null) {
             val alt = imageMatch.groupValues[1]
             val url = imageMatch.groupValues[2]
@@ -575,7 +580,7 @@ internal fun parseMarkdownBlocksBody(
 
         // 5b. Standalone image markdown with a plain path: ![alt](path.jpg). A link [alt](path.jpg) stays a link: models
         // often write the image and a link to the same file, which would show the picture twice
-        val linkImgMatch = Regex("^\\s*!\\[(.*?)\\]\\(([^\\s)]+\\.(?:png|jpe?g|webp|gif|svg)(?:\\?[^\\s)]*)?)\\)\\s*$", RegexOption.IGNORE_CASE).find(line)
+        val linkImgMatch = MARKDOWN_IMAGE_PATH_REGEX.find(line)
         if (linkImgMatch != null) {
             val alt = linkImgMatch.groupValues[1]
             val url = linkImgMatch.groupValues[2]
