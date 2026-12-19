@@ -28,13 +28,16 @@ internal val naturalOrder = Comparator<String> { a, b ->
         val ci = x[i]
         val cj = y[j]
         if (ci.isDigit() && cj.isDigit()) {
-            val si = i; while (i < x.length && x[i].isDigit()) i++
-            val sj = j; while (j < y.length && y[j].isDigit()) j++
-            val ni = x.substring(si, i).trimStart('0')
-            val nj = y.substring(sj, j).trimStart('0')
-            if (ni.length != nj.length) return@Comparator ni.length - nj.length
-            val c = ni.compareTo(nj)
-            if (c != 0) return@Comparator c
+            var si = i; while (i < x.length && x[i].isDigit()) i++
+            var sj = j; while (j < y.length && y[j].isDigit()) j++
+            while (si < i && x[si] == '0') si++
+            while (sj < j && y[sj] == '0') sj++
+            val lengthOrder = (i - si) - (j - sj)
+            if (lengthOrder != 0) return@Comparator lengthOrder
+            while (si < i) {
+                val c = x[si++] - y[sj++]
+                if (c != 0) return@Comparator c
+            }
         } else {
             if (ci != cj) return@Comparator ci - cj
             i++; j++
