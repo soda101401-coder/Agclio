@@ -156,7 +156,7 @@ fun DshModelsSettingsPage(
                         val error = result.exceptionOrNull()
                         if (error != null) {
                             feedback = (error.message ?: context.getString(R.string.agclio_dsh_models_config_failed)) to false
-                            break
+                            return@launch
                         }
                         putAll(result.getOrThrow())
                     }
