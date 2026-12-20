@@ -184,7 +184,7 @@ CANONICAL_STATUS_FILES = {"RuntimeStatusPresentation.kt", "AgentExecutionGroup.k
 
 ROW_START_PATTERN = re.compile(r"\bRow\s*(?:\(|\{)")
 DS_BUTTON_PATTERN = re.compile(r"\bDsButton\s*\(")
-SHEET_START_PATTERN = re.compile(r"\b(?:DsBottomSheet|SettingsSheet)\s*\(")
+SHEET_START_PATTERN = re.compile(r"\b(?:DsBottomSheet|SettingsSheet|DsSnapBottomSheet|DsContentSheet)\s*\(")
 CLOSE_BUTTON_PATTERN = re.compile(r"""(?:text\s*=\s*"关闭"|R\.string\.accounts_ui_close)""")
 
 
@@ -403,6 +403,158 @@ def topbar_findings(path: str, source: str) -> list[tuple[str, str, int]]:
     return hits
 
 
+CONFIRM_DIALOG_CALL = re.compile(r"\bDsConfirmDialog\s*\(")
+CONFIRM_FORM_CONTROL = re.compile(
+    r"\b(?:DsTextField|DsPasswordField|DsStateTextField|DsFormFieldRow|DsPasswordFormFieldRow|"
+    r"DsSearchField|DsCompactSearchField|DsAdaptiveSlidingSelector|DsSlidingSelector|"
+    r"DsAnchoredChoiceRow|DsCheckbox|DsSwitch|DsSlider|DsNumberPicker)\s*\("
+)
+ANY_SHEET_CALL = re.compile(
+    r"\b(?:DsBottomSheet|SettingsSheet|DsContentSheet|DsSnapBottomSheet|SettingsFormDialog)\s*\("
+)
+EXPANDABLE_CALL = re.compile(r"\b(?:DsExpandableContent|DsExpandableSettingsRow)\s*\(")
+ANCHORED_CHOICE_ROW_CALL = re.compile(r"\bDsAnchoredChoiceRow\s*\(")
+STATIC_LIST_OF_OPTIONS = re.compile(r"\boptions\s*=\s*listOf\s*(?:<[^\n>]+>)?\s*\(")
+NAMED_CONTENT_LAMBDA = re.compile(r"\bcontent\s*=\s*\{")
+
+
+def _extract_balanced_block(code: str, open_brace: int) -> tuple[str, int]:
+    depth = 0
+    for idx in range(open_brace, len(code)):
+        ch = code[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return code[open_brace + 1:idx], idx
+    return code[open_brace + 1:], len(code) - 1
+
+
+def _find_call_body(code: str, args: str, args_start: int, close_paren: int) -> tuple[str, int, int] | None:
+    pos = close_paren + 1
+    while pos < len(code) and code[pos].isspace():
+        pos += 1
+    if pos < len(code) and code[pos] == "{":
+        body, end_pos = _extract_balanced_block(code, pos)
+        return body, pos + 1, end_pos
+    named = NAMED_CONTENT_LAMBDA.search(args)
+    if named:
+        brace_idx = args_start + named.end() - 1
+        body, end_pos = _extract_balanced_block(code, brace_idx)
+        return body, brace_idx + 1, end_pos
+    return None
+
+
+def _split_top_level_args(text: str) -> list[str]:
+    items: list[str] = []
+    depth = 0
+    start = 0
+    for idx, ch in enumerate(text):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            part = text[start:idx].strip()
+            if part:
+                items.append(part)
+            start = idx + 1
+    tail = text[start:].strip()
+    if tail:
+        items.append(tail)
+    return items
+
+
+def hierarchy_findings(path: str, source: str) -> list[tuple[str, str, int]]:
+    """Enforce L0-L5 information hierarchy & container routing guardrails."""
+    if source_kind(path) != "ui" or path.startswith("core-designsystem/"):
+        return []
+    code = kotlin_code(source)
+    lines = source.splitlines()
+    hits: list[tuple[str, str, int]] = []
+
+    # 1. L2 vs L3: DsConfirmDialog allows 0-1 input field; >=2 form controls must move to a Sheet.
+    for match in CONFIRM_DIALOG_CALL.finditer(code):
+        open_paren = match.end() - 1
+        args, close_paren = _extract_call_args(code, open_paren)
+        body_info = _find_call_body(code, args, open_paren + 1, close_paren)
+        if body_info is None:
+            continue
+        body, _, body_end = body_info
+        controls = list(CONFIRM_FORM_CONTROL.finditer(body))
+        if len(controls) >= 2:
+            start_line = code.count("\n", 0, match.start()) + 1
+            end_line = code.count("\n", 0, body_end) + 1
+            if not _has_native_exemption(lines, start_line, end_line):
+                hits.append(("confirm:form-content", lines[start_line - 1].strip(), start_line))
+
+    # 2. L3/L4: Forbid uncontrolled nested Sheet stacking inside another Sheet body.
+    reported_sheets: set[int] = set()
+    for match in ANY_SHEET_CALL.finditer(code):
+        if re.search(r"\bfun\s+$", code[max(0, match.start() - 16):match.start()]):
+            continue
+        open_paren = match.end() - 1
+        args, close_paren = _extract_call_args(code, open_paren)
+        body_info = _find_call_body(code, args, open_paren + 1, close_paren)
+        if body_info is None:
+            continue
+        body, body_start, _ = body_info
+        outer_line = code.count("\n", 0, match.start()) + 1
+        for inner in ANY_SHEET_CALL.finditer(body):
+            abs_pos = body_start + inner.start()
+            if abs_pos in reported_sheets:
+                continue
+            inner_line = code.count("\n", 0, abs_pos) + 1
+            if _has_native_exemption(lines, inner_line, inner_line) or _has_native_exemption(lines, outer_line, outer_line):
+                continue
+            reported_sheets.add(abs_pos)
+            hits.append(("sheet:nested-sheet", lines[inner_line - 1].strip(), inner_line))
+
+    # 3. L0: Forbid nested DsExpandableContent / DsExpandableSettingsRow (max 1 accordion level).
+    reported_expandables: set[int] = set()
+    for match in EXPANDABLE_CALL.finditer(code):
+        if re.search(r"\bfun\s+$", code[max(0, match.start() - 16):match.start()]):
+            continue
+        open_paren = match.end() - 1
+        args, close_paren = _extract_call_args(code, open_paren)
+        body_info = _find_call_body(code, args, open_paren + 1, close_paren)
+        if body_info is None:
+            continue
+        body, body_start, _ = body_info
+        outer_line = code.count("\n", 0, match.start()) + 1
+        for inner in EXPANDABLE_CALL.finditer(body):
+            abs_pos = body_start + inner.start()
+            if abs_pos in reported_expandables:
+                continue
+            inner_line = code.count("\n", 0, abs_pos) + 1
+            if _has_native_exemption(lines, inner_line, inner_line) or _has_native_exemption(lines, outer_line, outer_line):
+                continue
+            reported_expandables.add(abs_pos)
+            hits.append(("expandable:nested", lines[inner_line - 1].strip(), inner_line))
+
+    # 4. L0 vs L1: DsAnchoredChoiceRow with 2-4 static options must use DsAdaptiveSlidingSelector.
+    for match in ANCHORED_CHOICE_ROW_CALL.finditer(code):
+        open_paren = match.end() - 1
+        args, close_paren = _extract_call_args(code, open_paren)
+        list_match = STATIC_LIST_OF_OPTIONS.search(args)
+        if not list_match:
+            continue
+        list_open = list_match.end() - 1
+        list_body, list_close = _extract_call_args(args, list_open)
+        after = args[list_close + 1:].lstrip()
+        if after.startswith((".", "+")):
+            continue
+        items = _split_top_level_args(list_body)
+        if 2 <= len(items) <= 4:
+            start_line = code.count("\n", 0, match.start()) + 1
+            end_line = code.count("\n", 0, close_paren) + 1
+            if not _has_native_exemption(lines, start_line, end_line):
+                hits.append(("choice:anchored-row-few-options", lines[start_line - 1].strip(), start_line))
+
+    return hits
+
+
 def source_kind(path: str) -> str | None:
     if "/src/main/" not in path:
         return None
@@ -449,6 +601,7 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
     result.extend(settings_layout_findings(path, source))
     result.extend(single_choice_findings(path, source))
     result.extend(topbar_findings(path, source))
+    result.extend(hierarchy_findings(path, source))
     result.extend(motion_findings(path, source))
     return result
 
@@ -707,6 +860,31 @@ def self_test() -> None:
     assert not findings(settings_path, "Column {\n    DsAdaptiveSlidingSelector(items = a)\n    // ui-native: independent rows\n    DsAdaptiveSlidingSelector(items = b)\n}")
     assert findings(settings_path, "FlowRow {\n    DsPresetChip(label = a)\n}")[0][0] == "review:choice-preset-chip"
     assert not findings(settings_path, "// ui-native: multi-tag filter\nFlowRow {\n    DsPresetChip(label = a)\n}")
+    # Guardrails for L0-L5 information hierarchy & container routing standard.
+    confirm_single_field = 'DsConfirmDialog(title = t, onConfirm = ok, onDismiss = close) {\n    DsTextField(value = v, onValueChange = set)\n}'
+    assert not findings(path, confirm_single_field)
+    confirm_multi_field = 'DsConfirmDialog(title = t, onConfirm = ok, onDismiss = close) {\n    DsTextField(value = a, onValueChange = setA)\n    DsTextField(value = b, onValueChange = setB)\n}'
+    assert findings(path, confirm_multi_field)[0][0] == "confirm:form-content"
+    confirm_mixed_field = 'DsConfirmDialog(title = t, onConfirm = ok, onDismiss = close) {\n    DsTextField(value = a, onValueChange = setA)\n    DsCheckbox(checked = c, onCheckedChange = setC)\n}'
+    assert findings(path, confirm_mixed_field)[0][0] == "confirm:form-content"
+    assert not findings(path, "// ui-native: legacy form dialog\n" + confirm_multi_field)
+    assert not findings(ds_path, confirm_multi_field)
+    nested_sheet = 'DsBottomSheet(onDismissRequest = close) {\n    DsBottomSheet(onDismissRequest = close2) { Text("x") }\n}'
+    assert findings(path, nested_sheet)[0][0] == "sheet:nested-sheet"
+    assert not any(k == "sheet:nested-sheet" for k, _, _ in findings(settings_path, 'internal fun SettingsSheet(onDismiss: () -> Unit) {\n    DsBottomSheet(onDismiss = onDismiss) { Text("x") }\n}'))
+    assert not findings(path, 'DsBottomSheet(onDismissRequest = close) {\n    // ui-native: 2-layer independent modal edit task\n    DsSnapBottomSheet(onDismissRequest = close2) { Text("x") }\n}')
+    assert findings(path, 'DsSnapBottomSheet(onDismissRequest = close) {\n    DsButton(text = "关闭", onClick = close)\n}')[0][0] == "sheet:close-button"
+    nested_expandable = 'DsExpandableContent(expanded = a) {\n    DsExpandableContent(expanded = b) { Text("x") }\n}'
+    assert findings(path, nested_expandable)[0][0] == "expandable:nested"
+    assert not findings(path, 'DsExpandableContent(expanded = a) {\n    Text("x")\n}')
+    assert not findings(path, 'DsExpandableContent(expanded = a) {\n    // ui-native: dynamic nested preview\n    DsExpandableContent(expanded = b) { Text("x") }\n}')
+    few_anchored = 'DsAnchoredChoiceRow(title = t, options = listOf(DsSegmentOption("a", "A"), DsSegmentOption("b", "B"), DsSegmentOption("c", "C")), selected = s, onSelect = set)'
+    assert findings(settings_path, few_anchored)[0][0] == "choice:anchored-row-few-options"
+    five_anchored = 'DsAnchoredChoiceRow(title = t, options = listOf(DsSegmentOption("a", "A"), DsSegmentOption("b", "B"), DsSegmentOption("c", "C"), DsSegmentOption("d", "D"), DsSegmentOption("e", "E")), selected = s, onSelect = set)'
+    assert not findings(settings_path, five_anchored)
+    dynamic_anchored = 'DsAnchoredChoiceRow(title = t, options = items.map { DsSegmentOption(it, it) }, selected = s, onSelect = set)'
+    assert not findings(settings_path, dynamic_anchored)
+    assert not findings(settings_path, "// ui-native: long option labels\n" + few_anchored)
     print("UI check self-tests passed")
 
 

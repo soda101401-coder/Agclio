@@ -32,8 +32,8 @@
 - **分段选择（`DsSlidingSelector` / `DsAdaptiveSlidingSelector`）**：优先用 `DsAdaptiveSlidingSelector`（按实测文本宽度在等宽拖拽与自然宽横滑间自动切换），支持 `Compact` / `Standard` 尺寸与 `Surface` / `HighContrast` / `Soft` 三种样式；液态档按压或拖拽选中块时通过 `DsSlidingPillGlassOverlay`（绘制期零重组）平滑浮起为实时折射胶囊，静止态旁路着色器，默认使用轻透主题色填充；等待后端时不移动布局，失败回到已确认项。大字体增高，不裁字。
 - **单选控件二元铁律（全端统一，禁止混用）**：
   - **2–4 个固定选项**：必须使用滑块分段选择器（`DsAdaptiveSlidingSelector` / `SettingsSegments` / `AgentModeSetting`）；需要解释选项含义时，在滑块下方配 `DsMorphingContent` 展示当前选中项的一行动态说明；涉及高风险切换时在 `onSelect` 中接入 `DsConfirmDialog` 守卫。
-  - **≥5 个选项或动态长度列表**（如语音音色、回滚缓冲、执行器、备份历史、模型预设、动态分页等）：必须使用 `DsAnchoredChoiceRow`（锚点浮层弹出选择）；选项过多或需搜索时改用 `DsBottomSheet` + `DsSearchField`。
-  - **严禁事项**：禁止用折叠手风琴包裹单选（如已移除的 `ChatExpandableSelectorRow`）、禁止用整页手写 `DsRadioButton` / `DsSelectionCheck` 列表或 `FlowRow` 预设 Chip 承接常规单选、禁止将超长单选拆成两排堆叠滑块。`DsSelectionCheck` 仅限多选或带多列复杂元数据的专用列表，`DsRadioButton` 仅限对话内 Agent 问答表单。
+  - **≥5 个选项或动态长度列表**（如语音音色、回滚缓冲、执行器、备份历史、模型预设、动态分页等）：必须使用 `DsAnchoredChoiceRow`（锚点浮层弹出选择）；选项过多或需搜索时改用标准 Sheet + `DsSearchField`。
+  - **严禁事项**：禁止 2–4 项固定单选使用 `DsAnchoredChoiceRow`、禁止用折叠手风琴包裹单选（如已移除的 `ChatExpandableSelectorRow`）、禁止用整页手写 `DsRadioButton` / `DsSelectionCheck` 列表或 `FlowRow` 预设 Chip 承接常规单选、禁止将超长单选拆成两排堆叠滑块。`DsSelectionCheck` 仅限多选或带多列复杂元数据的专用列表，`DsRadioButton` 仅限对话内 Agent 问答表单。
 - 确认弹窗取消在左、确认在右，危险用对应语义色；选中项不用「当前」字样。密码默认隐藏；数字输入选对键盘，不替代校验。
 
 ## 顶栏、列表与多选
@@ -67,21 +67,24 @@
 
 ## 操作浮层与底部操作面板
 
-按**「最小容器原则 + 触发锚点 × 信息层级」**选型，不叠同类浮层：
+严格遵循[信息层级与容器路由标准（L0–L5）](governance.md#信息层级与容器路由标准l0l5-硬门槛全端唯一标准)，按**「最小容器原则 + 量化门槛」**选型，禁止跨级混用或无序叠卡：
 
-- **能就地放进页面合理位置，就不单独弹窗**：信息量极少且与当前视图直接相关的内容，优先内联展示在页面或所属区块中，不为几行字硬套半屏或独立弹窗。
-- **禁止给少量信息硬撑半屏**：`DsBottomSheet` 默认 `skipPartiallyExpanded = true`、`imePadding = true`、主题调和底色 `dsSheetContainerColor()`，高度必须贴合内容；长列表可用 `Modifier.dsSheetHeightCap(fraction)` 限高而不拉长短内容。
+- **能就地放进页面合理位置，就不单独弹窗**：信息量极少且与当前视图直接相关的内容，优先内联展示在页面或所属区块中，不为 1 句话说明或 2 项操作硬套半屏或独立弹窗。
+- **0–1 字段 vs ≥2 字段红线**：`DsConfirmDialog` 仅承接确认、警示或 **≤1 个输入字段**的轻输入；只要涉及 **≥2 个字段**或混合表单控件，一律进底部 Sheet，禁止往确认框里塞表单。
+- **禁止给少量信息硬撑半屏**：`DsBottomSheet` 默认 `skipPartiallyExpanded = true`、`imePadding = true`、主题调和底色 `dsSheetContainerColor()`，高度必须贴合内容；长列表可用 `Modifier.dsSheetHeightCap(fraction)` 限高而不拉长短内容。新建/重构 Sheet 优先统一到 `DsSnapBottomSheet`（逐步收口 `DsBottomSheet` / `SettingsSheet` / `DsContentSheet`，不再新增命名混淆的 `SettingsFormDialog`）。
+- **Sheet 内部翻页 vs 叠第二张卡**：同一任务的步骤钻取在卡内使用 `DsMorphingContent` 平滑切换（不叠卡）；仅当从详情卡发起独立模态编辑任务时，允许最多叠加第 2 张 Sheet（深度上限 2 层），严禁 Material3 无序套娃叠 3+ 张 Sheet。
 - 普通纵向正文用 `DsSheetScrollColumn` + `DsSheetHeader`，仅在仍有隐藏内容的一侧复用 `dsEdgeMaterial`，关闭模糊时保留渐隐；手柄与固定操作区在滚动区外。分段切换的摘要与明细共用 `DsSegmentedContent`。浮层显隐与父容器布局解耦时用 `DsOverlayVisibility`。
 - `DsSectionHeader` / `DsSheetHeader` 的标题文本标注读屏标题语义；副标题与独立操作保持原焦点。
 - **可上拉展开的底部详情**：新建像 Token 统计详情这样先短览、再上拉看更多的面板，统一用 [`DsSnapBottomSheet`](../../core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsSnapBottomSheet.kt)。内容够长时先以留边浮卡打开，上拉后过渡到贴边展开档；短内容按自身高度展示。业务页传入内容和关闭回调，档位、留边与动画手感由公共组件统一管理。
 
-| 容器形态 | 适用条件（锚点 × 信息层级） | 公共入口与典型场景 |
+| 层级与容器形态 | 触发硬门槛 | 公共入口与典型场景 |
 | --- | --- | --- |
-| **页面内联卡片 / 区块** | **信息极少且常驻相关**，可直接放在页面合理位置 | `DsGroupedCard` / `DsSectionFooter` / `DsHintBanner`：状态摘要、内嵌多 Agent 卡、行内提示 |
-| **锚定浮层卡片** | **有明确触发按钮锚点** + 轻层级（少量短动作、快捷切换、手势菜单或二级子菜单） | `DsAnchoredPopup` / `DsButtonAnchoredPopup`（配 `dsReportButtonAnchor`）/ `DsAnchoredChoiceMenu` / `DsFloatingPopover` / `DsNestedPopupContent`：行尾 `⋮` 菜单、输入区快捷面板、`/` 斜杠命令 |
-| **底部自适应短 Sheet** | **无就地锚点**，信息量中等、需完整折行并附 2~3 个操作，高度贴合内容 | `DsBottomSheet(skipPartiallyExpanded = true)`：当前目标、文件详情、思考强度、项目上下文、预设选择 |
-| **底部半屏 / 大屏 Sheet** | **信息层级重**，确实需要搜索、长列表滚动、多分区或独立浏览任务 | `DsBottomSheet` / `DsContentSheet`：引用历史对话、轨迹账本、会话统计、后台终端列表、变更审阅 |
-| **居中确认弹窗** | **强打断的不可逆确认**，需要用户明确点「取消 / 确认」 | `DsConfirmDialog`（底层模态壳为 `DsModalDialog`）：删除对话、卸载组件、终止终端、清空数据 |
+| **L0 页面内联卡片 / 轻折叠** | 开关、2–4 项固定单选、≤5 行条件预览或单层轻展开 | `DsGroupedCard` / `DsSectionFooter` / `DsHintBanner` / `DsExpandableContent`（仅 1 层）：状态摘要、行内提示、条件字段 |
+| **L1 锚定浮层卡片** | 明确锚点 + ≥5 项单选、行/顶栏动作菜单或二级子菜单（无文本输入） | `DsAnchoredPopup` / `DsButtonAnchoredPopup`（配 `dsReportButtonAnchor`）/ `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu` / `DsFloatingPopover` / `DsNestedPopupContent` |
+| **L2 居中确认 / 单值弹窗** | 不可逆确认、纯告知决策、或 **≤1 个输入字段** | `DsConfirmDialog`（底层壳 `DsModalDialog` 仅限居中轻模态，禁止拉成 80%+ 搜索/编辑页）：删除确认、重命名、单密码/URL 输入 |
+| **L3 底部自适应 / 表单 Sheet** | **≥2 个字段**表单、无锚点详情、筛选/对象选择面板 | `DsSnapBottomSheet`（优先）/ `DsBottomSheet` / `SettingsSheet` / `DsContentSheet`：多字段配置表单、用量详情、文件详情、轨迹账本、引用历史对话 |
+| **L4 半屏卡续接** | 卡内钻取子步骤（同卡翻页）vs 卡内发起独立编辑（上限 2 层） | 同卡翻页：`DsMorphingContent`；独立编辑任务：最多叠第 2 张 Sheet（须写 `// ui-native:` 说明） |
+| **L5 二级全屏页** | 多分组设置、复杂搜索过滤、全屏编辑器、Diff/代码/PTY | `SettingsSubPage` / `DsSettingsSubPage` / `DsFullScreenDialog` |
 
 ### 设置页 5 槽位统一法（已确认）
 
@@ -95,8 +98,8 @@
 | **4 · 日志与诊断区** | 服务日志、安装输出与诊断详情 | 默认折叠在 `AgentSettingsDetails` + `DsLogPanel` / `DsTextLogPanel` 内按需展开，不直接裸铺在页面底部 |
 | **5 · 危险操作区** | 退出登录、卸载移除、清空数据 | 独立 `DsDangerRow` 锚定在页面最底部，点击进 `DsConfirmDialog` 二次确认 |
 
-- **设置页统一容器收口（`SettingsDesign.kt` & `DsSettingsLayout.kt`）**：所有设置二级页走 `SettingsSubPage` 或 `DsSettingsSubPage`（悬浮顶栏穿透滚动 + `LocalPageHeaderHeight` 统一间距），一次性支线任务与短表单统一走 `SettingsSheet`（`SettingsFormDialog` 为其收口封装）；禁止新增已废弃的 `DsContentDialog`。
+- **设置页统一容器收口（`SettingsDesign.kt` & `DsSettingsLayout.kt`）**：所有设置二级页走 `SettingsSubPage` 或 `DsSettingsSubPage`（悬浮顶栏穿透滚动 + `LocalPageHeaderHeight` 统一间距），一次性支线任务与多字段表单统一走 `SettingsSheet` / `DsSnapBottomSheet`（不再新增命名混淆的 `SettingsFormDialog` 包装）；禁止新增已废弃的 `DsContentDialog`。
 - **保留就地锚定浮层**：明确按钮触发且一张小卡片即可完成的交互紧贴锚点弹出（行尾/顶部用 `DsAnchoredPopup`，底部输入区贴触发器上沿用 `DsButtonAnchoredPopup`），二级子菜单原地复用 `DsNestedPopupContent` + `DsPopupBackHeader` 或 `DsAnchoredChoiceMenu`（`DsChoiceMenuOption.children`）。
-- **收紧居中弹窗**：禁止用居中弹窗承接信息/状态/详情/列表展示；无就地锚点的按需信息卡改用底部自适应短 `DsBottomSheet`，靠下拉或遮罩关闭，**不设多余的「关闭」按钮**。
-- **单选弹窗边界**：2–4 项固定走滑块（不弹窗）；≥5 项或动态列表走 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`（锚定触发行，自带选中勾、加载/失败/空态与原地子菜单）；选项极多、文字长或需要搜索时改用 `DsBottomSheet` / `DsContentSheet` + `DsSearchField`。
+- **收紧居中弹窗**：禁止用居中弹窗承接多字段表单、信息/状态/详情/列表展示；无就地锚点的按需信息卡改用底部自适应短 Sheet，靠下拉或遮罩关闭，**不设多余的「关闭」按钮**。
+- **单选弹窗边界**：2–4 项固定走滑块（不弹窗、不用 `DsAnchoredChoiceRow`）；≥5 项或动态列表走 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`（锚定触发行，自带选中勾、加载/失败/空态与原地子菜单）；选项极多、文字长或需要搜索时改用标准 Sheet + `DsSearchField`。
 - 工作区菜单复用 `ProjectPickerContent`，先显示已有项目；多个添加入口走同一浮层内的子菜单。复杂编辑和多步任务用独立页面；过渡、预测返回及 Tooltip 见[交互与动效](motion.md)。

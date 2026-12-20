@@ -12,6 +12,30 @@
 | **通用管理区与低频深层角落** | 二三四级设置子页、Agent 配置、文件/备份/服务/插件/定时任务管理，以及冲突、报错、日志、分享、恢复、诊断、崩溃等边缘弹窗 | **全量收口**：统一卡片壳（`DsGroupedCard` / `DsSettingsGroup`）、按钮层级（`DsActionPair` / `DsJoinedActionPair` / `DsDangerRow`）、破坏性二次确认（`DsConfirmDialog`）、底部抽屉与系统栏边距 | 主动排查并清零平时不易注意到的隐藏角落、嵌套卡片、双重边距、未确认破坏性操作与绘制期性能/重组问题 |
 | **独立终端区** | 本地终端、PTY 附着页、命令输出 | 统一暗色终端材质、暗色系统栏反色（`terminalSystemBars` / `ApplyDialogSystemBars`）与动效令牌 | 保持终端专用深色画布，不套浅色通用设置卡片 |
 
+## 信息层级与容器路由标准（L0–L5 硬门槛，全端唯一标准）
+
+所有新增与重构界面必须按**信息量 × 交互复杂度 × 任务独立性**的硬指标落到唯一容器层级，**禁止按个人感觉在弹窗、半屏卡、折叠区与二级页之间混用**。不新增冗余样式，只锁死既有公共组件的路由边界：
+
+| 层级 | 触发硬门槛 | Agclio 唯一标准容器 | 明确禁止 |
+| --- | --- | --- | --- |
+| **L0 行内** | 开关、2–4 项固定单选、状态/告警条件揭示、单层轻折叠（≤5 行只读预览或 1–3 个关联条件字段） | 行内控件 / `DsAdaptiveSlidingSelector` / `DsExpandableContent`（**仅限 1 层**） | 禁止嵌套折叠（折叠套折叠）、折叠内放多字段表单或滚动列表、伪折叠（展开仅 1 行操作/短说明必须拍平） |
+| **L1 锚点浮层** | ≥5 项或动态单选、明确按钮锚点的次级操作菜单、轻量级联子菜单 | `DsAnchoredPopup` / `DsButtonAnchoredPopup` / `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu` / `DsNestedPopupContent` | 禁止放文本输入框或复杂表单状态；2–4 项固定单选禁止用 `DsAnchoredChoiceRow` |
+| **L2 居中弹窗** | 破坏性确认、纯告知决策、或 **≤1 个输入字段**的轻输入（如重命名、单 URL、单密码） | `DsConfirmDialog`（已统一接入 iOS 27 物理动效） | 严禁塞入 **≥2 个输入字段**或混合多种表单控件（输入+复选/选择器）；禁止充当信息/详情/列表展示页 |
+| **L3 表单/详情半屏卡** | **≥2 个字段**表单、无锚点上下文详情、筛选/对象选择面板 | 标准底部 Sheet（新建/重构优先 `DsSnapBottomSheet`，存量 `DsBottomSheet` / `SettingsSheet` 逐步收口，不再新增 `SettingsFormDialog` 命名混淆包装） | 禁止为 1 句话说明或 2 项轻操作开整张 Sheet；禁止在 Sheet 内放多余的「关闭」按钮 |
+| **L4 半屏卡续接** | 在半屏卡内继续钻取子步骤，或从详情卡发起独立编辑任务 | **同任务钻取**：同一张卡内用 `DsMorphingContent` 原地翻页（高度自适应、把手不动）；**独立新模态任务**（如详情卡点编辑进表单卡）：最多叠加第 2 张 Sheet（深度上限 2 层，须显式标注 `// ui-native:`） | 严禁在原生 Material3 `DsBottomSheet` 内无序套娃叠 3+ 张 Sheet |
+| **L5 二级全屏页** | 独立长列表、多分组设置、完整搜索过滤、大文件 Diff/代码/JSON 全屏编辑、实时 PTY 终端 | `SettingsSubPage` / `DsSettingsSubPage` 或 `DsFullScreenDialog` | 禁止把 `DsModalDialog` 硬撑到 80%+ 屏幕当作搜索页或编辑器 |
+
+### 4 条不可突破的分流铁律
+
+1. **字段数量红线（0–1 vs ≥2）**：`DsConfirmDialog` 严格限定为 **0 或 1 个交互字段**（二元确认或单值输入）。只要表单包含 **2 个及以上字段**（哪怕只是「名称 + 地址」或「输入框 + 复选框」组合），一律升格到 L3 底部 Sheet，不再往确认弹窗里堆表单。
+2. **折叠（Accordion）克制原则**：`DsExpandableContent` / `DsExpandableSettingsRow` 只是微展开工具，不是「二级页面的廉价替代品」。
+   - 允许原位折叠：状态/告警/加载态条件揭示、单层 1–3 个关联条件字段、有界且 ≤5 行的只读诊断预览。
+   - 必须拍平：折叠后仅有 1 行操作或 1 段短说明的伪折叠，直接展示并用 `DsHairlineDivider` 分隔。
+   - 必须升格为 L3 Sheet 或 L5 二级子页：多字段表单、代码/JSON 原始文本编辑、实时 PTY 终端、无界列表（完整记忆文件/多账户 CRUD/大文件 Diff）或**任何嵌套折叠**；主列表中同类能力的开关（如内置 Agent 与 Paseo）必须在同一层级提供直接 `DsSwitch`，禁止部分直开、部分必须点进二级页才能启用。
+   - 指示器一致性：原位展开行统一传入 `expanded = isExpanded`（复用 `AppMotion.disclosureRotation` 旋转箭头），严禁在原位展开行使用静态 `showChevron = true`（仅表示跳页）或额外叠放第二枚 `Up/Down` 图标。
+3. **半屏卡内部翻页 vs 叠卡边界**：在 Sheet 内点击进入同任务下一步（如列表项看明细、选分支、切步骤）必须走卡内原地切换（`DsMorphingContent`），保持同一张卡与顶部把手连续；只有真正独立的模态写任务（例如查看对象详情时点「编辑」）才允许在最顶层开启第 2 张 Sheet，且全端任何场景不得出现 ≥3 层 Sheet 堆叠。
+4. **`DsModalDialog` 严格白名单**：`DsModalDialog` 仅作为 `DsConfirmDialog` 及极少数居中轻量定制弹窗（如紧凑取色器）的底层壳，禁止在业务层直接用 `DsModalDialog` 拼装占屏 ≥80% 的搜索抽屉、长列表或全屏编辑页（此类场景统一走 L3 Sheet 或 L5 `DsFullScreenDialog`）。
+
 ## 顶栏与顶部渐进模糊收口规则
 
 所有设置页、二级子页、引导/阅读器全屏弹窗及工作区工具页统一遵循以下顶栏与边缘材质规范：
@@ -27,17 +51,8 @@
 除对话内 Agent 问答与带多列复杂元数据的多选/对象列表外，全端单选交互只允许两种形态，严禁在业务页自创第三套交互：
 
 - **2–4 个固定选项 → 滑块分段选择器**：统一使用 `DsAdaptiveSlidingSelector` / `SettingsSegments` / `AgentModeSetting`，说明文案放在下方以 `DsMorphingContent` 随选项平滑切换。
-- **≥5 个选项或动态长列表 → 锚点弹出选择行**：统一使用 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`；超长且需搜索时改用 `DsBottomSheet` + `DsSearchField`。
-- **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏单选、禁止整页手写 `DsRadioButton` / `DsSelectionCheck` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 替代常规单选、禁止把多选项拆成两排堆叠滑块。
-
-## 折叠（Accordion）vs 二级子页 vs 底部抽屉信息层级规则
-
-折叠（`DsExpandableContent` / `DsExpandableSettingsRow`）是**微展开工具**，不是「二级页面的廉价替代品」：
-
-- **允许保留原位折叠（Inline Conditional）**：状态/告警/加载态条件揭示、单字段条件输入（如开启 SSH / 手动端点 / 手动 DNS 后的 1–3 个关联字段）、有界且 ≤5 行的只读诊断信息或预览。
-- **必须直接拍平（Flatten）**：折叠后仅有 1 行操作或 1 段短说明的伪折叠（如单行「服务器日志」折叠壳），直接展示该行并用 `DsHairlineDivider` 分隔。
-- **必须升格为二级子页（`SettingsSubPage`）或底部抽屉（`DsBottomSheet`）**：包含多字段表单、代码/JSON 原始文本编辑器、实时 PTY 终端、无界列表（如完整记忆文件/多账户 CRUD/大文件 Diff）或**嵌套折叠（折叠套折叠）**的复杂模块；主列表中同类能力的开关（如所有内置 Agent 与 Paseo）必须在同一层级提供直接 `DsSwitch`，禁止部分直开、部分必须点进二级页才能启用。
-- **指示器一致性**：原位展开行统一传入 `expanded = isExpanded`（复用 `AppMotion.disclosureRotation` 旋转箭头），严禁在原位展开行使用静态 `showChevron = true`（仅表示跳页）或额外叠放第二枚 `Up/Down` 图标。
+- **≥5 个选项或动态长列表 → 锚点弹出选择行**：统一使用 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`；超长且需搜索时改用标准 Sheet + `DsSearchField`。
+- **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏单选、禁止 2–4 项固定选项使用 `DsAnchoredChoiceRow`、禁止整页手写 `DsRadioButton` / `DsSelectionCheck` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 替代常规单选、禁止把多选项拆成两排堆叠滑块。
 
 ## 分组说明与提示文案下沉规则（Telegram 式卡片外 Footer）
 
@@ -71,5 +86,5 @@
 
 提交前执行 `python3 scripts/check_ui_design_system.py --base <基线提交>`（另支持 `--catalog` 导出公共入口目录、`--motion` 动效专项、`--review` 附带复核提示、`--self-test` 校验脚本自身）。必要平台例外在调用处写 `// ui-native: 具体原因`。编译、构建及人工验收分工见[开发规范](../CONTRIBUTING.md)。
 
-- **自动硬拦截项（FAIL）**：业务层新增原生 M3 控件 / `Surface` / `Dialog` / `Popup`、已废弃的 `DsContentDialog`、设置页堆按钮（`settings:button-pile`）、底部 Sheet 多余关闭按钮（`sheet:close-button`）、不透明顶栏遮帘（`topbar:opaque-scrim`）、无例外标注的非叠层顶栏（`topbar:non-overlay-frame`）、单选折叠套壳（`choice:accordion-selector`）、设置页新增手写 Radio 单选（`choice:settings-radio`）、同容器堆叠双滑块（`choice:stacked-sliders`）、局部硬编码动效（`motion:local-spec`）以及 UI/资源层 Emoji（`emoji:ui/resource`）。
+- **自动硬拦截项（FAIL）**：业务层新增原生 M3 控件 / `Surface` / `Dialog` / `Popup`、已废弃的 `DsContentDialog`、设置页堆按钮（`settings:button-pile`）、底部 Sheet 多余关闭按钮（`sheet:close-button`）、不透明顶栏遮帘（`topbar:opaque-scrim`）、无例外标注的非叠层顶栏（`topbar:non-overlay-frame`）、单选折叠套壳（`choice:accordion-selector`）、2–4 项固定单选误用锚点选择行（`choice:anchored-row-few-options`）、设置页新增手写 Radio 单选（`choice:settings-radio`）、同容器堆叠双滑块（`choice:stacked-sliders`）、确认弹窗塞入多字段表单（`confirm:form-content`）、Sheet 内无序嵌套 Sheet（`sheet:nested-sheet`）、嵌套折叠（`expandable:nested`）、局部硬编码动效（`motion:local-spec`）以及 UI/资源层 Emoji（`emoji:ui/resource`）。
 - **人工复核提示项（REVIEW）**：组合卡片重复包装（`review:composite:*`）、手写语义色（`review:semantic-color`）、`FlowRow + DsPresetChip` 单选复核（`review:choice-preset-chip`）、自定义动效曲线（`review:motion`）与后端提示 Emoji（`emoji:backend`）。
