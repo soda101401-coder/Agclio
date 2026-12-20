@@ -2,6 +2,7 @@ package ai.antigem.theme
 
 import ai.antigem.ui.designsystem.DsElasticPressPhysics
 import ai.antigem.ui.designsystem.DsPopupSlideController
+import ai.antigem.ui.designsystem.DsPopupCarryState
 import ai.antigem.ui.designsystem.DsPopupSlideItem
 import ai.antigem.ui.designsystem.resolveHeldImeBottomPx
 import androidx.compose.animation.core.TargetBasedAnimation
@@ -167,5 +168,36 @@ class Ios27MotionTest {
         assertEquals(1, clicked)
         assertTrue(controller.consumeIfRecentlyCommitted("r1"))
         assertFalse(controller.consumeIfRecentlyCommitted("r1"))
+    }
+
+    @Test
+    fun popupCarryStateAttachesCommitsOnSlideAndLeavesOpenOnCancel() {
+        val carry = DsPopupCarryState()
+        val controller = DsPopupSlideController()
+        var haptics = 0
+        var clicked = 0
+        val row = DsPopupSlideItem(
+            id = "opt1",
+            boundsInHost = Rect(0f, 0f, 180f, 44f),
+            enabled = true,
+            onClick = { clicked++ },
+        )
+        controller.register(row)
+        carry.attach(controller) { haptics++ }
+
+        // Tap release without sliding leaves popup open and commits nothing.
+        assertTrue(controller.updateHover(row, sliding = true))
+        carry.onCarryRelease(commitHovered = false)
+        assertEquals(0, clicked)
+        assertNull(controller.hoveredId)
+
+        // Slide release commits the hovered item once.
+        assertTrue(controller.updateHover(row, sliding = true))
+        carry.onCarryRelease(commitHovered = true)
+        assertEquals(1, clicked)
+
+        carry.detach(controller)
+        carry.onCarryRelease(commitHovered = true)
+        assertEquals(1, clicked)
     }
 }

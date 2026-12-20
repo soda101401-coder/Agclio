@@ -563,6 +563,7 @@ fun DsAnchoredPopup(
     preferAbove: Boolean = false,
     scrollContent: Boolean = true,
     belowAnchor: Boolean = false,
+    carryState: DsPopupCarryState? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val reduced = AgclioDesign.reducedMotion
@@ -765,7 +766,7 @@ fun DsAnchoredPopup(
                                     )
                                     .heightIn(max = maxHeight)
                                     .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                                    .dsPopupSlideContainer(controller = slideController, interactive = expanded)
+                                    .dsPopupSlideContainer(controller = slideController, interactive = expanded, carryState = carryState)
                                     .padding(vertical = AgclioDesign.spacing.xs),
                                 content = content
                             )
@@ -790,11 +791,19 @@ fun <T> DsAnchoredChoiceRow(
     var expanded by remember { mutableStateOf(false) }
     var pendingSelection by remember { mutableStateOf<(() -> Unit)?>(null) }
     val currentOnSelect by rememberUpdatedState(onSelect)
+    val carryState = rememberDsPopupCarryState()
+    val canOpen = options.isNotEmpty() && pendingSelection == null
     Box(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .background(if (expanded) dsSoftSelectedFill() else Color.Transparent)
-                .clickable(enabled = options.isNotEmpty() && pendingSelection == null, role = Role.Button) { expanded = true }
+                .dsPopupAnchorCarry(
+                    state = carryState,
+                    enabled = canOpen,
+                    openImmediately = true,
+                    onOpen = { if (canOpen) expanded = true },
+                )
+                .clickable(enabled = canOpen, role = Role.Button) { expanded = true }
                 .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
                 .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically
@@ -810,6 +819,7 @@ fun <T> DsAnchoredChoiceRow(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             fitContent = true,
+            carryState = carryState,
             onClosed = {
                 val action = pendingSelection
                 pendingSelection = null
