@@ -119,7 +119,7 @@ object LinuxSystemStorage {
                 }
             })
         }
-        fun guarded(block: () -> Unit) {
+        suspend fun guarded(block: suspend () -> Unit) {
             try { block() }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (budget: BudgetReached) { throw budget }
@@ -134,9 +134,9 @@ object LinuxSystemStorage {
                     walk(File(app.cacheDir.canonicalFile, "lx/" + distro.container)) { Category.SCRATCH }
                 }
             }
-            // Backup catalog supplies actual matching distro IDs, not all archives.
-            val backups = LinuxEnvironmentBackups.list(app).filter { it.distro == distro }.map { it.id + ".agclio-linux" }.toSet()
             guarded {
+                // Backup catalog supplies actual matching distro IDs, not all archives.
+                val backups = LinuxEnvironmentBackups.list(app).filter { it.distro == distro }.map { it.id + ".agclio-linux" }.toSet()
                 walk(File(app.noBackupFilesDir.canonicalFile, "linux-backups-v1")) {
                     when { it.isEmpty() -> Category.BACKUPS; it in backups -> Category.BACKUPS; else -> null }
                 }
