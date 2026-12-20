@@ -201,7 +201,7 @@ internal fun OpenCodeWebConsoleDialog(
                                         }
                                     }
 
-                                    override fun onPageFinished(view: WebView, url: String?) {
+                                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                                         if (view === webViewRef) canGoBack = view.canGoBack()
                                     }
 
