@@ -173,7 +173,9 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
 
     fun runSnapshot(compacting: Boolean): AgentRunSnapshot {
         val turn = activeTurn
-        val tool = tools.values.lastOrNull { it.turn === turn && it.status == "RUNNING" }
+        val tool = turn?.let { owner ->
+            tools.reversed().values.firstOrNull { it.turn === owner && it.status == "RUNNING" }
+        }
         val phase = when {
             pending.values.any { it.toolName != "AskUserQuestion" } -> AgentRunPhase.WAITING_APPROVAL
             hasPending() -> AgentRunPhase.WAITING_INPUT
