@@ -75,11 +75,12 @@ fun DshModelSheet(
                     }
                     val meta = buildList {
                         model.nativeMaxTokens?.takeIf { it > 0 }?.let { tokens ->
-                            add(if (tokens >= 1000) "${tokens / 1000}K 上下文" else "$tokens 上下文")
+                            val count = if (tokens >= 1000) "${tokens / 1000}K" else "$tokens"
+                            add(stringResource(R.string.dsh_model_picker_context, count))
                         }
-                        if (model.supportsThinking) add("支持推理")
-                        if (model.supportsImages == true) add("图像")
-                        if (model.isDefault) add("默认")
+                        if (model.supportsThinking) add(stringResource(R.string.dsh_model_picker_reasoning))
+                        if (model.supportsImages == true) add(stringResource(R.string.dsh_model_picker_images))
+                        if (model.isDefault) add(stringResource(R.string.dsh_model_picker_default))
                         if (rawId != null) add(rawId)
                     }.joinToString(" · ")
                     ModelChoiceRow(
@@ -111,9 +112,9 @@ fun DshModelSheet(
             item("empty") {
                 val emptyMessage = when {
                     query.isNotEmpty() -> noMatches
-                    !connected -> "DSH 引擎尚未连接，请先启动本地引擎或检查连接"
+                    !connected -> stringResource(R.string.dsh_model_picker_disconnected)
                     accountState.phase == DshAccountManager.Phase.SIGNED_OUT ->
-                        "尚未登录 DeepSeek 官方账号，登录后即可加载可用模型"
+                        stringResource(R.string.dsh_model_picker_signed_out)
                     else -> stringResource(R.string.main_ui_no_models_loaded)
                 }
                 ModelChoiceMessage(emptyMessage)
@@ -122,8 +123,8 @@ fun DshModelSheet(
         item("dsh_settings") {
             val signedOut = accountState.phase == DshAccountManager.Phase.SIGNED_OUT
             ModelChoiceAction(
-                title = if (signedOut) "前往登录 DeepSeek 官方账号" else "管理账号与引擎",
-                subtitle = if (signedOut) null else "DeepSeek 账号 · API Key · 运行参数",
+                title = stringResource(if (signedOut) R.string.dsh_model_picker_sign_in else R.string.dsh_model_picker_manage),
+                subtitle = if (signedOut) null else stringResource(R.string.dsh_model_picker_manage_detail),
             ) {
                 onDismiss()
                 onOpenSettings()

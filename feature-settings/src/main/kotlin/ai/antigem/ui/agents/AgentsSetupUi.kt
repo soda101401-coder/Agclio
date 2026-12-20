@@ -45,6 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 
@@ -88,10 +92,14 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
         AGENT_OPTIONS.forEach { option ->
             val isOn = option.agent in selected
             DsGroupedCard(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md)).clickable {
-                    val next = if (isOn) selected - option.agent else selected + option.agent
-                    if (allowEmpty || next.isNotEmpty()) onSelect(next)
-                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
+                    .semantics { toggleableState = ToggleableState(isOn) }
+                    .clickable(role = Role.Checkbox) {
+                        val next = if (isOn) selected - option.agent else selected + option.agent
+                        if (allowEmpty || next.isNotEmpty()) onSelect(next)
+                    },
                 containerColor = if (isOn) dsSoftSelectedFill() else dsGroupedCardColor()
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
