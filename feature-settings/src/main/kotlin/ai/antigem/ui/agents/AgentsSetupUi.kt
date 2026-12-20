@@ -174,9 +174,9 @@ fun AgentHubControlCard(
     SettingsSection(
         footer = if (!actual) {
             if (requiresRestart) {
-                "当前智能体未启用。开启上方开关并重启应用后，即可配置账号、CLI 与模型。"
+                stringResource(R.string.agents_setup_ui_agent_disabled_restart)
             } else {
-                "当前智能体未启用。开启上方开关后，即可配置账号、CLI 与模型。"
+                stringResource(R.string.agents_setup_ui_agent_disabled)
             }
         } else null,
         modifier = modifier
@@ -184,8 +184,8 @@ fun AgentHubControlCard(
         DsSettingsGroup(count = 1, containerColor = cardBg) {
             Column(Modifier.fillMaxWidth()) {
                 DsSettingsRow(
-                    title = "启用 ${agent.label()}",
-                    subtitle = if (actual && !canTurnOff) "至少保留一个智能体" else null,
+                    title = stringResource(R.string.agents_setup_ui_enable_agent, agent.label()),
+                    subtitle = if (actual && !canTurnOff) stringResource(R.string.agents_setup_ui_keep_one_agent) else null,
                     leading = {
                         AgentBrandLogo(
                             agent = agent,
