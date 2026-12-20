@@ -3,6 +3,7 @@ package ai.antigem.data.run
 import android.content.Context
 import ai.antigem.data.ide.RunConfigManager
 import ai.antigem.data.ide.RunConfiguration
+import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,10 @@ object RunTemplates {
         if (folder.isBlank()) return emptyList()
         val remote = AuthPreferences.remoteShell
         val runtime = RuntimeEnvironments.current(context)
+        return withContext(Dispatchers.IO) { detectProject(folder, remote, runtime) }
+    }
+
+    private suspend fun detectProject(folder: String, remote: Boolean, runtime: RuntimeEnvironment): List<RunTemplateGroup> {
         val adev = if (remote) "" else "adev "
         suspend fun read(rel: String) = RunConfigManager.readText("$folder/$rel")
         suspend fun needsAndroidSetup(): Boolean = !remote && withContext(Dispatchers.IO) {
