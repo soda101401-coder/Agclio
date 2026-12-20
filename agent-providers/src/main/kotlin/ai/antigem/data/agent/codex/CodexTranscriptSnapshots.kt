@@ -50,7 +50,7 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
         val childStates = targetTurn.subagentStates()
         for (item in targetTurn.items.values) {
             if (item.type in NON_ACTION_TYPES) continue
-            val call = toolCall(item, targetTurn, awaiting, turnRunning) ?: continue
+            val call = toolCall(item, targetTurn, awaiting, turnRunning, includeBulkOutput = false) ?: continue
             val childId = item.subagentChildId()
             if (childId != null && !countedChildren.add(childId)) continue
             val cat = call.toolType.toSemanticCategory(call.name, call.command)
@@ -103,7 +103,7 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
                 }
                 null -> AgentRunPhase.WAITING_MODEL
                 else -> {
-                    val call = toolCall(lastItem, activeTurn, awaiting, true)
+                    val call = toolCall(lastItem, activeTurn, awaiting, true, includeBulkOutput = false)
                     if (call != null && call.status == "RUNNING") {
                         targetObject = extractTargetObject(lastItem, call)
                         AgentRunPhase.fromToolCategory(call.toolType.toSemanticCategory(call.name, call.command))
@@ -338,7 +338,9 @@ internal fun CodexTranscript.extractTargetObject(item: Item, call: ToolCall): St
     else -> call.command.take(64).ifBlank { null }
 }
 
-internal fun CodexTranscript.toolCall(item: Item, t: Turn, awaiting: Set<String>, turnRunning: Boolean): ToolCall? {
+internal fun CodexTranscript.toolCall(
+    item: Item, t: Turn, awaiting: Set<String>, turnRunning: Boolean, includeBulkOutput: Boolean = true,
+): ToolCall? {
     val j = item.json
     val pendingApproval = item.id in awaiting
     val duration = j.long("durationMs") ?: item.startedAt?.let { s -> item.completedAt?.let { e -> (e - s).coerceAtLeast(0) } }
@@ -366,14 +368,15 @@ internal fun CodexTranscript.toolCall(item: Item, t: Turn, awaiting: Set<String>
             val exit = j.long("exitCode")?.toInt()
             ToolCall(id = id, name = "shell", toolType = type, command = command,
                 status = status(j.str("status"), ok = exit == null || exit == 0),
-                output = item.output.toString(), exitCode = exit, durationMs = duration, interactionType = "codex",
+                output = if (includeBulkOutput) item.output.toString() else "", exitCode = exit, durationMs = duration, interactionType = "codex",
                 inputRaw = j.str("command"), filePaths = actions.filter { it.str("type") == "read" }.mapNotNull { it.str("path")?.takeIf { path -> path.isNotBlank() } })
         }
         "fileChange" -> {
             val changes = j.a("changes").orEmpty().mapNotNull { it.obj() }
             ToolCall(id = id, name = "apply_patch", toolType = ToolType.EDIT_FILE,
                 command = changes.mapNotNull { it.str("path")?.substringAfterLast('/') }.distinct().joinToString(", ").ifBlank { "编辑文件" },
-                status = status(j.str("status")), output = changes.joinToString("\n") { diffOf(it) },
+                status = status(j.str("status")),
+                output = if (includeBulkOutput) changes.joinToString("\n") { diffOf(it) } else "",
                 durationMs = duration, interactionType = "codex", filePaths = changes.mapNotNull { it.str("path")?.takeIf { path -> path.isNotBlank() } })
         }
         "mcpToolCall" -> {
