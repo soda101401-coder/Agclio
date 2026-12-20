@@ -358,12 +358,16 @@ internal class GroupChatRouter(
             policy = policy,
             isComplex = complex,
         )
+        // Read the current announcement for each member, including reused native sessions.
+        val announcement = TeamDotPreferences.get(context).config.value.groupAnnouncement
         val sharedContext = if (publicDiscussion) "" else buildDotGroupSharedContextBlock(config)
         val ownerName = config.ownerNickname.trim().ifBlank { "User" }
 
         val transcriptRefs = linkedMapOf<String, TeamDotReplyRef>()
         val recentItems = context.takeLast(HISTORY_WINDOW)
         val roomPrompt = buildString {
+            appendLine(buildDotGroupAnnouncementBlock(announcement))
+            appendLine()
             if (sharedContext.isNotEmpty()) {
                 appendLine(sharedContext)
                 appendLine()
