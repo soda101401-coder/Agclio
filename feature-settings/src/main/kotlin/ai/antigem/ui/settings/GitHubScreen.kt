@@ -284,14 +284,14 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val title = when {
                         account != null -> account.name ?: account.login
-                        state.signedIn -> "已登录"
+                        state.signedIn -> stringResource(R.string.git_hub_screen_status_signed_in)
                         state.prerequisiteIssue == PrerequisiteIssue.LOCAL_RUNTIME_NOT_INSTALLED ->
                             stringResource(R.string.github_prereq_local_title)
                         state.prerequisiteIssue == PrerequisiteIssue.REMOTE_SSH_DISCONNECTED ->
                             stringResource(R.string.github_prereq_remote_title)
                         state.installing -> stringResource(R.string.full_screen_local_tools_installer_installing)
-                        state.ghInstalled == false -> "未安装 GitHub CLI"
-                        state.ghInstalled == true -> "未登录"
+                        state.ghInstalled == false -> stringResource(R.string.git_hub_screen_status_cli_missing)
+                        state.ghInstalled == true -> stringResource(R.string.settings_signed_out)
                         state.statusError != null -> stringResource(R.string.github_status_check_failed_title)
                         else -> "GitHub"
                     }
@@ -304,16 +304,19 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                     )
                     val subtitle = when {
                         account != null -> "@${account.login}"
-                        state.signedIn -> state.accountError ?: "正在加载账号…"
+                        state.signedIn -> state.accountError ?: stringResource(R.string.git_hub_screen_loading_account_details)
                         state.prerequisiteIssue == PrerequisiteIssue.LOCAL_RUNTIME_NOT_INSTALLED ->
                             stringResource(R.string.github_prereq_local_subtitle)
                         state.prerequisiteIssue == PrerequisiteIssue.REMOTE_SSH_DISCONNECTED ->
                             stringResource(R.string.github_prereq_remote_subtitle)
                         state.installing -> state.installLog.lastOrNull().orEmpty()
-                        state.ghInstalled == false -> if (GitHubManager.remote) "请先在服务器上安装 gh 再继续" else "在下方安装即可开始"
-                        state.ghInstalled == true -> "在下方登录"
+                        state.ghInstalled == false -> stringResource(
+                            if (GitHubManager.remote) R.string.git_hub_screen_status_install_server
+                            else R.string.git_hub_screen_status_install_below
+                        )
+                        state.ghInstalled == true -> stringResource(R.string.git_hub_screen_status_sign_in_below)
                         state.statusError != null -> stringResource(R.string.github_status_check_failed_summary)
-                        else -> "检查中…"
+                        else -> stringResource(R.string.git_hub_screen_status_checking)
                     }
                     Text(subtitle, style = AgclioDesign.typography.rowSubtitle, color = onSurfaceDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

@@ -91,6 +91,7 @@
     <string name="file_link_handler_edit_in_ide">"在 IDE 中编辑"</string>
     <string name="floating_terminal_inspector_close_tab">"关闭标签页"</string>
     <string name="floating_terminal_inspector_new_session">"新建会话"</string>
+    <string name="floating_video_player_overlay_expand_controls">展开“%1$s”的播放控制</string>
     <string name="floating_video_player_overlay_stop_close">"停止并关闭"</string>
     <string name="floating_video_player_overlay_10s">"-10秒"</string>
     <string name="floating_video_player_overlay_10s_2">"+10秒"</string>

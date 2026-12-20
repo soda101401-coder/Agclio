@@ -91,6 +91,7 @@
     <string name="file_link_handler_edit_in_ide">"Edit in IDE"</string>
     <string name="floating_terminal_inspector_close_tab">"Close Tab"</string>
     <string name="floating_terminal_inspector_new_session">"New Session"</string>
+    <string name="floating_video_player_overlay_expand_controls">Show playback controls for %1$s</string>
     <string name="floating_video_player_overlay_stop_close">"Stop &amp; Close"</string>
     <string name="floating_video_player_overlay_10s">"-10s"</string>
     <string name="floating_video_player_overlay_10s_2">"+10s"</string>

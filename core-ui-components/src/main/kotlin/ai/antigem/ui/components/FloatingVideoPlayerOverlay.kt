@@ -27,6 +27,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -104,6 +108,7 @@ fun FloatingVideoPlayerOverlay(
                 }
         ) {
             if (!isExpanded) {
+                val expandLabel = stringResource(R.string.floating_video_player_overlay_expand_controls, activeState.title)
                 // Compact Floating Circle Button
                 Surface(
                     onClick = { isExpanded = true },
@@ -111,7 +116,10 @@ fun FloatingVideoPlayerOverlay(
                     color = bgColor,
                     border = BorderStroke(1.5.dp, Color(0xFFFF0000).copy(alpha = 0.85f)),
                     shadowElevation = 8.dp,
-                    modifier = Modifier.size(50.dp)
+                    modifier = Modifier.size(50.dp).semantics {
+                        contentDescription = expandLabel
+                        role = Role.Button
+                    }
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -120,7 +128,7 @@ fun FloatingVideoPlayerOverlay(
                         if (!activeState.thumbnailUrl.isNullOrBlank()) {
                             AsyncImage(
                                 model = thumbnailRequest,
-                                contentDescription = activeState.title,
+                                contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -137,7 +145,7 @@ fun FloatingVideoPlayerOverlay(
                         // Central Play/Pause badge
                         Icon(
                             imageVector = if (activeState.isPlaying) DsRoundedIcons.Pause else DsRoundedIcons.Play,
-                            contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
+                            contentDescription = null,
                             tint = if (!activeState.thumbnailUrl.isNullOrBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )

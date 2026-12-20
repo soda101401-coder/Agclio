@@ -128,6 +128,12 @@
     <string name="git_hub_screen_create_a_token_on_github">"在 GitHub 上创建令牌"</string>
     <string name="git_hub_screen_token">"令牌"</string>
     <string name="git_hub_screen_sign_in_with_token">"使用令牌登录"</string>
+    <string name="git_hub_screen_status_signed_in">已登录</string>
+    <string name="git_hub_screen_status_cli_missing">未安装 GitHub CLI</string>
+    <string name="git_hub_screen_status_install_server">请先在服务器上安装 gh 再继续</string>
+    <string name="git_hub_screen_status_install_below">在下方安装即可开始</string>
+    <string name="git_hub_screen_status_sign_in_below">在下方登录</string>
+    <string name="git_hub_screen_status_checking">检查中…</string>
     <string name="git_hub_screen_signed_in">"已登录"</string>
     <string name="git_hub_screen_loading_account_details">"正在加载帐户详细信息…"</string>
     <string name="git_hub_screen_company">"公司"</string>

@@ -128,6 +128,12 @@
     <string name="git_hub_screen_create_a_token_on_github">"Create a token on GitHub"</string>
     <string name="git_hub_screen_token">"Token"</string>
     <string name="git_hub_screen_sign_in_with_token">"Sign in with token"</string>
+    <string name="git_hub_screen_status_signed_in">Signed in</string>
+    <string name="git_hub_screen_status_cli_missing">GitHub CLI not installed</string>
+    <string name="git_hub_screen_status_install_server">Install gh on the server first.</string>
+    <string name="git_hub_screen_status_install_below">Install below to get started.</string>
+    <string name="git_hub_screen_status_sign_in_below">Sign in below.</string>
+    <string name="git_hub_screen_status_checking">Checking…</string>
     <string name="git_hub_screen_signed_in">"SIGNED IN"</string>
     <string name="git_hub_screen_loading_account_details">"Loading account details…"</string>
     <string name="git_hub_screen_company">"Company"</string>
