@@ -90,21 +90,23 @@ object SharedAndroidSdk {
         if (!local.exists() || Files.isSymbolicLink(local.toPath())) return@synchronized
         val localCanon = local.canonicalFile
         if (!localCanon.toPath().startsWith(root.toPath())) return@synchronized
+        var complete = true
         val compDir = File(localCanon, tool.id)
         if (compDir.exists() && !Files.isSymbolicLink(compDir.toPath()) &&
             compDir.canonicalFile.parentFile == localCanon
         ) {
-            compDir.canonicalFile.deleteRecursively()
+            if (!compDir.canonicalFile.deleteRecursively()) complete = false
         }
         val viewsDir = File(localCanon, ".sdk-views")
         if (viewsDir.exists() && !Files.isSymbolicLink(viewsDir.toPath()) &&
             viewsDir.canonicalFile.parentFile == localCanon
         ) {
-            viewsDir.canonicalFile.deleteRecursively()
+            if (!viewsDir.canonicalFile.deleteRecursively()) complete = false
         }
         if (localCanon.list().orEmpty().isEmpty()) {
             localCanon.delete()
         }
+        check(complete) { "SDK component removal incomplete" }
     }
 
     /** No store access or layout creation on the normal launch path. */
