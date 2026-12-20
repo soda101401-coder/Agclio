@@ -254,6 +254,17 @@ class DshTranscriptTest {
         val finished = transcript.toChatMessages()
         assertEquals(2, finished.size)
         assertFalse(finished[1].isStreaming)
+        assertEquals("UNKNOWN", finished[1].toolCalls.single().status)
+        assertEquals(ExecutionState.UNKNOWN, finished[1].structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().single().status)
+
+        transcript.applyFollowFrame(
+            DshProtocol.json.parseToJsonElement(
+                """{"type":"event","event":{"seq":4,"type":"turn/start","data":{"turn":2}}}"""
+            )
+        )
+        val prior = transcript.toChatMessages().first { it.id == finished[1].id }
+        assertEquals("UNKNOWN", prior.toolCalls.single().status)
+        assertEquals(ExecutionState.UNKNOWN, prior.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().single().status)
     }
 
     @Test

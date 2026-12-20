@@ -70,23 +70,38 @@ private class DshTurnAccumulator(
         conversationId: String,
         isStreaming: Boolean,
         responseDurationMs: Long? = null
-    ): ChatMessage = ChatMessage(
-        id = turnId,
-        conversationId = conversationId,
-        role = MessageRole.ASSISTANT,
-        content = textParts.joinToString("\n\n"),
-        thoughtText = thoughtParts.joinToString("\n\n").takeIf { it.isNotBlank() },
-        toolCalls = toolCalls.toList(),
-        structuredBlocks = finalizeTurnStructuredBlocks(blocks, isTurnStreaming = isStreaming),
-        isStreaming = isStreaming,
-        tokenUsage = tokenUsage,
-        createdAt = createdAt,
-        modelId = modelId,
-        responseDurationMs = responseDurationMs,
-        nativeTurnId = turnId,
-        nativeEventId = turnId,
-        sequence = sequence
-    )
+    ): ChatMessage {
+        // A closed turn is not evidence that its outstanding tool calls succeeded.
+        val unconfirmed = if (isStreaming) emptyMap() else buildMap {
+            for (block in blocks) {
+                if (block is StructuredBlock.ToolExecution && block.status == ExecutionState.RUNNING) {
+                    put(block.toolCallId, block.toolCall.copy(status = ExecutionState.UNKNOWN.name))
+                }
+            }
+        }
+        val receiptBlocks = if (unconfirmed.isEmpty()) blocks else blocks.map { block ->
+            if (block is StructuredBlock.ToolExecution) {
+                unconfirmed[block.toolCallId]?.let { block.copy(status = ExecutionState.UNKNOWN, toolCall = it) } ?: block
+            } else block
+        }
+        return ChatMessage(
+            id = turnId,
+            conversationId = conversationId,
+            role = MessageRole.ASSISTANT,
+            content = textParts.joinToString("\n\n"),
+            thoughtText = thoughtParts.joinToString("\n\n").takeIf { it.isNotBlank() },
+            toolCalls = toolCalls.map { unconfirmed[it.id] ?: it },
+            structuredBlocks = finalizeTurnStructuredBlocks(receiptBlocks, isTurnStreaming = isStreaming),
+            isStreaming = isStreaming,
+            tokenUsage = tokenUsage,
+            createdAt = createdAt,
+            modelId = modelId,
+            responseDurationMs = responseDurationMs,
+            nativeTurnId = turnId,
+            nativeEventId = turnId,
+            sequence = sequence
+        )
+    }
 }
 
 internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
@@ -378,13 +393,15 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                                 val name = obj.str("name") ?: "tool"
                                 val rawArgs = obj.str("arguments") ?: obj["input"]?.toString() ?: ""
                                 val res = toolResults[callId]
+                                val lower = name.lowercase()
+                                val isSubagent = lower in SUBAGENT_TOOL_NAMES || lower.contains("subagent")
                                 val tool = ToolCall(
                                     id = callId,
                                     name = formatToolName(name),
                                     toolType = classifyToolType(name),
                                     command = rawArgs,
                                     status = when {
-                                        res == null -> if (running) "RUNNING" else "SUCCESS"
+                                        res == null -> if (isSubagent && !running) "SUCCESS" else "RUNNING"
                                         res.second -> "SUCCESS"
                                         else -> "FAILED"
                                     },
@@ -393,8 +410,7 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                                 )
                                 if (turn.toolCallIds.add(callId)) {
                                     turn.toolCalls += tool
-                                    val lower = name.lowercase()
-                                    if (lower in SUBAGENT_TOOL_NAMES || lower.contains("subagent")) {
+                                    if (isSubagent) {
                                         turn.blocks += buildSubagentBlock(obj, callId, name, res, seq, ts)
                                     } else {
                                         turn.blocks += buildToolExecutionBlock(tool, ts)
