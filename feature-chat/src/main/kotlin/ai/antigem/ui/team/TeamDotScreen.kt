@@ -143,6 +143,7 @@ internal fun TeamDotScreen(
     val sendEnabled = if (inGroup) members.size >= 2 else !state.isSending
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
     var showHubSheet by rememberSaveable { mutableStateOf(false) }
+    var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
     var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
     var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -209,7 +210,10 @@ internal fun TeamDotScreen(
                 state = state,
                 members = members,
                 onBackToChat = onBackToChat,
-                onOpenHub = { showHubSheet = true },
+                onOpenHub = {
+                    hubInitialPage = DotHubPage.PROFILE
+                    showHubSheet = true
+                },
                 onStopReply = if (inGroup) controller::pauseGroupChat else controller::stopCoordinatorReply,
                 onStartVoiceCall = startVoiceCall,
             )
@@ -221,7 +225,10 @@ internal fun TeamDotScreen(
                 sendEnabled = sendEnabled,
                 inGroup = inGroup,
                 members = members,
-                onOpenHub = { showHubSheet = true },
+                onOpenHub = {
+                    hubInitialPage = DotHubPage.SETTINGS
+                    showHubSheet = true
+                },
                 onSend = {
                     val toSend = draft.trim()
                     if (sendEnabled && toSend.isNotEmpty()) {
@@ -255,7 +262,10 @@ internal fun TeamDotScreen(
                         stringResource(R.string.team_dot_group_members_section)
                     } else null,
                     onAction = if (inGroup && members.size < 2) {
-                        { showHubSheet = true }
+                        {
+                            hubInitialPage = DotHubPage.MODEL_PROVIDERS
+                            showHubSheet = true
+                        }
                     } else null,
                 )
             }
@@ -310,6 +320,8 @@ internal fun TeamDotScreen(
     if (showHubSheet) {
         TeamDotHubSheet(
             state = state,
+            initialPage = hubInitialPage,
+            onTogglePinnedModel = controller::togglePinnedModel,
             onSetMode = controller::setMode,
             onToggleGroupMember = controller::toggleGroupMember,
             onSetRoutingPolicy = controller::setGroupRoutingPolicy,

@@ -30,6 +30,7 @@ internal data class TeamDotConfig(
     val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
     val dotCustomInstructions: String = "",
+    val pinnedModelKeys: List<String> = emptyList(),
 )
 
 internal class TeamDotPreferences private constructor(appContext: Context) {
@@ -110,6 +111,18 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         update { prev -> prev.copy(dotCustomInstructions = bounded) }
     }
 
+    fun togglePinnedModel(modelKey: String) {
+        if (modelKey.isBlank()) return
+        update { prev ->
+            val next = if (modelKey in prev.pinnedModelKeys) {
+                prev.pinnedModelKeys.filterNot { it == modelKey }
+            } else {
+                (listOf(modelKey) + prev.pinnedModelKeys).distinct().take(MAX_PINNED_MODELS)
+            }
+            prev.copy(pinnedModelKeys = next)
+        }
+    }
+
     fun toggleGroupMember(option: TeamDotModelOption) {
         update { prev ->
             val memberId = option.groupMemberId
@@ -167,6 +180,13 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     runCatching { DotChatStyle.valueOf(raw) }.getOrDefault(DotChatStyle.NATURAL_CHAT)
                 },
                 dotCustomInstructions = obj.optString("dotCustomInstructions", "").take(1_200),
+                pinnedModelKeys = buildList {
+                    val arr = obj.optJSONArray("pinnedModelKeys") ?: return@buildList
+                    for (i in 0 until minOf(arr.length(), MAX_PINNED_MODELS)) {
+                        val key = arr.optString(i, "").trim()
+                        if (key.isNotBlank()) add(key)
+                    }
+                }.distinct(),
                 groupMembers = buildList {
                     val arr = obj.optJSONArray("groupMembers") ?: return@buildList
                     for (i in 0 until minOf(arr.length(), MAX_GROUP_MEMBERS)) {
@@ -207,6 +227,9 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 if (cfg.dotBuiltInTemplate != null) put("dotBuiltInTemplate", cfg.dotBuiltInTemplate.take(4_000))
                 put("dotChatStyle", cfg.dotChatStyle.name)
                 put("dotCustomInstructions", cfg.dotCustomInstructions.take(1_200))
+                val pinnedArr = JSONArray()
+                cfg.pinnedModelKeys.take(MAX_PINNED_MODELS).forEach { pinnedArr.put(it) }
+                put("pinnedModelKeys", pinnedArr)
                 val membersArr = JSONArray()
                 cfg.groupMembers.forEach { m ->
                     membersArr.put(
@@ -233,6 +256,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
     companion object {
         const val MAX_GROUP_MEMBERS = 5
         const val MIN_GROUP_MEMBERS = 2
+        const val MAX_PINNED_MODELS = 8
 
         @Volatile
         private var instance: TeamDotPreferences? = null

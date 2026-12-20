@@ -140,6 +140,7 @@ internal class TeamDotController(
     }
     fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) = prefs.setGroupRoutingPolicy(policy)
     fun setMaxRelayRounds(rounds: Int) = prefs.setMaxRelayRounds(rounds)
+    fun togglePinnedModel(option: TeamDotModelOption) = prefs.togglePinnedModel(option.groupMemberId)
     fun pauseGroupChat() = group.pause()
 
     private fun clearPendingCoordinatorBubble() {
@@ -864,6 +865,7 @@ internal class TeamDotController(
             dotBuiltInTemplate = extras.config.dotBuiltInTemplate,
             dotChatStyle = extras.config.dotChatStyle,
             dotCustomInstructions = extras.config.dotCustomInstructions,
+            pinnedModelKeys = extras.config.pinnedModelKeys,
             fastVoiceTarget = TeamDotModelRouter.resolveFastVoiceTarget(
                 viewModel = viewModel,
                 config = extras.config,

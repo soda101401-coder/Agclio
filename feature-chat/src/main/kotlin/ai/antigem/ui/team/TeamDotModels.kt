@@ -117,6 +117,7 @@ internal data class TeamDotUiState(
     val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
     val dotCustomInstructions: String = "",
+    val pinnedModelKeys: List<String> = emptyList(),
     val fastVoiceTarget: TeamDotFastVoiceTarget? = null,
     val roster: List<TeamDotRosterMember> = emptyList(),
     val timeline: List<TeamDotThreadItem> = emptyList(),
@@ -143,6 +144,14 @@ internal fun agentDisplayName(agent: AgentKind): String = when (agent) {
     AgentKind.CLAUDE -> "Claude"
     AgentKind.OPENCODE -> "OpenCode"
     AgentKind.DSH -> "DSH"
+}
+
+internal fun providerDisplayName(agent: AgentKind): String = when (agent) {
+    AgentKind.AGY -> "Google"
+    AgentKind.CODEX -> "OpenAI"
+    AgentKind.CLAUDE -> "Anthropic"
+    AgentKind.OPENCODE -> "OpenCode"
+    AgentKind.DSH -> "DeepSeek"
 }
 
 internal fun parseAgentKindOrDefault(raw: String?, fallback: AgentKind = AgentKind.AGY): AgentKind {
