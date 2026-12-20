@@ -340,8 +340,9 @@ object LocalAutomationScheduler {
     private fun arm(context: Context, tasks: List<LocalAutomationTask>) {
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(context, LocalAutomationReceiver::class.java).setAction(ACTION_ALARM_TRIGGER)
+        val mode = if (tasks.isEmpty()) PendingIntent.FLAG_NO_CREATE else PendingIntent.FLAG_UPDATE_CURRENT
         val pi = PendingIntent.getBroadcast(context, ALARM_REQUEST_CODE, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            mode or PendingIntent.FLAG_IMMUTABLE) ?: return
         val now = System.currentTimeMillis()
         val first = tasks.asSequence().filter { it.activeRun.isEmpty() }
             .mapNotNull { if (it.manualPending) now else it.nextRunAtMs.takeIf { t -> it.enabled && t > 0L } }

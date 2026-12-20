@@ -55,10 +55,11 @@ object LinuxSystemStorage {
     }
 
     private fun mounts(): Set<String> = File("/proc/self/mountinfo").useLines { lines ->
+        val mountEscape = Regex("\\\\([0-7]{3})")
         lines.map { line ->
             val fields = line.split(' ')
             require(fields.size >= 6) { "Mount namespace unavailable" }
-            Regex("\\\\([0-7]{3})").replace(fields[4]) { it.groupValues[1].toInt(8).toChar().toString() }
+            mountEscape.replace(fields[4]) { it.groupValues[1].toInt(8).toChar().toString() }
         }.toSet()
     }
 
