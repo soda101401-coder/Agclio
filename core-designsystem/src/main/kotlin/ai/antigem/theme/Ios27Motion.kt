@@ -100,11 +100,27 @@ object Ios27Motion {
         return limit * pull * sign(overshoot)
     }
 
-    fun <T> bannerDropSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+    /** Inverse of [rubberBand] so re-grabbing a surface mid-rebound preserves its exact visual offset. */
+    fun inverseRubberBand(
+        displaced: Float,
+        limit: Float,
+        coefficient: Float = BannerPullCoefficient,
+    ): Float {
+        if (displaced == 0f || limit <= 0f || coefficient <= 0f) return 0f
+        val ratio = (abs(displaced) / limit).coerceAtMost(0.999f)
+        val raw = (ratio / (1f - ratio)) * (limit / coefficient)
+        return raw * sign(displaced)
+    }
+
+    fun <T> bannerDropSpring(
+        reducedMotion: Boolean = false,
+        visibilityThreshold: T? = null,
+    ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
             dampingRatio = BannerDropDampingRatio,
             stiffness = BannerDropStiffness,
+            visibilityThreshold = visibilityThreshold,
         )
 
     fun alertSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =

@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -534,7 +535,12 @@ object AppMotion {
         fun notificationEnter(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None
             else fadeIn(tween(Durations.MICRO, easing = LinearEasing)) +
-                slideInVertically(animationSpec = Ios27Motion.bannerDropSpring(reducedMotion)) { -it }
+                slideInVertically(
+                    animationSpec = Ios27Motion.bannerDropSpring(
+                        reducedMotion = reducedMotion,
+                        visibilityThreshold = IntOffset.VisibilityThreshold,
+                    )
+                ) { -it }
 
         fun notificationExit(reducedMotion: Boolean): ExitTransition =
             if (reducedMotion) ExitTransition.None

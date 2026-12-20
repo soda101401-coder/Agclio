@@ -3,8 +3,8 @@ package ai.antigem.navigation
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.BackTransitionStylePrefs
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.ui.designsystem.DsKeyboardInsetHold
 import androidx.activity.BackEventCompat
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +33,7 @@ fun <T : Any> AppPageNavDisplay(
     val backStyle by BackTransitionStylePrefs.style.collectAsState()
     val reducedMotion = LocalReducedMotion.current
     val latestContent by rememberUpdatedState(content)
+    val latestTopRoute by rememberUpdatedState(backStack.lastOrNull())
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
@@ -49,7 +50,13 @@ fun <T : Any> AppPageNavDisplay(
         entryProvider = { route ->
             NavEntry(route) {
                 // Plan C: avoid per-frame rounded-corner offscreen clipping during horizontal slide transitions.
-                Box(Modifier.fillMaxSize(), propagateMinConstraints = true) { latestContent(route) }
+                // Hold bottom IME inset on background routes so pushing a keyboard route doesn't relayout underneath.
+                DsKeyboardInsetHold(
+                    isActive = latestTopRoute == route,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    latestContent(route)
+                }
             }
         }
     )

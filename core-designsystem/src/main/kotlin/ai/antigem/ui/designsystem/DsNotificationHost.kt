@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -213,6 +214,7 @@ private fun DsNotificationContent(
     var expanded by remember(frame) { mutableStateOf(false) }
     var dragging by remember(frame) { mutableStateOf(false) }
     var release by remember(frame) { mutableIntStateOf(0) }
+    var releaseVelocityPx by remember(frame) { mutableFloatStateOf(0f) }
 
     // M08 timed auto-dismiss: never remove an expanded log or interrupt a drag.
     LaunchedEffect(frame, interactive, expanded, dragging, accessibilityManager) {
@@ -233,8 +235,15 @@ private fun DsNotificationContent(
     // A new drag or exit cancels this rebound in place; no per-delta jobs can reset an exit.
     LaunchedEffect(frame, interactive, dragging, release, reduced) {
         if (!interactive || dragging || frame.dragPx == 0f) return@LaunchedEffect
+        val initialVelocity = releaseVelocityPx
+        releaseVelocityPx = 0f
         if (reduced) frame.dragPx = 0f
-        else animate(frame.dragPx, 0f, animationSpec = Ios27Motion.bannerDropSpring(reduced)) { value, _ ->
+        else animate(
+            initialValue = frame.dragPx,
+            targetValue = 0f,
+            initialVelocity = initialVelocity,
+            animationSpec = Ios27Motion.bannerDropSpring(reduced, visibilityThreshold = 0.5f)
+        ) { value, _ ->
             if (!dragging && frame.accepts(state.currentSnackbarData)) frame.dragPx = value
         }
     }
@@ -283,33 +292,46 @@ private fun DsNotificationContent(
                                 expanded -> Modifier
                                 else -> Modifier.pointerInput(frame, dismissThresholdPx, maxPullPx, dismissVelocityPx) {
                                     val velocityTracker = VelocityTracker()
-                                    var rawDragPx = frame.dragPx
+                                    val maxUpDragPx = -dismissThresholdPx * 2.4f
+                                    var rawDragPx = 0f
                                     detectVerticalDragGestures(
                                         onDragStart = {
                                             dragging = true
-                                            rawDragPx = frame.dragPx
+                                            releaseVelocityPx = 0f
+                                            rawDragPx = if (frame.dragPx > 0f) {
+                                                Ios27Motion.inverseRubberBand(frame.dragPx, maxPullPx)
+                                            } else {
+                                                frame.dragPx.coerceAtLeast(maxUpDragPx)
+                                            }
                                             velocityTracker.resetTracking()
                                         },
                                         onVerticalDrag = { change, amount ->
-                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                                             if (frame.accepts(state.currentSnackbarData)) {
-                                                rawDragPx += amount
+                                                rawDragPx = (rawDragPx + amount).coerceAtLeast(maxUpDragPx)
+                                                velocityTracker.addPosition(change.uptimeMillis, Offset(0f, rawDragPx))
                                                 frame.dragPx = if (rawDragPx > 0f) {
                                                     Ios27Motion.rubberBand(rawDragPx, maxPullPx)
                                                 } else {
-                                                    rawDragPx.coerceAtLeast(-dismissThresholdPx * 2.4f)
+                                                    rawDragPx
                                                 }
                                             }
                                         },
                                         onDragEnd = {
                                             val vy = velocityTracker.calculateVelocity().y
                                             if (frame.dragPx <= -dismissThresholdPx || vy <= -dismissVelocityPx) {
+                                                releaseVelocityPx = 0f
                                                 frame.finish(state.currentSnackbarData)
+                                            } else {
+                                                releaseVelocityPx = vy.coerceIn(-dismissVelocityPx * 1.5f, dismissVelocityPx * 1.5f)
                                             }
                                             dragging = false
                                             release++
                                         },
-                                        onDragCancel = { dragging = false; release++ }
+                                        onDragCancel = {
+                                            releaseVelocityPx = 0f
+                                            dragging = false
+                                            release++
+                                        }
                                     )
                                 }.semantics { dismiss { frame.finish(state.currentSnackbarData) } }
                             }

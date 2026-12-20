@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import ai.antigem.ui.designsystem.dsHeldImePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -206,7 +206,7 @@ internal fun AgentTeamRoleEditorScreen(
             },
         ) {
             ai.antigem.ui.settings.SettingsPageBody(
-                modifier = Modifier.imePadding(),
+                modifier = Modifier.dsHeldImePadding(),
                 scrollState = scrollState,
             ) {
                 // Section 1: Role Metadata

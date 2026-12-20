@@ -58,6 +58,8 @@ class Ios27MotionTest {
         val r2 = Ios27Motion.rubberBand(overshoot = 5000f, limit = 40f)
         assertTrue(r1 > 0f && r1 < r2 && r2 < 40f)
         assertEquals(-r1, Ios27Motion.rubberBand(overshoot = -20f, limit = 40f), 0.0001f)
+        assertEquals(20f, Ios27Motion.inverseRubberBand(displaced = r1, limit = 40f), 0.001f)
+        assertEquals(-20f, Ios27Motion.inverseRubberBand(displaced = -r1, limit = 40f), 0.001f)
     }
 
     @Test
