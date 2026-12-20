@@ -29,7 +29,7 @@ import java.util.UUID
 enum class GlassMaterialStyle {
     /** Standard uniform frosted blur (lower GPU cost, default). */
     FROSTED,
-    /** Haze 2.1 Liquid Glass refraction + progressive edge blur (opt-in for higher-end GPUs). */
+    /** Liquid glass refraction on floating surfaces, with gradient-only page edges. */
     LIQUID_GLASS
 }
 
@@ -235,9 +235,6 @@ object ThemeManager {
         if (glassMaterialStyle != style) {
             glassMaterialStyle = style
             prefs?.edit()?.putString("glass_material_style", style.name)?.apply()
-        }
-        if (style == GlassMaterialStyle.LIQUID_GLASS && !frostedGlassEnabled) {
-            selectFrostedGlass(true)
         }
     }
 
