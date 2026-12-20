@@ -584,17 +584,53 @@ object ChatFeedCache {
     /** A prompt sent this long after the previous one on the same day gets a divider with the time. */
     private const val GAP_DIVIDER_MS = 60 * 60 * 1000L
 
-    /** "Sat, Oct 10, 15:45" (24-hour time) in the phone's language; the year is added when it is not this year. */
-    private fun dayLabel(millis: Long): String {
-        val locale = java.util.Locale.getDefault()
-        val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val year = java.util.Calendar.getInstance().apply { timeInMillis = millis }.get(java.util.Calendar.YEAR)
-        val skeleton = (if (year == thisYear) "EEEMMMd" else "EEEMMMdyyyy") + "Hmm"
-        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
-            ?.takeIf { it.isNotBlank() }
-            ?: if (year == thisYear) "EEE, MMM d, HH:mm" else "EEE, MMM d, yyyy, HH:mm"
-        return java.text.SimpleDateFormat(pattern, locale).format(java.util.Date(millis))
+    /**
+     * Gemini-style compact timestamp for chat dividers:
+     * - Today: "今天 · 23:43" / "Today · 23:43"
+     * - Yesterday: "昨天 · 23:43" / "Yesterday · 23:43"
+     * - Same year: "12月19日 · 23:29" / "Dec 19 · 23:29"
+     * - Different year: "2025年12月19日 · 23:29" / "Dec 19, 2025 · 23:29"
+     */
+    internal fun formatGeminiDayLabel(
+        millis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        locale: java.util.Locale = java.util.Locale.getDefault(),
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): String {
+        val target = java.util.Calendar.getInstance(timeZone, locale).apply { timeInMillis = millis }
+        val now = java.util.Calendar.getInstance(timeZone, locale).apply { timeInMillis = nowMillis }
+        val yesterday = (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+
+        val timeStr = java.text.SimpleDateFormat("HH:mm", locale).apply {
+            this.timeZone = timeZone
+        }.format(java.util.Date(millis))
+
+        val isZh = locale.language.equals("zh", ignoreCase = true)
+        val sameDay = target.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) &&
+            target.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)
+        val isYesterday = target.get(java.util.Calendar.YEAR) == yesterday.get(java.util.Calendar.YEAR) &&
+            target.get(java.util.Calendar.DAY_OF_YEAR) == yesterday.get(java.util.Calendar.DAY_OF_YEAR)
+
+        val datePart = when {
+            sameDay -> if (isZh) "今天" else "Today"
+            isYesterday -> if (isZh) "昨天" else "Yesterday"
+            target.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) -> {
+                val pattern = if (isZh) "M月d日" else "MMM d"
+                java.text.SimpleDateFormat(pattern, locale).apply {
+                    this.timeZone = timeZone
+                }.format(java.util.Date(millis))
+            }
+            else -> {
+                val pattern = if (isZh) "yyyy年M月d日" else "MMM d, yyyy"
+                java.text.SimpleDateFormat(pattern, locale).apply {
+                    this.timeZone = timeZone
+                }.format(java.util.Date(millis))
+            }
+        }
+        return "$datePart · $timeStr"
     }
+
+    private fun dayLabel(millis: Long): String = formatGeminiDayLabel(millis)
 }
 
 @Immutable

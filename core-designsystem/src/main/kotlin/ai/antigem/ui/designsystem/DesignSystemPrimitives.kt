@@ -524,7 +524,7 @@ fun DsHairlineDivider(
     )
 }
 
-/** Telegram-style centered capsule pill for chat dates, model changes, and conversation boundaries. */
+/** Gemini-style clean centered muted timestamp / boundary label without a capsule background. */
 @Composable
 fun DsLabeledDivider(
     label: String,
@@ -533,46 +533,40 @@ fun DsLabeledDivider(
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: (() -> Unit)? = null
 ) {
-    val dark = isAppInDarkTheme()
-    val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+    val labelColor = tint.copy(alpha = 0.78f)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        Row(
             modifier = Modifier
-                .widthIn(max = 260.dp)
-                .clip(pillShape)
-                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
-            shape = pillShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (dark) 0.88f else 0.92f),
-            border = BorderStroke(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.28f else 0.36f)
-            )
-        ) {
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = AgclioDesign.spacing.md,
-                    vertical = AgclioDesign.spacing.xs
+                .widthIn(max = 280.dp)
+                .then(
+                    if (onClick != null) {
+                        Modifier
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                            .clickable(role = Role.Button, onClick = onClick)
+                            .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)
+                    } else {
+                        Modifier
+                    }
                 ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-            ) {
-                if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
-                }
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                    color = tint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = labelColor, modifier = Modifier.size(13.dp))
             }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
