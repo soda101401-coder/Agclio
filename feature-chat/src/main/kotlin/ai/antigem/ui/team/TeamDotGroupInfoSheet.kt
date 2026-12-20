@@ -327,49 +327,30 @@ internal fun TeamDotGroupInfoSheet(
     }
 
     if (showSummaryConfirm) {
-        DsBottomSheet(
+        var saveToAnnouncement by remember { mutableStateOf(false) }
+        DsConfirmDialog(
+            title = stringResource(R.string.team_dot_group_digest_dialog_title),
+            message = stringResource(R.string.team_dot_group_digest_dialog_body),
+            confirmLabel = stringResource(
+                if (saveToAnnouncement) R.string.team_dot_group_digest_announce_btn
+                else R.string.team_dot_group_digest_pin_btn,
+            ),
+            dismissLabel = stringResource(R.string.team_dot_clear_history_cancel),
+            onConfirm = {
+                showSummaryConfirm = false
+                onSummarizeGroup(saveToAnnouncement)
+                onDismiss()
+            },
             onDismiss = { showSummaryConfirm = false },
-            skipPartiallyExpanded = true,
         ) {
-            DsSheetHeader(
-                title = stringResource(R.string.team_dot_group_digest_dialog_title),
-                subtitle = stringResource(R.string.team_dot_group_digest_dialog_body),
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(false, stringResource(R.string.team_dot_group_digest_pin_btn)),
+                    DsSegmentOption(true, stringResource(R.string.team_dot_group_digest_announce_btn)),
+                ),
+                selected = saveToAnnouncement,
+                onSelect = { saveToAnnouncement = it },
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = AgclioDesign.spacing.screenHorizontal,
-                        vertical = AgclioDesign.spacing.md,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-            ) {
-                DsSettingsGroup(count = 2) { idx ->
-                    if (idx == 0) {
-                        DsSettingsRow(
-                            title = stringResource(R.string.team_dot_group_digest_pin_btn),
-                            icon = DsRoundedIcons.Pin,
-                            showChevron = true,
-                            onClick = {
-                                showSummaryConfirm = false
-                                onSummarizeGroup(false)
-                                onDismiss()
-                            },
-                        )
-                    } else {
-                        DsSettingsRow(
-                            title = stringResource(R.string.team_dot_group_digest_announce_btn),
-                            icon = DsRoundedIcons.Notifications,
-                            showChevron = true,
-                            onClick = {
-                                showSummaryConfirm = false
-                                onSummarizeGroup(true)
-                                onDismiss()
-                            },
-                        )
-                    }
-                }
-            }
         }
     }
 

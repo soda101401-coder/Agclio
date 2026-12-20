@@ -11,9 +11,7 @@ import ai.antigem.data.preferences.TokenUsageBucket
 import ai.antigem.data.preferences.TokenUsageStatsStore
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.designsystem.DsCard
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSnapBottomSheet
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.BorderStroke
@@ -35,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -128,7 +125,7 @@ internal fun TokenBreakdownDetailSheet(
         fallback = accentColor,
     )
 
-    DsSnapBottomSheet(onDismiss = onDismiss) { dismissSheet ->
+    DsSnapBottomSheet(onDismiss = onDismiss) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -138,35 +135,8 @@ internal fun TokenBreakdownDetailSheet(
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 1. Sheet Header: circular Close button + centered title
+            // 1. Sheet Header: centered title
             Box(modifier = Modifier.fillMaxWidth()) {
-                val closeInteraction = remember { MutableInteractionSource() }
-                TokenStatsInset(
-                    shape = CircleShape,
-                    color = cardBg,
-                    border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .size(36.dp)
-                        .pressScaleFeedback(closeInteraction)
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = closeInteraction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = dismissSheet,
-                        ),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Close,
-                            contentDescription = stringResource(R.string.token_stats_sheet_close),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-
                 Text(
                     text = stringResource(
                         if (groupBy == TokenGroupBy.MODEL) R.string.token_stats_sheet_model_title

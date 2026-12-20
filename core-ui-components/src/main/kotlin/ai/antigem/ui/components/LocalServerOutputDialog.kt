@@ -140,9 +140,6 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                             enabled = status !is LocalServerStatus.Stopping,
                             modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
                     }
-                    DsIconButton(icon = DsRoundedIcons.Close,
-                        label = stringResource(R.string.accounts_ui_close), onClick = onDismiss,
-                        modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
                 }
                 Spacer(Modifier.height(10.dp))
                 val dialogMode = when {

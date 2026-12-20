@@ -6,8 +6,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -98,11 +96,6 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                     Text(stringResource(R.string.full_prompt_dialog_full_prompt), style = MaterialTheme.typography.titleLarge)
                     Text(stats, style = AgclioDesign.typography.rowSubtitle, color = muted)
                 }
-                DsIconButton(
-                    icon = DsIconKind.Close.vector,
-                    label = stringResource(R.string.accounts_ui_close),
-                    onClick = onDismiss
-                )
             }
             Text(
                 "发送给智能体的完整内容，包括聊天中隐藏的部分。" +

@@ -4,15 +4,13 @@ import androidx.compose.foundation.LocalIndication
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.platform.LocalConfiguration
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.window.DialogProperties
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.QuotaWindowUi
@@ -81,25 +79,21 @@ fun ModelChoiceSheet(
     val noMatches = stringResource(R.string.model_choice_no_matches)
     val dismiss by rememberUpdatedState(onDismiss)
     val keyboardController = LocalSoftwareKeyboardController.current
-    val maxCardHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.72f).coerceAtMost(580.dp)
     val choose: (() -> Unit) -> Unit = { applySelection ->
         dismiss()
         applySelection()
     }
-    DsModalDialog(
-        onDismissRequest = { dismiss() },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.lg)
-            .widthIn(max = 440.dp)
-            .heightIn(max = maxCardHeight),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        border = BorderStroke(AgclioDesign.borders.hairline, colors.onSurface.copy(alpha = 0.08f))
+    DsBottomSheet(
+        onDismiss = { dismiss() },
+        skipPartiallyExpanded = true,
+        imePadding = true,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.md)
+                .dsSheetHeightCap(0.82f)
+                .padding(horizontal = AgclioDesign.spacing.md)
+                .padding(bottom = AgclioDesign.spacing.md)
         ) {
             val showBottomBar = showSearch || actions != null
             LazyColumn(

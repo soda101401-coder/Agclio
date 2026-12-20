@@ -14,6 +14,7 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -23,13 +24,12 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsSelectionCheck
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -98,7 +98,6 @@ internal fun AgentTeamManagementScreen(
     var feedback by remember { mutableStateOf<TeamFeedbackBanner?>(null) }
     var editorTarget by remember(repository) { mutableStateOf<RoleEditorTarget?>(null) }
     var editorOperationFailed by remember(editorTarget) { mutableStateOf(false) }
-    var showDepthSheet by remember { mutableStateOf(false) }
 
     fun triggerSync() {
         if (isSyncing) return
@@ -145,10 +144,15 @@ internal fun AgentTeamManagementScreen(
             if (lastSyncedAtMs <= 0L) null
             else SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastSyncedAtMs))
         }
-        val depthValueLabel = if (teamSettings.maxDepth == 1) {
-            stringResource(R.string.agent_team_max_depth_value_single)
-        } else {
-            stringResource(R.string.agent_team_max_depth_value, teamSettings.maxDepth)
+        val depthOptions = (TeamSettingsConfig.MIN_MAX_DEPTH..TeamSettingsConfig.MAX_MAX_DEPTH).map { depth ->
+            DsSegmentOption(
+                value = depth,
+                label = if (depth == 1) {
+                    stringResource(R.string.agent_team_max_depth_value_single)
+                } else {
+                    stringResource(R.string.agent_team_max_depth_value, depth)
+                },
+            )
         }
 
         ai.antigem.ui.settings.SettingsPageBody(scrollState = scrollState) {
@@ -243,12 +247,31 @@ internal fun AgentTeamManagementScreen(
 
             DsSettingsGroup(count = 2) { index ->
                 if (index == 0) {
-                    DsSettingsRow(
+                    DsAnchoredChoiceRow(
                         title = stringResource(R.string.agent_team_max_depth_title),
-                        subtitle = stringResource(R.string.agent_team_max_depth_subtitle),
-                        trailingText = depthValueLabel,
-                        showChevron = true,
-                        onClick = { showDepthSheet = true },
+                        options = depthOptions,
+                        selected = teamSettings.maxDepth,
+                        onSelect = { depth ->
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    repository.updateTeamSettings(depth)
+                                }
+                                result.onSuccess { updated ->
+                                    feedback = TeamFeedbackBanner(
+                                        message = resources.getString(
+                                            R.string.agent_team_feedback_depth_updated,
+                                            updated.maxDepth,
+                                        ),
+                                        tone = DsStatusTone.SUCCESS,
+                                    )
+                                }.onFailure { _ ->
+                                    feedback = TeamFeedbackBanner(
+                                        message = resources.getString(R.string.agent_team_feedback_error),
+                                        tone = DsStatusTone.DANGER,
+                                    )
+                                }
+                            }
+                        },
                     )
                 } else {
                     val engineReady = controlHealth?.ready == true
@@ -342,52 +365,6 @@ internal fun AgentTeamManagementScreen(
             }
 
             DsSectionFooter(text = stringResource(R.string.agent_team_sync_footer))
-        }
-    }
-
-    if (showDepthSheet) {
-        val depthChoices = (TeamSettingsConfig.MIN_MAX_DEPTH..TeamSettingsConfig.MAX_MAX_DEPTH).toList()
-        SettingsSheet(
-            title = stringResource(R.string.agent_team_max_depth_sheet_title),
-            subtitle = stringResource(R.string.agent_team_max_depth_sheet_subtitle),
-            onDismiss = { showDepthSheet = false },
-        ) {
-            DsSettingsGroup(count = depthChoices.size) { index ->
-                val depth = depthChoices[index]
-                val label = if (depth == 1) {
-                    stringResource(R.string.agent_team_max_depth_value_single)
-                } else {
-                    stringResource(R.string.agent_team_max_depth_value, depth)
-                }
-                DsSettingsRow(
-                    title = label,
-                    trailing = if (teamSettings.maxDepth == depth) {
-                        { DsSelectionCheck() }
-                    } else null,
-                    onClick = {
-                        showDepthSheet = false
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                repository.updateTeamSettings(depth)
-                            }
-                            result.onSuccess { updated ->
-                                feedback = TeamFeedbackBanner(
-                                    message = resources.getString(
-                                        R.string.agent_team_feedback_depth_updated,
-                                        updated.maxDepth,
-                                    ),
-                                    tone = DsStatusTone.SUCCESS,
-                                )
-                            }.onFailure { _ ->
-                                feedback = TeamFeedbackBanner(
-                                    message = resources.getString(R.string.agent_team_feedback_error),
-                                    tone = DsStatusTone.DANGER,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
         }
     }
 

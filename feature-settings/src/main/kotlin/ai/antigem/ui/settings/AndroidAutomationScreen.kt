@@ -213,7 +213,7 @@ fun AndroidAutomationScreen(
                 if (android.os.Build.VERSION.SDK_INT >= 33) {
                     var showRestrictedGuide by remember { mutableStateOf(false) }
                     DsDisclosureHeader(title = "Android 13+ 受限设置步骤", expanded = showRestrictedGuide, onToggle = { showRestrictedGuide = !showRestrictedGuide }, compact = true)
-                    DsExpandableContent(expanded = showRestrictedGuide) {
+                    if (showRestrictedGuide) {
                         DsHintBanner(
                             text = stringResource(R.string.agclio_ui_restricted_settings),
                             icon = DsRoundedIcons.About,

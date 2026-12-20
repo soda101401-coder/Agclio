@@ -678,6 +678,7 @@ fun AgentToolCallCard(
                                 title = stringResource(R.string.agclio_execution_tool_input),
                                 expanded = showInput, onToggle = { showInput = !showInput }, compact = true
                             )
+                            // ui-native: 聊天时间线工具调用卡片允许单层子级 inputRaw 展开
                             ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
                                 val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
                                 CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)

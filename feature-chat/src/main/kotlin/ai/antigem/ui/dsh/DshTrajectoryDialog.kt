@@ -13,11 +13,9 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.agents.AgentSheetHeader
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMetricTile
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -105,16 +103,7 @@ internal fun DshTrajectoryDialog(
             AgentSheetHeader(
                 agent = AgentKind.DSH,
                 title = stringResource(R.string.agclio_dsh_trajectory_screen_title),
-                detail = if (snapshot.isEmpty) stringResource(R.string.agclio_dsh_trajectory_empty) else stringResource(R.string.agclio_dsh_trajectory_records, snapshot.records.size),
-                actions = {
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.Close,
-                        contentDescription = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        size = 36.dp,
-                        iconSize = 18.dp
-                    )
-                }
+                detail = if (snapshot.isEmpty) stringResource(R.string.agclio_dsh_trajectory_empty) else stringResource(R.string.agclio_dsh_trajectory_records, snapshot.records.size)
             )
 
             DsAdaptiveSlidingSelector(

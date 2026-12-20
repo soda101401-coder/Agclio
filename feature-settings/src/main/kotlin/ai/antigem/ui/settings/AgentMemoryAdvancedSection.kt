@@ -13,6 +13,7 @@ import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -33,7 +34,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AgentMemoryAdvancedSection(
     memEnabled: Boolean,
@@ -98,8 +98,13 @@ internal fun AgentMemoryAdvancedSection(
         DsGroupedCard {
             Column(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                 // --- Background Auto-Extraction (OpenCode / Cloud / Local) ---
-                DsAnchoredChoiceRow(
-                    title = stringResource(R.string.memory_manage_extract_mode),
+                val extractModeOrder = listOf("off", "opencode", "cloud", "local")
+                Text(
+                    stringResource(R.string.memory_manage_extract_mode),
+                    style = AgclioDesign.typography.rowTitle
+                )
+                Spacer(Modifier.height(6.dp))
+                DsAdaptiveSlidingSelector(
                     options = listOf(
                         DsSegmentOption("off", stringResource(R.string.memory_manage_extract_off)),
                         DsSegmentOption("opencode", stringResource(R.string.memory_manage_extract_opencode)),
@@ -107,8 +112,11 @@ internal fun AgentMemoryAdvancedSection(
                         DsSegmentOption("local", stringResource(R.string.memory_manage_extract_local))
                     ),
                     selected = extractMode,
-                    onSelect = { AgentMemory.setExtractMode(it); testExtractResult = null }
+                    onSelect = { AgentMemory.setExtractMode(it); testExtractResult = null },
+                    style = DsSlidingSelectorStyle.HighContrast,
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(AgclioDesign.spacing.xs))
                 Text(
                     stringResource(R.string.memory_manage_extract_detail),
                     modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
@@ -117,20 +125,27 @@ internal fun AgentMemoryAdvancedSection(
                 )
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
 
-                DsExpandableContent(expanded = extractMode == "off") {
-                    Text(
-                        text = stringResource(
-                            if (remoteEndpoint) R.string.agent_memory_screen_extract_off
-                            else R.string.agent_memory_screen_extract_off_local
-                        ),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
-                    )
-                }
+                DsMorphingContent(
+                    targetState = extractMode,
+                    modifier = Modifier.fillMaxWidth(),
+                    direction = { from, to ->
+                        extractModeOrder.indexOf(to).compareTo(extractModeOrder.indexOf(from))
+                    },
+                    label = "memory_extract_mode"
+                ) { mode ->
+                    when (mode) {
+                        "off" -> Text(
+                            text = stringResource(
+                                if (remoteEndpoint) R.string.agent_memory_screen_extract_off
+                                else R.string.agent_memory_screen_extract_off_local
+                            ),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
+                        )
 
-                DsExpandableContent(expanded = extractMode == "opencode") {
-                    Column(Modifier.padding(top = 10.dp)) {
+                        "opencode" -> {
+                            Column(Modifier.padding(top = 10.dp)) {
                         Text(stringResource(R.string.agclio_memory_advanced_opencode_no_key), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(8.dp))
                         DsAnchoredChoiceRow(
@@ -203,19 +218,17 @@ internal fun AgentMemoryAdvancedSection(
                             )
                         }
                     }
-                }
+                        }
 
-                DsExpandableContent(expanded = extractMode == "local") {
-                    Text(
-                        text = stringResource(R.string.agclio_memory_advanced_local_gpu),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
-                    )
-                }
+                        "local" -> Text(
+                            text = stringResource(R.string.agclio_memory_advanced_local_gpu),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
+                        )
 
-                DsExpandableContent(expanded = extractMode == "cloud") {
-                    Column(Modifier.padding(top = 10.dp)) {
+                        "cloud" -> {
+                            Column(Modifier.padding(top = 10.dp)) {
                         val cloudPresets = listOf(
                             Triple("Gemini 4 Hydrogen", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen"),
                             Triple("Gemini 3.5 Flash-Lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"),
@@ -274,7 +287,7 @@ internal fun AgentMemoryAdvancedSection(
                             onToggle = { showCustomCloudEndpoint = !showCustomCloudEndpoint },
                             compact = true
                         )
-                        DsExpandableContent(expanded = showCustomCloudEndpoint) {
+                        if (showCustomCloudEndpoint) {
                             Column(Modifier.padding(top = 6.dp)) {
                                 DsAdaptiveSlidingSelector(
                                     options = listOf(
@@ -339,21 +352,23 @@ internal fun AgentMemoryAdvancedSection(
                             )
                         }
                     }
+                        }
+                    }
                 }
 
                 // --- Index Limit, MCP & Native Memory ---
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.agclio_memory_advanced_memory_limit), style = AgclioDesign.typography.rowSubtitle, color = muted)
                 Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(5, 10, 20, 30).forEach { limit ->
-                        ai.antigem.ui.designsystem.DsPresetChip(
-                            label = stringResource(R.string.agclio_memory_advanced_entries_count, limit),
-                            selected = memLimit == limit,
-                            onClick = { AgentMemory.setListLimit(limit) }
-                        )
-                    }
-                }
+                DsAdaptiveSlidingSelector(
+                    options = listOf(5, 10, 20, 30).map { limit ->
+                        DsSegmentOption(limit, stringResource(R.string.agclio_memory_advanced_entries_count, limit))
+                    },
+                    selected = memLimit,
+                    onSelect = { AgentMemory.setListLimit(it) },
+                    style = DsSlidingSelectorStyle.HighContrast,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(Modifier.height(12.dp))
                 val mcpSwitchEnabled = !remoteEndpoint && memEnabled
                 val toggleMcp: ((Boolean) -> Unit)? = if (!mcpSwitchEnabled) null else { checked ->

@@ -280,13 +280,6 @@ fun IncomingShareDialog(
                         "可选择任意文件夹，例如某个项目或「下载」",
                         recommended = single == null || !single.kind.isTextual
                     ) { step = ShareStep.PickFolder }
-                    Spacer(Modifier.height(4.dp))
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_cancel),
-                        onClick = onDismiss,
-                        kind = DsButtonKind.TEXT,
-                        modifier = Modifier.align(Alignment.End)
-                    )
                 }
         }
     }
