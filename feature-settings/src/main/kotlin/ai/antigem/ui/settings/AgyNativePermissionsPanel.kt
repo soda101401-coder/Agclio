@@ -331,79 +331,81 @@ private fun AgyNativeRulesSubPage(
 
     val fieldByKey = mapOf("allow" to allowField, "ask" to askField, "deny" to denyField)
 
-    SettingsSubPage(title = stringResource(R.string.agclio_agy_permissions_rule_list), onBack = onBack) {
+    SettingsSubPage(
+        title = stringResource(R.string.agclio_agy_permissions_rule_list),
+        onBack = onBack,
+        actions = {
+            DsTopBarExpandButton(
+                expanded = addExpanded,
+                onToggle = { addExpanded = !addExpanded },
+                contentDescription = stringResource(R.string.agclio_agy_permissions_add_rule),
+                enabled = enabled
+            )
+        }
+    ) {
+        DsTopBarExpandCard(
+            expanded = addExpanded,
+            title = stringResource(R.string.agclio_agy_permissions_add_rule),
+            label = "agy_native_add_rule_card"
+        ) {
+            DsOptionRow(
+                title = stringResource(R.string.agclio_agy_permissions_add_rule),
+                options = AGY_RULE_ACTIONS.map { (key, label) -> DsSegmentOption(key, stringResource(label)) },
+                selected = action,
+                onSelect = { action = it },
+            )
+
+            DsTextField(
+                value = target,
+                onValueChange = { target = it },
+                label = stringResource(R.string.agclio_agy_permissions_pattern, action),
+                placeholder = ruleActionPlaceholder(action),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            DsOptionRow(
+                title = stringResource(R.string.agclio_agy_permissions_tool_policy),
+                options = listOf(
+                    "allow" to stringResource(R.string.agclio_agy_permissions_allow),
+                    "ask" to stringResource(R.string.agclio_agy_permissions_ask),
+                    "deny" to stringResource(R.string.agclio_agy_permissions_deny)
+                ).map { (v, l) -> DsSegmentOption(v, l) },
+                selected = decision,
+                onSelect = { decision = it }
+            )
+
+            val selectedField = fieldByKey[decision]
+            val canEditGroup = selectedField?.structuredEditable != false
+            val trimmed = target.trim()
+            val validTarget = trimmed.isNotBlank() && trimmed.none { it.isISOControl() }
+
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.agclio_agy_permissions_add),
+                primaryEnabled = enabled && canEditGroup && validTarget,
+                onSecondary = { addExpanded = false },
+                onPrimary = {
+                    val rule = "$action($trimmed)"
+                    val existing = selectedField.stringList()
+                    if (rule !in existing) {
+                        onPatch(
+                            listOf("permissions", decision),
+                            JsonArray((existing + rule).map { JsonPrimitive(it) })
+                        )
+                    }
+                    target = ""
+                    addExpanded = false
+                    expandedGroups = expandedGroups + decision
+                }
+            )
+        }
+
         Text(
             text = stringResource(R.string.agclio_agy_permissions_rules_detail),
             style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-
-        DsSettingsGroup(1) {
-            DsSettingsRow(
-                title = stringResource(R.string.agclio_agy_permissions_add_rule),
-                icon = DsRoundedIcons.Add,
-                expanded = addExpanded,
-                onClick = { addExpanded = !addExpanded }
-            )
-        }
-
-        DsExpandableContent(expanded = addExpanded) {
-            SettingsContentCard {
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsOptionRow(
-                        title = stringResource(R.string.agclio_agy_permissions_add_rule),
-                        options = AGY_RULE_ACTIONS.map { (key, label) -> DsSegmentOption(key, stringResource(label)) },
-                        selected = action,
-                        onSelect = { action = it },
-                    )
-
-                    DsTextField(
-                        value = target,
-                        onValueChange = { target = it },
-                        label = stringResource(R.string.agclio_agy_permissions_pattern, action),
-                        placeholder = ruleActionPlaceholder(action),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    DsOptionRow(
-                        title = stringResource(R.string.agclio_agy_permissions_tool_policy),
-                        options = listOf(
-                            "allow" to stringResource(R.string.agclio_agy_permissions_allow),
-                            "ask" to stringResource(R.string.agclio_agy_permissions_ask),
-                            "deny" to stringResource(R.string.agclio_agy_permissions_deny)
-                        ).map { (v, l) -> DsSegmentOption(v, l) },
-                        selected = decision,
-                        onSelect = { decision = it }
-                    )
-
-                    val selectedField = fieldByKey[decision]
-                    val canEditGroup = selectedField?.structuredEditable != false
-                    val trimmed = target.trim()
-                    val validTarget = trimmed.isNotBlank() && trimmed.none { it.isISOControl() }
-
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        DsButton(
-                            text = stringResource(R.string.agclio_agy_permissions_add),
-                            kind = DsButtonKind.PRIMARY,
-                            enabled = enabled && canEditGroup && validTarget,
-                            onClick = {
-                                val rule = "$action($trimmed)"
-                                val existing = selectedField.stringList()
-                                if (rule !in existing) {
-                                    onPatch(
-                                        listOf("permissions", decision),
-                                        JsonArray((existing + rule).map { JsonPrimitive(it) })
-                                    )
-                                }
-                                target = ""
-                                expandedGroups = expandedGroups + decision
-                            }
-                        )
-                    }
-                }
-            }
-        }
 
         val ruleGroups = listOf(
             Triple("deny", stringResource(R.string.agclio_agy_permissions_deny_group), denyField),

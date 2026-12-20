@@ -405,10 +405,10 @@ internal fun FileExplorerTopBar(
                         ) {
                             if (state.isProjectsPage) {
                                 if (state.onProjectCreated != null && state.side == ExplorerSide.BRIDGE) {
-                                    FileExplorerTopBarCircleButton(
-                                        icon = DsRoundedIcons.Add,
-                                        contentDescription = stringResource(R.string.explorer_dialogs_project_from_template),
-                                        onClick = { state.newProjectOpen = true }
+                                    DsTopBarExpandButton(
+                                        expanded = state.newProjectOpen,
+                                        onToggle = { state.newProjectOpen = !state.newProjectOpen },
+                                        contentDescription = stringResource(R.string.explorer_dialogs_project_from_template)
                                     )
                                 }
                             } else {

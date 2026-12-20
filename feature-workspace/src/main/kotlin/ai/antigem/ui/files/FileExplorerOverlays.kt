@@ -99,7 +99,7 @@ internal fun FileExplorerOverlays(
     }
 
     val onProjectCreated = state.onProjectCreated
-    if (state.newProjectOpen && onProjectCreated != null) {
+    if (state.newProjectOpen && !state.isProjectsPage && onProjectCreated != null) {
         NewProjectDialog(
             locationHint = localStorageHint(context, state.side),
             onCreate = { name, template ->

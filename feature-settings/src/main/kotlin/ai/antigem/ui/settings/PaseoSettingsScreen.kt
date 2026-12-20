@@ -15,6 +15,9 @@ import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.ui.components.BrandMarks
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
@@ -111,6 +114,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     var localSaveError by remember { mutableStateOf<String?>(null) }
 
     var showHostDialog by remember { mutableStateOf(false) }
+    var addHostExpanded by remember { mutableStateOf(false) }
     var editingHostId by remember { mutableStateOf<String?>(null) }
     var hostLabel by remember { mutableStateOf("") }
     var hostConnection by remember { mutableStateOf("") }
@@ -350,9 +354,73 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     }
 
     page?.let { currentPage ->
-        SettingsSubPage(title = stringResource(currentPage.labelRes), onBack = { page = null }) {
+        SettingsSubPage(
+            title = stringResource(currentPage.labelRes),
+            onBack = { addHostExpanded = false; page = null },
+            actions = if (currentPage == PaseoSettingsPage.CONNECTION) {
+                {
+                    DsTopBarExpandButton(
+                        expanded = addHostExpanded,
+                        onToggle = {
+                            if (addHostExpanded) {
+                                addHostExpanded = false
+                            } else {
+                                editingHostId = null
+                                hostLabel = ""
+                                hostConnection = ""
+                                hostFormError = null
+                                addHostExpanded = true
+                            }
+                        },
+                        contentDescription = stringResource(R.string.agclio_paseo_add_host)
+                    )
+                }
+            } else null
+        ) {
             if (currentPage == PaseoSettingsPage.CONNECTION) {
                 LaunchedEffect(backend) { backend.refreshHosts() }
+                val missingAddressMessage = stringResource(R.string.agclio_paseo_missing_address)
+                DsTopBarExpandCard(
+                    expanded = addHostExpanded,
+                    title = stringResource(R.string.agclio_paseo_add_host_title),
+                    label = "paseo_add_host_card"
+                ) {
+                    DsTextField(
+                        value = hostLabel,
+                        onValueChange = { hostLabel = it },
+                        label = stringResource(R.string.agclio_paseo_host_name),
+                        singleLine = true,
+                        placeholder = stringResource(R.string.agclio_paseo_ui_host_name_example),
+                        colors = dsTextFieldColors(dsGroupedCardColor()),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    DsTextField(
+                        value = hostConnection,
+                        onValueChange = { hostConnection = it; hostFormError = null },
+                        label = stringResource(R.string.agclio_paseo_host_address),
+                        singleLine = true,
+                        isError = hostFormError != null,
+                        supportingText = hostFormError,
+                        placeholder = stringResource(R.string.agclio_paseo_ui_host_address_example),
+                        colors = dsTextFieldColors(dsGroupedCardColor()),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                        primaryLabel = stringResource(R.string.claude_providers_page_save),
+                        primaryEnabled = hostConnection.isNotBlank(),
+                        onSecondary = { addHostExpanded = false },
+                        onPrimary = {
+                            val conn = hostConnection.trim()
+                            if (conn.isBlank()) {
+                                hostFormError = missingAddressMessage
+                                return@DsActionPair
+                            }
+                            backend.addHost(PaseoHostInput(connection = conn, label = hostLabel.trim().ifBlank { null }))
+                            addHostExpanded = false
+                        }
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader(stringResource(R.string.agclio_paseo_daemon_connection))
                 DsGroupedCard {
@@ -468,15 +536,6 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                             }
                         }
                     }
-                }
-                DsSettingsGroup(1) {
-                    DsSettingsRow(title = stringResource(R.string.agclio_paseo_add_host), icon = DsRoundedIcons.Add, showChevron = true, onClick = {
-                        editingHostId = null
-                        hostLabel = ""
-                        hostConnection = ""
-                        hostFormError = null
-                        showHostDialog = true
-                    })
                 }
             }
 

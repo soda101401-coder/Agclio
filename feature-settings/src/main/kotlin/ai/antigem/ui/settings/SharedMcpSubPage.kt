@@ -135,13 +135,48 @@ internal fun SharedMcpContent(
             )
         }
     }
+    val addCardDraft = draft?.takeIf { editing == null }
+    AgentMcpAddCard(
+        expanded = addCardDraft != null,
+        initial = addCardDraft ?: McpDraft(),
+        serverHint = stringResource(R.string.shared_mcp_scope),
+        sharedNames = if (addCardDraft == McpDraft()) snapshot?.definitions?.map { it.name } else null,
+        onDismiss = { draft = null },
+        onSave = { saved, done ->
+            val def = SharedMcpDefinition(
+                name = saved.name.trim(),
+                url = if (saved.remote) saved.url.trim() else "",
+                headers = if (saved.remote) runCatching { pairs(saved.headers, ':') }.getOrElse {
+                    failed = true; done(); return@AgentMcpAddCard
+                } else emptyMap(),
+                command = if (saved.remote) emptyList() else splitMcpCommand(saved.command),
+                env = if (saved.remote) emptyMap() else runCatching { pairs(saved.env, '=') }.getOrElse {
+                    failed = true; done(); return@AgentMcpAddCard
+                }
+            )
+            perform {
+                try {
+                    manager.add(def)
+                    draft = null
+                } finally { done() }
+            }
+        }
+    )
     DsSettingsGroup(2) { index ->
         when (index) {
             0 -> DsSettingsRow(
                 title = stringResource(R.string.shared_mcp_add),
                 icon = DsRoundedIcons.Add,
                 enabled = !busy,
-                onClick = { editing = null; draft = McpDraft() }
+                expanded = addCardDraft != null,
+                onClick = {
+                    if (addCardDraft != null) {
+                        draft = null
+                    } else {
+                        editing = null
+                        draft = McpDraft()
+                    }
+                }
             )
             else -> Box {
                 DsSettingsRow(
@@ -412,12 +447,13 @@ internal fun SharedMcpContent(
         }
     }
 
-    draft?.let { value ->
+    val editingDef = editing
+    draft?.takeIf { editingDef != null }?.let { value ->
         AgentMcpServerEditor(
             value,
             serverHint = stringResource(R.string.shared_mcp_scope),
-            onDismiss = { draft = null },
-            sharedNames = if (editing == null && value == McpDraft()) snapshot?.definitions?.map { it.name } else null
+            onDismiss = { draft = null; editing = null },
+            sharedNames = null
         ) { saved, done ->
             val old = editing
             val def = SharedMcpDefinition(

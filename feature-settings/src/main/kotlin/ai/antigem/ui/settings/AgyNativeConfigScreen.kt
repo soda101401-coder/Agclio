@@ -61,7 +61,7 @@ internal fun AgyNativeConfigScreen(
         var showEditor by remember { mutableStateOf(kind.markdown) }
         var selectedField by remember(snapshot) { mutableStateOf<ai.antigem.data.agent.agy.AgyNativeField?>(null) }
         var selectedServer by remember(snapshot) { mutableStateOf<String?>(null) }
-        var addMcpDraft by remember(snapshot) { mutableStateOf<McpDraft?>(null) }
+        var addMcpExpanded by remember(snapshot) { mutableStateOf(false) }
 
         fun perform(save: Boolean) {
             val before = snapshot
@@ -82,6 +82,16 @@ internal fun AgyNativeConfigScreen(
             }
         }
         LaunchedEffect(Unit) { perform(false) }
+        if (kind == AgyNativeConfigKind.MCP && !historical && selectedServer == null) {
+            SettingsTopBarActions {
+                DsTopBarExpandButton(
+                    expanded = addMcpExpanded,
+                    onToggle = { addMcpExpanded = !addMcpExpanded },
+                    contentDescription = stringResource(R.string.agclio_agy_native_add_mcp),
+                    enabled = !busy && snapshot != null && draft == snapshot?.text
+                )
+            }
+        }
         SettingsPageBody {
             if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls && !historical) {
                 val backend = remember(context) {
@@ -112,16 +122,39 @@ internal fun AgyNativeConfigScreen(
             }
             snapshot?.let { state ->
                 if (kind == AgyNativeConfigKind.MCP && !historical) {
-                    DsSettingsGroup(1) {
-                        DsSettingsRow(
-                            title = stringResource(R.string.agclio_agy_native_add_mcp),
-                            subtitle = if (target.workspace == null) stringResource(R.string.agclio_agy_native_write_global) else stringResource(R.string.agclio_agy_native_write_project),
-                            icon = DsRoundedIcons.Add,
-                            enabled = !busy && draft == state.text,
-                            showChevron = true,
-                            onClick = { addMcpDraft = McpDraft() }
-                        )
-                    }
+                    AgentMcpAddCard(
+                        expanded = addMcpExpanded,
+                        initial = McpDraft(),
+                        subtitle = if (target.workspace == null) stringResource(R.string.agclio_agy_native_write_global)
+                            else stringResource(R.string.agclio_agy_native_write_project),
+                        serverHint = if (target.workspace == null) stringResource(R.string.agclio_agy_native_global_path)
+                            else stringResource(R.string.agclio_agy_native_write_project),
+                        onDismiss = { addMcpExpanded = false },
+                        onSave = { savedDraft, done ->
+                            val currentSnap = snapshot
+                            if (currentSnap == null) {
+                                done()
+                                addMcpExpanded = false
+                                return@AgentMcpAddCard
+                            }
+                            pageOperation.launch(scope, onStart = { error = null; saved = false }) {
+                                try {
+                                    val updatedJson = mergeNativeAgyMcpServer(context, currentSnap.text, savedDraft)
+                                    val result = manager.save(currentSnap, updatedJson, targetRuntimeId)
+                                    snapshot = result
+                                    draft = result.text
+                                    saved = true
+                                    addMcpExpanded = false
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    error = failure.message ?: context.getString(R.string.agclio_agy_native_add_failed)
+                                } finally {
+                                    done()
+                                }
+                            }
+                        }
+                    )
                 }
                 if (kind == AgyNativeConfigKind.MCP && target.workspace == null && !historical) {
                     AgyNativeMcpCliPanel(state, enabled = !busy && draft == state.text, onChanged = { perform(false) })
@@ -319,37 +352,6 @@ internal fun AgyNativeConfigScreen(
             message = stringResource(R.string.agclio_agy_native_save_warning),
             confirmLabel = stringResource(R.string.agclio_agy_native_save), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !busy, onDismiss = { confirmSave = false },
             onConfirm = { confirmSave = false; perform(true) })
-        addMcpDraft?.let { initialDraft ->
-            val currentSnap = snapshot
-            AgentMcpServerEditor(
-                initial = initialDraft,
-                serverHint = if (target.workspace == null) stringResource(R.string.agclio_agy_native_global_path)
-                    else stringResource(R.string.agclio_agy_native_write_project),
-                onDismiss = { addMcpDraft = null }
-            ) { savedDraft, done ->
-                if (currentSnap == null) {
-                    done()
-                    addMcpDraft = null
-                    return@AgentMcpServerEditor
-                }
-                pageOperation.launch(scope, onStart = { error = null; saved = false }) {
-                    try {
-                        val updatedJson = mergeNativeAgyMcpServer(context, currentSnap.text, savedDraft)
-                        val result = manager.save(currentSnap, updatedJson, targetRuntimeId)
-                        snapshot = result
-                        draft = result.text
-                        saved = true
-                        addMcpDraft = null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        error = failure.message ?: context.getString(R.string.agclio_agy_native_add_failed)
-                    } finally {
-                        done()
-                    }
-                }
-            }
-        }
         if (confirmReload) DsConfirmDialog(title = stringResource(R.string.agclio_agy_native_discard_title),
             message = stringResource(R.string.agclio_agy_native_discard_message), confirmLabel = stringResource(R.string.agclio_agy_native_reload), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !busy,
             onDismiss = { confirmReload = false }, onConfirm = { confirmReload = false; perform(false) })

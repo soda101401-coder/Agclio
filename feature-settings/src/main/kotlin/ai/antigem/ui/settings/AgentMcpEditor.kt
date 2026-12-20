@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
 
 internal data class McpDraft(
     val name: String = "",
@@ -72,17 +74,119 @@ internal fun AgentMcpServerEditor(
         },
         onBack = { if (!saving) onDismiss() }
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+        AgentMcpServerFormFields(
+            d = d,
+            onDraftChange = { d = it },
+            mode = mode,
+            onModeChange = { next ->
+                mode = next
+                if (next != McpInput.JSON) d = d.copy(remote = next == McpInput.REMOTE)
+            },
+            modeOptions = modeOptions,
+            raw = raw,
+            onRawChange = { raw = it },
+            parsed = parsed,
+            duplicate = duplicate,
+            nameOk = nameOk,
+            isNew = initial.isNew,
+            saving = saving,
+            serverHint = serverHint
+        )
+    }
+}
+
+@Composable
+internal fun AgentMcpAddCard(
+    expanded: Boolean,
+    initial: McpDraft,
+    serverHint: String,
+    onDismiss: () -> Unit,
+    sharedNames: List<String>? = null,
+    subtitle: String? = null,
+    onSave: (McpDraft, () -> Unit) -> Unit
+) {
+    var d by remember(expanded, initial) { mutableStateOf(initial) }
+    var saving by remember(expanded, initial) { mutableStateOf(false) }
+    var mode by remember(expanded, initial) { mutableStateOf(if (initial.remote) McpInput.REMOTE else McpInput.LOCAL) }
+    var raw by remember(expanded, initial) { mutableStateOf("") }
+    val parsed = remember(raw) { parseSharedMcpDraft(raw) }
+    val duplicate = parsed != null && sharedNames?.any { it.equals(parsed.name, ignoreCase = true) } == true
+    val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
+    val candidate = when (mode) {
+        McpInput.JSON -> parsed?.takeIf { sharedNames != null && !duplicate }
+            ?.let { McpDraft(name = it.name, url = it.url) }
+        McpInput.REMOTE -> d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
+        McpInput.LOCAL -> d.takeIf { nameOk && !splitMcpCommand(it.command).firstOrNull().isNullOrBlank() }
+    }
+    val modeOptions = buildList {
+        add(DsSegmentOption(McpInput.REMOTE, stringResource(R.string.codex_mcp_page_remote_http)))
+        add(DsSegmentOption(McpInput.LOCAL, stringResource(R.string.codex_mcp_page_local_command)))
+        if (sharedNames != null) add(DsSegmentOption(McpInput.JSON, "JSON"))
+    }
+    DsTopBarExpandCard(
+        expanded = expanded,
+        title = stringResource(R.string.codex_mcp_page_add_an_mcp_server),
+        subtitle = subtitle,
+        label = "agent_mcp_add_card"
+    ) {
+        AgentMcpServerFormFields(
+            d = d,
+            onDraftChange = { d = it },
+            mode = mode,
+            onModeChange = { next ->
+                mode = next
+                if (next != McpInput.JSON) d = d.copy(remote = next == McpInput.REMOTE)
+            },
+            modeOptions = modeOptions,
+            raw = raw,
+            onRawChange = { raw = it },
+            parsed = parsed,
+            duplicate = duplicate,
+            nameOk = nameOk,
+            isNew = true,
+            saving = saving,
+            serverHint = serverHint
+        )
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+            primaryLabel = stringResource(R.string.claude_providers_page_save),
+            secondaryEnabled = !saving,
+            primaryEnabled = candidate != null && !saving,
+            primaryLoading = saving,
+            onSecondary = { if (!saving) onDismiss() },
+            onPrimary = {
+                if (candidate != null && !saving) {
+                    saving = true
+                    onSave(candidate) { saving = false }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AgentMcpServerFormFields(
+    d: McpDraft,
+    onDraftChange: (McpDraft) -> Unit,
+    mode: McpInput,
+    onModeChange: (McpInput) -> Unit,
+    modeOptions: List<DsSegmentOption<McpInput>>,
+    raw: String,
+    onRawChange: (String) -> Unit,
+    parsed: SharedMcpDraft?,
+    duplicate: Boolean,
+    nameOk: Boolean,
+    isNew: Boolean,
+    saving: Boolean,
+    serverHint: String
+) {
+    val importing = mode == McpInput.JSON
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             DsAdaptiveSlidingSelector(
                 style = DsSlidingSelectorStyle.HighContrast,
                 options = modeOptions,
                 selected = mode,
-                onSelect = { next ->
-                    if (!saving) {
-                        mode = next
-                        if (next != McpInput.JSON) d = d.copy(remote = next == McpInput.REMOTE)
-                    }
-                },
+                onSelect = { next -> if (!saving) onModeChange(next) },
                 enabled = !saving,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -90,9 +194,9 @@ internal fun AgentMcpServerEditor(
                 DsFormFieldRow(
                     label = stringResource(R.string.browser_screen_name),
                     value = if (importing) parsed?.name.orEmpty() else d.name,
-                    onValueChange = { if (!importing) d = d.copy(name = it) },
+                    onValueChange = { if (!importing) onDraftChange(d.copy(name = it)) },
                     placeholder = if (importing) null else "例如 filesystem 或 github",
-                    enabled = initial.isNew && !importing,
+                    enabled = isNew && !importing,
                     isError = if (importing) duplicate else d.name.isNotBlank() && !nameOk,
                     showDivider = false
                 )
@@ -106,7 +210,7 @@ internal fun AgentMcpServerEditor(
                             DsSwitch(
                                 checked = !disabled,
                                 enabled = !saving,
-                                onCheckedChange = { d = d.copy(disabled = !it) }
+                                onCheckedChange = { onDraftChange(d.copy(disabled = !it)) }
                             )
                         }
                     )
@@ -131,7 +235,7 @@ internal fun AgentMcpServerEditor(
                             }
                             DsTextField(
                                 value = raw,
-                                onValueChange = { raw = it.take(MCP_DRAFT_LIMIT + 1) },
+                                onValueChange = { onRawChange(it.take(MCP_DRAFT_LIMIT + 1)) },
                                 enabled = !saving,
                                 singleLine = false,
                                 minLines = 3,
@@ -151,7 +255,7 @@ internal fun AgentMcpServerEditor(
                             DsFormFieldRow(
                                 label = "URL",
                                 value = d.url,
-                                onValueChange = { d = d.copy(url = it) },
+                                onValueChange = { onDraftChange(d.copy(url = it)) },
                                 placeholder = "https://example.com/mcp",
                                 isUrl = true,
                                 showDivider = false
@@ -161,7 +265,7 @@ internal fun AgentMcpServerEditor(
                             Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                                 DsTextField(
                                     value = d.headers,
-                                    onValueChange = { d = d.copy(headers = it) },
+                                    onValueChange = { onDraftChange(d.copy(headers = it)) },
                                     label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
                                     singleLine = false,
                                     minLines = 2,
@@ -176,7 +280,7 @@ internal fun AgentMcpServerEditor(
                             DsFormFieldRow(
                                 label = stringResource(R.string.agy_cloud_ui_command),
                                 value = d.command,
-                                onValueChange = { d = d.copy(command = it) },
+                                onValueChange = { onDraftChange(d.copy(command = it)) },
                                 placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
                                 showDivider = false
                             )
@@ -188,7 +292,7 @@ internal fun AgentMcpServerEditor(
                             ) {
                                 DsTextField(
                                     value = d.env,
-                                    onValueChange = { d = d.copy(env = it) },
+                                    onValueChange = { onDraftChange(d.copy(env = it)) },
                                     label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
                                     singleLine = false,
                                     minLines = 2,
@@ -202,5 +306,4 @@ internal fun AgentMcpServerEditor(
                 }
             }
         }
-    }
 }

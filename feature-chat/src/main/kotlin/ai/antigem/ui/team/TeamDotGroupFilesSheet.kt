@@ -9,9 +9,8 @@ import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -60,15 +59,19 @@ internal fun TeamDotGroupFilesContent(
             )
         },
         actions = {
-            if (!adding) {
-                DsButton(
-                    text = stringResource(R.string.team_dot_group_files_add_action),
-                    onClick = { adding = true },
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    leadingIcon = DsRoundedIcons.Add,
-                )
-            }
+            DsTopBarExpandButton(
+                expanded = adding,
+                onToggle = {
+                    if (adding) {
+                        adding = false
+                        title = ""
+                        content = ""
+                    } else {
+                        adding = true
+                    }
+                },
+                contentDescription = stringResource(R.string.team_dot_group_files_add_action),
+            )
         },
     )
     DsSheetScrollColumn(
@@ -78,7 +81,11 @@ internal fun TeamDotGroupFilesContent(
         ),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
     ) {
-        if (adding) {
+        DsTopBarExpandCard(
+            expanded = adding,
+            title = stringResource(R.string.team_dot_group_files_add_action),
+            label = "team_dot_add_group_file_card",
+        ) {
             DsFormGroup {
                 DsFormFieldRow(
                     label = stringResource(R.string.team_dot_group_file_title_label),
