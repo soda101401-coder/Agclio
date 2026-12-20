@@ -433,7 +433,6 @@ private fun ClaudeTranscript.applyToolResult(r: ClaudeContentBlock, structured: 
             text.contains("doesn't want to proceed", ignoreCase = true) -> "REJECTED"
         else -> "FAILED"
     }
-    tool.exitCode = if (isError) 1 else 0
     tool.durationMs = System.currentTimeMillis() - tool.startedAt
     pending.remove(id)
     touch(tool.turn)

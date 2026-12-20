@@ -102,7 +102,6 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
         var taskType: String? = null
         var taskRunId: String? = null
         var taskStatus: ExecutionState? = null
-        var exitCode: Int? = null
         var startedAt = System.currentTimeMillis()
         var durationMs: Long? = null
     }

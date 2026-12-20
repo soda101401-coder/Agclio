@@ -337,7 +337,6 @@ private fun ToolState.toToolCall(): ToolCall {
         command = describeTool(name, obj),
         status = status,
         output = shownOutput,
-        exitCode = exitCode,
         durationMs = durationMs,
         stepIndex = stepIndex,
         interactionType = "claude",
