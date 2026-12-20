@@ -20,12 +20,10 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
-import ai.antigem.ui.designsystem.dsSheetHeightCap
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -180,12 +178,11 @@ private fun AppSkillPicker(
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
-        imePadding = true,
+        imePadding = false,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .dsSheetHeightCap(0.82f)
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
@@ -215,7 +212,7 @@ private fun AppSkillPicker(
                                 icon = DsRoundedIcons.Terminal, showChevron = true, onClick = onNativeCommands,
                             )
                             if (!skills.isNullOrEmpty()) {
-                                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                                LazyColumn(Modifier.fillMaxWidth()) {
                                     items(skills.orEmpty(), key = { it.id }) { entry ->
                                         DsSettingsRow(title = entry.name, subtitle = entry.description.takeIf { it.isNotBlank() },
                                             icon = DsRoundedIcons.Skills, showChevron = true, onClick = {

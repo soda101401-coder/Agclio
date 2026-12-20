@@ -84,7 +84,7 @@ fun dsFormGroupColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val base = if (isDark) colors.surfaceContainerHigh else colors.surfaceContainerLowest
-    return dsOpaqueInputSurface(lerp(base, colors.primary, if (isDark) 0.045f else 0.025f))
+    return dsOpaqueInputSurface(base)
 }
 
 @Composable
@@ -133,7 +133,7 @@ fun DsFormFieldRow(
     val rowBg by animateColorAsState(
         targetValue = when {
             isError -> colors.error.copy(alpha = if (isDark) 0.10f else 0.07f)
-            focused && enabled -> colors.primary.copy(alpha = if (isDark) 0.06f else 0.045f)
+            focused && enabled -> colors.onSurface.copy(alpha = if (isDark) 0.05f else 0.035f)
             else -> Color.Transparent
         },
         animationSpec = colorSpec,

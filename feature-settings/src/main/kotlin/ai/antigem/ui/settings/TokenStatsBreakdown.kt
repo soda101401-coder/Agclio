@@ -43,12 +43,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +65,7 @@ internal enum class TokenStatsMetric { TOKENS, COST }
 
 internal const val TOKEN_STATS_TOP_LIMIT = 5
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun TokenRankedSummaryCard(
     title: String,
@@ -76,10 +80,14 @@ internal fun TokenRankedSummaryCard(
     displayCurrency: CostDisplayCurrency,
     usdToCnyRate: Double,
     onRowClick: (TokenBreakdownRow) -> Unit,
-    onOpenAll: () -> Unit,
+    onOpenAll: (() -> Unit)? = null,
 ) {
     if (rows.isEmpty()) return
-    val visibleRows = remember(rows) { rows.take(TOKEN_STATS_TOP_LIMIT) }
+    val canExpandInline = rows.size > TOKEN_STATS_TOP_LIMIT
+    var expanded by rememberSaveable(groupBy, metric) { mutableStateOf(false) }
+    val visibleRows = remember(rows, expanded) {
+        if (expanded || !canExpandInline) rows else rows.take(TOKEN_STATS_TOP_LIMIT)
+    }
     val maxVal = remember(rows, metric) {
         when (metric) {
             TokenStatsMetric.TOKENS -> rows.maxOf { it.totalTokens }.coerceAtLeast(1L).toDouble()
@@ -122,52 +130,56 @@ internal fun TokenRankedSummaryCard(
                 }
             }
 
-            // Card footer: "全部模型  N >" / "全部引擎  N >"
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.cardPadding)
-                    .height(AgclioDesign.borders.hairline)
-                    .background(dividerColor)
-            )
-            val footerInteraction = remember { MutableInteractionSource() }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pressScaleFeedback(footerInteraction)
-                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                    .clickable(
-                        interactionSource = footerInteraction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onOpenAll,
-                    )
-                    .padding(horizontal = AgclioDesign.spacing.cardPadding, vertical = 13.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = footerLabel,
-                    style = AgclioDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (canExpandInline) {
+                // Inline expand/collapse footer: "全部模型  N" / "全部引擎  N"
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.cardPadding)
+                        .height(AgclioDesign.borders.hairline)
+                        .background(dividerColor)
                 )
+                val footerInteraction = remember { MutableInteractionSource() }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressScaleFeedback(footerInteraction)
+                        .clip(RoundedCornerShape(AgclioDesign.radii.md))
+                        .clickable(
+                            interactionSource = footerInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = { expanded = !expanded },
+                        )
+                        .padding(horizontal = AgclioDesign.spacing.cardPadding, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${rows.size}",
-                        style = AgclioDesign.typography.rowTitle.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = footerLabel,
+                        style = AgclioDesign.typography.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Icon(
-                        imageVector = DsRoundedIcons.Right,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${rows.size}",
+                            style = AgclioDesign.typography.rowTitle.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Icon(
+                            imageVector = DsRoundedIcons.Right,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { rotationZ = if (expanded) -90f else 90f },
+                        )
+                    }
                 }
             }
         }

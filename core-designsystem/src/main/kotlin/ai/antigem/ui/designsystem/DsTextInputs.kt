@@ -68,13 +68,13 @@ internal fun dsKeyboardFocusBorder(): Color =
     if (LocalInputModeManager.current.inputMode == InputMode.Touch) Color.Transparent
     else dsHighContrastFill()
 
-/** Harmonized borderless recessed surface fill for standalone inputs, gently tinted with theme primary. */
+/** Neutral borderless surface fill for standalone inputs, matching the active surface hierarchy without accent wash. */
 @Composable
 fun dsFieldContainerColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val base = if (isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
-    return dsOpaqueInputSurface(lerp(base, colors.primary, if (isDark) 0.04f else 0.022f))
+    return dsOpaqueInputSurface(base)
 }
 
 /** 统一无框凹槽输入框色板（iOS / Prism 风格）：平静圆角底槽，无聚焦白框、无底部发光横线，仅在错误态显示语义描边与底色。 */
@@ -86,7 +86,7 @@ fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFiel
     val resolvedBase = if (containerColor == card) dsFieldContainerColor() else containerColor
     fun overBase(fill: Color): Color =
         if (resolvedBase.alpha == 1f && fill.alpha < 1f) fill.compositeOver(resolvedBase) else fill
-    val focusedFill = overBase(lerp(resolvedBase, colors.primary, if (isDark) 0.07f else 0.038f))
+    val focusedFill = overBase(lerp(resolvedBase, colors.onSurface, if (isDark) 0.05f else 0.035f))
     val errorFill = overBase(lerp(resolvedBase, colors.errorContainer, if (isDark) 0.22f else 0.18f))
     val text = dsReadableForeground(resolvedBase, colors.onSurface)
     val hint = dsReadableForeground(resolvedBase, colors.onSurfaceVariant)
@@ -507,7 +507,7 @@ fun DsSearchField(
     val inputStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal, color = textColor)
     val tactile = rememberDsTactileState(DsTactilePreset.CARD)
     val liquidFocusTint = if (isFloatingGlass && materialStyle == GlassMaterialStyle.LIQUID_GLASS && focused && enabled) {
-        (if (isDark) Color.White else colors.primary).copy(alpha = if (isDark) 0.08f else 0.055f)
+        (if (isDark) Color.White else colors.onSurface).copy(alpha = if (isDark) 0.08f else 0.035f)
     } else {
         Color.Transparent
     }

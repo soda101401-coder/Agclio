@@ -78,6 +78,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -152,13 +153,17 @@ fun DsSnapBottomSheet(
     var measuredContentPx by remember { mutableFloatStateOf(0f) }
     var currentStopsPx by remember { mutableStateOf<List<Float>>(emptyList()) }
     var currentAvailablePx by remember { mutableFloatStateOf(0f) }
+    var currentMediumPx by remember { mutableFloatStateOf(0f) }
+    var currentTallestPx by remember { mutableFloatStateOf(0f) }
     var currentImePx by remember { mutableFloatStateOf(0f) }
+    var lastImePx by remember { mutableFloatStateOf(0f) }
     var currentWidthPx by remember { mutableFloatStateOf(0f) }
 
     val floatInsetPx = with(density) { DsSnapSheetMath.FLOAT_INSET_DP.dp.toPx() }
     val maxCornerPx = with(density) { DsSnapSheetMath.MAX_CORNER_DP.dp.toPx() }
     val fallbackCornerPx = with(density) { DsSnapSheetMath.FALLBACK_CORNER_DP.dp.toPx() }
     val keyboardUnfloatPx = with(density) { DsSnapSheetMath.KEYBOARD_UNFLOAT_DP.dp.toPx() }
+    val peakEasePx = with(density) { DsSnapSheetMath.PEAK_EASE_DP.dp.toPx() }
     val stackedPeekPx = with(density) { DsSnapSheetMath.STACKED_PEEK_DP.dp.toPx() }
     val rubberBandExtentPx = with(density) { DsSnapSheetMath.RUBBER_BAND_EXTENT_DP.dp.toPx() }
 
@@ -166,9 +171,8 @@ fun DsSnapBottomSheet(
         DsSheetStackEntry(
             presentation = { presentation.value },
             reach = {
-                val stops = currentStopsPx
-                if (stops.size < 2) 0f
-                else DsSnapSheetMath.reach(heightAnim.value, stops.first(), stops.last())
+                if (currentTallestPx <= 0f) 0f
+                else DsSnapSheetMath.reach(heightAnim.value, currentMediumPx, currentTallestPx)
             },
         )
     }
@@ -434,33 +438,38 @@ fun DsSnapBottomSheet(
 
                 val mediumPx = availablePx * DsSnapSheetMath.DETENT_MEDIUM
                 val tallestPx = availablePx * DsSnapSheetMath.DETENT_LARGE
+                currentMediumPx = mediumPx
+                currentTallestPx = tallestPx
 
-                val stopsPx = remember(measuredContentPx, mediumPx, tallestPx) {
-                    val natural = if (measuredContentPx > 0f) {
-                        measuredContentPx.coerceIn(1f, tallestPx)
-                    } else {
-                        mediumPx
-                    }
-                    if (natural <= mediumPx + 8f) {
-                        listOf(natural)
-                    } else {
-                        listOf(mediumPx, natural)
-                    }
+                val stopsPx = remember(measuredContentPx, availablePx, stackedPeekPx, imePx, peakEasePx) {
+                    DsSnapSheetMath.computeStopsPx(
+                        measuredContentPx = measuredContentPx,
+                        availablePx = availablePx,
+                        stackedPeekPx = stackedPeekPx,
+                        imePx = imePx,
+                        peakEasePx = peakEasePx,
+                    )
                 }
                 currentStopsPx = stopsPx
 
                 LaunchedEffect(stopsPx) {
                     if (stopsPx.isNotEmpty()) {
+                        val imeChanged = imePx != lastImePx
+                        lastImePx = imePx
                         if (!initializedHeight) {
                             initializedHeight = true
                             heightAnim.snapTo(stopsPx.first())
                         } else if (!isClosing) {
                             val clamped = heightAnim.value.coerceIn(stopsPx.first(), stopsPx.last())
                             if (clamped != heightAnim.value) {
-                                heightAnim.animateTo(
-                                    targetValue = clamped,
-                                    animationSpec = AppMotion.Sheet.detentSpec(1f, reducedMotion),
-                                )
+                                if (imeChanged) {
+                                    heightAnim.snapTo(clamped)
+                                } else {
+                                    heightAnim.animateTo(
+                                        targetValue = clamped,
+                                        animationSpec = AppMotion.Sheet.detentSpec(1f, reducedMotion),
+                                    )
+                                }
                             }
                         }
                     }
@@ -493,7 +502,7 @@ fun DsSnapBottomSheet(
                 val minH = stopsPx.firstOrNull() ?: mediumPx
                 val maxH = stopsPx.lastOrNull() ?: tallestPx
                 val currentH = if (initializedHeight) heightAnim.value else minH
-                val reach = DsSnapSheetMath.reach(currentH, minH, maxH)
+                val reach = DsSnapSheetMath.reach(currentH, mediumPx, tallestPx)
                 val floatFactor = DsSnapSheetMath.floatFactor(reach, imePx, keyboardUnfloatPx)
                 val floatScale = DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
                 val coverProgress = nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
@@ -580,7 +589,12 @@ fun DsSnapBottomSheet(
                                         if (targetH == null) constraints.copy(minHeight = 0, maxHeight = maxNaturalH)
                                         else constraints.copy(minHeight = targetH, maxHeight = targetH),
                                     )
-                                    if (isLookingAhead) measuredContentPx = placeable.height.toFloat()
+                                    if (isLookingAhead) {
+                                        val nextH = placeable.height.toFloat()
+                                        if (abs(nextH - measuredContentPx) > 0.5f) {
+                                            measuredContentPx = nextH
+                                        }
+                                    }
                                     layout(placeable.width, placeable.height) {
                                         placeable.placeRelative(0, 0)
                                     }

@@ -34,6 +34,7 @@ internal object DsSnapSheetMath {
     const val MAX_CORNER_DP = 38f
     const val FALLBACK_CORNER_DP = 28f
     const val KEYBOARD_UNFLOAT_DP = 120f
+    const val PEAK_EASE_DP = 120f
     const val STACKED_SCALE = 0.9204f
     const val STACKED_PEEK_DP = 10f
     const val STACKED_SCRIM_SHARE = 0.6f
@@ -98,6 +99,72 @@ internal object DsSnapSheetMath {
         if (x >= w) return x
         val t = x + w
         return (t * t) / (4f * w)
+    }
+
+    /** Tallest detent lifted by the keyboard up to a peek below the top. */
+    fun topFor(
+        availablePx: Float,
+        stackedPeekPx: Float,
+        imePx: Float,
+        peakEasePx: Float,
+        tallestFraction: Float = DETENT_LARGE,
+    ): Float {
+        val peak = max(availablePx - stackedPeekPx, 0f)
+        val tallest = availablePx * tallestFraction
+        val room = (peak - tallest).coerceIn(0f, peakEasePx)
+        return peak - roundedMaxZero(peak - tallest - imePx, room)
+    }
+
+    /**
+     * Single detent stop in screen-height-from-bottom coordinates (before subtracting [imePx]).
+     * Mirrors FlClash `_stopFor`: a short sheet absorbs keyboard height into its blank bottom
+     * space via [roundedMaxZero] before lifting.
+     */
+    fun stopFor(
+        detentPx: Float,
+        shortestPx: Float,
+        topPx: Float,
+        fitHeightPx: Float,
+        imePx: Float,
+    ): Float {
+        val rest = fitHeightPx.coerceIn(shortestPx, detentPx)
+        val blank = rest - min(fitHeightPx, rest)
+        return min(topPx, rest + roundedMaxZero(imePx - blank, blank / 2f))
+    }
+
+    /**
+     * Computes visible height stops above the keyboard following FlClash's standard:
+     * - Short content (`<= mediumPx`): single stop at `mediumPx` (56.25% floor enforced).
+     * - Medium content (`mediumPx < fit < tallestPx`): `[mediumPx, fit]`.
+     * - Tall content (`>= tallestPx`): `[mediumPx, tallestPx]`.
+     */
+    fun computeStopsPx(
+        measuredContentPx: Float,
+        availablePx: Float,
+        stackedPeekPx: Float = 0f,
+        imePx: Float = 0f,
+        peakEasePx: Float = 0f,
+        mediumFraction: Float = DETENT_MEDIUM,
+        tallestFraction: Float = DETENT_LARGE,
+    ): List<Float> {
+        val mediumPx = availablePx * mediumFraction
+        val tallestPx = availablePx * tallestFraction
+        val fitPx = if (measuredContentPx > 0f) {
+            measuredContentPx.coerceIn(1f, tallestPx)
+        } else {
+            mediumPx
+        }
+        val topPx = topFor(availablePx, stackedPeekPx, imePx, peakEasePx, tallestFraction)
+        val mediumStop = max(stopFor(mediumPx, mediumPx, topPx, fitPx, imePx), imePx) - imePx
+        if (fitPx <= mediumPx + 0.5f) {
+            return listOf(mediumStop)
+        }
+        val largeStop = max(stopFor(tallestPx, mediumPx, topPx, fitPx, imePx), imePx) - imePx
+        return if (largeStop - mediumStop <= 0.5f) {
+            listOf(mediumStop)
+        } else {
+            listOf(mediumStop, largeStop)
+        }
     }
 
     /**

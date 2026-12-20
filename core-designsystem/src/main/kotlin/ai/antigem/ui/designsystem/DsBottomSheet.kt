@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
@@ -58,13 +57,12 @@ fun Modifier.dsSheetHeightCap(fraction: Float): Modifier {
     }
 }
 
-/** Theme-harmonized bottom sheet surface color with a subtle primary tonal tint. */
+/** Neutral grouped bottom sheet surface color matching page/canvas hierarchy. */
 @Composable
 fun dsSheetContainerColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
-    val base = if (isDark) colors.surfaceContainer else dsGroupedCanvasColor()
-    return lerp(base, colors.primary, if (isDark) 0.025f else 0.018f)
+    return if (isDark) colors.surfaceContainer else dsGroupedCanvasColor()
 }
 
 /** Compatibility entry for the standard snap sheet; kept so existing panels use one implementation. */

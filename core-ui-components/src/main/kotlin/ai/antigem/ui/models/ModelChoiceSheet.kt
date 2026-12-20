@@ -91,7 +91,7 @@ fun ModelChoiceSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .dsSheetHeightCap(0.82f)
+                .dsSheetHeightCap(0.90f)
                 .padding(horizontal = AgclioDesign.spacing.md)
                 .padding(bottom = AgclioDesign.spacing.md)
         ) {

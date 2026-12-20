@@ -17,10 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,6 +40,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -119,10 +118,11 @@ fun CheckpointRestoreSheet(
         dismissible = state !is SheetState.Working
     ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 22.dp)
         ) {
             SheetHeader(checkpoint, onRestoreChat != null)
             Spacer(Modifier.height(14.dp))
+            DsSheetScrollColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
             DsMorphingContent(
                 targetState = state,
                 modifier = Modifier.fillMaxWidth(),
@@ -234,6 +234,7 @@ fun CheckpointRestoreSheet(
             }
                 }
             }
+            }
         }
     }
 }
@@ -314,8 +315,6 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 220.dp)
-                    .verticalScroll(rememberScrollState())
                     .padding(vertical = 4.dp)
             ) {
                 pv.files.forEachIndexed { i, f ->

@@ -87,4 +87,60 @@ class DsSnapSheetMathTest {
         val back = DsSnapSheetMath.overshootOf(stretched, extent)
         assertEquals(200f, back, 0.1f)
     }
+
+    @Test
+    fun computeStopsPx_enforcesFlClashDetentFloorAndTiers() {
+        val available = 1000f
+        val medium = available * DsSnapSheetMath.DETENT_MEDIUM
+        val large = available * DsSnapSheetMath.DETENT_LARGE
+
+        assertEquals(listOf(medium), DsSnapSheetMath.computeStopsPx(250f, available))
+        assertEquals(listOf(medium), DsSnapSheetMath.computeStopsPx(0f, available))
+        assertEquals(listOf(medium, 700f), DsSnapSheetMath.computeStopsPx(700f, available))
+        assertEquals(listOf(medium, large), DsSnapSheetMath.computeStopsPx(1200f, available))
+    }
+
+    @Test
+    fun computeStopsPx_absorbsBlankSpaceOnKeyboardOpen() {
+        val available = 1000f
+        val stackedPeek = 30f
+        val peakEase = 360f
+        val fit = 250f
+
+        val smallImeStops = DsSnapSheetMath.computeStopsPx(
+            measuredContentPx = fit,
+            availablePx = available,
+            stackedPeekPx = stackedPeek,
+            imePx = 100f,
+            peakEasePx = peakEase,
+        )
+        assertEquals(1, smallImeStops.size)
+        assertEquals(562.5f - 100f, smallImeStops[0], 0.5f)
+
+        val largeImeStops = DsSnapSheetMath.computeStopsPx(
+            measuredContentPx = fit,
+            availablePx = available,
+            stackedPeekPx = stackedPeek,
+            imePx = 400f,
+            peakEasePx = peakEase,
+        )
+        assertEquals(1, largeImeStops.size)
+        assertTrue(largeImeStops[0] >= fit)
+    }
+
+    @Test
+    fun reachAndFloatFactor_alwaysMeasuredAgainstMediumAndTallest() {
+        val medium = 562.5f
+        val tallest = 900f
+        val shortReach = DsSnapSheetMath.reach(medium, medium, tallest)
+        assertEquals(0f, shortReach, 0.001f)
+        assertEquals(1f, DsSnapSheetMath.floatFactor(shortReach, imePx = 0f, keyboardUnfloatPx = 360f), 0.001f)
+
+        val midReach = DsSnapSheetMath.reach(700f, medium, tallest)
+        assertTrue(midReach in 0.35f..0.45f)
+        assertTrue(DsSnapSheetMath.floatFactor(midReach, imePx = 0f, keyboardUnfloatPx = 360f) > 0.5f)
+
+        assertEquals(0f, DsSnapSheetMath.floatFactor(1f, imePx = 0f, keyboardUnfloatPx = 360f), 0.001f)
+        assertEquals(0f, DsSnapSheetMath.floatFactor(shortReach, imePx = 360f, keyboardUnfloatPx = 360f), 0.001f)
+    }
 }

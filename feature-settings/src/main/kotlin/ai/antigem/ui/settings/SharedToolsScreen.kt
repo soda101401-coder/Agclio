@@ -132,31 +132,24 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     }
     val uriHandler = LocalUriHandler.current
     licenseTool?.let { tool ->
-        SettingsSheet(
+        DsConfirmDialog(
             title = stringResource(R.string.shared_tools_sdk_license),
-            onDismiss = { licenseTool = null }
+            message = stringResource(R.string.shared_tools_sdk_license_note),
+            confirmLabel = stringResource(R.string.shared_tools_sdk_accept),
+            dismissLabel = stringResource(R.string.shared_tools_sdk_cancel),
+            onConfirm = {
+                licenseTool = null
+                SharedTools.install(context, tool, acceptedSdkLicense = true)
+            },
+            onDismiss = { licenseTool = null },
         ) {
-            Text(
-                stringResource(R.string.shared_tools_sdk_license_note),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            DsButton(
+                text = stringResource(R.string.shared_tools_sdk_terms),
+                kind = DsButtonKind.TEXT,
+                leadingIcon = DsRoundedIcons.External,
+                onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") },
+                modifier = Modifier.fillMaxWidth(),
             )
-            DsGroupedCard {
-                Column(Modifier.fillMaxWidth()) {
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.shared_tools_sdk_terms)) },
-                        onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") }
-                    )
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.shared_tools_sdk_accept)) },
-                        onClick = { licenseTool = null; SharedTools.install(context, tool, acceptedSdkLicense = true) }
-                    )
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.shared_tools_sdk_cancel)) },
-                        onClick = { licenseTool = null }
-                    )
-                }
-            }
         }
     }
     DsSettingsSubPage {

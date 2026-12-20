@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -130,10 +129,9 @@ internal fun TokenBreakdownDetailSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // 1. Sheet Header: centered title
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -222,7 +220,7 @@ internal fun TokenBreakdownDetailSheet(
             DsCard(
                 containerColor = cardBg,
                 cornerRadius = AgclioDesign.radii.sheet,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -337,7 +335,7 @@ internal fun TokenBreakdownDetailSheet(
                     )
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
                 if (metric == TokenStatsMetric.COST) {
                     CostBarChart(

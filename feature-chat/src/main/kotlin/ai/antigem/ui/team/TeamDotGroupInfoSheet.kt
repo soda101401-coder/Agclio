@@ -49,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -182,7 +181,7 @@ internal fun TeamDotGroupInfoSheet(
                             )
 
                             // 2. Group Profile, Announcement, Pins, Files, Digest
-                            DsSettingsGroup(count = 5, containerColor = Color.Transparent) { index ->
+                            DsSettingsGroup(count = 5) { index ->
                                 when (index) {
                                     0 -> DsSettingsRow(
                                         title = stringResource(R.string.team_dot_group_profile_row_title),
@@ -271,13 +270,15 @@ internal fun TeamDotGroupInfoSheet(
                                 TeamDotDiscussionPaceSetting()
                             }
 
-                            DsSettingsRow(
-                                title = stringResource(R.string.team_dot_group_open_dot_settings),
-                                subtitle = stringResource(R.string.team_dot_group_open_dot_settings_subtitle),
-                                icon = DsRoundedIcons.Settings,
-                                showChevron = true,
-                                onClick = onOpenDotSettings,
-                            )
+                            DsSettingsGroup(count = 1) {
+                                DsSettingsRow(
+                                    title = stringResource(R.string.team_dot_group_open_dot_settings),
+                                    subtitle = stringResource(R.string.team_dot_group_open_dot_settings_subtitle),
+                                    icon = DsRoundedIcons.Settings,
+                                    showChevron = true,
+                                    onClick = onOpenDotSettings,
+                                )
+                            }
 
                             // 5. Clear chat history
                             DsDangerRow(

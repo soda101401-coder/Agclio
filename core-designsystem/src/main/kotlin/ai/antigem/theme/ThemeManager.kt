@@ -510,7 +510,7 @@ object ThemeManager {
             baseMap
         } else {
             LinkedHashMap(baseMap).apply {
-                put("card", argb(derivedScheme.surfaceContainer))
+                put("card", argb(DsSurfaceLevel.Card.colorOf(derivedScheme, theme.dark)))
                 put("selected_surface", argb(derivedScheme.surfaceContainerHighest))
                 put("user_bubble", argb(derivedScheme.surfaceVariant))
                 put("thinking_bg", argb(derivedScheme.surfaceContainerLow))

@@ -136,9 +136,9 @@ fun DsDangerRow(
     val row: @Composable (Modifier) -> Unit = { rowModifier ->
         DsSettingsRow(
             title = label,
+            subtitle = detail,
             modifier = rowModifier,
             icon = icon,
-            trailingText = detail,
             showChevron = true,
             destructive = true,
             enabled = enabled,

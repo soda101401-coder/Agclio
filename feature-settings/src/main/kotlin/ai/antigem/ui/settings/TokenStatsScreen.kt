@@ -71,7 +71,7 @@ internal fun TokenStatsScreen(
     offset: Int,
     onPeriodChange: (TokenStatsPeriod) -> Unit,
     onOffsetChange: (Int) -> Unit,
-    onOpenFullList: (TokenGroupBy, TokenStatsMetric) -> Unit,
+    onOpenFullList: (TokenGroupBy, TokenStatsMetric) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     remember(context) {
@@ -428,19 +428,19 @@ internal fun TokenStatsScreen(
 
         // 5. Bottom Settings Group: Local Recording + Destructive Clear
         val hasRecords = ledger.buckets.isNotEmpty()
-        DsSettingsGroup(count = if (hasRecords) 2 else 1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = stringResource(R.string.token_stats_record_title),
-                subtitle = stringResource(R.string.token_stats_record_summary),
-                trailing = {
-                    DsSwitch(
-                        checked = collectionStart != null,
-                        onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
-                    )
-                },
-            )
-            if (hasRecords) {
-                DsSettingsRow(
+        DsSettingsGroup(count = if (hasRecords) 2 else 1, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.token_stats_record_title),
+                    subtitle = stringResource(R.string.token_stats_record_summary),
+                    trailing = {
+                        DsSwitch(
+                            checked = collectionStart != null,
+                            onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
+                        )
+                    },
+                )
+                1 -> DsSettingsRow(
                     title = stringResource(R.string.token_stats_clear_action),
                     subtitle = stringResource(R.string.token_stats_clear_row_subtitle),
                     destructive = true,
