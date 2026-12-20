@@ -14,6 +14,12 @@ import org.json.JSONObject
 
 enum class WebPreviewViewport { MOBILE, TABLET, DESKTOP }
 
+data class ElementAncestor(
+    val selector: String,
+    val tag: String,
+    val label: String,
+)
+
 data class PickedElementInfo(
     val url: String,
     val tag: String,
@@ -24,6 +30,9 @@ data class PickedElementInfo(
     val framework: String? = null,
     val component: String? = null,
     val source: String? = null,
+    val note: String = "",
+    val intent: String? = null,
+    val ancestors: List<ElementAncestor> = emptyList(),
 ) {
     fun sourceHeadline(): String? = when {
         !component.isNullOrBlank() && !source.isNullOrBlank() -> "in `$component` (at `$source`)"
@@ -34,6 +43,19 @@ data class PickedElementInfo(
 
     fun toChatPrompt(): String = WebPreviewBridge.formatPickedListForChat(listOf(this))
 }
+
+data class AgentActionVisual(
+    val op: String,
+    val ref: String,
+    val label: String,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val vw: Float,
+    val vh: Float,
+    val ts: Long = System.currentTimeMillis(),
+)
 
 data class ViteErrorOverlayInfo(
     val url: String,
@@ -72,6 +94,14 @@ data class WebPreviewState(
     val attached: Boolean = false,
     val pinnedElements: List<PickedElementInfo> = emptyList(),
     val viteOverlay: ViteErrorOverlayInfo? = null,
+    val agentAction: AgentActionVisual? = null,
+    val agentPaused: Boolean = false,
+    val hmrStatus: String = "",
+    val hmrPulseTs: Long = 0L,
+    val recentRoutes: List<String> = emptyList(),
+    val colorScheme: String = "system",
+    val motionPaused: Boolean = false,
+    val networkSim: String = "normal",
 )
 
 /** Live WebView host attached while the Run screen's Preview tab is active. */
@@ -93,6 +123,7 @@ object WebPreviewBridge {
         RegexOption.IGNORE_CASE
     )
     private const val MAX_PINS = 12
+    private const val MAX_ROUTES = 12
 
     private val _state = MutableStateFlow(WebPreviewState())
     val state: StateFlow<WebPreviewState> = _state.asStateFlow()
@@ -100,6 +131,10 @@ object WebPreviewBridge {
     /** Requests RunScreen to switch to the Preview tab and optionally load a URL. */
     private val _openRequests = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val openRequests: SharedFlow<String> = _openRequests.asSharedFlow()
+
+    /** Emits right before an agent mutating action so UI can snapshot a Before frame. */
+    private val _beforeActionEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
+    val beforeActionEvents: SharedFlow<Unit> = _beforeActionEvents.asSharedFlow()
 
     @Volatile
     private var activeHost: WebPreviewHost? = null
@@ -121,14 +156,16 @@ object WebPreviewBridge {
     fun detachHost(host: WebPreviewHost) {
         if (activeHost === host) {
             activeHost = null
-            _state.update { it.copy(attached = false, loading = false, pickerActive = false) }
+            _state.update {
+                it.copy(attached = false, loading = false, pickerActive = false, agentAction = null)
+            }
         }
     }
 
     fun onPageStarted() {
         docEpoch++
         lastSnapshotLines = emptyList()
-        _state.update { it.copy(pinnedElements = emptyList(), viteOverlay = null) }
+        _state.update { it.copy(pinnedElements = emptyList(), viteOverlay = null, agentAction = null) }
     }
 
     fun updateState(transform: (WebPreviewState) -> WebPreviewState) {
@@ -137,6 +174,24 @@ object WebPreviewBridge {
 
     fun clearPins() {
         _state.update { it.copy(pinnedElements = emptyList(), pickerActive = false) }
+    }
+
+    fun clearAgentAction() {
+        _state.update { it.copy(agentAction = null) }
+    }
+
+    fun setAgentPaused(paused: Boolean) {
+        _state.update { it.copy(agentPaused = paused) }
+    }
+
+    fun updateLastPinAnnotation(note: String, intent: String?) {
+        _state.update { cur ->
+            if (cur.pinnedElements.isEmpty()) return@update cur
+            val updated = cur.pinnedElements.toMutableList()
+            val last = updated.last()
+            updated[updated.lastIndex] = last.copy(note = note.trim(), intent = intent?.ifBlank { null })
+            cur.copy(pinnedElements = updated)
+        }
     }
 
     fun dismissViteOverlay() {
@@ -162,6 +217,41 @@ object WebPreviewBridge {
                     )
                 }
             }
+            "hmr" -> {
+                val ev = obj.optString("event")
+                val ts = obj.optLong("ts", System.currentTimeMillis())
+                _state.update { cur ->
+                    cur.copy(
+                        hmrStatus = ev,
+                        hmrPulseTs = ts,
+                        viteOverlay = if (ev == "updated") null else cur.viteOverlay,
+                    )
+                }
+            }
+            "route" -> {
+                val path = obj.optString("path").trim()
+                if (path.isNotBlank()) {
+                    _state.update { cur ->
+                        val next = (listOf(path) + cur.recentRoutes.filterNot { it == path }).take(MAX_ROUTES)
+                        cur.copy(recentRoutes = next)
+                    }
+                }
+            }
+            "agentAction" -> {
+                val r = obj.optJSONObject("rect") ?: return
+                val visual = AgentActionVisual(
+                    op = obj.optString("op", "act"),
+                    ref = obj.optString("ref"),
+                    label = obj.optString("label"),
+                    x = r.optDouble("x", 0.0).toFloat(),
+                    y = r.optDouble("y", 0.0).toFloat(),
+                    w = r.optDouble("w", 0.0).toFloat(),
+                    h = r.optDouble("h", 0.0).toFloat(),
+                    vw = obj.optDouble("vw", 1.0).toFloat().coerceAtLeast(1f),
+                    vh = obj.optDouble("vh", 1.0).toFloat().coerceAtLeast(1f),
+                )
+                _state.update { it.copy(agentAction = visual) }
+            }
             "viteOverlay" -> {
                 val msg = obj.optString("message").trim()
                 if (msg.isNotBlank()) {
@@ -179,35 +269,59 @@ object WebPreviewBridge {
             "viteOverlayCleared" -> {
                 _state.update { it.copy(viteOverlay = null) }
             }
-            "picked" -> {
-                val rect = obj.optJSONObject("rect")
-                val rectStr = if (rect != null) {
-                    "${rect.optInt("w")}×${rect.optInt("h")} @ (${rect.optInt("x")}, ${rect.optInt("y")})"
-                } else ""
-                val styles = obj.optJSONObject("styles")
-                val stylesStr = if (styles != null) {
-                    listOf("display", "fontSize", "color", "backgroundColor", "padding", "margin")
-                        .mapNotNull { k -> styles.optString(k).takeIf { it.isNotBlank() }?.let { "$k: $it" } }
-                        .joinToString("; ")
-                } else ""
-                val src = obj.optJSONObject("sourceInfo") ?: obj.optJSONObject("react")
-                val picked = PickedElementInfo(
-                    url = obj.optString("url"),
-                    tag = obj.optString("tag"),
-                    selector = obj.optString("selector"),
-                    text = obj.optString("text"),
-                    rectSummary = rectStr,
-                    stylesSummary = stylesStr,
-                    framework = src?.optString("framework")?.ifBlank { null },
-                    component = src?.optString("component")?.ifBlank { null },
-                    source = src?.optString("source")?.ifBlank { null },
-                )
+            "picked", "retarget" -> {
+                val picked = parsePicked(obj)
+                val isRetarget = obj.optString("type") == "retarget"
                 _state.update { cur ->
-                    val next = (cur.pinnedElements + picked).takeLast(MAX_PINS)
+                    val next = if (isRetarget && cur.pinnedElements.isNotEmpty()) {
+                        val prev = cur.pinnedElements.last()
+                        cur.pinnedElements.dropLast(1) + picked.copy(note = prev.note, intent = prev.intent)
+                    } else {
+                        (cur.pinnedElements + picked).takeLast(MAX_PINS)
+                    }
                     cur.copy(pinnedElements = next)
                 }
             }
         }
+    }
+
+    private fun parsePicked(obj: JSONObject): PickedElementInfo {
+        val rect = obj.optJSONObject("rect")
+        val rectStr = if (rect != null) {
+            "${rect.optInt("w")}×${rect.optInt("h")} @ (${rect.optInt("x")}, ${rect.optInt("y")})"
+        } else ""
+        val styles = obj.optJSONObject("styles")
+        val stylesStr = if (styles != null) {
+            listOf("display", "fontSize", "color", "backgroundColor", "padding", "margin")
+                .mapNotNull { k -> styles.optString(k).takeIf { it.isNotBlank() }?.let { "$k: $it" } }
+                .joinToString("; ")
+        } else ""
+        val src = obj.optJSONObject("sourceInfo") ?: obj.optJSONObject("react")
+        val ancArr = obj.optJSONArray("ancestors")
+        val ancestors = buildList {
+            if (ancArr != null) {
+                for (i in 0 until ancArr.length()) {
+                    val a = ancArr.optJSONObject(i) ?: continue
+                    val sel = a.optString("selector")
+                    val label = a.optString("label")
+                    if (sel.isNotBlank() && label.isNotBlank()) {
+                        add(ElementAncestor(selector = sel, tag = a.optString("tag"), label = label))
+                    }
+                }
+            }
+        }
+        return PickedElementInfo(
+            url = obj.optString("url"),
+            tag = obj.optString("tag"),
+            selector = obj.optString("selector"),
+            text = obj.optString("text"),
+            rectSummary = rectStr,
+            stylesSummary = stylesStr,
+            framework = src?.optString("framework")?.ifBlank { null },
+            component = src?.optString("component")?.ifBlank { null },
+            source = src?.optString("source")?.ifBlank { null },
+            ancestors = ancestors,
+        )
     }
 
     fun statusJson(): JSONObject {
@@ -223,6 +337,8 @@ object WebPreviewBridge {
             put("networkErrors", s.networkErrors)
             put("pinnedCount", s.pinnedElements.size)
             put("hasViteErrorOverlay", s.viteOverlay != null)
+            put("agentPaused", s.agentPaused)
+            put("hmrStatus", s.hmrStatus)
             put("docEpoch", docEpoch)
         }
     }
@@ -307,9 +423,15 @@ object WebPreviewBridge {
         timeoutMs: Int = 3000,
     ): JSONObject {
         val host = activeHost ?: return notAttachedJson()
+        if (_state.value.agentPaused && op in setOf("click", "type", "scroll", "reload")) {
+            return errorJson("Web Preview automation is paused by the user. Ask the user to tap Resume before retrying.")
+        }
         val boundedTimeout = timeoutMs.coerceIn(200, 8000)
         if (op == "wait_idle" || op == "wait_text" || op == "wait_selector") {
             return pollWaitCondition(host, op, value, boundedTimeout)
+        }
+        if (op == "click" || op == "type") {
+            _beforeActionEvents.tryEmit(Unit)
         }
         val refArg = if (ref == null) "null" else JSONObject.quote(ref)
         val valArg = if (value == null) "null" else JSONObject.quote(value)
@@ -418,11 +540,13 @@ object WebPreviewBridge {
             if (url.isNotBlank()) appendLine("- URL: $url")
             items.forEachIndexed { idx, item ->
                 val prefix = if (items.size > 1) "#${idx + 1} " else ""
-                appendLine("- ${prefix}Selector: `${item.selector}` (`<${item.tag}>`)")
+                val intentTag = item.intent?.let { " [$it]" }.orEmpty()
+                appendLine("- ${prefix}Selector: `${item.selector}` (`<${item.tag}>`)$intentTag")
                 item.sourceHeadline()?.let { src ->
                     val fw = item.framework?.let { " [$it]" }.orEmpty()
                     appendLine("  - Source$fw: $src")
                 }
+                if (item.note.isNotBlank()) appendLine("  - Note: \"${item.note}\"")
                 if (item.text.isNotBlank()) appendLine("  - Text: \"${item.text}\"")
                 if (item.rectSummary.isNotBlank()) appendLine("  - Box: ${item.rectSummary}")
                 if (item.stylesSummary.isNotBlank()) appendLine("  - Styles: ${item.stylesSummary}")
@@ -430,10 +554,6 @@ object WebPreviewBridge {
         }.trimEnd()
     }
 
-    /**
-     * Extracts unique local dev-server URLs from terminal output (normalizing `0.0.0.0` and `[::1]`
-     * to `localhost` so Android WebView can connect directly).
-     */
     fun extractDevUrls(transcript: String): List<String> {
         if (transcript.isBlank()) return emptyList()
         val clean = ANSI_ESCAPE.replace(transcript, "")
@@ -451,12 +571,6 @@ object WebPreviewBridge {
         return seen.toList()
     }
 
-    /**
-     * Normalizes user-typed dev preview addresses:
-     * - `:5173` or `5173` -> `http://localhost:5173`
-     * - `localhost:3000` -> `http://localhost:3000`
-     * - `http://0.0.0.0:8080` -> `http://localhost:8080`
-     */
     fun normalizeUrl(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return ""
@@ -470,11 +584,6 @@ object WebPreviewBridge {
             .replace("://[::1]:", "://localhost:", ignoreCase = true)
     }
 
-    /**
-     * Builds exact scheme+host+port origin allowlist rules for `WebViewCompat.addWebMessageListener`.
-     * Wildcard ports (`:*`) are rejected by Chromium's `OriginMatcher`, so explicit loopback origins
-     * with exact port are returned whenever a port is present.
-     */
     fun allowedOriginRulesFor(url: String): Set<String> {
         val normalized = normalizeUrl(url)
         val uri = runCatching { URI(normalized) }.getOrNull()

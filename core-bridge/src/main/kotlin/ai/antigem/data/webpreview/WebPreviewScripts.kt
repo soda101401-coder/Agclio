@@ -5,13 +5,16 @@ package ai.antigem.data.webpreview
  *
  * Provides:
  * - Idempotent ring-buffered capture of console logs, uncaught errors, and fetch/XHR traffic
- *   with sensitive URL/body redaction and in-flight request tracking.
- * - Automatic `<vite-error-overlay>` open Shadow DOM extraction -> host notification.
- * - Compact interactive accessibility/DOM snapshot with ephemeral `@eN` refs + modal isolation.
- * - React-controlled-input-safe `click`, `type`, `scroll`, `reload` + DOM mutation settle polling.
- * - Multi-element touch Pin Mode with numbered badges and multi-framework source resolution.
- * - Pure-JS layout/mobile health audit, redacted storage inspection, 3-mode viewport helper,
- *   and on-demand Eruda DevTools toggle.
+ *   with sensitive URL/body redaction, in-flight tracking, and optional API slow/offline sim.
+ * - Automatic `<vite-error-overlay>` and Next.js `<nextjs-portal>` Shadow DOM capture.
+ * - Read-only Vite/Next HMR WebSocket tap for live update pulse + post-HMR DOM mutation flash.
+ * - Compact interactive accessibility/DOM snapshot with `@eN` refs + modal isolation.
+ * - React-controlled-input-safe `click`/`type`/`scroll`/`reload` emitting target rects for
+ *   native Compose agent action highlights + DOM/network settle polling.
+ * - Multi-element touch Pin Mode with ancestor breadcrumb re-targeting, Shadow DOM box-model
+ *   visualizer, and multi-framework source resolution.
+ * - Pure-JS layout/mobile health audit, SPA route history tracking, color-scheme/motion
+ *   emulators, client-state cleanup, and on-demand Eruda DevTools toggle.
  */
 object WebPreviewScripts {
 
@@ -22,7 +25,6 @@ object WebPreviewScripts {
   if (window.__agclioPreview && window.__agclioPreview.__installed) {
     return window.__agclioPreview;
   }
-
   const MAX_CONSOLE = 100;
   const MAX_NET = 50;
   const consoleLogs = [];
@@ -37,17 +39,19 @@ object WebPreviewScripts {
   let pickerCleanup = null;
   const pinBadges = [];
   let erudaActive = false;
-  let lastViteOverlaySig = '';
-
+  let lastErrorOverlaySig = '';
+  let boxModelEnabled = true;
+  let hmrFlashEnabled = true;
+  let colorSchemeMode = 'system';
+  let motionPaused = false;
+  let networkSimMode = 'normal';
   const REDACT_PARAM_RE = /^(token|access_token|auth|apikey|api_key|signature|sig|password|passwd|secret|code|jwt|session_id)$/i;
   const REDACT_BODY_RE = /"(password|passwd|secret|token|access_token|refresh_token|authorization|cookie|otp|pin|cvv|card_?number)"\s*:\s*"[^"]*"/gi;
-  const IGNORE_SETTLE_RE = /hot-update|@vite|__webpack_hmr|\.sse|eventsource/i;
-
+  const IGNORE_SETTLE_RE = /hot-update|@vite|__webpack_hmr|__vite_ping|_next\/webpack-hmr|\.sse|eventsource/i;
   function trunc(str, max) {
     if (typeof str !== 'string') str = String(str == null ? '' : str);
     return str.length > max ? str.slice(0, max) + '…' : str;
   }
-
   function redactUrl(raw) {
     try {
       const u = new URL(raw, location.href);
@@ -63,11 +67,9 @@ object WebPreviewScripts {
       return trunc(String(raw || ''), 300);
     }
   }
-
   function redactBody(raw) {
     return trunc(String(raw || '').replace(REDACT_BODY_RE, '"$1":"<redacted>"'), 768);
   }
-
   function safeSerialize(val, maxLen) {
     if (typeof val === 'string') return trunc(val, maxLen);
     if (val instanceof Error) return trunc(val.stack || val.message || String(val), maxLen);
@@ -91,12 +93,10 @@ object WebPreviewScripts {
       return trunc(String(val), maxLen);
     }
   }
-
   function pushCapped(arr, item, max) {
     arr.push(item);
     if (arr.length > max) arr.shift();
   }
-
   function notifyHost(payload) {
     try {
       const b = window.$BRIDGE_OBJECT_NAME;
@@ -105,7 +105,6 @@ object WebPreviewScripts {
       }
     } catch (_) {}
   }
-
   function pushConsole(level, text) {
     const entry = { ts: Date.now(), level, text: trunc(text, 512) };
     pushCapped(consoleLogs, entry, MAX_CONSOLE);
@@ -113,13 +112,11 @@ object WebPreviewScripts {
       notifyHost({ type: 'stats', consoleErrors: countErrors(), networkErrors: countNetErrors() });
     }
   }
-
   function countErrors() {
     let n = 0;
     for (let i = 0; i < consoleLogs.length; i++) if (consoleLogs[i].level === 'error') n++;
     return n;
   }
-
   function countNetErrors() {
     let n = 0;
     for (let i = 0; i < networkLogs.length; i++) {
@@ -128,7 +125,6 @@ object WebPreviewScripts {
     }
     return n;
   }
-
   ['log', 'warn', 'error', 'info'].forEach((level) => {
     const orig = console[level];
     if (typeof orig !== 'function') return;
@@ -140,7 +136,6 @@ object WebPreviewScripts {
       return orig.apply(this, args);
     };
   });
-
   window.addEventListener('error', (e) => {
     try {
       if (e instanceof ErrorEvent) {
@@ -151,56 +146,126 @@ object WebPreviewScripts {
       }
     } catch (_) {}
   }, true);
-
   window.addEventListener('unhandledrejection', (e) => {
     try {
       pushConsole('error', 'UnhandledRejection: ' + safeSerialize(e.reason, 512));
     } catch (_) {}
   });
-
-  // Track DOM mutations for post-action settle + watch <vite-error-overlay> open Shadow DOM
-  function inspectViteOverlay() {
-    try {
-      const ov = document.querySelector('vite-error-overlay');
-      if (!ov) {
-        if (lastViteOverlaySig) {
-          lastViteOverlaySig = '';
-          notifyHost({ type: 'viteOverlayCleared' });
+  // Read-only Vite / Next.js HMR WebSocket tap for live pulse + mutation flash
+  if (typeof window.WebSocket === 'function' && !window.WebSocket.__agclioTapped) {
+    const OrigWS = window.WebSocket;
+    const WrappedWS = function (url, protocols) {
+      const ws = protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
+      try {
+        const urlStr = String(url || '');
+        const protoStr = Array.isArray(protocols) ? protocols.join(',') : String(protocols || '');
+        if (/vite-hmr/i.test(protoStr) || /_next\/webpack-hmr|__webpack_hmr/i.test(urlStr)) {
+          ws.addEventListener('message', (ev) => {
+            try {
+              const d = typeof ev.data === 'string' ? JSON.parse(ev.data) : null;
+              const t = d && (d.type || d.action);
+              if (t === 'update' || t === 'full-reload' || t === 'built' || t === 'sync') {
+                notifyHost({ type: 'hmr', event: 'updated', ts: Date.now() });
+                if (hmrFlashEnabled) triggerMutationFlash(1500);
+              } else if (t === 'connected') {
+                notifyHost({ type: 'hmr', event: 'connected', ts: Date.now() });
+              }
+            } catch (_) {}
+          });
+          ws.addEventListener('close', () => {
+            notifyHost({ type: 'hmr', event: 'disconnected', ts: Date.now() });
+          });
         }
-        return;
-      }
-      const sr = ov.shadowRoot;
-      if (!sr) return;
-      const msg = (sr.querySelector('.message-body')?.textContent || '').trim();
-      const plugin = (sr.querySelector('.plugin')?.textContent || '').trim();
-      const file = (sr.querySelector('.file')?.textContent || '').trim();
-      const frame = (sr.querySelector('.frame')?.textContent || '').trim();
-      const stack = (sr.querySelector('.stack')?.textContent || '').trim();
-      const sig = msg + '|' + file;
-      if (sig && sig !== lastViteOverlaySig) {
-        lastViteOverlaySig = sig;
-        notifyHost({
-          type: 'viteOverlay',
-          url: location.href,
-          plugin: trunc(plugin, 120),
-          message: trunc(msg, 400),
-          file: trunc(file, 200),
-          frame: trunc(frame, 600),
-          stack: trunc(stack, 800),
-        });
+      } catch (_) {}
+      return ws;
+    };
+    WrappedWS.prototype = OrigWS.prototype;
+    Object.assign(WrappedWS, OrigWS);
+    WrappedWS.__agclioTapped = true;
+    window.WebSocket = WrappedWS;
+  }
+  // SPA route history tracking
+  let lastRouteReported = '';
+  function reportRoute() {
+    try {
+      const p = (location.pathname || '/') + (location.search || '') + (location.hash || '');
+      if (p && p !== lastRouteReported) {
+        lastRouteReported = p;
+        notifyHost({ type: 'route', path: trunc(p, 160) });
       }
     } catch (_) {}
   }
-
+  try {
+    const origPush = history.pushState;
+    const origReplace = history.replaceState;
+    history.pushState = function () {
+      const r = origPush.apply(this, arguments);
+      reportRoute();
+      return r;
+    };
+    history.replaceState = function () {
+      const r = origReplace.apply(this, arguments);
+      reportRoute();
+      return r;
+    };
+    window.addEventListener('popstate', reportRoute);
+    window.addEventListener('hashchange', reportRoute);
+    reportRoute();
+  } catch (_) {}
+  // Watch <vite-error-overlay> and Next.js <nextjs-portal> open Shadow DOM
+  function inspectErrorOverlays() {
+    try {
+      const viteOv = document.querySelector('vite-error-overlay');
+      if (viteOv && viteOv.shadowRoot) {
+        const sr = viteOv.shadowRoot;
+        const msg = (sr.querySelector('.message-body')?.textContent || '').trim();
+        const plugin = (sr.querySelector('.plugin')?.textContent || '').trim();
+        const file = (sr.querySelector('.file')?.textContent || '').trim();
+        const frame = (sr.querySelector('.frame')?.textContent || '').trim();
+        const stack = (sr.querySelector('.stack')?.textContent || '').trim();
+        const sig = 'vite|' + msg + '|' + file;
+        if (msg && sig !== lastErrorOverlaySig) {
+          lastErrorOverlaySig = sig;
+          notifyHost({
+            type: 'viteOverlay', url: location.href,
+            plugin: trunc(plugin, 120), message: trunc(msg, 400),
+            file: trunc(file, 200), frame: trunc(frame, 600), stack: trunc(stack, 800),
+          });
+        }
+        return;
+      }
+      const nextPortal = document.querySelector('nextjs-portal');
+      if (nextPortal && nextPortal.shadowRoot) {
+        const sr = nextPortal.shadowRoot;
+        const dlg = sr.querySelector('[data-nextjs-dialog-overlay], [data-nextjs-toast], [role="dialog"]');
+        const rawText = (dlg ? dlg.textContent : sr.textContent || '').trim().replace(/\s+/g, ' ');
+        if (rawText && /error|unhandled|hydration|failed|exception/i.test(rawText)) {
+          const sig = 'next|' + rawText.slice(0, 120);
+          if (sig !== lastErrorOverlaySig) {
+            lastErrorOverlaySig = sig;
+            notifyHost({
+              type: 'viteOverlay', url: location.href,
+              plugin: 'Next.js', message: trunc(rawText, 400),
+              file: '', frame: '', stack: trunc(rawText, 800),
+            });
+          }
+          return;
+        }
+      }
+      if (lastErrorOverlaySig) {
+        lastErrorOverlaySig = '';
+        notifyHost({ type: 'viteOverlayCleared' });
+      }
+    } catch (_) {}
+  }
   try {
     const domObserver = new MutationObserver(() => {
       lastMutationTs = performance.now();
-      inspectViteOverlay();
+      inspectErrorOverlays();
     });
     domObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
-    inspectViteOverlay();
+    inspectErrorOverlays();
   } catch (_) {}
-
   if (typeof window.fetch === 'function') {
     const origFetch = window.fetch;
     window.fetch = function (input, init) {
@@ -208,53 +273,71 @@ object WebPreviewScripts {
       const rawUrl = typeof input === 'string' ? input : (input instanceof URL ? input.href : (input && input.url) || '');
       const url = redactUrl(rawUrl);
       const method = ((init && init.method) || (input && typeof input === 'object' && input.method) || 'GET').toUpperCase();
-      const tracker = { url, t0: start };
-      inFlight.add(tracker);
-      return origFetch.apply(this, arguments).then((res) => {
-        inFlight.delete(tracker);
-        try {
-          const entry = {
-            ts: Date.now(), method, url, status: res.status, ok: res.ok,
-            ms: Math.round(performance.now() - start),
-          };
-          pushCapped(networkLogs, entry, MAX_NET);
-          if (!res.ok) {
-            const ct = (res.headers && res.headers.get('content-type')) || '';
-            if (res.body && !res.bodyUsed && res.type !== 'opaque' && /json|text|xml|javascript/i.test(ct) && !/event-stream/i.test(ct)) {
-              res.clone().text().then((t) => { entry.body = redactBody(t); }).catch(() => {});
+      const bypassSim = IGNORE_SETTLE_RE.test(rawUrl);
+      if (!bypassSim && networkSimMode === 'offline') {
+        pushCapped(networkLogs, { ts: Date.now(), method, url, status: 0, ok: false, error: 'Simulated Offline', ms: 0 }, MAX_NET);
+        notifyHost({ type: 'stats', consoleErrors: countErrors(), networkErrors: countNetErrors() });
+        return Promise.reject(new TypeError('Failed to fetch (Simulated Offline)'));
+      }
+      const runFetch = () => {
+        const tracker = { url, t0: start };
+        inFlight.add(tracker);
+        return origFetch.apply(this, arguments).then((res) => {
+          inFlight.delete(tracker);
+          try {
+            const entry = {
+              ts: Date.now(), method, url, status: res.status, ok: res.ok,
+              ms: Math.round(performance.now() - start),
+            };
+            pushCapped(networkLogs, entry, MAX_NET);
+            if (!res.ok) {
+              const ct = (res.headers && res.headers.get('content-type')) || '';
+              if (res.body && !res.bodyUsed && res.type !== 'opaque' && /json|text|xml|javascript/i.test(ct) && !/event-stream/i.test(ct)) {
+                res.clone().text().then((t) => { entry.body = redactBody(t); }).catch(() => {});
+              }
+              notifyHost({ type: 'stats', consoleErrors: countErrors(), networkErrors: countNetErrors() });
             }
+          } catch (_) {}
+          return res;
+        }, (err) => {
+          inFlight.delete(tracker);
+          try {
+            pushCapped(networkLogs, {
+              ts: Date.now(), method, url, status: 0, ok: false,
+              error: err && err.name === 'AbortError' ? 'AbortError' : trunc(String(err), 200),
+              ms: Math.round(performance.now() - start),
+            }, MAX_NET);
             notifyHost({ type: 'stats', consoleErrors: countErrors(), networkErrors: countNetErrors() });
-          }
-        } catch (_) {}
-        return res;
-      }, (err) => {
-        inFlight.delete(tracker);
-        try {
-          pushCapped(networkLogs, {
-            ts: Date.now(), method, url, status: 0, ok: false,
-            error: err && err.name === 'AbortError' ? 'AbortError' : trunc(String(err), 200),
-            ms: Math.round(performance.now() - start),
-          }, MAX_NET);
-          notifyHost({ type: 'stats', consoleErrors: countErrors(), networkErrors: countNetErrors() });
-        } catch (_) {}
-        throw err;
-      });
+          } catch (_) {}
+          throw err;
+        });
+      };
+      if (!bypassSim && networkSimMode === 'slow') {
+        return new Promise((resolve, reject) => setTimeout(() => runFetch().then(resolve, reject), 1400));
+      }
+      return runFetch();
     };
   }
-
   if (typeof XMLHttpRequest !== 'undefined') {
     const xhrMeta = new WeakMap();
     const origOpen = XMLHttpRequest.prototype.open;
     const origSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.open = function (method, url) {
       try {
-        xhrMeta.set(this, { method: String(method || 'GET').toUpperCase(), url: redactUrl(String(url || '')) });
+        xhrMeta.set(this, { method: String(method || 'GET').toUpperCase(), rawUrl: String(url || ''), url: redactUrl(String(url || '')) });
       } catch (_) {}
       return origOpen.apply(this, arguments);
     };
     XMLHttpRequest.prototype.send = function () {
       const start = performance.now();
-      const m = xhrMeta.get(this) || { method: 'GET', url: '' };
+      const m = xhrMeta.get(this) || { method: 'GET', rawUrl: '', url: '' };
+      const bypassSim = IGNORE_SETTLE_RE.test(m.rawUrl);
+      if (!bypassSim && networkSimMode === 'offline') {
+        pushCapped(networkLogs, { ts: Date.now(), method: m.method, url: m.url, status: 0, ok: false, error: 'Simulated Offline', ms: 0 }, MAX_NET);
+        notifyHost({ type: 'stats', consoleErrors: countErrors(), networkErrors: countNetErrors() });
+        setTimeout(() => { try { this.dispatchEvent(new Event('error')); this.dispatchEvent(new Event('loadend')); } catch (_) {} }, 10);
+        return;
+      }
       const tracker = { url: m.url, t0: start };
       inFlight.add(tracker);
       this.addEventListener('loadend', () => {
@@ -274,10 +357,14 @@ object WebPreviewScripts {
           }
         } catch (_) {}
       }, { once: true });
-      return origSend.apply(this, arguments);
+      const args = arguments;
+      if (!bypassSim && networkSimMode === 'slow') {
+        setTimeout(() => { try { origSend.apply(this, args); } catch (_) {} }, 1400);
+        return;
+      }
+      return origSend.apply(this, args);
     };
   }
-
   const INTERACTIVE_SEL = [
     'a[href]', 'button', 'input:not([type="hidden"])', 'select', 'textarea', 'summary',
     '[role="button"]', '[role="link"]', '[role="checkbox"]', '[role="radio"]',
@@ -285,7 +372,6 @@ object WebPreviewScripts {
     '[role="menuitem"]', '[role="option"]', '[onclick]', '[contenteditable="true"]',
     '[tabindex]:not([tabindex="-1"])'
   ].join(',');
-
   function isVisible(el, inViewportOnly) {
     if (el.closest?.('[data-agclio-ignore], .eruda-container')) return false;
     const r = el.getBoundingClientRect();
@@ -311,7 +397,6 @@ object WebPreviewScripts {
     }
     return true;
   }
-
   function accessibleName(el) {
     const aria = el.getAttribute('aria-label');
     if (aria && aria.trim()) return trunc(aria.trim().replace(/\s+/g, ' '), 60);
@@ -330,7 +415,6 @@ object WebPreviewScripts {
     if (txt) return trunc(txt, 60);
     return trunc((el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '').trim(), 60);
   }
-
   function refFor(el) {
     let ref = elToRef.get(el);
     if (!ref) {
@@ -340,7 +424,6 @@ object WebPreviewScripts {
     refToEl.set(ref, el);
     return ref;
   }
-
   function snapshot(opts) {
     const inViewportOnly = !!(opts && opts.inViewportOnly);
     const maxElements = Math.min(Math.max((opts && opts.maxElements) || 80, 10), 250);
@@ -378,7 +461,6 @@ object WebPreviewScripts {
       elements: lines.join('\n'),
     };
   }
-
   function pollSettle(quietMs) {
     const now = performance.now();
     const pending = [];
@@ -395,7 +477,6 @@ object WebPreviewScripts {
       networkErrors: countNetErrors(),
     };
   }
-
   function checkWait(kind, target) {
     if (kind === 'wait_text') {
       const needle = String(target || '');
@@ -412,7 +493,20 @@ object WebPreviewScripts {
     }
     return pollSettle(200);
   }
-
+  function emitActionVisual(op, ref, el) {
+    try {
+      const r = el.getBoundingClientRect();
+      notifyHost({
+        type: 'agentAction',
+        op,
+        ref: ref || '',
+        label: accessibleName(el) || el.tagName.toLowerCase(),
+        rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+        vw: window.innerWidth || 1,
+        vh: window.innerHeight || 1,
+      });
+    } catch (_) {}
+  }
   function act(op, ref, value, deltaY) {
     if (op === 'reload') {
       location.reload();
@@ -427,6 +521,7 @@ object WebPreviewScripts {
       return { ok: false, error: 'Element ref ' + ref + ' not found or detached. Run web_preview_snapshot again.' };
     }
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    emitActionVisual(op, ref, el);
     if (op === 'click') {
       if (el.disabled) return { ok: false, error: 'Element ' + ref + ' is disabled' };
       el.focus && el.focus();
@@ -454,7 +549,17 @@ object WebPreviewScripts {
     }
     return { ok: false, error: 'Unsupported action: ' + op };
   }
-
+  function highlightSelector(sel) {
+    try {
+      const el = sel ? document.querySelector(sel) : null;
+      if (!el) return { ok: false, error: 'Selector not found' };
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      setTimeout(() => emitActionVisual('inspect', sel, el), 180);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  }
   function shortestSelector(el) {
     if (el.id && document.querySelectorAll('#' + CSS.escape(el.id)).length === 1) {
       return '#' + CSS.escape(el.id);
@@ -481,19 +586,35 @@ object WebPreviewScripts {
     }
     return parts.join(' > ');
   }
-
 ${WebPreviewProbes.SOURCE_RESOLVER_JS}
-
+${WebPreviewProbes.VISUAL_HELPERS_JS}
 ${WebPreviewProbes.LAYOUT_AUDIT_JS}
-
+  function buildPickedPayload(type, target) {
+    const cs = getComputedStyle(target);
+    const r = target.getBoundingClientRect();
+    return {
+      type,
+      url: location.href,
+      tag: target.tagName.toLowerCase(),
+      selector: shortestSelector(target),
+      text: trunc((target.innerText || target.textContent || '').trim().replace(/\s+/g, ' '), 160),
+      rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+      styles: {
+        display: cs.display, color: cs.color, backgroundColor: cs.backgroundColor,
+        fontSize: cs.fontSize, margin: cs.margin, padding: cs.padding,
+      },
+      sourceInfo: resolveElementSource(target),
+      ancestors: buildAncestorChain(target),
+    };
+  }
   function clearPins() {
+    clearBoxModel();
     while (pinBadges.length) {
       const b = pinBadges.pop();
       try { b.remove(); } catch (_) {}
     }
     return { ok: true };
   }
-
   function addPinBadge(rect, index) {
     const badge = document.createElement('div');
     badge.setAttribute('data-agclio-ignore', '1');
@@ -509,13 +630,33 @@ ${WebPreviewProbes.LAYOUT_AUDIT_JS}
     (document.body || document.documentElement).appendChild(badge);
     pinBadges.push(badge);
   }
-
+  function retargetPin(selector) {
+    try {
+      const target = selector ? document.querySelector(selector) : null;
+      if (!target) return { ok: false };
+      if (boxModelEnabled) drawBoxModel(target);
+      else if (pickerOverlay) {
+        const r = target.getBoundingClientRect();
+        Object.assign(pickerOverlay.style, { display: 'block', top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', height: r.height + 'px' });
+      }
+      if (pinBadges.length) {
+        const r = target.getBoundingClientRect();
+        const b = pinBadges[pinBadges.length - 1];
+        b.style.top = Math.max(2, Math.round(r.top) - 10) + 'px';
+        b.style.left = Math.max(2, Math.round(r.left) - 4) + 'px';
+      }
+      notifyHost(buildPickedPayload('retarget', target));
+      return { ok: true };
+    } catch (_) {
+      return { ok: false };
+    }
+  }
   function setPicker(enabled) {
     if (pickerCleanup) { pickerCleanup(); pickerCleanup = null; }
     if (pickerOverlay) { pickerOverlay.remove(); pickerOverlay = null; }
+    clearBoxModel();
     pickerActive = !!enabled;
     if (!pickerActive) return { ok: true, active: false };
-
     pickerOverlay = document.createElement('div');
     pickerOverlay.setAttribute('data-agclio-ignore', '1');
     Object.assign(pickerOverlay.style, {
@@ -525,8 +666,11 @@ ${WebPreviewProbes.LAYOUT_AUDIT_JS}
       display: 'none', transition: 'all 60ms ease',
     });
     (document.body || document.documentElement).appendChild(pickerOverlay);
-
     function highlight(el) {
+      if (boxModelEnabled) {
+        drawBoxModel(el);
+        return;
+      }
       if (!pickerOverlay || !el || el.nodeType !== 1) return;
       const r = el.getBoundingClientRect();
       Object.assign(pickerOverlay.style, {
@@ -534,7 +678,6 @@ ${WebPreviewProbes.LAYOUT_AUDIT_JS}
         width: r.width + 'px', height: r.height + 'px',
       });
     }
-
     function onDown(e) {
       const target = e.target;
       if (!target || target.closest?.('[data-agclio-ignore], .eruda-container')) return;
@@ -542,100 +685,26 @@ ${WebPreviewProbes.LAYOUT_AUDIT_JS}
       e.stopPropagation();
       e.stopImmediatePropagation();
       highlight(target);
-      const cs = getComputedStyle(target);
       const r = target.getBoundingClientRect();
       addPinBadge(r, pinBadges.length + 1);
-      const picked = {
-        type: 'picked',
-        url: location.href,
-        tag: target.tagName.toLowerCase(),
-        selector: shortestSelector(target),
-        text: trunc((target.innerText || target.textContent || '').trim().replace(/\s+/g, ' '), 160),
-        rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
-        styles: {
-          display: cs.display, color: cs.color, backgroundColor: cs.backgroundColor,
-          fontSize: cs.fontSize, margin: cs.margin, padding: cs.padding,
-        },
-        sourceInfo: resolveElementSource(target),
-      };
       const swallowClick = (ce) => { ce.preventDefault(); ce.stopPropagation(); ce.stopImmediatePropagation(); };
       document.addEventListener('click', swallowClick, { capture: true, once: true });
-      notifyHost(picked);
+      notifyHost(buildPickedPayload('picked', target));
     }
-
     document.addEventListener('pointerdown', onDown, { capture: true, passive: false });
     pickerCleanup = () => {
       document.removeEventListener('pointerdown', onDown, { capture: true });
     };
     return { ok: true, active: true };
   }
-
-  function getStorage() {
-    const lsKeys = [];
-    const ssKeys = [];
-    try { for (let i = 0; i < localStorage.length && i < 60; i++) lsKeys.push(localStorage.key(i)); } catch (_) {}
-    try { for (let i = 0; i < sessionStorage.length && i < 60; i++) ssKeys.push(sessionStorage.key(i)); } catch (_) {}
-    const cookieNames = (document.cookie || '').split(';').map((c) => c.split('=')[0].trim()).filter(Boolean).slice(0, 40);
-    const params = [];
-    try { new URLSearchParams(location.search).forEach((_, k) => { if (params.length < 40) params.push(k); }); } catch (_) {}
-    return {
-      ok: true,
-      url: redactUrl(location.href),
-      origin: location.origin,
-      pathname: location.pathname,
-      hash: location.hash,
-      searchParamKeys: params,
-      localStorageKeys: lsKeys,
-      sessionStorageKeys: ssKeys,
-      cookieNames,
-    };
-  }
-
-  function setViewportMode(mode) {
-    try {
-      let meta = document.querySelector('meta[name="viewport"]');
-      if (!meta) {
-        meta = document.createElement('meta');
-        meta.name = 'viewport';
-        (document.head || document.documentElement).appendChild(meta);
-      }
-      if (!meta.hasAttribute('data-agclio-orig')) {
-        meta.setAttribute('data-agclio-orig', meta.getAttribute('content') || 'width=device-width, initial-scale=1');
-      }
-      if (mode === 'desktop') meta.setAttribute('content', 'width=1280');
-      else if (mode === 'tablet') meta.setAttribute('content', 'width=768');
-      else meta.setAttribute('content', meta.getAttribute('data-agclio-orig') || 'width=device-width, initial-scale=1');
-    } catch (_) {}
-  }
-
-  function toggleEruda(show) {
-    try {
-      if (!show) {
-        if (window.eruda && erudaActive) { window.eruda.destroy(); erudaActive = false; }
-        return { ok: true, active: false };
-      }
-      const initEruda = () => {
-        if (!window.eruda) return;
-        if (!erudaActive) {
-          window.eruda.init({ useShadowDom: true, autoScale: true, tool: ['console', 'elements', 'network', 'resources', 'info'] });
-          window.eruda.get('console')?.config?.set('displayIfErr', false);
-          erudaActive = true;
-        }
-        window.eruda.show();
-      };
-      if (window.eruda) { initEruda(); return { ok: true, active: true }; }
-      const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/eruda';
-      s.onload = initEruda;
-      (document.head || document.documentElement).appendChild(s);
-      return { ok: true, active: true, loading: true };
-    } catch (e) {
-      return { ok: false, error: String(e) };
-    }
-  }
-
+${WebPreviewProbes.ENV_HELPERS_JS}
   window.__agclioPreview = {
     __installed: true,
+    setFlags: (opts) => {
+      if (opts && typeof opts.boxModel === 'boolean') boxModelEnabled = opts.boxModel;
+      if (opts && typeof opts.hmrFlash === 'boolean') hmrFlashEnabled = opts.hmrFlash;
+      return { ok: true };
+    },
     status: () => ({
       url: redactUrl(location.href),
       title: document.title || '',
@@ -644,6 +713,9 @@ ${WebPreviewProbes.LAYOUT_AUDIT_JS}
       networkErrors: countNetErrors(),
       pickerActive,
       erudaActive,
+      colorSchemeMode,
+      motionPaused,
+      networkSimMode,
     }),
     getConsole: (level, limit) => {
       const lim = Math.min(Math.max(limit || 50, 1), MAX_CONSOLE);
@@ -662,7 +734,14 @@ ${WebPreviewProbes.LAYOUT_AUDIT_JS}
     audit: runLayoutAudit,
     getStorage,
     setPicker,
+    retargetPin,
     clearPins,
+    highlightSelector,
+    triggerMutationFlash,
+    setColorScheme,
+    setMotionPaused,
+    setNetworkSim,
+    clearClientState,
     setViewportMode,
     setDesktopViewport: (desktop) => setViewportMode(desktop ? 'desktop' : 'mobile'),
     toggleEruda,

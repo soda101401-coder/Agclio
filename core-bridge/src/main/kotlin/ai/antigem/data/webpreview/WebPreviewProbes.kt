@@ -8,6 +8,8 @@ package ai.antigem.data.webpreview
  * 2. Pure-JS visual/layout/mobile health audit catching horizontal overflow,
  *    broken images, failed webfonts, zero-size or occluded controls, tiny mobile
  *    tap targets, and missing accessible names without consuming vision tokens.
+ * 3. Touch-friendly visual helpers: DOM ancestor chain for Breadcrumb Stepper,
+ *    box-model margin/padding overlay, and post-HMR DOM mutation flash highlight.
  */
 internal object WebPreviewProbes {
 
@@ -135,6 +137,124 @@ internal object WebPreviewProbes {
   function resolveElementSource(el) {
     return probeReactSource(el) || probeSvelteSource(el) || probeVueSource(el) || probeSolidSource(el);
   }
+
+  function buildAncestorChain(el) {
+    const list = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1 && list.length < 6) {
+      const tag = cur.tagName.toLowerCase();
+      if (tag === 'html') break;
+      const cls = typeof cur.className === 'string'
+        ? cur.className.trim().split(/\s+/).filter(Boolean).slice(0, 1).join('.')
+        : '';
+      const label = cur.id ? (tag + '#' + cur.id) : (cls ? (tag + '.' + trunc(cls, 18)) : tag);
+      list.push({ selector: shortestSelector(cur), tag, label });
+      if (tag === 'body') break;
+      cur = cur.parentElement;
+    }
+    return list.reverse();
+  }
+""".trimIndent()
+
+    val VISUAL_HELPERS_JS: String = """
+  let boxModelRoot = null;
+  let flashObserver = null;
+  let flashTimer = null;
+
+  function clearBoxModel() {
+    if (boxModelRoot) { try { boxModelRoot.remove(); } catch (_) {} boxModelRoot = null; }
+  }
+
+  function drawBoxModel(el) {
+    clearBoxModel();
+    if (!el || el.nodeType !== 1) return;
+    try {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      const px = (v) => Math.max(0, parseFloat(v) || 0);
+      const mt = px(cs.marginTop), mr = px(cs.marginRight), mb = px(cs.marginBottom), ml = px(cs.marginLeft);
+      const pt = px(cs.paddingTop), pr = px(cs.paddingRight), pb = px(cs.paddingBottom), pl = px(cs.paddingLeft);
+
+      const host = document.createElement('div');
+      host.setAttribute('data-agclio-ignore', '1');
+      Object.assign(host.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483645' });
+      const sr = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+
+      const addRect = (top, left, width, height, bg, border) => {
+        if (width <= 0 || height <= 0) return;
+        const d = document.createElement('div');
+        Object.assign(d.style, {
+          position: 'fixed', top: top + 'px', left: left + 'px', width: width + 'px', height: height + 'px',
+          background: bg, border: border || 'none', boxSizing: 'border-box',
+        });
+        sr.appendChild(d);
+      };
+
+      // Margin box (orange)
+      addRect(r.top - mt, r.left - ml, r.width + ml + mr, r.height + mt + mb, 'rgba(249,115,22,0.18)', '1px dashed rgba(249,115,22,0.75)');
+      // Padding box (green)
+      addRect(r.top, r.left, r.width, r.height, 'rgba(34,197,94,0.18)', '1.5px solid rgba(37,99,235,0.9)');
+      // Content box (blue)
+      addRect(r.top + pt, r.left + pl, Math.max(0, r.width - pl - pr), Math.max(0, r.height - pt - pb), 'rgba(37,99,235,0.16)');
+
+      const tag = document.createElement('div');
+      tag.textContent = Math.round(r.width) + '×' + Math.round(r.height) +
+        (pt || pr || pb || pl ? '  p:' + Math.round(pt) + '/' + Math.round(pr) + '/' + Math.round(pb) + '/' + Math.round(pl) : '') +
+        (mt || mr || mb || ml ? '  m:' + Math.round(mt) + '/' + Math.round(mr) + '/' + Math.round(mb) + '/' + Math.round(ml) : '');
+      Object.assign(tag.style, {
+        position: 'fixed',
+        top: Math.max(4, Math.round(r.top - mt) - 22) + 'px',
+        left: Math.max(4, Math.min(window.innerWidth - 180, Math.round(r.left))) + 'px',
+        background: '#111827', color: '#f9fafb', fontSize: '10px', fontFamily: 'monospace',
+        padding: '2px 6px', borderRadius: '4px', whiteSpace: 'nowrap',
+      });
+      sr.appendChild(tag);
+      (document.body || document.documentElement).appendChild(host);
+      boxModelRoot = host;
+    } catch (_) {}
+  }
+
+  function triggerMutationFlash(durationMs) {
+    try {
+      if (flashObserver) { flashObserver.disconnect(); flashObserver = null; }
+      if (flashTimer) { clearTimeout(flashTimer); flashTimer = null; }
+      const flashed = new Set();
+      let count = 0;
+      const drawFlash = (node) => {
+        if (count >= 25 || !node || node.nodeType !== 1 || flashed.has(node)) return;
+        if (node.closest?.('[data-agclio-ignore], .eruda-container, script, style')) return;
+        const r = node.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > window.innerHeight) return;
+        flashed.add(node);
+        count++;
+        const box = document.createElement('div');
+        box.setAttribute('data-agclio-ignore', '1');
+        Object.assign(box.style, {
+          position: 'fixed', pointerEvents: 'none', zIndex: '2147483644',
+          top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', height: r.height + 'px',
+          border: '2px solid rgba(16,185,129,0.85)', background: 'rgba(16,185,129,0.14)',
+          borderRadius: '4px', opacity: '1', transition: 'opacity 600ms ease-out',
+        });
+        (document.body || document.documentElement).appendChild(box);
+        requestAnimationFrame(() => { box.style.opacity = '0'; });
+        setTimeout(() => { try { box.remove(); } catch (_) {} }, 650);
+      };
+      flashObserver = new MutationObserver((muts) => {
+        for (let i = 0; i < muts.length && count < 25; i++) {
+          const m = muts[i];
+          if (m.type === 'childList' && m.addedNodes.length) {
+            m.addedNodes.forEach((n) => { if (n.nodeType === 1) drawFlash(n); });
+          } else if (m.target) {
+            drawFlash(m.target.nodeType === 1 ? m.target : m.target.parentElement);
+          }
+        }
+      });
+      flashObserver.observe(document.body || document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+      flashTimer = setTimeout(() => {
+        if (flashObserver) { flashObserver.disconnect(); flashObserver = null; }
+      }, durationMs || 1500);
+    } catch (_) {}
+  }
 """.trimIndent()
 
     val LAYOUT_AUDIT_JS: String = """
@@ -244,5 +364,142 @@ internal object WebPreviewProbes {
       networkErrors: countNetErrors(),
     };
   }
+""".trimIndent()
+
+    /** Environment toggles (theme, motion pause, network sim, clean slate, storage, viewport, Eruda). */
+    val ENV_HELPERS_JS: String = """
+  // Zero-plugin color-scheme emulation (matchMedia + Tailwind .dark / data-theme)
+  const origMatchMedia = typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null;
+  function setColorScheme(mode) {
+    colorSchemeMode = mode || 'system';
+    try {
+      const root = document.documentElement;
+      if (colorSchemeMode === 'dark') {
+        root.classList.add('dark');
+        root.setAttribute('data-theme', 'dark');
+        root.style.colorScheme = 'dark';
+      } else if (colorSchemeMode === 'light') {
+        root.classList.remove('dark');
+        root.setAttribute('data-theme', 'light');
+        root.style.colorScheme = 'light';
+      } else {
+        root.style.colorScheme = '';
+      }
+      if (origMatchMedia) {
+        window.matchMedia = function (q) {
+          const mql = origMatchMedia(q);
+          if (colorSchemeMode !== 'system' && /prefers-color-scheme\s*:\s*(dark|light)/i.test(q)) {
+            const wantDark = /dark/i.test(q);
+            const matches = colorSchemeMode === 'dark' ? wantDark : !wantDark;
+            return Object.assign(Object.create(mql), { matches, media: q });
+          }
+          return mql;
+        };
+      }
+    } catch (_) {}
+    return { ok: true, colorScheme: colorSchemeMode };
+  }
+
+  function setMotionPaused(paused) {
+    motionPaused = !!paused;
+    try {
+      let style = document.getElementById('__agclio_pause_motion');
+      if (motionPaused) {
+        if (!style) {
+          style = document.createElement('style');
+          style.id = '__agclio_pause_motion';
+          style.textContent = '*, *::before, *::after { animation-play-state: paused !important; transition: none !important; scroll-behavior: auto !important; }';
+          (document.head || document.documentElement).appendChild(style);
+        }
+        document.getAnimations?.().forEach((a) => { try { a.pause(); } catch (_) {} });
+        document.querySelectorAll('video').forEach((v) => { try { v.pause(); } catch (_) {} });
+      } else {
+        if (style) style.remove();
+        document.getAnimations?.().forEach((a) => { try { a.play(); } catch (_) {} });
+      }
+    } catch (_) {}
+    return { ok: true, motionPaused };
+  }
+
+  function setNetworkSim(mode) {
+    networkSimMode = (mode === 'slow' || mode === 'offline') ? mode : 'normal';
+    return { ok: true, networkSim: networkSimMode };
+  }
+
+  function clearClientState() {
+    try { localStorage.clear(); } catch (_) {}
+    try { sessionStorage.clear(); } catch (_) {}
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister())).catch(() => {});
+      }
+    } catch (_) {}
+    return { ok: true };
+  }
+
+  function getStorage() {
+    const lsKeys = [];
+    const ssKeys = [];
+    try { for (let i = 0; i < localStorage.length && i < 60; i++) lsKeys.push(localStorage.key(i)); } catch (_) {}
+    try { for (let i = 0; i < sessionStorage.length && i < 60; i++) ssKeys.push(sessionStorage.key(i)); } catch (_) {}
+    const cookieNames = (document.cookie || '').split(';').map((c) => c.split('=')[0].trim()).filter(Boolean).slice(0, 40);
+    const params = [];
+    try { new URLSearchParams(location.search).forEach((_, k) => { if (params.length < 40) params.push(k); }); } catch (_) {}
+    return {
+      ok: true,
+      url: redactUrl(location.href),
+      origin: location.origin,
+      pathname: location.pathname,
+      hash: location.hash,
+      searchParamKeys: params,
+      localStorageKeys: lsKeys,
+      sessionStorageKeys: ssKeys,
+      cookieNames,
+    };
+  }
+
+  function setViewportMode(mode) {
+    try {
+      let meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'viewport';
+        (document.head || document.documentElement).appendChild(meta);
+      }
+      if (!meta.hasAttribute('data-agclio-orig')) {
+        meta.setAttribute('data-agclio-orig', meta.getAttribute('content') || 'width=device-width, initial-scale=1');
+      }
+      if (mode === 'desktop') meta.setAttribute('content', 'width=1280');
+      else if (mode === 'tablet') meta.setAttribute('content', 'width=768');
+      else meta.setAttribute('content', meta.getAttribute('data-agclio-orig') || 'width=device-width, initial-scale=1');
+    } catch (_) {}
+  }
+
+  function toggleEruda(show) {
+    try {
+      if (!show) {
+        if (window.eruda && erudaActive) { window.eruda.destroy(); erudaActive = false; }
+        return { ok: true, active: false };
+      }
+      const initEruda = () => {
+        if (!window.eruda) return;
+        if (!erudaActive) {
+          window.eruda.init({ useShadowDom: true, autoScale: true, tool: ['console', 'elements', 'network', 'resources', 'info'] });
+          window.eruda.get('console')?.config?.set('displayIfErr', false);
+          erudaActive = true;
+        }
+        window.eruda.show();
+      };
+      if (window.eruda) { initEruda(); return { ok: true, active: true }; }
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/eruda';
+      s.onload = initEruda;
+      (document.head || document.documentElement).appendChild(s);
+      return { ok: true, active: true, loading: true };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  }
+
 """.trimIndent()
 }

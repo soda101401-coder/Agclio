@@ -62,7 +62,7 @@ class WebPreviewBridgeTest {
     }
 
     @Test
-    fun pickedElementInfo_formatsMultiFrameworkSingleAndBatchedPrompts() {
+    fun pickedElementInfo_formatsMultiFrameworkAnnotationsAndIntent() {
         val a = PickedElementInfo(
             url = "http://localhost:5173/",
             tag = "button",
@@ -73,6 +73,8 @@ class WebPreviewBridgeTest {
             framework = "react",
             component = "SaveButton",
             source = "src/components/SaveButton.tsx:42",
+            note = "Tighten vertical padding",
+            intent = "Spacing",
         )
         val b = PickedElementInfo(
             url = "http://localhost:5173/",
@@ -86,7 +88,8 @@ class WebPreviewBridgeTest {
             source = "src/Header.svelte:8:3",
         )
         val single = a.toChatPrompt()
-        assertTrue(single.contains("`#submit-btn`"))
+        assertTrue(single.contains("`#submit-btn` (`<button>`) [Spacing]"))
+        assertTrue(single.contains("Note: \"Tighten vertical padding\""))
         assertTrue(single.contains("in `SaveButton` (at `src/components/SaveButton.tsx:42`)"))
 
         val batch = WebPreviewBridge.formatPickedListForChat(listOf(a, b))
@@ -117,7 +120,7 @@ class WebPreviewBridgeTest {
     }
 
     @Test
-    fun handleBridgeMessage_parsesViteOverlayAndClear() {
+    fun handleBridgeMessage_parsesViteOverlayAndHmrAutoClear() {
         WebPreviewBridge.handleBridgeMessage(
             """{"type":"viteOverlay","url":"http://localhost:5173/","plugin":"vite:esbuild","file":"src/App.tsx:12:4","message":"Expected ;"}"""
         )
@@ -126,7 +129,42 @@ class WebPreviewBridgeTest {
         assertEquals("src/App.tsx:12:4", ov?.file)
         assertTrue(ov?.toChatPrompt().orEmpty().contains("Expected ;"))
 
-        WebPreviewBridge.handleBridgeMessage("""{"type":"viteOverlayCleared"}""")
+        WebPreviewBridge.handleBridgeMessage("""{"type":"hmr","event":"updated","ts":123456}""")
         assertNull(WebPreviewBridge.state.value.viteOverlay)
+        assertEquals("updated", WebPreviewBridge.state.value.hmrStatus)
+        assertEquals(123456L, WebPreviewBridge.state.value.hmrPulseTs)
+    }
+
+    @Test
+    fun handleBridgeMessage_supportsRetargetPreservingNoteAndRoutesAndAgentAction() {
+        WebPreviewBridge.clearPins()
+        WebPreviewBridge.handleBridgeMessage(
+            """{"type":"picked","url":"http://localhost:5173/","tag":"svg","selector":"button > svg","text":"","ancestors":[{"selector":"button","tag":"button","label":"button"},{"selector":"button > svg","tag":"svg","label":"svg"}]}"""
+        )
+        WebPreviewBridge.updateLastPinAnnotation("Make icon slightly larger", "Spacing")
+        assertEquals(1, WebPreviewBridge.state.value.pinnedElements.size)
+        assertEquals(2, WebPreviewBridge.state.value.pinnedElements.last().ancestors.size)
+
+        WebPreviewBridge.handleBridgeMessage(
+            """{"type":"retarget","url":"http://localhost:5173/","tag":"button","selector":"button","text":"Submit","ancestors":[{"selector":"button","tag":"button","label":"button"}]}"""
+        )
+        assertEquals(1, WebPreviewBridge.state.value.pinnedElements.size)
+        assertEquals("button", WebPreviewBridge.state.value.pinnedElements.last().selector)
+        assertEquals("Make icon slightly larger", WebPreviewBridge.state.value.pinnedElements.last().note)
+        assertEquals("Spacing", WebPreviewBridge.state.value.pinnedElements.last().intent)
+
+        WebPreviewBridge.handleBridgeMessage("""{"type":"route","path":"/dashboard"}""")
+        WebPreviewBridge.handleBridgeMessage("""{"type":"route","path":"/settings"}""")
+        assertEquals("/settings", WebPreviewBridge.state.value.recentRoutes.first())
+
+        WebPreviewBridge.handleBridgeMessage(
+            """{"type":"agentAction","op":"click","ref":"@e3","label":"Save","rect":{"x":10,"y":20,"w":80,"h":36},"vw":390,"vh":844}"""
+        )
+        val act = WebPreviewBridge.state.value.agentAction
+        assertNotNull(act)
+        assertEquals("click", act?.op)
+        assertEquals("@e3", act?.ref)
+        WebPreviewBridge.clearAgentAction()
+        assertNull(WebPreviewBridge.state.value.agentAction)
     }
 }

@@ -86,6 +86,7 @@ enum class SettingsSection(
     MCP("MCP Servers", "Model Context Protocol tools & integrations", R.string.settings_section_mcp_title, R.string.settings_section_mcp_subtitle),
     SKILLS_PLUGINS("Skills & Plugins", "Agent capabilities, Google plugins, and extensions", R.string.settings_section_skills_plugins_title, R.string.settings_section_skills_plugins_subtitle),
     TERMINAL("Terminal", "Font, cursor and colors, and SSH for terminal tabs", R.string.settings_section_terminal_title, R.string.settings_section_terminal_subtitle),
+    WEB_PREVIEW("Web Preview", "Interactive overlays, HMR feedback and diagnostics", R.string.settings_section_web_preview_title, R.string.settings_section_web_preview_subtitle),
     BACKUPS("Backups & Restore", "Backup rootfs environment and AGY chat histories", R.string.settings_section_backups_title, R.string.settings_section_backups_subtitle),
     DATA_PROTECTION("Data Loss Protection", "Uninstall shield & App Info clear data protection", R.string.settings_section_data_protection_title, R.string.settings_section_data_protection_subtitle),
     TOKEN_STATS("Token statistics", "Daily, weekly and monthly token usage across models and engines", R.string.settings_section_token_stats_title, R.string.settings_section_token_stats_subtitle),
@@ -484,6 +485,8 @@ fun SettingsDialog(
                             authPrefs = authPreferences,
                             onOpenSshConfig = { openShortcut(section, SettingsSection.SERVERS) }
                         )
+
+                        SettingsSection.WEB_PREVIEW -> WebPreviewSettingsScreen()
 
                         SettingsSection.BACKUPS -> BackupsSettingsScreen(
                             cardBg = cardBg,

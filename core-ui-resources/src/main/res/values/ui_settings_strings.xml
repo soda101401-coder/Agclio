@@ -717,4 +717,22 @@
     <string name="agent_permission_opencode_auto_tools_detail">Tool rules approve automatically without changing system isolation. Plan mode still blocks edits.</string>
     <string name="agent_permission_opencode_default_detail">Use the tool rules in the OpenCode configuration.</string>
     <string name="agent_permission_opencode_ask_tools_detail">Ask according to the tool rules for commands, edits, web access, and paths outside the workspace. This does not confine the process to the workspace.</string>
+    <string name="settings_section_web_preview_title">Web Preview</string>
+    <string name="settings_section_web_preview_subtitle">Interactive overlays, HMR feedback and diagnostics</string>
+    <string name="web_preview_settings_section_visual">Visual inspection &amp; diagnostics</string>
+    <string name="web_preview_settings_section_agent">AI automation &amp; live dev feedback</string>
+    <string name="web_preview_setting_box_model_title">Box-model spacing ruler</string>
+    <string name="web_preview_setting_box_model_subtitle">Show margin &amp; padding bands when picking elements</string>
+    <string name="web_preview_setting_diagnostic_badge_title">Corner health badge</string>
+    <string name="web_preview_setting_diagnostic_badge_subtitle">Floating error &amp; audit badge that opens the native diagnostic sheet</string>
+    <string name="web_preview_setting_before_after_title">Hold-to-compare snapshot</string>
+    <string name="web_preview_setting_before_after_subtitle">Capture a Before frame automatically before AI actions to compare changes</string>
+    <string name="web_preview_setting_agent_overlay_title">Live AI action highlight &amp; pause</string>
+    <string name="web_preview_setting_agent_overlay_subtitle">Show target ring, click ripple and 1-tap Pause pill when AI interacts with the page</string>
+    <string name="web_preview_setting_hmr_pulse_title">HMR live update pulse &amp; flash</string>
+    <string name="web_preview_setting_hmr_pulse_subtitle">Flash updated regions and show a subtle pill on Vite/Next hot reloads</string>
+    <string name="web_preview_setting_error_banner_title">Auto build error banner</string>
+    <string name="web_preview_setting_error_banner_subtitle">Capture Vite &amp; Next.js error overlays with 1-tap Fix in chat</string>
+    <string name="web_preview_setting_auto_detect_title">Auto-detect local dev ports</string>
+    <string name="web_preview_setting_auto_detect_subtitle">Scan running dev servers for localhost preview URLs</string>
 </resources>

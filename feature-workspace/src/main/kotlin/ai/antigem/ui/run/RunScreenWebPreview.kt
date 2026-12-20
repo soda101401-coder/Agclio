@@ -1,6 +1,7 @@
 package ai.antigem.ui.run
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.preferences.WebPreviewPrefs
 import ai.antigem.data.run.RunEntry
 import ai.antigem.data.run.RunManager
 import ai.antigem.data.run.RunStatus
@@ -24,10 +25,12 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +65,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -80,6 +86,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URI
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -101,7 +108,9 @@ internal fun WebPreviewPanel(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(context) { WebPreviewPrefs.ensureInit(context) }
     val state by WebPreviewBridge.state.collectAsState()
+    val settings by WebPreviewPrefs.settings.collectAsState()
 
     var addressInput by remember { mutableStateOf(state.url) }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
@@ -113,14 +122,64 @@ internal fun WebPreviewPanel(
     var bridgeOrigins by remember { mutableStateOf<Set<String>>(emptySet()) }
     var detectedUrls by remember { mutableStateOf<List<String>>(emptyList()) }
 
+    var showAnnotateSheet by remember { mutableStateOf(false) }
+    var showDiagnosticSheet by remember { mutableStateOf(false) }
+    var showEnvSheet by remember { mutableStateOf(false) }
+    var beforeBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var holdingCompare by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            beforeBitmap?.recycle()
+            beforeBitmap = null
+        }
+    }
+
     LaunchedEffect(state.url) {
         if (state.url.isNotBlank() && state.url != addressInput) {
             addressInput = state.url
         }
     }
 
+    // Watchdog: auto-clear live agent action highlight so it can never get stuck
+    LaunchedEffect(state.agentAction?.ts) {
+        val ts = state.agentAction?.ts ?: return@LaunchedEffect
+        delay(1400L)
+        if (WebPreviewBridge.state.value.agentAction?.ts == ts) {
+            WebPreviewBridge.clearAgentAction()
+        }
+    }
+
+    // Push user preference flags into the active WebView probe
+    LaunchedEffect(activeWebView, settings.boxModelOverlay, settings.hmrPulseAndFlash) {
+        activeWebView?.evaluateJavascript(
+            "window.__agclioPreview?.setFlags({boxModel:${settings.boxModelOverlay},hmrFlash:${settings.hmrPulseAndFlash}});",
+            null
+        )
+    }
+
+    // Auto-capture Before bitmap right before agent mutating actions for Hold-to-Compare
+    LaunchedEffect(settings.beforeAfterCompare, activeWebView) {
+        if (!settings.beforeAfterCompare) return@LaunchedEffect
+        WebPreviewBridge.beforeActionEvents.collect {
+            val wv = activeWebView ?: return@collect
+            if (wv.isAttachedToWindow && wv.width > 0 && wv.height > 0) {
+                val bmp = captureWebViewBitmap(wv, context)
+                if (bmp != null) {
+                    val prev = beforeBitmap
+                    beforeBitmap = bmp
+                    prev?.recycle()
+                }
+            }
+        }
+    }
+
     // Periodically scan running dev servers for localhost URLs while visible
-    LaunchedEffect(isVisible, runs) {
+    LaunchedEffect(isVisible, runs, settings.autoDetectDevUrls) {
+        if (!settings.autoDetectDevUrls) {
+            detectedUrls = emptyList()
+            return@LaunchedEffect
+        }
         while (isVisible) {
             val urls = LinkedHashSet<String>()
             runs.filter { it.status == RunStatus.RUNNING }.forEach { run ->
@@ -193,6 +252,21 @@ internal fun WebPreviewPanel(
     fun clearSelectionPins() {
         WebPreviewBridge.clearPins()
         activeWebView?.evaluateJavascript("window.__agclioPreview?.setPicker(false);window.__agclioPreview?.clearPins();", null)
+    }
+
+    fun captureBeforeSnapshot() {
+        val wv = activeWebView ?: return
+        scope.launch {
+            if (wv.isAttachedToWindow && wv.width > 0 && wv.height > 0) {
+                val bmp = captureWebViewBitmap(wv, context)
+                if (bmp != null) {
+                    val prev = beforeBitmap
+                    beforeBitmap = bmp
+                    prev?.recycle()
+                    AppToastHelper.showToast(context.getString(R.string.run_preview_before_saved), ChatToastType.SUCCESS)
+                }
+            }
+        }
     }
 
     // Attach host delegate so /web-preview MCP tools can drive this live WebView
@@ -363,7 +437,7 @@ internal fun WebPreviewPanel(
             )
         }
 
-        // Developer action strip: viewport cycle, multi-element picker, Eruda, errors, detected ports
+        // Developer action strip: viewport, picker, env tools, compare, Eruda, errors, detected ports
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -401,6 +475,52 @@ internal fun WebPreviewPanel(
                     activeWebView?.evaluateJavascript("window.__agclioPreview?.setPicker($next);", null)
                 },
             )
+            val envActive = state.colorScheme != "system" || state.motionPaused || state.networkSim != "normal"
+            PreviewActionChip(
+                icon = DsRoundedIcons.Settings,
+                label = stringResource(R.string.run_preview_env_tools),
+                selected = envActive,
+                onClick = { showEnvSheet = true },
+            )
+            if (settings.beforeAfterCompare && state.url.isNotBlank()) {
+                val hasBefore = beforeBitmap != null
+                val cmpShape = RoundedCornerShape(AgclioDesign.radii.pill)
+                val cmpBg = if (holdingCompare) dsSoftSelectedFill() else dsGroupedCardColor()
+                val cmpFg = if (hasBefore) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                Row(
+                    modifier = Modifier
+                        .clip(cmpShape)
+                        .background(cmpBg)
+                        .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), cmpShape)
+                        .pointerInput(hasBefore) {
+                            detectTapGestures(
+                                onTap = { captureBeforeSnapshot() },
+                                onPress = {
+                                    if (beforeBitmap != null) {
+                                        holdingCompare = true
+                                        try {
+                                            tryAwaitRelease()
+                                        } finally {
+                                            holdingCompare = false
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(DsRoundedIcons.Diff, contentDescription = null, tint = cmpFg, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = stringResource(if (hasBefore) R.string.run_preview_hold_compare else R.string.run_preview_snap_before),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cmpFg,
+                        maxLines = 1,
+                    )
+                }
+            }
             PreviewActionChip(
                 icon = DsRoundedIcons.Bug,
                 label = stringResource(R.string.run_preview_devtools),
@@ -449,8 +569,8 @@ internal fun WebPreviewPanel(
             }
         }
 
-        // Auto Vite build/runtime error overlay banner with 1-tap "Fix in chat"
-        DsExpandableContent(expanded = state.viteOverlay != null) {
+        // Auto Vite/Next build & runtime error overlay banner with 1-tap "Fix in chat"
+        DsExpandableContent(expanded = settings.autoErrorBanner && state.viteOverlay != null) {
             state.viteOverlay?.let { ov ->
                 ViteOverlayBanner(
                     overlay = ov,
@@ -463,18 +583,32 @@ internal fun WebPreviewPanel(
             }
         }
 
-        // Multi-element Pin Queue banner with 1-tap batched send to chat
+        // Multi-element Pin Queue banner + DOM Parent/Child Breadcrumb Stepper
         DsExpandableContent(expanded = state.pinnedElements.isNotEmpty()) {
             if (state.pinnedElements.isNotEmpty()) {
-                PinnedElementsBanner(
-                    pins = state.pinnedElements,
-                    onSend = {
-                        val prompt = WebPreviewBridge.formatPickedListForChat(state.pinnedElements)
-                        if (prompt.isNotBlank()) onSendToChat(prompt)
-                        clearSelectionPins()
-                    },
-                    onDismiss = { clearSelectionPins() },
-                )
+                val latest = state.pinnedElements.last()
+                Column(Modifier.fillMaxWidth()) {
+                    PinnedElementsBanner(
+                        pins = state.pinnedElements,
+                        onAnnotate = { showAnnotateSheet = true },
+                        onSend = {
+                            val prompt = WebPreviewBridge.formatPickedListForChat(state.pinnedElements)
+                            if (prompt.isNotBlank()) onSendToChat(prompt)
+                            clearSelectionPins()
+                        },
+                        onDismiss = { clearSelectionPins() },
+                    )
+                    DomBreadcrumbBar(
+                        ancestors = latest.ancestors,
+                        activeSelector = latest.selector,
+                        onSelectAncestor = { sel ->
+                            activeWebView?.evaluateJavascript(
+                                "window.__agclioPreview?.retargetPin(${JSONObject.quote(sel)});",
+                                null
+                            )
+                        },
+                    )
+                }
             }
         }
 
@@ -531,11 +665,25 @@ internal fun WebPreviewPanel(
                                 },
                                 onPageReady = { wv ->
                                     wv.evaluateJavascript(WebPreviewScripts.PROBE_JS, null)
-                                    val vp = WebPreviewBridge.state.value.viewport
-                                    if (vp != WebPreviewViewport.MOBILE) {
-                                        wv.evaluateJavascript("window.__agclioPreview?.setViewportMode('${vp.name.lowercase()}');", null)
+                                    val cur = WebPreviewBridge.state.value
+                                    val curPrefs = WebPreviewPrefs.settings.value
+                                    wv.evaluateJavascript(
+                                        "window.__agclioPreview?.setFlags({boxModel:${curPrefs.boxModelOverlay},hmrFlash:${curPrefs.hmrPulseAndFlash}});",
+                                        null
+                                    )
+                                    if (cur.viewport != WebPreviewViewport.MOBILE) {
+                                        wv.evaluateJavascript("window.__agclioPreview?.setViewportMode('${cur.viewport.name.lowercase()}');", null)
                                     }
-                                    if (WebPreviewBridge.state.value.erudaEnabled) {
+                                    if (cur.colorScheme != "system") {
+                                        wv.evaluateJavascript("window.__agclioPreview?.setColorScheme('${cur.colorScheme}');", null)
+                                    }
+                                    if (cur.motionPaused) {
+                                        wv.evaluateJavascript("window.__agclioPreview?.setMotionPaused(true);", null)
+                                    }
+                                    if (cur.networkSim != "normal") {
+                                        wv.evaluateJavascript("window.__agclioPreview?.setNetworkSim('${cur.networkSim}');", null)
+                                    }
+                                    if (cur.erudaEnabled) {
                                         wv.evaluateJavascript("window.__agclioPreview?.toggleEruda(true);", null)
                                     }
                                 },
@@ -567,157 +715,147 @@ internal fun WebPreviewPanel(
                         },
                     )
                 }
+
+                // Hold-to-Compare Before bitmap overlay
+                if (holdingCompare && beforeBitmap != null) {
+                    val bmp = beforeBitmap
+                    if (bmp != null && !bmp.isRecycled) {
+                        Box(Modifier.fillMaxSize()) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = stringResource(R.string.run_preview_before_badge),
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
+                                    .background(AppColors.current.info.copy(alpha = 0.9f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.run_preview_before_badge),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Native Compose Agent Action highlight ring + ripple (zero DOM mutation)
+                if (settings.agentActionOverlay) {
+                    state.agentAction?.let { act ->
+                        AgentActionCanvasOverlay(action = act)
+                    }
+                    AgentStatusPill(
+                        action = state.agentAction,
+                        paused = state.agentPaused,
+                        onTogglePause = { WebPreviewBridge.setAgentPaused(!state.agentPaused) },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    )
+                }
+
+                // Transient HMR pulse chip
+                if (settings.hmrPulseAndFlash) {
+                    HmrPulseChip(
+                        status = state.hmrStatus,
+                        pulseTs = state.hmrPulseTs,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 10.dp),
+                    )
+                }
+
+                // Lightweight native Diagnostic Health Badge
+                if (settings.diagnosticBadge) {
+                    DiagnosticHealthBadge(
+                        errorCount = state.consoleErrors + state.networkErrors,
+                        onClick = { showDiagnosticSheet = true },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 10.dp),
+                    )
+                }
             }
         }
     }
-}
 
-@Composable
-private fun PreviewActionChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    selected: Boolean,
-    danger: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(AgclioDesign.radii.pill)
-    val bg = when {
-        danger -> AppColors.current.danger.copy(alpha = 0.14f)
-        selected -> dsSoftSelectedFill()
-        else -> dsGroupedCardColor()
-    }
-    val fg = when {
-        danger -> AppColors.current.danger
-        selected -> MaterialTheme.colorScheme.onSurface
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val borderColor = when {
-        danger -> AppColors.current.danger.copy(alpha = 0.35f)
-        selected -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    }
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(bg)
-            .border(AgclioDesign.borders.hairline, borderColor, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
-    }
-}
-
-@Composable
-private fun ViteOverlayBanner(
-    overlay: ViteErrorOverlayInfo,
-    onFix: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(AppColors.current.danger.copy(alpha = 0.12f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = overlay.file.ifBlank { overlay.plugin.ifBlank { "Vite Error" } },
-                fontSize = 11.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                color = AppColors.current.danger,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = overlay.message,
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        PreviewActionChip(
-            icon = DsRoundedIcons.Send,
-            label = stringResource(R.string.run_preview_fix_error),
-            selected = false,
-            danger = true,
-            onClick = onFix,
-        )
-        DsIconButton(
-            icon = DsRoundedIcons.Close,
-            label = stringResource(R.string.accounts_ui_close),
-            onClick = onDismiss,
-            modifier = Modifier.size(28.dp),
-            iconSize = 14.dp,
-        )
-    }
-}
-
-@Composable
-private fun PinnedElementsBanner(
-    pins: List<PickedElementInfo>,
-    onSend: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val latest = pins.last()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(dsSoftSelectedFill())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val compPart = latest.component?.let { "$it · " }.orEmpty()
-            val prefix = if (pins.size > 1) "#${pins.size} " else ""
-            Text(
-                text = "$prefix$compPart${latest.selector}",
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val sub = listOfNotNull(
-                latest.source,
-                latest.text.takeIf { it.isNotBlank() },
-                latest.rectSummary.takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
-            if (sub.isNotBlank()) {
-                Text(
-                    text = sub,
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        PreviewActionChip(
-            icon = DsRoundedIcons.Send,
-            label = if (pins.size > 1) {
-                stringResource(R.string.run_preview_send_elements, pins.size)
-            } else {
-                stringResource(R.string.run_preview_send_element)
+    // Bottom sheets
+    if (showAnnotateSheet && state.pinnedElements.isNotEmpty()) {
+        PinAnnotationSheet(
+            pin = state.pinnedElements.last(),
+            pinCount = state.pinnedElements.size,
+            onDismiss = { showAnnotateSheet = false },
+            onSave = { note, intent ->
+                WebPreviewBridge.updateLastPinAnnotation(note, intent)
+                showAnnotateSheet = false
             },
-            selected = true,
-            onClick = onSend,
+            onSendNow = { note, intent ->
+                WebPreviewBridge.updateLastPinAnnotation(note, intent)
+                showAnnotateSheet = false
+                val prompt = WebPreviewBridge.formatPickedListForChat(WebPreviewBridge.state.value.pinnedElements)
+                if (prompt.isNotBlank()) onSendToChat(prompt)
+                clearSelectionPins()
+            },
         )
-        DsIconButton(
-            icon = DsRoundedIcons.Close,
-            label = stringResource(R.string.accounts_ui_close),
-            onClick = onDismiss,
-            modifier = Modifier.size(28.dp),
-            iconSize = 14.dp,
+    }
+
+    if (showDiagnosticSheet) {
+        DiagnosticPeekSheet(
+            url = state.url,
+            onDismiss = { showDiagnosticSheet = false },
+            onHighlightSelector = { sel ->
+                showDiagnosticSheet = false
+                activeWebView?.evaluateJavascript(
+                    "window.__agclioPreview?.highlightSelector(${JSONObject.quote(sel)});",
+                    null
+                )
+            },
+            onFixInChat = { prompt ->
+                showDiagnosticSheet = false
+                onSendToChat(prompt)
+            },
+        )
+    }
+
+    if (showEnvSheet) {
+        EnvironmentToolsSheet(
+            colorScheme = state.colorScheme,
+            motionPaused = state.motionPaused,
+            networkSim = state.networkSim,
+            recentRoutes = state.recentRoutes,
+            onColorScheme = { mode ->
+                WebPreviewBridge.updateState { it.copy(colorScheme = mode) }
+                activeWebView?.evaluateJavascript("window.__agclioPreview?.setColorScheme('$mode');", null)
+            },
+            onMotionPaused = { paused ->
+                WebPreviewBridge.updateState { it.copy(motionPaused = paused) }
+                activeWebView?.evaluateJavascript("window.__agclioPreview?.setMotionPaused($paused);", null)
+            },
+            onNetworkSim = { sim ->
+                WebPreviewBridge.updateState { it.copy(networkSim = sim) }
+                activeWebView?.evaluateJavascript("window.__agclioPreview?.setNetworkSim('$sim');", null)
+            },
+            onCleanSlate = {
+                showEnvSheet = false
+                runCatching { CookieManager.getInstance().removeAllCookies(null) }
+                activeWebView?.let { wv ->
+                    wv.clearCache(true)
+                    wv.evaluateJavascript("window.__agclioPreview?.clearClientState();", null)
+                    wv.reload()
+                }
+                AppToastHelper.showToast(context.getString(R.string.run_preview_clean_slate_done), ChatToastType.SUCCESS)
+            },
+            onJumpRoute = { route ->
+                showEnvSheet = false
+                val origin = runCatching {
+                    val u = URI(state.url)
+                    val p = if (u.port > 0) ":${u.port}" else ""
+                    "${u.scheme}://${u.host}$p"
+                }.getOrNull()
+                if (!origin.isNullOrBlank()) loadTarget("$origin$route")
+            },
+            onDismiss = { showEnvSheet = false },
         )
     }
 }

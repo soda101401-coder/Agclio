@@ -424,6 +424,7 @@ private fun MainSettingsMenu(
                     SettingsGlyphTone.SETTINGS,
                     value = if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
                 ),
+                row(SettingsSection.WEB_PREVIEW, DsRoundedIcons.Globe, c.accentTeal, SettingsGlyphTone.SETTINGS),
                 row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal, SettingsGlyphTone.SYSTEM),
                 githubRow
             ),
