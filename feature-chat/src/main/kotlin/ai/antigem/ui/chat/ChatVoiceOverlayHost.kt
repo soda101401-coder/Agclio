@@ -70,6 +70,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -666,7 +668,7 @@ private fun VoicePickerSheet(
                 )
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.voice_upgrade_minimize),
+                    contentDescription = stringResource(R.string.accounts_ui_close),
                     onClick = onDismiss,
                     size = 32.dp,
                     iconSize = 16.dp,
@@ -699,7 +701,7 @@ private fun VoicePickerSheet(
                                     if (isSelected) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                                 ),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).semantics { selected = isSelected }
                             ) {
                                 Row(
                                     modifier = Modifier
