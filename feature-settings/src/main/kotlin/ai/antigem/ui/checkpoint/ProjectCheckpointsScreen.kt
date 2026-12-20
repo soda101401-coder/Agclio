@@ -127,6 +127,8 @@ private fun ProjectCheckpointsScopedScreen(
         result.fold({ projects = it }, { projectsError = it.message ?: "桥接服务没有响应" })
     }
 
+    val overviewScroll = rememberScrollState()
+    val manageScroll = rememberScrollState()
     val openHistory = historyFor
     if (openHistory != null) {
         BackHandler { historyFor = null }
@@ -138,8 +140,6 @@ private fun ProjectCheckpointsScopedScreen(
             if (managing) managing = false else onBack()
         }
         BackHandler(enabled = managing, onBack = leavePage)
-        val overviewScroll = rememberScrollState()
-        val manageScroll = rememberScrollState()
         val activeScroll = if (managing) manageScroll else overviewScroll
         DsPageFrame(
             overlayHeader = true,
