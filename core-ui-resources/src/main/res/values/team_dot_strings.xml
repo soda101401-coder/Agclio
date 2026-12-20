@@ -229,7 +229,7 @@
     <string name="team_dot_group_file_content_placeholder">Paste shared context or reference content...</string>
     <string name="team_dot_group_files_empty">Add shared docs or snippets so newly invited members see them immediately.</string>
     <string name="team_dot_group_files_list_header">Shared Files (%1$d)</string>
-    <string name="team_dot_group_files_footer">Shared files are automatically injected into every member's group context.</string>
+    <string name="team_dot_group_files_footer">Shared files are automatically injected into every member\'s group context.</string>
     <string name="team_dot_group_digest_row_title">Summarize Discussion</string>
     <string name="team_dot_group_digest_subtitle">Condense recent chat into a pinned note or announcement</string>
     <string name="team_dot_group_digest_running">Summarizing discussion...</string>
@@ -249,7 +249,7 @@
     <string name="team_dot_role_preset_pm">PM</string>
     <string name="team_dot_role_preset_summarizer">Summarizer</string>
     <string name="team_dot_member_persona_label">Member Persona / Responsibility</string>
-    <string name="team_dot_member_persona_placeholder">Describe this member's perspective, tone, or duty...</string>
+    <string name="team_dot_member_persona_placeholder">Describe this member\'s perspective, tone, or duty...</string>
     <string name="team_dot_member_mention_only_title">Lurker Mode (Mention Only)</string>
     <string name="team_dot_member_mention_only_subtitle">Only replies when @mentioned, quoted, or nudged</string>
     <string name="team_dot_member_remove_action">Remove from Group</string>
