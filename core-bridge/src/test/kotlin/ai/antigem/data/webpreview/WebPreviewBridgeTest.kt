@@ -2,6 +2,8 @@ package ai.antigem.data.webpreview
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,20 +62,71 @@ class WebPreviewBridgeTest {
     }
 
     @Test
-    fun pickedElementInfo_formatsPromptWithReactSourceWhenPresent() {
-        val info = PickedElementInfo(
+    fun pickedElementInfo_formatsMultiFrameworkSingleAndBatchedPrompts() {
+        val a = PickedElementInfo(
             url = "http://localhost:5173/",
             tag = "button",
             selector = "#submit-btn",
             text = "Save changes",
             rectSummary = "120×40 @ (24, 300)",
             stylesSummary = "display: flex; fontSize: 14px",
-            reactComponent = "SaveButton",
-            reactSource = "src/components/SaveButton.tsx:42",
+            framework = "react",
+            component = "SaveButton",
+            source = "src/components/SaveButton.tsx:42",
         )
-        val prompt = info.toChatPrompt()
-        assertTrue(prompt.contains("`#submit-btn`"))
-        assertTrue(prompt.contains("`SaveButton` (src/components/SaveButton.tsx:42)"))
-        assertTrue(prompt.contains("Save changes"))
+        val b = PickedElementInfo(
+            url = "http://localhost:5173/",
+            tag = "h1",
+            selector = "header > h1",
+            text = "Dashboard",
+            rectSummary = "200×32 @ (16, 20)",
+            stylesSummary = "",
+            framework = "svelte",
+            component = "Header",
+            source = "src/Header.svelte:8:3",
+        )
+        val single = a.toChatPrompt()
+        assertTrue(single.contains("`#submit-btn`"))
+        assertTrue(single.contains("in `SaveButton` (at `src/components/SaveButton.tsx:42`)"))
+
+        val batch = WebPreviewBridge.formatPickedListForChat(listOf(a, b))
+        assertTrue(batch.contains("Web Preview selected elements (2):"))
+        assertTrue(batch.contains("#1 Selector: `#submit-btn`"))
+        assertTrue(batch.contains("#2 Selector: `header > h1`"))
+        assertTrue(batch.contains("[svelte]"))
+    }
+
+    @Test
+    fun computeSnapshotDelta_returnsCompactAddedRemovedCounts() {
+        val prev = listOf(
+            "@e1 [link] \"Home\"",
+            "@e2 [button] \"Save\"",
+        )
+        val curr = listOf(
+            "@e1 [link] \"Home\"",
+            "@e2 [button] \"Save\" disabled",
+            "@e3 [status] \"Saved!\"",
+        )
+        val delta = WebPreviewBridge.computeSnapshotDelta(prev, curr)
+        assertEquals(2, delta.added)
+        assertEquals(1, delta.removed)
+        assertEquals(1, delta.unchanged)
+        assertTrue(delta.diffText.contains("- @e2 [button] \"Save\""))
+        assertTrue(delta.diffText.contains("+ @e2 [button] \"Save\" disabled"))
+        assertTrue(delta.diffText.contains("+ @e3 [status] \"Saved!\""))
+    }
+
+    @Test
+    fun handleBridgeMessage_parsesViteOverlayAndClear() {
+        WebPreviewBridge.handleBridgeMessage(
+            """{"type":"viteOverlay","url":"http://localhost:5173/","plugin":"vite:esbuild","file":"src/App.tsx:12:4","message":"Expected ;"}"""
+        )
+        val ov = WebPreviewBridge.state.value.viteOverlay
+        assertNotNull(ov)
+        assertEquals("src/App.tsx:12:4", ov?.file)
+        assertTrue(ov?.toChatPrompt().orEmpty().contains("Expected ;"))
+
+        WebPreviewBridge.handleBridgeMessage("""{"type":"viteOverlayCleared"}""")
+        assertNull(WebPreviewBridge.state.value.viteOverlay)
     }
 }

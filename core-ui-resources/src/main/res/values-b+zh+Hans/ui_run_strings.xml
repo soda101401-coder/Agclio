@@ -56,4 +56,7 @@
     <string name="run_preview_empty_body">"启动本地开发服务器（如 npm run dev）或在上方输入 localhost 地址，即可实时预览、调试并让 AI 读取报错与页面结构。"</string>
     <string name="run_preview_open_detected">"打开 %1$s"</string>
     <string name="run_preview_open_pill">"预览 %1$s"</string>
+    <string name="run_preview_tablet">"平板"</string>
+    <string name="run_preview_send_elements">"发送 (%1$d)"</string>
+    <string name="run_preview_fix_error">"发给聊天修复"</string>
 </resources>

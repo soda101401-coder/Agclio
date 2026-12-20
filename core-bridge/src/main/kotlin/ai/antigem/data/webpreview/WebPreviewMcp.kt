@@ -18,15 +18,17 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
 
     override fun instructions(context: Context?): String =
         "Controls Agclio's in-app Web Dev Preview (Android WebView). " +
-            "Use web_preview_snapshot for compact interactive @eN element refs, " +
-            "web_preview_console / web_preview_network for runtime errors, " +
-            "web_preview_act for click/type/scroll/reload, and web_preview_screenshot " +
-            "(saves PNG to disk and returns the file path) only when visual layout verification is needed."
+            "Use web_preview_snapshot (with diff=true after actions to save tokens) for compact @eN refs, " +
+            "web_preview_audit for zero-vision layout/overflow/broken-image/a11y checks, " +
+            "web_preview_console / web_preview_network / web_preview_storage for runtime state, " +
+            "web_preview_act for click/type/scroll/reload/wait_idle/wait_text/wait_selector (auto-settles DOM & network), " +
+            "web_preview_viewport for mobile/tablet/desktop presets, and web_preview_screenshot " +
+            "(saves PNG to disk and returns the file path) only when visual inspection is needed."
 
     override suspend fun tools(context: Context): JSONArray = JSONArray().apply {
         put(tool(
             name = "web_preview_status",
-            description = "Get current in-app Web Dev Preview status: attached state, URL, title, viewport mode, console error count, and failed network count.",
+            description = "Get current in-app Web Dev Preview status: attached state, URL, title, viewport mode, console/network error counts, Vite overlay flag, and pinned element count.",
             properties = JSONObject(),
         ))
         put(tool(
@@ -36,6 +38,18 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 put("url", prop("string", "Target URL or localhost port (e.g. http://localhost:5173 or 5173)"))
             },
             required = listOf("url"),
+        ))
+        put(tool(
+            name = "web_preview_viewport",
+            description = "Switch the preview viewport preset between mobile, tablet (768px), and desktop (1280px).",
+            properties = JSONObject().apply {
+                put("mode", JSONObject().apply {
+                    put("type", "string")
+                    put("enum", JSONArray(listOf("mobile", "tablet", "desktop")))
+                    put("description", "Target viewport preset")
+                })
+            },
+            required = listOf("mode"),
         ))
         put(tool(
             name = "web_preview_console",
@@ -51,7 +65,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         ))
         put(tool(
             name = "web_preview_network",
-            description = "Read recent fetch/XHR requests captured in the preview page, including HTTP status, duration, and error body previews.",
+            description = "Read recent fetch/XHR requests captured in the preview page (with sensitive params/body fields redacted), including HTTP status, duration, and error body previews.",
             properties = JSONObject().apply {
                 put("failed_only", prop("boolean", "Only return failed requests (status 0 or >= 400). Default false."))
                 put("limit", prop("integer", "Max entries to return (default 30, max 50)"))
@@ -59,26 +73,39 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         ))
         put(tool(
             name = "web_preview_snapshot",
-            description = "Capture a compact interactive accessibility/DOM snapshot of the preview page with @e1, @e2 refs for clicking and typing.",
+            description = "Capture a compact interactive accessibility/DOM snapshot with @e1, @e2 refs. Set diff=true after an action to return only +/- changed lines.",
             properties = JSONObject().apply {
                 put("in_viewport_only", prop("boolean", "Only include elements currently inside the visible viewport. Default false."))
                 put("max_elements", prop("integer", "Max interactive elements to return (default 80, max 250)"))
+                put("diff", prop("boolean", "Return compact +/- delta against the previous snapshot to save tokens. Default false."))
             },
         ))
         put(tool(
             name = "web_preview_act",
-            description = "Perform an action on the preview page: click or type on an @eN element ref from web_preview_snapshot, scroll, or reload.",
+            description = "Perform an action on the preview page: click/type on an @eN ref, scroll, reload, or wait_idle / wait_text / wait_selector. Click and type auto-settle DOM & network by default.",
             properties = JSONObject().apply {
                 put("action", JSONObject().apply {
                     put("type", "string")
-                    put("enum", JSONArray(listOf("click", "type", "scroll", "reload")))
+                    put("enum", JSONArray(listOf("click", "type", "scroll", "reload", "wait_idle", "wait_text", "wait_selector")))
                     put("description", "Action to execute")
                 })
                 put("ref", prop("string", "Element ref from web_preview_snapshot (e.g. @e3), required for click and type"))
-                put("value", prop("string", "Text value to enter, required for type"))
+                put("value", prop("string", "Text to enter (for type), text to wait for (wait_text), or CSS selector (wait_selector)"))
                 put("delta_y", prop("integer", "Vertical scroll delta in pixels (default 400), optional for scroll"))
+                put("settle", prop("boolean", "Wait for DOM/network quiet window after click/type (default true)"))
+                put("timeout_ms", prop("integer", "Max wait duration in ms for settle or wait_* actions (default 3000, max 8000)"))
             },
             required = listOf("action"),
+        ))
+        put(tool(
+            name = "web_preview_audit",
+            description = "Run a fast zero-vision pure-JS layout & mobile health audit: horizontal overflow, broken images, failed webfonts, zero-size or occluded controls, tiny mobile tap targets, and missing accessible names.",
+            properties = JSONObject(),
+        ))
+        put(tool(
+            name = "web_preview_storage",
+            description = "Inspect redacted URL/route state and localStorage, sessionStorage, and cookie key names (values omitted for safety).",
+            properties = JSONObject(),
         ))
         put(tool(
             name = "web_preview_eval",
@@ -103,6 +130,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         val result = when (toolName) {
             "web_preview_status" -> WebPreviewBridge.statusJson()
             "web_preview_navigate" -> WebPreviewBridge.navigate(args.optString("url"))
+            "web_preview_viewport" -> WebPreviewBridge.setViewport(args.optString("mode"))
             "web_preview_console" -> WebPreviewBridge.getConsole(
                 level = args.optString("level").ifBlank { null },
                 limit = args.optInt("limit", 50).coerceIn(1, 100),
@@ -114,13 +142,18 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
             "web_preview_snapshot" -> WebPreviewBridge.snapshot(
                 inViewportOnly = args.optBoolean("in_viewport_only", false),
                 maxElements = args.optInt("max_elements", 80).coerceIn(10, 250),
+                diff = args.optBoolean("diff", false),
             )
             "web_preview_act" -> WebPreviewBridge.act(
                 op = args.optString("action"),
                 ref = args.optString("ref").ifBlank { null },
                 value = if (args.has("value")) args.optString("value") else null,
                 deltaY = if (args.has("delta_y")) args.optInt("delta_y") else null,
+                settle = args.optBoolean("settle", true),
+                timeoutMs = args.optInt("timeout_ms", 3000),
             )
+            "web_preview_audit" -> WebPreviewBridge.audit()
+            "web_preview_storage" -> WebPreviewBridge.getStorage()
             "web_preview_eval" -> WebPreviewBridge.evalExpr(args.optString("expression"))
             "web_preview_screenshot" -> WebPreviewBridge.screenshot(args.optString("save_path").ifBlank { null })
             else -> JSONObject().put("ok", false).put("error", "Unknown tool: $toolName")

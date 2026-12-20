@@ -56,4 +56,7 @@
     <string name="run_preview_empty_body">"Start a local dev server (e.g. npm run dev) or enter a localhost URL above to preview with live HMR, Eruda DevTools, and AI inspection."</string>
     <string name="run_preview_open_detected">"Open %1$s"</string>
     <string name="run_preview_open_pill">"Preview %1$s"</string>
+    <string name="run_preview_tablet">"Tablet"</string>
+    <string name="run_preview_send_elements">"Send (%1$d)"</string>
+    <string name="run_preview_fix_error">"Fix in chat"</string>
 </resources>

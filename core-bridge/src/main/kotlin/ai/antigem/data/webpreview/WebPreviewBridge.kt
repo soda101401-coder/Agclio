@@ -1,6 +1,7 @@
 package ai.antigem.data.webpreview
 
 import java.net.URI
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -11,7 +12,7 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class WebPreviewViewport { MOBILE, DESKTOP }
+enum class WebPreviewViewport { MOBILE, TABLET, DESKTOP }
 
 data class PickedElementInfo(
     val url: String,
@@ -20,20 +21,42 @@ data class PickedElementInfo(
     val text: String,
     val rectSummary: String,
     val stylesSummary: String,
-    val reactComponent: String? = null,
-    val reactSource: String? = null,
+    val framework: String? = null,
+    val component: String? = null,
+    val source: String? = null,
+) {
+    fun sourceHeadline(): String? = when {
+        !component.isNullOrBlank() && !source.isNullOrBlank() -> "in `$component` (at `$source`)"
+        !component.isNullOrBlank() -> "in `$component`"
+        !source.isNullOrBlank() -> "at `$source`"
+        else -> null
+    }
+
+    fun toChatPrompt(): String = WebPreviewBridge.formatPickedListForChat(listOf(this))
+}
+
+data class ViteErrorOverlayInfo(
+    val url: String,
+    val plugin: String = "",
+    val message: String,
+    val file: String = "",
+    val frame: String = "",
+    val stack: String = "",
 ) {
     fun toChatPrompt(): String = buildString {
-        appendLine("Web Preview selected element:")
-        if (url.isNotBlank()) appendLine("- URL: $url")
-        appendLine("- Selector: `$selector` (`<$tag>`)")
-        if (!reactComponent.isNullOrBlank()) {
-            val src = reactSource?.let { " ($it)" }.orEmpty()
-            appendLine("- React: `$reactComponent`$src")
+        appendLine("Web Preview build/runtime error ($url):")
+        if (plugin.isNotBlank()) appendLine("- Plugin: $plugin")
+        if (file.isNotBlank()) appendLine("- File: `$file`")
+        appendLine("- Error: $message")
+        if (frame.isNotBlank()) {
+            appendLine("```")
+            appendLine(frame)
+            appendLine("```")
         }
-        if (text.isNotBlank()) appendLine("- Text: \"$text\"")
-        if (rectSummary.isNotBlank()) appendLine("- Box: $rectSummary")
-        if (stylesSummary.isNotBlank()) appendLine("- Styles: $stylesSummary")
+        if (stack.isNotBlank()) {
+            appendLine("Stack:")
+            appendLine(stack)
+        }
     }.trimEnd()
 }
 
@@ -47,7 +70,8 @@ data class WebPreviewState(
     val consoleErrors: Int = 0,
     val networkErrors: Int = 0,
     val attached: Boolean = false,
-    val lastPicked: PickedElementInfo? = null,
+    val pinnedElements: List<PickedElementInfo> = emptyList(),
+    val viteOverlay: ViteErrorOverlayInfo? = null,
 )
 
 /** Live WebView host attached while the Run screen's Preview tab is active. */
@@ -55,6 +79,7 @@ interface WebPreviewHost {
     suspend fun navigate(url: String): JSONObject
     suspend fun evaluateJson(script: String): JSONObject
     suspend fun captureScreenshot(savePath: String?): JSONObject
+    suspend fun setViewport(viewport: WebPreviewViewport): JSONObject
 }
 
 /**
@@ -67,6 +92,7 @@ object WebPreviewBridge {
         """https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{2,5})(?:/[^\s"'<>)\]]*)?""",
         RegexOption.IGNORE_CASE
     )
+    private const val MAX_PINS = 12
 
     private val _state = MutableStateFlow(WebPreviewState())
     val state: StateFlow<WebPreviewState> = _state.asStateFlow()
@@ -77,6 +103,15 @@ object WebPreviewBridge {
 
     @Volatile
     private var activeHost: WebPreviewHost? = null
+
+    @Volatile
+    private var snapshotRevision: Int = 0
+
+    @Volatile
+    private var lastSnapshotLines: List<String> = emptyList()
+
+    @Volatile
+    private var docEpoch: Int = 0
 
     fun attachHost(host: WebPreviewHost) {
         activeHost = host
@@ -90,8 +125,22 @@ object WebPreviewBridge {
         }
     }
 
+    fun onPageStarted() {
+        docEpoch++
+        lastSnapshotLines = emptyList()
+        _state.update { it.copy(pinnedElements = emptyList(), viteOverlay = null) }
+    }
+
     fun updateState(transform: (WebPreviewState) -> WebPreviewState) {
         _state.update(transform)
+    }
+
+    fun clearPins() {
+        _state.update { it.copy(pinnedElements = emptyList(), pickerActive = false) }
+    }
+
+    fun dismissViteOverlay() {
+        _state.update { it.copy(viteOverlay = null) }
     }
 
     fun requestOpen(url: String) {
@@ -113,6 +162,23 @@ object WebPreviewBridge {
                     )
                 }
             }
+            "viteOverlay" -> {
+                val msg = obj.optString("message").trim()
+                if (msg.isNotBlank()) {
+                    val info = ViteErrorOverlayInfo(
+                        url = obj.optString("url"),
+                        plugin = obj.optString("plugin"),
+                        message = msg,
+                        file = obj.optString("file"),
+                        frame = obj.optString("frame"),
+                        stack = obj.optString("stack"),
+                    )
+                    _state.update { it.copy(viteOverlay = info) }
+                }
+            }
+            "viteOverlayCleared" -> {
+                _state.update { it.copy(viteOverlay = null) }
+            }
             "picked" -> {
                 val rect = obj.optJSONObject("rect")
                 val rectStr = if (rect != null) {
@@ -124,7 +190,7 @@ object WebPreviewBridge {
                         .mapNotNull { k -> styles.optString(k).takeIf { it.isNotBlank() }?.let { "$k: $it" } }
                         .joinToString("; ")
                 } else ""
-                val react = obj.optJSONObject("react")
+                val src = obj.optJSONObject("sourceInfo") ?: obj.optJSONObject("react")
                 val picked = PickedElementInfo(
                     url = obj.optString("url"),
                     tag = obj.optString("tag"),
@@ -132,10 +198,14 @@ object WebPreviewBridge {
                     text = obj.optString("text"),
                     rectSummary = rectStr,
                     stylesSummary = stylesStr,
-                    reactComponent = react?.optString("component")?.ifBlank { null },
-                    reactSource = react?.optString("source")?.ifBlank { null },
+                    framework = src?.optString("framework")?.ifBlank { null },
+                    component = src?.optString("component")?.ifBlank { null },
+                    source = src?.optString("source")?.ifBlank { null },
                 )
-                _state.update { it.copy(pickerActive = false, lastPicked = picked) }
+                _state.update { cur ->
+                    val next = (cur.pinnedElements + picked).takeLast(MAX_PINS)
+                    cur.copy(pinnedElements = next)
+                }
             }
         }
     }
@@ -151,6 +221,9 @@ object WebPreviewBridge {
             put("erudaEnabled", s.erudaEnabled)
             put("consoleErrors", s.consoleErrors)
             put("networkErrors", s.networkErrors)
+            put("pinnedCount", s.pinnedElements.size)
+            put("hasViteErrorOverlay", s.viteOverlay != null)
+            put("docEpoch", docEpoch)
         }
     }
 
@@ -165,6 +238,18 @@ object WebPreviewBridge {
             put("note", "Preview tab is not mounted yet; queued URL for when the user opens Run -> Preview.")
         }
         return host.navigate(normalized)
+    }
+
+    suspend fun setViewport(mode: String): JSONObject {
+        val target = when (mode.trim().lowercase()) {
+            "mobile" -> WebPreviewViewport.MOBILE
+            "tablet" -> WebPreviewViewport.TABLET
+            "desktop" -> WebPreviewViewport.DESKTOP
+            else -> return errorJson("Unsupported viewport '$mode'. Use mobile, tablet, or desktop.")
+        }
+        _state.update { it.copy(viewport = target) }
+        val host = activeHost ?: return JSONObject().put("ok", true).put("viewport", target.name.lowercase())
+        return host.setViewport(target)
     }
 
     suspend fun getConsole(level: String?, limit: Int): JSONObject {
@@ -182,20 +267,105 @@ object WebPreviewBridge {
         )
     }
 
-    suspend fun snapshot(inViewportOnly: Boolean, maxElements: Int): JSONObject {
+    suspend fun snapshot(inViewportOnly: Boolean, maxElements: Int, diff: Boolean = false): JSONObject {
         val host = activeHost ?: return notAttachedJson()
-        return host.evaluateJson(
+        val res = host.evaluateJson(
             "JSON.stringify(window.__agclioPreview?window.__agclioPreview.snapshot({inViewportOnly:$inViewportOnly,maxElements:$maxElements}):{ok:false,error:'Probe not injected'})"
         )
+        if (!res.optBoolean("ok", true)) return res
+        val rawElements = res.optString("elements")
+        val currLines = if (rawElements.isBlank()) emptyList() else rawElements.split('\n')
+        val prevLines = lastSnapshotLines
+        val baseRev = snapshotRevision
+        snapshotRevision++
+        lastSnapshotLines = currLines
+        res.put("revision", snapshotRevision)
+        res.put("docEpoch", docEpoch)
+        if (diff && prevLines.isNotEmpty()) {
+            val delta = computeSnapshotDelta(prevLines, currLines)
+            res.put("mode", "delta")
+            res.put("baseRevision", baseRev)
+            res.put("summary", JSONObject().apply {
+                put("added", delta.added)
+                put("removed", delta.removed)
+                put("unchanged", delta.unchanged)
+            })
+            res.put("diff", delta.diffText)
+            res.remove("elements")
+        } else {
+            res.put("mode", "full")
+        }
+        return res
     }
 
-    suspend fun act(op: String, ref: String?, value: String?, deltaY: Int?): JSONObject {
+    suspend fun act(
+        op: String,
+        ref: String?,
+        value: String?,
+        deltaY: Int?,
+        settle: Boolean = true,
+        timeoutMs: Int = 3000,
+    ): JSONObject {
         val host = activeHost ?: return notAttachedJson()
+        val boundedTimeout = timeoutMs.coerceIn(200, 8000)
+        if (op == "wait_idle" || op == "wait_text" || op == "wait_selector") {
+            return pollWaitCondition(host, op, value, boundedTimeout)
+        }
         val refArg = if (ref == null) "null" else JSONObject.quote(ref)
         val valArg = if (value == null) "null" else JSONObject.quote(value)
         val dyArg = deltaY?.toString() ?: "null"
-        return host.evaluateJson(
+        val res = host.evaluateJson(
             "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg):{ok:false,error:'Probe not injected'})"
+        )
+        if (settle && res.optBoolean("ok", false) && (op == "click" || op == "type")) {
+            val settleRes = pollWaitCondition(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000))
+            res.put("settled", settleRes.optBoolean("settled", false))
+            res.put("waitedMs", settleRes.optLong("waitedMs", 0L))
+            if (settleRes.has("pending")) res.put("pending", settleRes.optJSONArray("pending"))
+            res.put("consoleErrors", settleRes.optInt("consoleErrors", _state.value.consoleErrors))
+            res.put("networkErrors", settleRes.optInt("networkErrors", _state.value.networkErrors))
+        }
+        return res
+    }
+
+    private suspend fun pollWaitCondition(
+        host: WebPreviewHost,
+        kind: String,
+        target: String?,
+        timeoutMs: Int,
+    ): JSONObject {
+        val startMs = System.currentTimeMillis()
+        val targetArg = if (target == null) "null" else JSONObject.quote(target)
+        var last = JSONObject().put("ok", true).put("settled", false)
+        while (System.currentTimeMillis() - startMs < timeoutMs) {
+            val check = host.evaluateJson(
+                "JSON.stringify(window.__agclioPreview?window.__agclioPreview.checkWait(${JSONObject.quote(kind)},$targetArg):{ok:false,error:'Probe not injected'})"
+            )
+            if (!check.optBoolean("ok", false)) return check
+            last = check
+            val done = if (kind == "wait_idle") check.optBoolean("settled", false) else check.optBoolean("matched", false)
+            if (done) {
+                check.put("waitedMs", System.currentTimeMillis() - startMs)
+                return check
+            }
+            delay(100)
+        }
+        last.put("waitedMs", System.currentTimeMillis() - startMs)
+        last.put("timedOut", true)
+        return last
+    }
+
+    suspend fun audit(): JSONObject {
+        val host = activeHost ?: return notAttachedJson()
+        return host.evaluateJson(
+            "JSON.stringify(window.__agclioPreview?window.__agclioPreview.audit():{ok:false,error:'Probe not injected'})"
+        )
+    }
+
+    suspend fun getStorage(): JSONObject {
+        val host = activeHost ?: return notAttachedJson()
+        return host.evaluateJson(
+            "JSON.stringify(window.__agclioPreview?window.__agclioPreview.getStorage():{ok:false,error:'Probe not injected'})"
         )
     }
 
@@ -209,6 +379,55 @@ object WebPreviewBridge {
     suspend fun screenshot(savePath: String?): JSONObject {
         val host = activeHost ?: return notAttachedJson()
         return host.captureScreenshot(savePath)
+    }
+
+    data class SnapshotDelta(
+        val added: Int,
+        val removed: Int,
+        val unchanged: Int,
+        val diffText: String,
+    )
+
+    fun computeSnapshotDelta(prevLines: List<String>, currLines: List<String>): SnapshotDelta {
+        val prevSet = prevLines.toSet()
+        val currSet = currLines.toSet()
+        val removed = prevLines.filterNot { it in currSet }
+        val added = currLines.filterNot { it in prevSet }
+        val unchanged = currLines.size - added.size
+        val diff = buildString {
+            removed.forEach { appendLine("- $it") }
+            added.forEach { appendLine("+ $it") }
+        }.trimEnd()
+        return SnapshotDelta(
+            added = added.size,
+            removed = removed.size,
+            unchanged = unchanged,
+            diffText = diff.ifBlank { "(no changes)" },
+        )
+    }
+
+    fun formatPickedListForChat(items: List<PickedElementInfo>): String {
+        if (items.isEmpty()) return ""
+        return buildString {
+            val url = items.firstOrNull { it.url.isNotBlank() }?.url.orEmpty()
+            if (items.size == 1) {
+                appendLine("Web Preview selected element:")
+            } else {
+                appendLine("Web Preview selected elements (${items.size}):")
+            }
+            if (url.isNotBlank()) appendLine("- URL: $url")
+            items.forEachIndexed { idx, item ->
+                val prefix = if (items.size > 1) "#${idx + 1} " else ""
+                appendLine("- ${prefix}Selector: `${item.selector}` (`<${item.tag}>`)")
+                item.sourceHeadline()?.let { src ->
+                    val fw = item.framework?.let { " [$it]" }.orEmpty()
+                    appendLine("  - Source$fw: $src")
+                }
+                if (item.text.isNotBlank()) appendLine("  - Text: \"${item.text}\"")
+                if (item.rectSummary.isNotBlank()) appendLine("  - Box: ${item.rectSummary}")
+                if (item.stylesSummary.isNotBlank()) appendLine("  - Styles: ${item.stylesSummary}")
+            }
+        }.trimEnd()
     }
 
     /**

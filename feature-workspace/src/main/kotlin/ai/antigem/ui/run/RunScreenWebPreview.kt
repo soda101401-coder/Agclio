@@ -5,6 +5,7 @@ import ai.antigem.data.run.RunEntry
 import ai.antigem.data.run.RunManager
 import ai.antigem.data.run.RunStatus
 import ai.antigem.data.webpreview.PickedElementInfo
+import ai.antigem.data.webpreview.ViteErrorOverlayInfo
 import ai.antigem.data.webpreview.WebPreviewBridge
 import ai.antigem.data.webpreview.WebPreviewHost
 import ai.antigem.data.webpreview.WebPreviewScripts
@@ -19,26 +20,11 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import android.annotation.SuppressLint
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Rect
 import android.net.Uri
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.view.PixelCopy
 import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,14 +33,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -79,7 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -92,8 +75,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,13 +89,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
-import kotlin.coroutines.resume
 
 private const val MAX_RENDERER_RECOVERIES = 3
-private const val DESKTOP_USER_AGENT =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
 
 @Composable
 internal fun WebPreviewPanel(
@@ -175,7 +157,8 @@ internal fun WebPreviewPanel(
     fun applyViewport(wv: WebView, viewport: WebPreviewViewport, reload: Boolean) {
         val desktop = viewport == WebPreviewViewport.DESKTOP
         wv.settings.userAgentString = if (desktop) DESKTOP_USER_AGENT else null
-        wv.evaluateJavascript("window.__agclioPreview?.setDesktopViewport($desktop);", null)
+        val mode = viewport.name.lowercase()
+        wv.evaluateJavascript("window.__agclioPreview?.setViewportMode('$mode');", null)
         if (reload && !wv.url.isNullOrBlank()) wv.reload()
     }
 
@@ -192,12 +175,24 @@ internal fun WebPreviewPanel(
         if (normalized.isBlank()) return
         addressInput = normalized
         WebPreviewBridge.updateState {
-            it.copy(url = normalized, consoleErrors = 0, networkErrors = 0, lastPicked = null, pickerActive = false)
+            it.copy(
+                url = normalized,
+                consoleErrors = 0,
+                networkErrors = 0,
+                pinnedElements = emptyList(),
+                viteOverlay = null,
+                pickerActive = false,
+            )
         }
         if (restorePreviewIfStopped()) return
         val wv = activeWebView ?: return
         registerBridgeListener(wv, normalized)
         wv.loadUrl(normalized)
+    }
+
+    fun clearSelectionPins() {
+        WebPreviewBridge.clearPins()
+        activeWebView?.evaluateJavascript("window.__agclioPreview?.setPicker(false);window.__agclioPreview?.clearPins();", null)
     }
 
     // Attach host delegate so /web-preview MCP tools can drive this live WebView
@@ -207,6 +202,12 @@ internal fun WebPreviewPanel(
                 val wv = activeWebView ?: return@withContext JSONObject().put("ok", false).put("error", "WebView not ready")
                 loadTarget(url)
                 JSONObject().put("ok", true).put("url", url)
+            }
+
+            override suspend fun setViewport(viewport: WebPreviewViewport): JSONObject = withContext(Dispatchers.Main) {
+                val wv = activeWebView ?: return@withContext JSONObject().put("ok", false).put("error", "WebView not ready")
+                applyViewport(wv, viewport, reload = false)
+                JSONObject().put("ok", true).put("viewport", viewport.name.lowercase())
             }
 
             override suspend fun evaluateJson(script: String): JSONObject = withContext(Dispatchers.Main) {
@@ -362,7 +363,7 @@ internal fun WebPreviewPanel(
             )
         }
 
-        // Developer action strip: viewport toggle, element picker, Eruda, send console errors, detected ports
+        // Developer action strip: viewport cycle, multi-element picker, Eruda, errors, detected ports
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -371,13 +372,21 @@ internal fun WebPreviewPanel(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val isDesktop = state.viewport == WebPreviewViewport.DESKTOP
+            val vpLabel = when (state.viewport) {
+                WebPreviewViewport.MOBILE -> stringResource(R.string.run_preview_mobile)
+                WebPreviewViewport.TABLET -> stringResource(R.string.run_preview_tablet)
+                WebPreviewViewport.DESKTOP -> stringResource(R.string.run_preview_desktop)
+            }
             PreviewActionChip(
-                icon = if (isDesktop) DsRoundedIcons.Monitor else DsRoundedIcons.Device,
-                label = if (isDesktop) stringResource(R.string.run_preview_desktop) else stringResource(R.string.run_preview_mobile),
-                selected = isDesktop,
+                icon = if (state.viewport == WebPreviewViewport.DESKTOP) DsRoundedIcons.Monitor else DsRoundedIcons.Device,
+                label = vpLabel,
+                selected = state.viewport != WebPreviewViewport.MOBILE,
                 onClick = {
-                    val next = if (isDesktop) WebPreviewViewport.MOBILE else WebPreviewViewport.DESKTOP
+                    val next = when (state.viewport) {
+                        WebPreviewViewport.MOBILE -> WebPreviewViewport.TABLET
+                        WebPreviewViewport.TABLET -> WebPreviewViewport.DESKTOP
+                        WebPreviewViewport.DESKTOP -> WebPreviewViewport.MOBILE
+                    }
                     WebPreviewBridge.updateState { it.copy(viewport = next) }
                     activeWebView?.let { applyViewport(it, next, reload = true) }
                 },
@@ -440,16 +449,31 @@ internal fun WebPreviewPanel(
             }
         }
 
-        // Picked element banner with 1-tap send to chat
-        DsExpandableContent(expanded = state.lastPicked != null) {
-            state.lastPicked?.let { picked ->
-                PickedElementBanner(
-                    picked = picked,
-                    onSend = {
-                        onSendToChat(picked.toChatPrompt())
-                        WebPreviewBridge.updateState { it.copy(lastPicked = null) }
+        // Auto Vite build/runtime error overlay banner with 1-tap "Fix in chat"
+        DsExpandableContent(expanded = state.viteOverlay != null) {
+            state.viteOverlay?.let { ov ->
+                ViteOverlayBanner(
+                    overlay = ov,
+                    onFix = {
+                        onSendToChat(ov.toChatPrompt())
+                        WebPreviewBridge.dismissViteOverlay()
                     },
-                    onDismiss = { WebPreviewBridge.updateState { it.copy(lastPicked = null) } },
+                    onDismiss = { WebPreviewBridge.dismissViteOverlay() },
+                )
+            }
+        }
+
+        // Multi-element Pin Queue banner with 1-tap batched send to chat
+        DsExpandableContent(expanded = state.pinnedElements.isNotEmpty()) {
+            if (state.pinnedElements.isNotEmpty()) {
+                PinnedElementsBanner(
+                    pins = state.pinnedElements,
+                    onSend = {
+                        val prompt = WebPreviewBridge.formatPickedListForChat(state.pinnedElements)
+                        if (prompt.isNotBlank()) onSendToChat(prompt)
+                        clearSelectionPins()
+                    },
+                    onDismiss = { clearSelectionPins() },
                 )
             }
         }
@@ -495,6 +519,7 @@ internal fun WebPreviewPanel(
                                 onPageChanged = { url, title, loading, back, forward ->
                                     canGoBack = back
                                     canGoForward = forward
+                                    if (loading) WebPreviewBridge.onPageStarted()
                                     WebPreviewBridge.updateState {
                                         it.copy(
                                             url = url.ifBlank { it.url },
@@ -506,8 +531,9 @@ internal fun WebPreviewPanel(
                                 },
                                 onPageReady = { wv ->
                                     wv.evaluateJavascript(WebPreviewScripts.PROBE_JS, null)
-                                    if (WebPreviewBridge.state.value.viewport == WebPreviewViewport.DESKTOP) {
-                                        wv.evaluateJavascript("window.__agclioPreview?.setDesktopViewport(true);", null)
+                                    val vp = WebPreviewBridge.state.value.viewport
+                                    if (vp != WebPreviewViewport.MOBILE) {
+                                        wv.evaluateJavascript("window.__agclioPreview?.setViewportMode('${vp.name.lowercase()}');", null)
                                     }
                                     if (WebPreviewBridge.state.value.erudaEnabled) {
                                         wv.evaluateJavascript("window.__agclioPreview?.toggleEruda(true);", null)
@@ -586,45 +612,43 @@ private fun PreviewActionChip(
 }
 
 @Composable
-private fun PickedElementBanner(
-    picked: PickedElementInfo,
-    onSend: () -> Unit,
+private fun ViteOverlayBanner(
+    overlay: ViteErrorOverlayInfo,
+    onFix: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(dsSoftSelectedFill())
+            .background(AppColors.current.danger.copy(alpha = 0.12f))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val headline = picked.reactComponent?.let { "$it · ${picked.selector}" } ?: picked.selector
             Text(
-                text = headline,
-                fontSize = 12.sp,
+                text = overlay.file.ifBlank { overlay.plugin.ifBlank { "Vite Error" } },
+                fontSize = 11.5.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = AppColors.current.danger,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (picked.text.isNotBlank() || picked.rectSummary.isNotBlank()) {
-                Text(
-                    text = listOf(picked.text, picked.rectSummary).filter { it.isNotBlank() }.joinToString(" · "),
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = overlay.message,
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         PreviewActionChip(
             icon = DsRoundedIcons.Send,
-            label = stringResource(R.string.run_preview_send_element),
-            selected = true,
-            onClick = onSend,
+            label = stringResource(R.string.run_preview_fix_error),
+            selected = false,
+            danger = true,
+            onClick = onFix,
         )
         DsIconButton(
             icon = DsRoundedIcons.Close,
@@ -636,96 +660,64 @@ private fun PickedElementBanner(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
-private fun createDevPreviewWebView(
-    context: Context,
-    initialUrl: String,
-    isDesktop: Boolean,
-    onAttach: (WebView) -> Unit,
-    onPageChanged: (url: String, title: String, loading: Boolean, canBack: Boolean, canForward: Boolean) -> Unit,
-    onPageReady: (WebView) -> Unit,
-    onRendererGone: (WebView) -> Unit,
-): WebView = WebView(context).apply {
-    settings.javaScriptEnabled = true
-    settings.domStorageEnabled = true
-    settings.allowFileAccess = false
-    settings.allowContentAccess = false
-    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-    settings.useWideViewPort = true
-    settings.loadWithOverviewMode = true
-    settings.builtInZoomControls = true
-    settings.displayZoomControls = false
-    if (isDesktop) settings.userAgentString = DESKTOP_USER_AGENT
-    CookieManager.getInstance().setAcceptCookie(true)
-    webChromeClient = WebChromeClient()
-    webViewClient = object : WebViewClient() {
-        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            onPageChanged(url.orEmpty(), view.title.orEmpty(), true, view.canGoBack(), view.canGoForward())
-        }
-
-        override fun onPageCommitVisible(view: WebView, url: String?) {
-            onPageReady(view)
-        }
-
-        override fun onPageFinished(view: WebView, url: String?) {
-            onPageReady(view)
-            onPageChanged(url.orEmpty(), view.title.orEmpty(), false, view.canGoBack(), view.canGoForward())
-        }
-
-        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            onRendererGone(view)
-            return true
-        }
-    }
-    onAttach(this)
-    if (initialUrl.isNotBlank()) loadUrl(initialUrl)
-}
-
-private fun parseWebViewEvalJson(raw: String): JSONObject {
-    if (raw == "null" || raw.isBlank()) return JSONObject().put("ok", false).put("error", "Empty JS result")
-    val unwrapped = runCatching {
-        if (raw.startsWith("\"") && raw.endsWith("\"")) JSONObject("{\"v\":$raw}").getString("v") else raw
-    }.getOrDefault(raw)
-    return runCatching { JSONObject(unwrapped) }.getOrElse {
-        JSONObject().put("ok", true).put("value", unwrapped)
-    }
-}
-
-private suspend fun captureWebViewBitmap(webView: WebView, context: Context): Bitmap? {
-    val bitmap = runCatching {
-        Bitmap.createBitmap(webView.width, webView.height, Bitmap.Config.ARGB_8888)
-    }.getOrNull() ?: return null
-    val window = context.findActivity()?.window
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && window != null) {
-        val location = IntArray(2)
-        webView.getLocationInWindow(location)
-        val rect = Rect(location[0], location[1], location[0] + webView.width, location[1] + webView.height)
-        val ok = withTimeoutOrNull(4_000L) {
-            suspendCancellableCoroutine<Boolean> { cont ->
-                runCatching {
-                    PixelCopy.request(
-                        window,
-                        rect,
-                        bitmap,
-                        { result -> if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS) },
-                        Handler(Looper.getMainLooper()),
-                    )
-                }.onFailure { if (cont.isActive) cont.resume(false) }
+@Composable
+private fun PinnedElementsBanner(
+    pins: List<PickedElementInfo>,
+    onSend: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val latest = pins.last()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(dsSoftSelectedFill())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val compPart = latest.component?.let { "$it · " }.orEmpty()
+            val prefix = if (pins.size > 1) "#${pins.size} " else ""
+            Text(
+                text = "$prefix$compPart${latest.selector}",
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = listOfNotNull(
+                latest.source,
+                latest.text.takeIf { it.isNotBlank() },
+                latest.rectSummary.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (sub.isNotBlank()) {
+                Text(
+                    text = sub,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-        } == true
-        if (ok) return bitmap
+        }
+        PreviewActionChip(
+            icon = DsRoundedIcons.Send,
+            label = if (pins.size > 1) {
+                stringResource(R.string.run_preview_send_elements, pins.size)
+            } else {
+                stringResource(R.string.run_preview_send_element)
+            },
+            selected = true,
+            onClick = onSend,
+        )
+        DsIconButton(
+            icon = DsRoundedIcons.Close,
+            label = stringResource(R.string.accounts_ui_close),
+            onClick = onDismiss,
+            modifier = Modifier.size(28.dp),
+            iconSize = 14.dp,
+        )
     }
-    return runCatching {
-        webView.draw(Canvas(bitmap))
-        bitmap
-    }.getOrElse {
-        bitmap.recycle()
-        null
-    }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
