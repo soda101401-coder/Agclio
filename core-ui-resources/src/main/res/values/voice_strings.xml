@@ -158,4 +158,8 @@
     <string name="voice_settings_grant_mic">Allow microphone access</string>
     <string name="voice_settings_agy_voice_label">Antigravity voice</string>
     <string name="voice_settings_agy_voice_desc">Choose the voice used for Antigravity calls.</string>
+    <string name="voice_call_tap_to_interrupt">Tap orb to interrupt</string>
+    <string name="voice_call_quick_text_placeholder">Add a note…</string>
+    <string name="voice_call_quick_text_send">Send message in call</string>
+    <string name="voice_call_settings">Voice settings</string>
 </resources>

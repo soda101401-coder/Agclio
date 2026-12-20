@@ -830,7 +830,18 @@ fun ChatScreen(
                     dialogs.settingsRequest = ChatSettingsRequest(
                         section = ai.antigem.ui.settings.SettingsSection.VOICE
                     )
-                }
+                },
+                activeAgent = if (teamDotPagerState.currentPage == 1) {
+                    teamDotState.coordinatorAgent
+                } else {
+                    currentConv?.agent ?: newChatAgent
+                },
+                callTitle = if (teamDotPagerState.currentPage == 1) {
+                    teamDotState.coordinatorDisplayName.ifBlank { "Dot" }
+                } else {
+                    null
+                },
+                onSendTextInCall = voice.controller::submitTextTurn
             )
 
             VoiceModelSetupGuideDialog(

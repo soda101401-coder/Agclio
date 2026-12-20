@@ -1,30 +1,25 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.VoiceModeEngine
 import ai.antigem.core.voice.VoiceSessionPhase
 import ai.antigem.core.voice.VoiceSessionState
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -32,8 +27,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +49,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -66,13 +65,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,14 +100,23 @@ internal fun ChatVoiceOverlayHost(
     onToggleCaptions: () -> Unit = {},
     onToggleDiscussOnly: () -> Unit = {},
     onMinimize: () -> Unit = {},
-    onOpenVoiceSettings: () -> Unit = {}
+    onOpenVoiceSettings: () -> Unit = {},
+    activeAgent: AgentKind? = null,
+    callTitle: String? = null,
+    onSendTextInCall: ((String) -> Boolean)? = null
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
+    val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
     var showVoicePicker by remember { mutableStateOf(false) }
+    var quickNote by remember { mutableStateOf("") }
 
     LaunchedEffect(visible, availableVoices.isEmpty()) {
         if (!visible || availableVoices.isEmpty()) {
             showVoicePicker = false
+        }
+        if (!visible) {
+            quickNote = ""
         }
     }
 
@@ -132,122 +146,117 @@ internal fun ChatVoiceOverlayHost(
             .fillMaxSize()
             .zIndex(30f)
     ) {
-        val bgColor = MaterialTheme.colorScheme.background.copy(alpha = 0.97f)
+        val stageBg = MaterialTheme.colorScheme.background
+        val controlFill = dsMaterialCardColor(MaterialTheme.colorScheme.surface)
+        val fieldFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
+        val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        val primaryInk = MaterialTheme.colorScheme.onSurface
+        val secondaryInk = MaterialTheme.colorScheme.onSurfaceVariant
         val highContrastBg = dsHighContrastFill()
         val highContrastFg = dsOnHighContrastFill()
-        val cardFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHigh)
-        val controlFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHighest)
+
         val effectiveVoiceName = activeVoiceName.ifBlank { availableVoices.firstOrNull().orEmpty() }
+        val activeAmplitude = when (state.phase) {
+            VoiceSessionPhase.SPEAKING -> state.outputAmplitude
+            VoiceSessionPhase.LISTENING -> if (state.isMuted) 0f else state.inputAmplitude
+            else -> 0f
+        }
+        val canSendQuickText = onSendTextInCall != null &&
+            state.engine == VoiceModeEngine.AGENT_CASCADED &&
+            state.phase != VoiceSessionPhase.ERROR
+        val phaseDotColor = when {
+            state.phase == VoiceSessionPhase.ERROR -> AppColors.danger
+            state.isReconnecting -> AppColors.warning
+            state.isMuted -> secondaryInk
+            state.phase == VoiceSessionPhase.THINKING || state.phase == VoiceSessionPhase.CONNECTING -> AppColors.warning
+            else -> voiceOrbPaletteFor(activeAgent, state.phase, state.isMuted).primary
+        }
+        val subtitleHint = when {
+            state.phase == VoiceSessionPhase.ERROR -> null
+            state.isReconnecting -> stringResource(R.string.voice_upgrade_reconnecting)
+            state.isMuted -> stringResource(R.string.voice_muted)
+            state.phase == VoiceSessionPhase.SPEAKING -> stringResource(R.string.voice_call_tap_to_interrupt)
+            state.phase == VoiceSessionPhase.LISTENING -> state.teamUpdate ?: state.statusDetail ?: stringResource(R.string.voice_mode_listening)
+            else -> state.statusDetail ?: state.teamUpdate ?: stringResource(voicePhaseLabelRes(state.phase))
+        }
+        val displayTitle = callTitle?.takeIf { it.isNotBlank() } ?: stringResource(R.string.voice_mode_title)
+
+        val submitQuickNote = {
+            val trimmed = quickNote.trim()
+            if (trimmed.isNotEmpty() && onSendTextInCall != null) {
+                if (onSendTextInCall(trimmed)) {
+                    quickNote = ""
+                    focusManager.clearFocus()
+                }
+            }
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(bgColor)
+                .background(stageBg)
                 .pointerInput(Unit) {
-                    // The voice overlay must block taps on the conversation behind it.
+                    // Block taps from leaking to the chat screen behind the call stage.
                     awaitPointerEventScope { while (true) awaitPointerEvent() }
                 }
         ) {
+            // Subtle bottom aurora edge glow synced with active agent & audio amplitude
+            VoiceAmbientBottomGlow(
+                phase = state.phase,
+                amplitude = activeAmplitude,
+                isMuted = state.isMuted,
+                activeAgent = activeAgent,
+                reducedMotion = reducedMotion,
+                modifier = Modifier.fillMaxSize()
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Header: minimize + title (left) | captions toggle + voice picker/engine chip (right)
+                // Minimal 2-element Agclio header: left minimize circle | right unified capsule
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        if (state.phase != VoiceSessionPhase.ERROR) {
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.Down,
-                                contentDescription = stringResource(R.string.voice_upgrade_minimize),
-                                onClick = onMinimize,
-                                size = 36.dp,
-                                iconSize = 18.dp,
-                                containerColor = controlFill,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                border = BorderStroke(
-                                    AgclioDesign.borders.hairline,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                                )
-                            )
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        DsIcon(
-                            kind = DsIconKind.AudioWave,
-                            contentDescription = null,
-                            size = 20.dp,
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.voice_mode_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    if (state.phase != VoiceSessionPhase.ERROR) {
                         DsCircleIconButton(
-                            icon = DsRoundedIcons.WrapText,
-                            contentDescription = stringResource(
-                                if (captionsVisible) R.string.voice_upgrade_captions_hide
-                                else R.string.voice_upgrade_captions_show
-                            ),
-                            onClick = onToggleCaptions,
-                            size = 36.dp,
+                            icon = DsRoundedIcons.Down,
+                            contentDescription = stringResource(R.string.voice_upgrade_minimize),
+                            onClick = onMinimize,
+                            size = 42.dp,
                             iconSize = 18.dp,
-                            containerColor = if (captionsVisible) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else controlFill,
-                            contentColor = if (captionsVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            border = BorderStroke(
-                                AgclioDesign.borders.hairline,
-                                if (captionsVisible) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            )
+                            containerColor = controlFill,
+                            contentColor = primaryInk,
+                            border = BorderStroke(AgclioDesign.borders.hairline, borderColor)
                         )
+                    } else {
+                        Spacer(Modifier.size(42.dp))
+                    }
 
-                        if (availableVoices.isNotEmpty()) {
-                            VoicePickerPill(
-                                voiceName = effectiveVoiceName,
-                                onClick = { showVoicePicker = true }
-                            )
-                        } else {
-                            VoiceEngineChip(engine = state.engine)
+                    VoiceTopActionCapsule(
+                        captionsVisible = captionsVisible,
+                        voiceName = effectiveVoiceName.takeIf { availableVoices.isNotEmpty() },
+                        containerColor = controlFill,
+                        borderColor = borderColor,
+                        primaryInk = primaryInk,
+                        secondaryInk = secondaryInk,
+                        onToggleCaptions = onToggleCaptions,
+                        onOpenVoiceOrSettings = {
+                            if (availableVoices.isNotEmpty()) {
+                                showVoicePicker = true
+                            } else {
+                                onMinimize()
+                                onOpenVoiceSettings()
+                            }
                         }
-                    }
-                }
-
-                Spacer(Modifier.height(20.dp))
-
-                // Phase status badge
-                when {
-                    state.isReconnecting -> {
-                        DsStatusPill(
-                            label = stringResource(R.string.voice_upgrade_reconnecting),
-                            dotColor = AppColors.warning
-                        )
-                    }
-                    state.isMuted && state.phase != VoiceSessionPhase.ERROR -> {
-                        DsStatusPill(label = stringResource(R.string.voice_muted))
-                    }
-                    else -> {
-                        VoicePhaseBadge(phase = state.phase)
-                    }
+                    )
                 }
 
                 if (state.engine == VoiceModeEngine.AGENT_CASCADED && state.phase != VoiceSessionPhase.ERROR) {
@@ -255,39 +264,76 @@ internal fun ChatVoiceOverlayHost(
                     PhoneCallBadges(state, onToggleDiscussOnly)
                 }
 
-                // Center reactive voice orb
+                // Hero center stage: hollow luminous halo ring + identity & status cleanly below
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    VoiceLevelOrb(
-                        phase = state.phase,
-                        amplitude = when (state.phase) {
-                            VoiceSessionPhase.SPEAKING -> state.outputAmplitude
-                            VoiceSessionPhase.LISTENING -> if (state.isMuted) 0f else state.inputAmplitude
-                            else -> 0f
-                        },
-                        isMuted = state.isMuted,
-                        reducedMotion = reducedMotion
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        VoiceMistOrb(
+                            phase = state.phase,
+                            amplitude = activeAmplitude,
+                            isMuted = state.isMuted,
+                            activeAgent = activeAgent,
+                            reducedMotion = reducedMotion,
+                            interruptDescription = stringResource(R.string.voice_call_tap_to_interrupt),
+                            onInterrupt = onInterrupt,
+                            size = 236.dp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(phaseDotColor)
+                            )
+                            Text(
+                                text = displayTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primaryInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (!subtitleHint.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = subtitleHint,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = secondaryInk,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            )
+                        }
+                    }
                 }
 
-                // Live transcripts & status detail
+                // Floating unboxed live captions or error setup cards
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.9f)
+                        .heightIn(min = 68.dp, max = 160.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
+                    verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.Bottom),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (state.phase == VoiceSessionPhase.ERROR && state.needsVoiceModelSetup) {
                         DsCard(
                             cornerRadius = AgclioDesign.radii.lg,
-                            containerColor = cardFill,
-                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                            containerColor = controlFill,
+                            borderColor = borderColor,
                             contentPadding = PaddingValues(0.dp),
                             flat = true
                         ) {
@@ -302,13 +348,13 @@ internal fun ChatVoiceOverlayHost(
                                     text = stringResource(R.string.voice_model_guide_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = primaryInk,
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
                                     text = stringResource(R.string.voice_call_model_guide_body),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = secondaryInk,
                                     textAlign = TextAlign.Center
                                 )
                                 DsActionPair(
@@ -335,86 +381,76 @@ internal fun ChatVoiceOverlayHost(
                                 text = state.error.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AppColors.danger,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    } else if (captionsVisible) {
+                        if (state.userTranscript.isNotBlank()) {
+                            Text(
+                                text = state.userTranscript,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = secondaryInk,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                            )
+                        }
+                        if (state.assistantTranscript.isNotBlank()) {
+                            Text(
+                                text = state.assistantTranscript,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = primaryInk,
+                                textAlign = TextAlign.Center,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp)
                             )
                         }
                     }
-
-                    if (captionsVisible && state.userTranscript.isNotBlank()) {
-                        TranscriptCard(
-                            text = state.userTranscript,
-                            containerColor = controlFill,
-                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            alignment = Alignment.End
-                        )
-                    }
-
-                    if (captionsVisible && state.assistantTranscript.isNotBlank()) {
-                        TranscriptCard(
-                            text = state.assistantTranscript,
-                            containerColor = cardFill,
-                            textColor = MaterialTheme.colorScheme.onSurface,
-                            alignment = Alignment.Start
-                        )
-                    }
-
-                    val detail = if (state.phase == VoiceSessionPhase.LISTENING) {
-                        state.teamUpdate ?: state.statusDetail
-                    } else state.statusDetail ?: state.teamUpdate
-                    if (!detail.isNullOrBlank() && state.error.isNullOrBlank() && !state.isMuted) {
-                        Text(
-                            text = detail,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-                    }
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(18.dp))
 
-                // Bottom control bar: Mute/Unmute (hidden on error), Retry (optional on error), Submit/Interrupt, End
+                // Bottom 3-part control bar: quick-text capsule | mute | high-contrast × end
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (state.phase != VoiceSessionPhase.ERROR) {
-                        val muteBg = if (state.isMuted) highContrastBg else controlFill
-                        val muteFg = if (state.isMuted) highContrastFg else MaterialTheme.colorScheme.onSurface
-                        DsCircleIconButton(
-                            icon = if (state.isMuted) DsRoundedIcons.MicOff else DsRoundedIcons.Mic,
-                            contentDescription = stringResource(
-                                if (state.isMuted) R.string.voice_mode_unmute else R.string.voice_mode_mute
-                            ),
-                            onClick = onToggleMute,
-                            size = 56.dp,
-                            iconSize = 24.dp,
-                            containerColor = muteBg,
-                            contentColor = muteFg,
-                            border = BorderStroke(
-                                AgclioDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
+                    if (canSendQuickText) {
+                        VoiceQuickTextCapsule(
+                            value = quickNote,
+                            onValueChange = { quickNote = it },
+                            onSend = submitQuickNote,
+                            containerColor = fieldFill,
+                            borderColor = borderColor,
+                            primaryInk = primaryInk,
+                            secondaryInk = secondaryInk,
+                            sendFill = highContrastBg,
+                            sendInk = highContrastFg,
+                            modifier = Modifier.weight(1f)
                         )
-                    } else if (onRetry != null) {
+                    } else if (state.phase == VoiceSessionPhase.ERROR && onRetry != null) {
                         DsCircleIconButton(
                             icon = DsRoundedIcons.Refresh,
                             contentDescription = stringResource(R.string.shared_tools_retry),
                             onClick = onRetry,
-                            size = 56.dp,
-                            iconSize = 24.dp,
+                            size = 54.dp,
+                            iconSize = 23.dp,
                             containerColor = controlFill,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(
-                                AgclioDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
+                            contentColor = primaryInk,
+                            border = BorderStroke(AgclioDesign.borders.hairline, borderColor)
                         )
                     }
 
@@ -422,38 +458,48 @@ internal fun ChatVoiceOverlayHost(
                         DsCircleIconButton(
                             icon = DsRoundedIcons.Send,
                             contentDescription = stringResource(R.string.voice_mode_submit),
-                            onClick = onSubmit,
-                            size = 56.dp,
-                            iconSize = 22.dp,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSubmit()
+                            },
+                            size = 54.dp,
+                            iconSize = 21.dp,
                             containerColor = highContrastBg,
                             contentColor = highContrastFg,
                             border = null
                         )
                     }
-                    if (state.phase == VoiceSessionPhase.SPEAKING) {
+
+                    if (state.phase != VoiceSessionPhase.ERROR) {
                         DsCircleIconButton(
-                            icon = DsRoundedIcons.Stop,
-                            contentDescription = stringResource(R.string.voice_mode_interrupt),
-                            onClick = onInterrupt,
-                            size = 56.dp,
+                            icon = if (state.isMuted) DsRoundedIcons.MicOff else DsRoundedIcons.Mic,
+                            contentDescription = stringResource(
+                                if (state.isMuted) R.string.voice_mode_unmute else R.string.voice_mode_mute
+                            ),
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleMute()
+                            },
+                            size = 54.dp,
                             iconSize = 22.dp,
-                            containerColor = controlFill,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(
-                                AgclioDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
+                            containerColor = if (state.isMuted) highContrastBg else controlFill,
+                            contentColor = if (state.isMuted) highContrastFg else primaryInk,
+                            border = if (state.isMuted) null else BorderStroke(AgclioDesign.borders.hairline, borderColor)
                         )
                     }
 
+                    // High-contrast circular × end button matching Agclio's ink/surface contrast
                     DsCircleIconButton(
                         icon = DsRoundedIcons.Close,
                         contentDescription = stringResource(R.string.voice_mode_end),
-                        onClick = onEnd,
-                        size = 64.dp,
-                        iconSize = 26.dp,
-                        containerColor = AppColors.danger,
-                        contentColor = Color.White,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onEnd()
+                        },
+                        size = 58.dp,
+                        iconSize = 23.dp,
+                        containerColor = highContrastBg,
+                        contentColor = highContrastFg,
                         border = null
                     )
                 }
@@ -493,6 +539,159 @@ internal fun ChatVoiceOverlayHost(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VoiceTopActionCapsule(
+    captionsVisible: Boolean,
+    voiceName: String?,
+    containerColor: Color,
+    borderColor: Color,
+    primaryInk: Color,
+    secondaryInk: Color,
+    onToggleCaptions: () -> Unit,
+    onOpenVoiceOrSettings: () -> Unit
+) {
+    val captionDesc = stringResource(
+        if (captionsVisible) R.string.voice_upgrade_captions_hide else R.string.voice_upgrade_captions_show
+    )
+    val pickerDesc = if (voiceName != null) {
+        stringResource(R.string.voice_upgrade_pick_voice)
+    } else {
+        stringResource(R.string.voice_call_settings)
+    }
+
+    Row(
+        modifier = Modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(containerColor)
+            .border(AgclioDesign.borders.hairline, borderColor, RoundedCornerShape(999.dp))
+            .padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(if (captionsVisible) borderColor.copy(alpha = 0.35f) else Color.Transparent)
+                .semantics { contentDescription = captionDesc }
+                .clickable(role = Role.Button, onClick = onToggleCaptions),
+            contentAlignment = Alignment.Center
+        ) {
+            DsIcon(
+                kind = DsIconKind.WrapText,
+                contentDescription = null,
+                size = 17.dp,
+                tint = if (captionsVisible) primaryInk else secondaryInk
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(15.dp)
+                .background(borderColor)
+        )
+
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .semantics { contentDescription = pickerDesc }
+                .clickable(role = Role.Button, onClick = onOpenVoiceOrSettings)
+                .padding(horizontal = if (voiceName != null) 9.dp else 7.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (voiceName != null) {
+                Text(
+                    text = voiceName,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = primaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                DsIcon(
+                    kind = DsIconKind.Down,
+                    contentDescription = null,
+                    size = 13.dp,
+                    tint = secondaryInk
+                )
+            } else {
+                DsIcon(
+                    kind = DsIconKind.Settings,
+                    contentDescription = null,
+                    size = 17.dp,
+                    tint = primaryInk
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceQuickTextCapsule(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSend: () -> Unit,
+    containerColor: Color,
+    borderColor: Color,
+    primaryInk: Color,
+    secondaryInk: Color,
+    sendFill: Color,
+    sendInk: Color,
+    modifier: Modifier = Modifier
+) {
+    val hasText = value.isNotBlank()
+    Row(
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(containerColor)
+            .border(AgclioDesign.borders.hairline, borderColor, RoundedCornerShape(999.dp))
+            .padding(start = 16.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.voice_call_quick_text_placeholder),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryInk.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = primaryInk),
+                cursorBrush = SolidColor(primaryInk),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { onSend() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (hasText) {
+            DsCircleIconButton(
+                icon = DsRoundedIcons.Send,
+                contentDescription = stringResource(R.string.voice_call_quick_text_send),
+                onClick = onSend,
+                size = 38.dp,
+                iconSize = 17.dp,
+                containerColor = sendFill,
+                contentColor = sendInk,
+                border = null
+            )
         }
     }
 }
@@ -586,43 +785,6 @@ internal fun MinimizedVoiceBar(
                 containerColor = AppColors.danger,
                 contentColor = Color.White,
                 border = null
-            )
-        }
-    }
-}
-
-@Composable
-private fun VoicePickerPill(
-    voiceName: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant),
-        border = BorderStroke(
-            AgclioDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = voiceName,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            DsIcon(
-                kind = DsIconKind.Down,
-                contentDescription = stringResource(R.string.voice_upgrade_pick_voice),
-                size = 14.dp,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -741,21 +903,6 @@ private fun VoicePickerSheet(
     }
 }
 
-@Composable
-private fun VoiceEngineChip(
-    engine: VoiceModeEngine
-) {
-    val labelRes = when (engine) {
-        VoiceModeEngine.AUTO -> R.string.voice_engine_auto
-        VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
-        VoiceModeEngine.AGY_NATIVE -> R.string.voice_engine_agy_native
-        VoiceModeEngine.CODEX_NATIVE -> R.string.voice_engine_codex_native
-        VoiceModeEngine.OPENAI_REALTIME -> R.string.voice_engine_openai_realtime
-        VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
-    }
-    DsStatusPill(label = stringResource(labelRes))
-}
-
 private fun voicePhaseLabelRes(phase: VoiceSessionPhase): Int = when (phase) {
     VoiceSessionPhase.CONNECTING -> R.string.voice_mode_connecting
     VoiceSessionPhase.LISTENING -> R.string.voice_mode_listening
@@ -764,123 +911,6 @@ private fun voicePhaseLabelRes(phase: VoiceSessionPhase): Int = when (phase) {
     VoiceSessionPhase.INTERRUPTED -> R.string.voice_mode_interrupted
     VoiceSessionPhase.ERROR -> R.string.voice_error
     VoiceSessionPhase.IDLE -> R.string.voice_mode_title
-}
-
-@Composable
-private fun VoicePhaseBadge(phase: VoiceSessionPhase) {
-    val dotColor = when (phase) {
-        VoiceSessionPhase.CONNECTING -> AppColors.warning
-        VoiceSessionPhase.LISTENING -> MaterialTheme.colorScheme.primary
-        VoiceSessionPhase.THINKING -> AppColors.warning
-        VoiceSessionPhase.SPEAKING -> MaterialTheme.colorScheme.primary
-        VoiceSessionPhase.INTERRUPTED -> AppColors.warning
-        VoiceSessionPhase.ERROR -> AppColors.danger
-        VoiceSessionPhase.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    DsStatusPill(label = stringResource(voicePhaseLabelRes(phase)), dotColor = dotColor)
-}
-
-@Composable
-private fun VoiceLevelOrb(
-    phase: VoiceSessionPhase,
-    amplitude: Float,
-    isMuted: Boolean,
-    reducedMotion: Boolean
-) {
-    val clampedLevel = amplitude.coerceIn(0f, 1f)
-    val smoothLevel by animateFloatAsState(
-        targetValue = clampedLevel,
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
-        label = "voice_orb_level"
-    )
-    val pulse = if (reducedMotion || phase == VoiceSessionPhase.ERROR || phase == VoiceSessionPhase.IDLE) {
-        1f
-    } else {
-        val transition = rememberInfiniteTransition(label = "voice_orb_pulse")
-        val value by transition.animateFloat(
-            initialValue = 0.95f,
-            targetValue = 1.05f,
-            animationSpec = infiniteRepeatable(
-                animation = AppMotion.standardTween(AppMotion.Durations.SKELETON_CYCLE),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "voice_orb_breathe"
-        )
-        value
-    }
-
-    val primary = when {
-        phase == VoiceSessionPhase.ERROR -> AppColors.danger
-        isMuted -> MaterialTheme.colorScheme.onSurfaceVariant
-        phase == VoiceSessionPhase.THINKING || phase == VoiceSessionPhase.CONNECTING -> AppColors.warning
-        else -> MaterialTheme.colorScheme.primary
-    }
-
-    Box(
-        modifier = Modifier.size(220.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseRadius = size.minDimension * 0.28f
-            val outerScale = pulse + smoothLevel * 0.45f
-            val midScale = 0.92f + smoothLevel * 0.28f
-
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primary.copy(alpha = 0.22f), Color.Transparent)
-                ),
-                radius = baseRadius * outerScale * 1.45f
-            )
-            drawCircle(
-                color = primary.copy(alpha = 0.16f + smoothLevel * 0.12f),
-                radius = baseRadius * midScale * 1.18f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primary.copy(alpha = 0.95f), primary.copy(alpha = 0.72f))
-                ),
-                radius = baseRadius * (0.94f + smoothLevel * 0.16f)
-            )
-        }
-        DsIcon(
-            kind = when {
-                isMuted -> DsIconKind.MicOff
-                phase == VoiceSessionPhase.SPEAKING -> DsIconKind.AudioWave
-                else -> DsIconKind.Mic
-            },
-            contentDescription = null,
-            size = 34.dp,
-            tint = Color.White
-        )
-    }
-}
-
-@Composable
-private fun TranscriptCard(
-    text: String,
-    containerColor: Color,
-    textColor: Color,
-    alignment: Alignment.Horizontal
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = alignment
-    ) {
-        DsCard(
-            cornerRadius = AgclioDesign.radii.lg,
-            containerColor = containerColor,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            contentPadding = PaddingValues(0.dp),
-            flat = true
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = textColor,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-        }
-    }
 }
 
 @Composable

@@ -158,4 +158,8 @@
     <string name="voice_settings_grant_mic">允许使用麦克风</string>
     <string name="voice_settings_agy_voice_label">Antigravity 音色</string>
     <string name="voice_settings_agy_voice_desc">选择 Antigravity 语音通话使用的音色。</string>
+    <string name="voice_call_tap_to_interrupt">轻触球体可打断</string>
+    <string name="voice_call_quick_text_placeholder">补一句文字…</string>
+    <string name="voice_call_quick_text_send">在通话中发送文字</string>
+    <string name="voice_call_settings">语音设置</string>
 </resources>

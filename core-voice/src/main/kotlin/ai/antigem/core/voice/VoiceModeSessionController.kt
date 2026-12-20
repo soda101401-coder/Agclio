@@ -454,6 +454,40 @@ class VoiceModeSessionController(
         if (!onDispatchAgentPrompt(text, directive)) failSession("The current conversation is not ready to send.")
     }
 
+    fun submitTextTurn(rawText: String): Boolean {
+        val text = rawText.trim()
+        if (text.isEmpty() || !sessionActive || activeEngine != VoiceModeEngine.AGENT_CASCADED) return false
+        if (_state.value.phase == VoiceSessionPhase.SPEAKING) {
+            ttsTurnGeneration.incrementAndGet()
+            cascadedTtsSession?.flushImmediate()
+            readAloudController.stopSystemTts()
+            ttsSynthesizerJob?.cancel()
+            ttsPlayerJob?.cancel()
+            sentenceChannel?.close()
+            playbackChannel?.close()
+            startCascadedTtsPipeline()
+            onInterruptAgent()
+        } else {
+            dictationController.stop()
+        }
+        pendingTranscript = null
+        confirmed = false
+        spokenSentenceCount = 0
+        awaitingAnswer = true
+        _state.value = _state.value.copy(
+            phase = VoiceSessionPhase.THINKING,
+            userTranscript = text,
+            assistantTranscript = "",
+            outputAmplitude = 0f,
+            statusDetail = null,
+            teamUpdate = null
+        )
+        val directive = cascadedVoiceInstruction(activeSettings.voiceConcisePromptEnabled, _state.value.discussOnly)
+        val ok = onDispatchAgentPrompt(text, directive)
+        if (!ok) failSession("The current conversation is not ready to send.")
+        return ok
+    }
+
     private fun beginCascadedListening(settings: VoiceSettings) {
         confirmed = false
         if (!sessionActive) return
