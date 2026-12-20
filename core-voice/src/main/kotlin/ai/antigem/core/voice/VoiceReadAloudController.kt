@@ -22,6 +22,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class TtsRequestConfig(
     val provider: TtsProviderKind,
@@ -338,11 +339,17 @@ class VoiceReadAloudController(
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        utteranceId?.let { pendingUtterances.remove(it)?.complete(Unit) }
+                        utteranceId?.let {
+                            pendingUtterances.remove(it)?.completeExceptionally(IllegalStateException("Read-aloud failed."))
+                        }
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
-                        utteranceId?.let { pendingUtterances.remove(it)?.complete(Unit) }
+                        utteranceId?.let {
+                            pendingUtterances.remove(it)?.completeExceptionally(
+                                IllegalStateException("Read-aloud failed. (TTS error $errorCode)")
+                            )
+                        }
                     }
                 })
             }
@@ -383,8 +390,10 @@ class VoiceReadAloudController(
                 throw IllegalStateException("System TTS failed to queue utterance.")
             }
             suspendCancellableCoroutine<Unit> { cont ->
-                done.invokeOnCompletion {
-                    if (cont.isActive) cont.resume(Unit)
+                done.invokeOnCompletion { failure ->
+                    if (cont.isActive) {
+                        if (failure == null) cont.resume(Unit) else cont.resumeWithException(failure)
+                    }
                 }
                 cont.invokeOnCancellation {
                     pendingUtterances.remove(utteranceId)
