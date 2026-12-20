@@ -250,7 +250,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 report.sockets.take(150).forEach { socket ->
                     Text(socket.protocol.uppercase() + " · " + (socket.family ?: stringResource(R.string.agclio_linux_panel_unknown)) + " · " + socket.address + ":" + socket.port,
                         style = AgclioDesign.typography.rowTitle)
-                    Text(linuxBindingLabel(socket.binding.name) + " · " + (socket.ownerObservation ?: stringResource(R.string.agclio_linux_panel_port_owner_unknown)), style = AgclioDesign.typography.rowSubtitle)
+                    Text(linuxBindingLabel(socket.binding) + " · " + (socket.ownerObservation ?: stringResource(R.string.agclio_linux_panel_port_owner_unknown)), style = AgclioDesign.typography.rowSubtitle)
                 }
                 if (report.sockets.size > 150) Text(stringResource(R.string.agclio_linux_panel_port_limit, report.sockets.size), style = AgclioDesign.typography.rowSubtitle)
                 if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AgclioDesign.typography.rowSubtitle)
@@ -455,12 +455,12 @@ private fun linuxPhaseLabel(name: String): String = when (name.uppercase()) {
 }
 
 @Composable
-private fun linuxBindingLabel(name: String): String = when (name.uppercase()) {
-    "LOOPBACK", "LOCAL" -> stringResource(R.string.agclio_linux_panel_binding_loopback)
-    "ANY", "ALL", "WILDCARD", "PUBLIC" -> stringResource(R.string.agclio_linux_panel_binding_all)
-    "LINK_LOCAL" -> stringResource(R.string.agclio_linux_panel_binding_lan)
-    else -> name
-}
+private fun linuxBindingLabel(binding: LinuxSystemManagement.Binding): String = stringResource(when (binding) {
+    LinuxSystemManagement.Binding.LOOPBACK -> R.string.agclio_linux_panel_binding_loopback
+    LinuxSystemManagement.Binding.ALL_INTERFACES -> R.string.agclio_linux_panel_binding_all
+    LinuxSystemManagement.Binding.SPECIFIC_ADDRESS -> R.string.agclio_linux_panel_binding_specific
+    LinuxSystemManagement.Binding.UNKNOWN -> R.string.agclio_linux_panel_unknown
+})
 
 @Composable
 private fun linuxRoleLabel(name: String): String = when (name.uppercase()) {

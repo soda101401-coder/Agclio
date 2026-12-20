@@ -18,6 +18,7 @@
     <string name="agclio_linux_panel_phase_canceled">Canceled</string>
     <string name="agclio_linux_panel_binding_loopback">Listening on this device only</string>
     <string name="agclio_linux_panel_binding_all">Listening on all interfaces</string>
+    <string name="agclio_linux_panel_binding_specific">Listening on a specific address</string>
     <string name="agclio_linux_panel_binding_lan">Listening on the local network</string>
     <string name="agclio_linux_panel_role_acp_session">ACP session</string>
     <string name="agclio_linux_panel_role_acp_probe">ACP probe</string>
