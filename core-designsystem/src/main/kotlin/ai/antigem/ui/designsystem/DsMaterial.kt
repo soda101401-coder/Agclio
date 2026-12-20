@@ -295,6 +295,132 @@ fun Modifier.dsMaterialBackdrop(
     return frosted.dsSubtleSpecularHighlight(shape = shape, enabled = true)
 }
 
+/**
+ * Resolves the effective reference fill color for non-floating controls (e.g. inset search bars)
+ * across all three [GlassMaterialStyle] tiers so foreground contrast calculations stay exact.
+ */
+@Composable
+internal fun dsInsetMaterialFillColor(
+    base: Color,
+    canvasBackground: Color,
+    isDark: Boolean,
+): Color = when (ThemeManager.glassMaterialStyle) {
+    GlassMaterialStyle.SOLID -> base
+    GlassMaterialStyle.FROSTED -> {
+        val rawTintAlpha = dsMaterialCardColor(base).alpha
+        val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
+        val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
+        val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
+        dsMiuixFrostedSurfaceColor(
+            backdropColor = canvasBackground,
+            veilTint = base.copy(alpha = tintAlpha),
+            isDark = isDark,
+        )
+    }
+    GlassMaterialStyle.LIQUID_GLASS -> {
+        dsMiuixFrostedSurfaceColor(
+            backdropColor = canvasBackground,
+            veilTint = base.copy(alpha = if (isDark) 0.56f else 0.72f),
+            isDark = isDark,
+        )
+    }
+}
+
+/**
+ * Three-tier surface treatment for non-floating capsules (such as inset search bars inside cards,
+ * dialogs, and scrollable lists) that cannot sample a live [LayerBackdrop] without recursion:
+ * - [GlassMaterialStyle.SOLID]: crisp solid capsule with zero rim or shadow clutter.
+ * - [GlassMaterialStyle.FROSTED]: pure-Kotlin Miuix frosted color mix + subtle hairline rim.
+ * - [GlassMaterialStyle.LIQUID_GLASS]: luminous thin-glass vertical sheen + 45° specular rim +
+ *   soft outer elevation shadow (intensified gently when [focused]).
+ */
+@Composable
+internal fun Modifier.dsInsetMaterialSurface(
+    shape: Shape,
+    base: Color,
+    canvasBackground: Color,
+    focused: Boolean = false,
+): Modifier {
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    val style = ThemeManager.glassMaterialStyle
+    val fill = dsInsetMaterialFillColor(base = base, canvasBackground = canvasBackground, isDark = isDark)
+    return when (style) {
+        GlassMaterialStyle.SOLID -> this
+            .clip(shape)
+            .background(fill)
+        GlassMaterialStyle.FROSTED -> {
+            val hairlineAlpha = when {
+                isDark -> if (focused) 0.22f else 0.14f
+                else -> if (focused) 0.14f else 0.08f
+            }
+            val hairlineColor = if (isDark) Color.White.copy(alpha = hairlineAlpha) else Color.Black.copy(alpha = hairlineAlpha)
+            this
+                .clip(shape)
+                .background(fill)
+                .drawWithCache {
+                    if (size.width <= 0f || size.height <= 0f) {
+                        onDrawWithContent { drawContent() }
+                    } else {
+                        val outline = shape.createOutline(size, layoutDirection, this)
+                        val clipOutlinePath = Path().apply { addOutline(outline) }
+                        val strokePx = (DS_SPECULAR_RIM_WIDTH * 2f).toPx()
+                        val stroke = Stroke(width = strokePx)
+                        onDrawWithContent {
+                            drawContent()
+                            clipPath(clipOutlinePath) {
+                                drawOutline(outline = outline, color = hairlineColor, style = stroke)
+                            }
+                        }
+                    }
+                }
+                .dsSubtleSpecularHighlight(shape = shape, enabled = true)
+        }
+        GlassMaterialStyle.LIQUID_GLASS -> {
+            val topSheenAlpha = when {
+                isDark -> if (focused) 0.18f else 0.11f
+                else -> if (focused) 0.46f else 0.34f
+            }
+            val bottomBounceAlpha = when {
+                isDark -> if (focused) 0.08f else 0.04f
+                else -> if (focused) 0.16f else 0.10f
+            }
+            val outerEdgeAlpha = if (isDark) {
+                if (focused) 0.28f else 0.18f
+            } else {
+                if (focused) 0.16f else 0.10f
+            }
+            val outerEdgeColor = if (isDark) Color.White.copy(alpha = outerEdgeAlpha) else Color.Black.copy(alpha = outerEdgeAlpha)
+            this
+                .dsFloatingControlElevation(shape = shape, isDark = isDark, enabled = true)
+                .clip(shape)
+                .background(fill)
+                .drawWithCache {
+                    if (size.width <= 0f || size.height <= 0f) {
+                        onDrawWithContent { drawContent() }
+                    } else {
+                        val sheen = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = topSheenAlpha),
+                            0.45f to Color.Transparent,
+                            1.0f to Color.White.copy(alpha = bottomBounceAlpha),
+                        )
+                        val outline = shape.createOutline(size, layoutDirection, this)
+                        val clipOutlinePath = Path().apply { addOutline(outline) }
+                        val strokePx = (DS_SPECULAR_RIM_WIDTH * 2f).toPx()
+                        val stroke = Stroke(width = strokePx)
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(brush = sheen)
+                            clipPath(clipOutlinePath) {
+                                drawOutline(outline = outline, color = outerEdgeColor, style = stroke)
+                            }
+                        }
+                    }
+                }
+                .dsSubtleSpecularHighlight(shape = shape, enabled = true)
+        }
+    }
+}
+
 enum class DsEdge { Top, Bottom }
 
 /**

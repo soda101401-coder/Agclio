@@ -3,12 +3,17 @@ package ai.antigem.ui.designsystem
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.backdrop.isRuntimeShaderSupported
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /** Draws the blurred backdrop, then mixes the glass colors before adding the theme veil. */
 internal fun Modifier.dsDrawFrostedBackdrop(
@@ -50,6 +55,92 @@ internal fun Modifier.dsDrawFrostedBackdrop(
         },
     )
 }
+
+/**
+ * Pure-Kotlin counterpart of [FrostedColorShader] (Miuix GlassMaterials 3564634) + theme veil
+ * for non-floating surfaces sitting on a solid/static canvas where live backdrop capture would
+ * recurse or blur a uniform color. Keeps inset frosted controls visually unified with floating
+ * frosted glass at zero offscreen-layer cost.
+ */
+internal fun dsMiuixFrostedSurfaceColor(
+    backdropColor: Color,
+    veilTint: Color,
+    isDark: Boolean,
+): Color {
+    val base = if (backdropColor.alpha < 1f) {
+        backdropColor.compositeOver(if (isDark) Color(0xFF121214) else Color(0xFFF2F2F7))
+    } else {
+        backdropColor
+    }
+    val baseLuma = 0.30f * base.red + 0.59f * base.green + 0.11f * base.blue
+    // Guard pure-white light surfaces so an inset pill never vanishes into a #FFFFFF dialog/card.
+    val nearWhiteGuard = !isDark && baseLuma >= 0.96f
+    val sample = if (nearWhiteGuard) {
+        lerp(base, Color(0xFFE4E7EE), 0.42f)
+    } else {
+        base
+    }
+    var r = sample.red.coerceIn(0f, 1f)
+    var g = sample.green.coerceIn(0f, 1f)
+    var b = sample.blue.coerceIn(0f, 1f)
+
+    if (isDark) {
+        r = max(r - 26f / 255f, 0f)
+        g = max(g - 26f / 255f, 0f)
+        b = max(b - 26f / 255f, 0f)
+        val (lr, lg, lb) = miuixChangeLuminance(r, g, b, 86f / 255f)
+        r += (lr - r) * 0.4f
+        g += (lg - g) * 0.4f
+        b += (lb - b) * 0.4f
+        val gray = 63f / 255f
+        r += (miuixOverlay(r, gray) - r) * 0.6f
+        g += (miuixOverlay(g, gray) - g) * 0.6f
+        b += (miuixOverlay(b, gray) - b) * 0.6f
+    } else {
+        r = max(r - 5f / 255f, 0f)
+        g = max(g - 5f / 255f, 0f)
+        b = max(b - 5f / 255f, 0f)
+        r += (miuixSoftLightWhite(r) - r) * 0.6f
+        g += (miuixSoftLightWhite(g) - g) * 0.6f
+        b += (miuixSoftLightWhite(b) - b) * 0.6f
+        val whiteMix = if (nearWhiteGuard) 0.18f else 0.4f
+        r += (1f - r) * whiteMix
+        g += (1f - g) * whiteMix
+        b += (1f - b) * whiteMix
+    }
+
+    val frostedBase = Color(
+        red = r.coerceIn(0f, 1f),
+        green = g.coerceIn(0f, 1f),
+        blue = b.coerceIn(0f, 1f),
+        alpha = 1f,
+    )
+    val veilAlpha = (veilTint.alpha * if (isDark) 0.63f else if (nearWhiteGuard) 0.34f else 0.53f).coerceIn(0f, 1f)
+    return veilTint.copy(alpha = veilAlpha).compositeOver(frostedBase)
+}
+
+private fun miuixChangeLuminance(r: Float, g: Float, b: Float, wanted: Float): Triple<Float, Float, Float> {
+    val luma = 0.30f * r + 0.59f * g + 0.11f * b
+    val sr = r + wanted - luma
+    val sg = g + wanted - luma
+    val sb = b + wanted - luma
+    val low = min(sr, min(sg, sb))
+    val high = max(sr, max(sg, sb))
+    var range = 1f
+    if (low < 0f && wanted != low) range = min(range, wanted / (wanted - low))
+    if (high > 1f && high != wanted) range = min(range, (1f - wanted) / (high - wanted))
+    return Triple(
+        wanted + (sr - wanted) * range,
+        wanted + (sg - wanted) * range,
+        wanted + (sb - wanted) * range,
+    )
+}
+
+private fun miuixOverlay(channel: Float, gray: Float): Float =
+    if (channel < 0.5f) 2f * channel * gray else 1f - 2f * (1f - channel) * (1f - gray)
+
+private fun miuixSoftLightWhite(channel: Float): Float =
+    if (channel < 0.25f) channel * (channel * (16f * channel - 12f) + 4f) else sqrt(channel)
 
 // Neutral-color layers follow the floating-bar presets in Miuix GlassMaterials (3564634).
 // Only the five blend operations needed by those presets run on the blurred backdrop.

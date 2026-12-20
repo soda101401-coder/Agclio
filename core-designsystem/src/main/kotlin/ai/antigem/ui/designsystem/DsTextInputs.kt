@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
@@ -484,7 +485,14 @@ fun DsSearchField(
         label = "dsSearchFieldFill"
     )
     val focusBorder = if (focused && enabled) dsKeyboardFocusBorder() else Color.Transparent
-    val referenceFill = dsMaterialCardColor(animatedFill)
+    val materialStyle = ThemeManager.glassMaterialStyle
+    val canvasBackground = dsGroupedCanvasColor()
+    val isFloatingGlass = floating && dsMaterialHasBackdrop()
+    val referenceFill = if (floating) {
+        dsMaterialCardColor(animatedFill)
+    } else {
+        dsInsetMaterialFillColor(base = animatedFill, canvasBackground = canvasBackground, isDark = isDark)
+    }
     val textColor = if (enabled) {
         dsReadableForeground(referenceFill, colors.onSurface)
     } else {
@@ -498,27 +506,38 @@ fun DsSearchField(
     val cursorColor = dsReadableForeground(referenceFill, dsHighContrastFill(), 3f)
     val inputStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal, color = textColor)
     val tactile = rememberDsTactileState(DsTactilePreset.CARD)
-    val isFloatingGlass = floating && dsMaterialHasBackdrop()
+    val liquidFocusTint = if (isFloatingGlass && materialStyle == GlassMaterialStyle.LIQUID_GLASS && focused && enabled) {
+        (if (isDark) Color.White else colors.primary).copy(alpha = if (isDark) 0.08f else 0.055f)
+    } else {
+        Color.Transparent
+    }
     val pillSurfaceModifier = if (isFloatingGlass) {
         Modifier
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
             .dsMaterialBackdrop(
                 shape = CircleShape,
                 base = animatedFill,
+                pressedScale = 1.015f,
                 adaptiveLuminance = true,
-                observePress = false
+                observePress = enabled,
+            )
+            .then(
+                if (liquidFocusTint != Color.Transparent) Modifier.background(liquidFocusTint, CircleShape)
+                else Modifier
             )
     } else if (floating) {
         Modifier
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
             .clip(CircleShape)
             .background(referenceFill)
-            .dsSubtleSpecularHighlight(CircleShape, enabled = true)
+            .dsSubtleSpecularHighlight(CircleShape, enabled = materialStyle != GlassMaterialStyle.SOLID)
     } else {
-        Modifier
-            .clip(CircleShape)
-            .background(referenceFill)
-            .dsSubtleSpecularHighlight(CircleShape, enabled = isDark)
+        Modifier.dsInsetMaterialSurface(
+            shape = CircleShape,
+            base = animatedFill,
+            canvasBackground = canvasBackground,
+            focused = focused && enabled,
+        )
     }
 
     BasicTextField(
@@ -729,6 +748,7 @@ fun DsJellySearchBarHost(
     val fieldVisible = clamped > 0.02f || expanded
     val fieldAlpha = (clamped / 0.18f).coerceIn(0f, 1f)
     val inputPhase = ((clamped - 0.25f) / 0.75f).coerceIn(0f, 1f)
+    val hasGlassBackdrop = dsMaterialHasBackdrop()
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
@@ -773,7 +793,7 @@ fun DsJellySearchBarHost(
                                 Modifier
                                     .fillMaxWidth()
                                     .graphicsLayer {
-                                        val blurPx = if (clamped in 0.05f..0.85f) (1f - inputPhase) * 4.dp.toPx() else 0f
+                                        val blurPx = if (!hasGlassBackdrop && clamped in 0.05f..0.85f) (1f - inputPhase) * 4.dp.toPx() else 0f
                                         renderEffect = if (blurPx >= 0.5f) {
                                             AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
                                         } else null
@@ -910,19 +930,26 @@ fun DsCompactSearchField(
     textStyle: TextStyle = MaterialTheme.typography.bodySmall,
     onSearch: (() -> Unit)? = null
 ) {
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    val canvasBackground = MaterialTheme.colorScheme.surface
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val fill = if (focused) dsFocusedFieldFill(containerColor) else containerColor
+    val effectiveFill = dsInsetMaterialFillColor(base = fill, canvasBackground = canvasBackground, isDark = isDark)
     val focusBorder = if (focused) dsKeyboardFocusBorder() else Color.Transparent
     val shape = RoundedCornerShape(AgclioDesign.radii.sm)
-    val readableText = dsReadableForeground(fill, textColor)
-    val readableMuted = dsReadableForeground(fill, mutedColor)
-    val readableCursor = dsReadableForeground(fill, cursorColor, 3f)
+    val readableText = dsReadableForeground(effectiveFill, textColor)
+    val readableMuted = dsReadableForeground(effectiveFill, mutedColor)
+    val readableCursor = dsReadableForeground(effectiveFill, cursorColor, 3f)
     Row(
         modifier = modifier
             .heightIn(min = 36.dp)
-            .clip(shape)
-            .background(fill)
+            .dsInsetMaterialSurface(
+                shape = shape,
+                base = fill,
+                canvasBackground = canvasBackground,
+                focused = focused,
+            )
             .border(2.dp, focusBorder, shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
