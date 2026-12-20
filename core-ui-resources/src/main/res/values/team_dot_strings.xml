@@ -71,7 +71,7 @@
     <string name="team_dot_threads_section">Dot conversations</string>
     <string name="team_dot_new_thread">New Dot chat</string>
     <string name="team_dot_mode_section">Mode</string>
-    <string name="team_dot_mode_coordinator">Supervisor</string>
+    <string name="team_dot_mode_coordinator">Solo</string>
     <string name="team_dot_mode_group">Group Chat</string>
     <string name="team_dot_group_title_count">Group · %1$d</string>
     <string name="team_dot_group_members_section">Group Members (2–5)</string>
@@ -122,4 +122,10 @@
     <string name="team_dot_work_profile_work">Work</string>
     <string name="team_dot_work_profile_pure_chat_hint">Disables coding tools and MCP for this Dot session only — lighter context and natural IM replies.</string>
     <string name="team_dot_work_profile_work_hint">Keeps full single-CLI tools and MCP enabled so Dot can read files, run commands, and get work done.</string>
+    <string name="team_dot_hub_tab_chat">Chat</string>
+    <string name="team_dot_hub_tab_persona">Persona</string>
+    <string name="team_dot_hub_title">Dot Settings</string>
+    <string name="team_dot_hub_model_row">Model</string>
+    <string name="team_dot_hub_members_count">%1$d members selected</string>
+    <string name="team_dot_hub_back_cd">Back to Dot settings</string>
 </resources>

@@ -740,8 +740,6 @@ fun ChatScreen(
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
                     onDockedQuestionChanged = { dockedQuestionId = it },
-                    onOpenTeamDot = { scope.launch { teamDotPagerState.animateScrollToPage(1) } },
-                    teamDotActiveCount = teamDotState.activeNodes.size + teamDotState.waitingApprovalNodes.size,
                 )
                         }
                     } else {

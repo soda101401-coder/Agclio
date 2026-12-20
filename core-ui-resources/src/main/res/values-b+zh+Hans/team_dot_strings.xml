@@ -71,7 +71,7 @@
     <string name="team_dot_threads_section">Dot 独立会话</string>
     <string name="team_dot_new_thread">新建 Dot 对话</string>
     <string name="team_dot_mode_section">对话模式</string>
-    <string name="team_dot_mode_coordinator">主控</string>
+    <string name="team_dot_mode_coordinator">单聊</string>
     <string name="team_dot_mode_group">群聊</string>
     <string name="team_dot_group_title_count">群聊 · %1$d</string>
     <string name="team_dot_group_members_section">群成员（2–5 个）</string>
@@ -122,4 +122,10 @@
     <string name="team_dot_work_profile_work">干活</string>
     <string name="team_dot_work_profile_pure_chat_hint">仅对当前 Dot 会话禁用工具与 MCP，上下文更轻、回复更自然。</string>
     <string name="team_dot_work_profile_work_hint">保留单 CLI 完整工具与 MCP 能力，聊着就能直接读文件、跑命令干活。</string>
+    <string name="team_dot_hub_tab_chat">对话</string>
+    <string name="team_dot_hub_tab_persona">个性</string>
+    <string name="team_dot_hub_title">Dot 设置</string>
+    <string name="team_dot_hub_model_row">当前模型</string>
+    <string name="team_dot_hub_members_count">已选 %1$d 位成员</string>
+    <string name="team_dot_hub_back_cd">返回 Dot 设置</string>
 </resources>

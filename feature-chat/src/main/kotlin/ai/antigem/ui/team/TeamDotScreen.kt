@@ -351,6 +351,7 @@ internal fun TeamDotScreen(
             DsSheetHeader(
                 title = stringResource(R.string.team_dot_memory_title),
                 subtitle = stringResource(R.string.team_dot_memory_sheet_subtitle),
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
             )
             Box(
                 modifier = Modifier
