@@ -193,7 +193,6 @@ internal fun TeamDotScreen(
     var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
     var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingSaveFile by remember { mutableStateOf<TeamDotOutputFile?>(null) }
-    var outputFileMenuTarget by remember { mutableStateOf<TeamDotOutputFile?>(null) }
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     val listState = rememberLazyListState()
     val uiScope = rememberCoroutineScope()
@@ -554,7 +553,8 @@ internal fun TeamDotScreen(
                             },
                             runtimeHomePath = runtimeHomePath,
                             onOpenOutputFile = openOutputFile,
-                            onLongPressOutputFile = { outputFileMenuTarget = it },
+                            onSaveOutputFile = saveOutputFile,
+                            onShareOutputFile = shareOutputFile,
                             modifier = itemModifier,
                         )
                         is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
@@ -645,25 +645,6 @@ internal fun TeamDotScreen(
         SelectTextSheet(
             content = content,
             onDismiss = { selectTextContent = null },
-        )
-    }
-
-    outputFileMenuTarget?.let { file ->
-        TeamDotOutputFileContextOverlay(
-            file = file,
-            onOpen = {
-                outputFileMenuTarget = null
-                openOutputFile(file)
-            },
-            onSave = {
-                outputFileMenuTarget = null
-                saveOutputFile(file)
-            },
-            onShare = {
-                outputFileMenuTarget = null
-                shareOutputFile(file)
-            },
-            onDismiss = { outputFileMenuTarget = null },
         )
     }
 
@@ -1016,7 +997,8 @@ private fun TeamDotLeftBubble(
     onLongPress: (String) -> Unit,
     runtimeHomePath: String?,
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
-    onLongPressOutputFile: (TeamDotOutputFile) -> Unit,
+    onSaveOutputFile: (TeamDotOutputFile) -> Unit,
+    onShareOutputFile: (TeamDotOutputFile) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -1185,7 +1167,8 @@ private fun TeamDotLeftBubble(
             TeamDotOutputFileStrip(
                 files = outputFiles,
                 onOpen = onOpenOutputFile,
-                onLongPress = onLongPressOutputFile,
+                onSave = onSaveOutputFile,
+                onShare = onShareOutputFile,
             )
         }
     }
@@ -1588,10 +1571,10 @@ private fun TeamDotUserAttachmentStrip(
 private fun TeamDotOutputFileStrip(
     files: List<TeamDotOutputFile>,
     onOpen: (TeamDotOutputFile) -> Unit,
-    onLongPress: (TeamDotOutputFile) -> Unit,
+    onSave: (TeamDotOutputFile) -> Unit,
+    onShare: (TeamDotOutputFile) -> Unit,
 ) {
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val images = files.filter { it.isImage }
     val docs = files.filterNot { it.isImage }
 
@@ -1606,27 +1589,26 @@ private fun TeamDotOutputFileStrip(
             ) {
                 images.forEach { file ->
                     val imgShape = RoundedCornerShape(AgclioDesign.radii.md)
-                    AsyncImage(
-                        model = buildAgclioImageRequest(context, file.path),
-                        contentDescription = file.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .width(if (images.size == 1) 180.dp else 108.dp)
-                            .height(if (images.size == 1) 124.dp else 96.dp)
-                            .clip(imgShape)
-                            .border(
-                                AgclioDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                imgShape,
-                            )
-                            .combinedClickable(
-                                onClick = { onOpen(file) },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onLongPress(file)
-                                },
-                            ),
-                    )
+                    TeamDotOutputFileMenu(file, onOpen, onSave, onShare) { onLongPress ->
+                        AsyncImage(
+                            model = buildAgclioImageRequest(context, file.path),
+                            contentDescription = file.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(if (images.size == 1) 180.dp else 108.dp)
+                                .height(if (images.size == 1) 124.dp else 96.dp)
+                                .clip(imgShape)
+                                .border(
+                                    AgclioDesign.borders.hairline,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    imgShape,
+                                )
+                                .combinedClickable(
+                                    onClick = { onOpen(file) },
+                                    onLongClick = onLongPress,
+                                ),
+                        )
+                    }
                 }
             }
         }
@@ -1636,57 +1618,56 @@ private fun TeamDotOutputFileStrip(
                 if (file.extension.isNotBlank()) add(file.extension.uppercase())
                 formatDotFileSize(file.sizeBytes).takeIf { it.isNotBlank() }?.let(::add)
             }.joinToString(" · ")
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 264.dp)
-                    .clip(shape)
-                    .background(dsGroupedCardColor())
-                    .border(
-                        AgclioDesign.borders.hairline,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                        shape,
-                    )
-                    .combinedClickable(
-                        onClick = { onOpen(file) },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongPress(file)
-                        },
-                    )
-                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-            ) {
-                Box(
+            TeamDotOutputFileMenu(file, onOpen, onSave, onShare) { onLongPress ->
+                Row(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
+                        .widthIn(max = 264.dp)
+                        .clip(shape)
+                        .background(dsGroupedCardColor())
+                        .border(
+                            AgclioDesign.borders.hairline,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            shape,
+                        )
+                        .combinedClickable(
+                            onClick = { onOpen(file) },
+                            onLongClick = onLongPress,
+                        )
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.File,
-                        contentDescription = null,
-                        modifier = Modifier.size(AgclioDesign.iconSizes.sm),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = file.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (meta.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = DsRoundedIcons.File,
+                            contentDescription = null,
+                            modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = meta,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = file.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (meta.isNotBlank()) {
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

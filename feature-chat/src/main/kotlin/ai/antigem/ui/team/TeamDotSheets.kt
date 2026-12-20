@@ -856,29 +856,30 @@ private fun DotSettingsPage(
         )
 
         val fastTarget = state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }
-        val offset = if (fastTarget != null) 1 else 0
-        DsSettingsGroup(count = offset + 2) { index ->
+        DsSettingsGroup(count = if (fastTarget == null) 1 else 2) { index ->
             when {
                 fastTarget != null && index == 0 -> DsSettingsRow(
                     title = stringResource(R.string.team_dot_voice_fast_section),
                     subtitle = fastTarget.displayName,
                     trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
                 )
-                index == offset -> DsSettingsRow(
+                else -> DsSettingsRow(
                     title = stringResource(R.string.team_dot_new_topic),
                     subtitle = stringResource(R.string.team_dot_new_topic_subtitle),
                     icon = DsRoundedIcons.Refresh,
                     onClick = onStartNewTopic,
                 )
-                else -> DsSettingsRow(
-                    title = stringResource(R.string.team_dot_clear_history),
-                    subtitle = stringResource(R.string.team_dot_clear_history_subtitle),
-                    icon = DsRoundedIcons.Delete,
-                    destructive = true,
-                    enabled = state.timeline.isNotEmpty(),
-                    onClick = onClearHistory,
-                )
             }
+        }
+        DsSettingsGroup(count = 1) {
+            DsSettingsRow(
+                title = stringResource(R.string.team_dot_clear_history),
+                subtitle = stringResource(R.string.team_dot_clear_history_subtitle),
+                icon = DsRoundedIcons.Delete,
+                destructive = true,
+                enabled = state.timeline.isNotEmpty(),
+                onClick = onClearHistory,
+            )
         }
         Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
     }

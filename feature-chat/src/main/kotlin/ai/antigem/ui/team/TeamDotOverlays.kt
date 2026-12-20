@@ -2,10 +2,11 @@ package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsFloatingAction
+import ai.antigem.ui.designsystem.DsFloatingActionPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import androidx.compose.foundation.BorderStroke
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,12 +37,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -518,139 +523,43 @@ private fun TeamDotContextMenuRow(
 
 
 @Composable
-internal fun TeamDotOutputFileContextOverlay(
+internal fun TeamDotOutputFileMenu(
     file: TeamDotOutputFile,
-    onOpen: () -> Unit,
-    onSave: () -> Unit,
-    onShare: () -> Unit,
-    onDismiss: () -> Unit,
+    onOpen: (TeamDotOutputFile) -> Unit,
+    onSave: (TeamDotOutputFile) -> Unit,
+    onShare: (TeamDotOutputFile) -> Unit,
+    content: @Composable (onLongPress: () -> Unit) -> Unit,
 ) {
-    val dark = isAppInDarkTheme()
-    val scrimColor = if (dark) Color.Black.copy(alpha = 0.56f) else Color.Black.copy(alpha = 0.34f)
-    val borderColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f)
-    val meta = buildList {
-        if (file.extension.isNotBlank()) add(file.extension.uppercase())
-        formatDotFileSize(file.sizeBytes).takeIf { it.isNotBlank() }?.let(::add)
-    }.joinToString(" · ")
+    var expanded by remember(file) { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
-    Dialog( // ui-native: full-screen context overlay matching TeamDotMessageContextOverlay
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(scrimColor)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                )
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                DsSolidFloatingSurface(
-                    modifier = Modifier
-                        .widthIn(min = 160.dp, max = 300.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        ),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(0.5.dp, borderColor),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (file.isImage) DsRoundedIcons.Image else DsRoundedIcons.File,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = file.name,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (meta.isNotBlank()) {
-                                Text(
-                                    text = meta,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                DsSolidFloatingSurface(
-                    modifier = Modifier.width(216.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(0.5.dp, borderColor),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                    ) {
-                        TeamDotContextMenuRow(
-                            icon = DsRoundedIcons.File,
-                            label = stringResource(R.string.team_dot_file_open_label),
-                            onClick = onOpen,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .height(0.5.dp)
-                                .background(borderColor),
-                        )
-                        TeamDotContextMenuRow(
-                            icon = DsRoundedIcons.Download,
-                            label = stringResource(R.string.team_dot_file_save_cd),
-                            onClick = onSave,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .height(0.5.dp)
-                                .background(borderColor),
-                        )
-                        TeamDotContextMenuRow(
-                            icon = DsRoundedIcons.Share,
-                            label = stringResource(R.string.team_dot_file_share_cd),
-                            onClick = onShare,
-                        )
-                    }
-                }
-            }
+    Box {
+        content {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            expanded = true
         }
+        DsFloatingActionPopup(
+            expanded = expanded,
+            actions = listOf(
+                DsFloatingAction(
+                    label = stringResource(R.string.team_dot_file_open_label),
+                    icon = DsRoundedIcons.File,
+                    onClick = { onOpen(file) },
+                ),
+                DsFloatingAction(
+                    label = stringResource(R.string.team_dot_file_save_cd),
+                    icon = DsRoundedIcons.Download,
+                    onClick = { onSave(file) },
+                ),
+                DsFloatingAction(
+                    label = stringResource(R.string.team_dot_file_share_cd),
+                    icon = DsRoundedIcons.Share,
+                    onClick = { onShare(file) },
+                ),
+            ),
+            onDismissRequest = { expanded = false },
+            alignment = Alignment.Start,
+            maxPillActions = 0,
+        )
     }
 }
