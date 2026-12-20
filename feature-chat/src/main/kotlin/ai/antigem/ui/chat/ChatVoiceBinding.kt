@@ -307,7 +307,12 @@ internal fun rememberChatVoiceBinding(
             resolveFallbackConfig = ::resolveFallbackSttConfig
         )
     }
-    val reader = remember(context, viewModel) { VoiceReadAloudController(context, scope, ::resolveAutoTtsConfig) }
+    val reader = remember(context, viewModel) {
+        VoiceReadAloudController(context, scope, ::resolveAutoTtsConfig) { code ->
+            if (code == null) context.getString(R.string.voice_read_aloud_failed)
+            else context.getString(R.string.voice_read_aloud_failed_with_code, code)
+        }
+    }
     val dictationState by dictation.state.collectAsStateWithLifecycle()
     val readState by reader.state.collectAsStateWithLifecycle()
     var dotCallConfig by remember { mutableStateOf<TeamDotConfig?>(null) }

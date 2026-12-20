@@ -162,7 +162,10 @@ internal class CascadedTtsSession {
 class VoiceReadAloudController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val resolveAutoConfig: ((VoiceSettings) -> TtsRequestConfig)? = null
+    private val resolveAutoConfig: ((VoiceSettings) -> TtsRequestConfig)? = null,
+    private val systemUtteranceErrorMessage: (Int?) -> String = { code ->
+        if (code == null) "Read-aloud failed." else "Read-aloud failed. (TTS error $code)"
+    }
 ) {
     private val appContext = context.applicationContext
     private val audioClient = OpenAiAudioClient()
@@ -340,14 +343,16 @@ class VoiceReadAloudController(
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
                         utteranceId?.let {
-                            pendingUtterances.remove(it)?.completeExceptionally(IllegalStateException("Read-aloud failed."))
+                            pendingUtterances.remove(it)?.completeExceptionally(
+                                IllegalStateException(systemUtteranceErrorMessage(null))
+                            )
                         }
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
                         utteranceId?.let {
                             pendingUtterances.remove(it)?.completeExceptionally(
-                                IllegalStateException("Read-aloud failed. (TTS error $errorCode)")
+                                IllegalStateException(systemUtteranceErrorMessage(errorCode))
                             )
                         }
                     }

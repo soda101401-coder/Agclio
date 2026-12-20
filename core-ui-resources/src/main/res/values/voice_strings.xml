@@ -17,6 +17,8 @@
     <string name="voice_mode_interrupt">Interrupt</string>
     <string name="voice_mode_end">End voice session</string>
     <string name="voice_read_aloud">Read aloud</string>
+    <string name="voice_read_aloud_failed">Read-aloud failed.</string>
+    <string name="voice_read_aloud_failed_with_code">Read-aloud failed. (TTS error %1$d)</string>
     <string name="voice_stop_reading">Stop reading</string>
     <string name="voice_engine_auto">Auto (Agent phone call)</string>
     <string name="voice_engine_cascaded">Agent Cascaded</string>

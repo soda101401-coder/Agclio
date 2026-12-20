@@ -440,6 +440,6 @@ internal fun SharedTools.removeImpl(context: Context, tool: SharedTool) {
             }
         }
         if (complete) SharedToolState(message = "已卸载并删除 ${tool.title}")
-        else SharedToolState(failed = true, message = "未能完整卸载 ${tool.title}，部分文件可能仍保留。")
+        else SharedToolState(failed = true, message = app.getString(ai.antigem.core.platform.R.string.shared_tool_remove_incomplete, tool.title))
     }
 }

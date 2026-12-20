@@ -17,6 +17,8 @@
     <string name="voice_mode_interrupt">打断播报</string>
     <string name="voice_mode_end">结束语音会话</string>
     <string name="voice_read_aloud">朗读</string>
+    <string name="voice_read_aloud_failed">朗读失败。</string>
+    <string name="voice_read_aloud_failed_with_code">朗读失败（TTS 错误码：%1$d）。</string>
     <string name="voice_stop_reading">停止朗读</string>
     <string name="voice_engine_auto">自动（智能体电话模式）</string>
     <string name="voice_engine_cascaded">智能体级联</string>
