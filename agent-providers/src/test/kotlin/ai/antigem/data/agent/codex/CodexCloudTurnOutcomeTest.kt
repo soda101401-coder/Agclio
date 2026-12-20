@@ -19,12 +19,26 @@ class CodexCloudTurnOutcomeTest {
             structuredBlocks = listOf(StructuredBlock.FileDiff(id = "patch", entries = listOf(FileDiffEntry(path = "a.kt")))),
             createdAt = 100, sequence = 3,
         )
-        val notice = "Codex 云端执行失败：stream closed"
-        assertEquals(reply.copy(content = "已读取文件\n\n$notice", isStreaming = false), reply.withCloudFailure("reply", "stream closed"))
+        val finished = requireNotNull(reply.withCloudFailure("reply", "stream closed"))
+        assertEquals(reply.copy(isStreaming = false, structuredBlocks = finished.structuredBlocks), finished)
+        assertEquals(listOf(0, 1, 2, 3, 4), finished.structuredBlocks.map { it.sequence })
+        assertEquals("先检查", (finished.structuredBlocks[0] as StructuredBlock.Thinking).text)
+        assertEquals(reply.toolCalls.single(), (finished.structuredBlocks[1] as StructuredBlock.ToolExecution).toolCall)
+        assertEquals((reply.structuredBlocks.single() as StructuredBlock.FileDiff).copy(sequence = 2), finished.structuredBlocks[2])
+        assertEquals("已读取文件", (finished.structuredBlocks[3] as StructuredBlock.Text).markdown)
+        assertEquals("stream closed", (finished.structuredBlocks[4] as StructuredBlock.ErrorDetail).userMessage)
         val blockOnly = reply.copy(content = "", thoughtText = null, toolCalls = emptyList())
-        assertEquals(blockOnly.copy(content = notice, isStreaming = false), blockOnly.withCloudFailure("reply", "stream closed"))
-        val empty = reply.copy(content = "", thoughtText = null, toolCalls = emptyList(), structuredBlocks = emptyList())
-        assertEquals(empty.copy(content = notice, isStreaming = false), empty.withCloudFailure("reply", "stream closed"))
+        assertEquals(listOf(0, 1), blockOnly.withCloudFailure("reply", "stream closed")!!.structuredBlocks.map { it.sequence })
+        val empty = blockOnly.copy(structuredBlocks = emptyList())
+        val failedBeforeOutput = empty.withCloudFailure("reply", "stream closed")!!
+        assertEquals("", failedBeforeOutput.content)
+        assertEquals("stream closed", (failedBeforeOutput.structuredBlocks.single() as StructuredBlock.ErrorDetail).userMessage)
+        val fenced = empty.copy(content = "Partial\n\n```kotlin\nval x = 1")
+        val fencedBlocks = fenced.withCloudFailure("reply", "stream closed")!!.structuredBlocks
+        val text = fencedBlocks[0] as StructuredBlock.Text
+        assertEquals(fenced.content, text.markdown)
+        assertEquals(false, text.isIntermediate)
+        assertEquals("stream closed", (fencedBlocks[1] as StructuredBlock.ErrorDetail).userMessage)
         assertNull(reply.withCloudFailure("older-reply", "stream closed"))
     }
 

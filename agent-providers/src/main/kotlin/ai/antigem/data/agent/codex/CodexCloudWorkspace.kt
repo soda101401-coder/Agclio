@@ -212,6 +212,7 @@ object CodexCloudWorkspace {
             }
             val argv = buildCloudExecArgv(prompt, envId, modelId, remoteThreadIds[convId])
             val textParts = mutableListOf<String>()
+            val errors = linkedSetOf<String>()
             val thoughtParts = mutableListOf<String>()
             val toolCalls = LinkedHashMap<String, ToolCall>()
             val diffEntries = LinkedHashMap<String, FileDiffEntry>()
@@ -235,7 +236,9 @@ object CodexCloudWorkspace {
                     id = assistantMsgId,
                     conversationId = convId,
                     role = MessageRole.ASSISTANT,
-                    content = textParts.joinToString("\n\n").ifBlank { if (!streaming) rawNonJson.toString().trim() else "" },
+                    content = textParts.joinToString("\n\n").ifBlank {
+                        if (!streaming && errors.isEmpty()) rawNonJson.toString().trim() else ""
+                    },
                     thoughtText = thoughtParts.joinToString("\n\n").takeIf { it.isNotBlank() },
                     toolCalls = toolCalls.values.toList(),
                     structuredBlocks = structured,
@@ -243,7 +246,7 @@ object CodexCloudWorkspace {
                     modelId = modelId.ifBlank { null },
                     createdAt = now + 1,
                     sequence = baseHistory.size,
-                )
+                ).let { if (errors.isEmpty()) it else it.withCloudErrorReceipts(errors) }
                 val full = baseHistory + msg
                 cloudMessages[convId] = full
                 if (backend.store.currentConversation.value?.id == convId) {
@@ -338,15 +341,15 @@ object CodexCloudWorkspace {
                             val errMsg = obj.strField("message")
                                 ?: (obj["error"] as? JsonObject)?.strField("message")
                                 ?: "Codex 云端执行失败"
-                            textParts.add("错误：$errMsg")
+                            errors.add(errMsg)
                             publish(false, AgentRunPhase.FAILED)
                         }
                     }
                 }
                 val terminal = outcome.onExit(result.exitCode)
-                if (terminal == AgentRunPhase.FAILED && outcome.nativePhase == null && result.exitCode != 0) {
+                if (terminal == AgentRunPhase.FAILED && errors.isEmpty() && result.exitCode != 0) {
                     val err = rawNonJson.toString().trim().ifBlank { "codex exec --cloud 退出码 ${result.exitCode}" }
-                    textParts.add("错误：$err")
+                    errors.add(err)
                 }
                 publish(false, terminal)
             } catch (_: CancellationException) {
@@ -396,6 +399,40 @@ object CodexCloudWorkspace {
 
 internal fun ChatMessage.withCloudFailure(expectedId: String, message: String): ChatMessage? {
     if (id != expectedId) return null
-    val notice = "Codex 云端执行失败：$message"
-    return copy(content = if (content.isEmpty()) notice else "$content\n\n$notice", isStreaming = false)
+    val previousErrors = structuredBlocks.filterIsInstance<StructuredBlock.ErrorDetail>().map { it.userMessage }
+    return copy(isStreaming = false).withCloudErrorReceipts((previousErrors + message).distinct())
 }
+
+// The chat feed renders a structured reply instead of its legacy fields. Carry
+// those fields across once, with errors outside the reply's Markdown parser.
+private fun ChatMessage.withCloudErrorReceipts(errors: Iterable<String>): ChatMessage = copy(
+    structuredBlocks = buildList {
+        thoughtText?.takeIf { it.isNotBlank() }?.let {
+            add(StructuredBlock.Thinking("codex_cloud_thought_$id", sequence = size, text = it))
+        }
+        for (tool in toolCalls) {
+            add(StructuredBlock.ToolExecution(
+                id = "codex_cloud_tool_${tool.id}",
+                sequence = size,
+                status = ExecutionState.fromLegacyStatus(tool.status),
+                toolCallId = tool.id,
+                toolCall = tool,
+            ))
+        }
+        for (diff in structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>()) {
+            // Codex Cloud only adds files from completed native file_change items.
+            add(diff.copy(sequence = size, status = ExecutionState.SUCCESS))
+        }
+        if (content.isNotBlank()) {
+            add(StructuredBlock.Text("codex_cloud_text_$id", sequence = size, markdown = content))
+        }
+        errors.forEachIndexed { index, message ->
+            add(StructuredBlock.ErrorDetail(
+                id = "codex_cloud_error_${id}_$index",
+                sequence = size,
+                title = "Codex 云端错误",
+                userMessage = message,
+            ))
+        }
+    }
+)
