@@ -777,8 +777,10 @@ internal fun UnifiedExtensionsPlaza(
                     }
                     if (registryLoading && registryEntries.isEmpty()) {
                         DsLoadingRow(stringResource(R.string.ext_plaza_filter_registry))
-                    } else if (registryEntries.isEmpty() && !registryLoading) {
-                        DsEmptyState(DsRoundedIcons.Mcp, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
+                    } else if (registryEntries.isEmpty()) {
+                        if (registryLoadedOnce && registryError == null && registryNextCursor == null) {
+                            DsEmptyState(DsRoundedIcons.Mcp, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
+                        }
                     } else {
                         DsGroupedCard(Modifier.fillMaxWidth()) {
                             registryEntries.forEachIndexed { i, entry ->
@@ -832,15 +834,15 @@ internal fun UnifiedExtensionsPlaza(
                                 )
                             }
                         }
-                        if (registryNextCursor != null) {
-                            DsButton(
-                                text = stringResource(R.string.ext_plaza_action_load_more),
-                                onClick = { scope.launch { loadRegistry(false) } },
-                                kind = DsButtonKind.SECONDARY,
-                                loading = registryLoading,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                    }
+                    if (registryNextCursor != null && (!registryLoading || registryEntries.isNotEmpty())) {
+                        DsButton(
+                            text = stringResource(R.string.ext_plaza_action_load_more),
+                            onClick = { scope.launch { loadRegistry(false) } },
+                            kind = DsButtonKind.SECONDARY,
+                            loading = registryLoading,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
 
