@@ -270,49 +270,52 @@ fun DsSnapBottomSheet(
         val sheetSpan = max(minH + currentImePx, 1f)
         val p = presentation.value
 
+        var presentationConsumed = 0f
+        var heightDelta = growPx
         if (p < 1f) {
             val nextP = p + growPx / sheetSpan
-            return if (nextP >= 1f) {
-                val leftover = (nextP - 1f) * sheetSpan
+            if (nextP >= 1f) {
+                // Hand off the remainder without waiting for the queued presentation snap.
+                heightDelta = (nextP - 1f) * sheetSpan
+                presentationConsumed = growPx - heightDelta
                 scope.launch { presentation.snapTo(1f) }
-                growPx - leftover + applyDragDelta(leftover, stretches)
             } else {
                 val clamped = if (currentDismissible) nextP.coerceIn(0f, 1f) else 1f
                 scope.launch { presentation.snapTo(clamped) }
-                growPx
+                return growPx
             }
         }
 
         val curH = heightAnim.value
-        val nextRaw = curH + growPx
+        val nextRaw = curH + heightDelta
         if (nextRaw >= minH) {
             if (nextRaw <= maxH) {
                 scope.launch { heightAnim.snapTo(nextRaw) }
-                return growPx
+                return presentationConsumed + heightDelta
             }
             if (!stretches) {
                 val consumed = max(maxH - curH, 0f)
                 if (consumed > 0f) scope.launch { heightAnim.snapTo(maxH) }
-                return consumed
+                return presentationConsumed + consumed
             }
             val extent = (currentAvailablePx - stackedPeekPx - currentImePx - maxH)
                 .coerceIn(0f, rubberBandExtentPx)
             val prevOver = DsSnapSheetMath.overshootOf(max(curH - maxH, 0f), extent)
-            val newStretch = DsSnapSheetMath.rubberBand(prevOver + growPx, extent)
+            val newStretch = DsSnapSheetMath.rubberBand(prevOver + heightDelta, extent)
             scope.launch { heightAnim.snapTo(maxH + newStretch) }
-            return growPx
+            return presentationConsumed + heightDelta
         } else {
             if (!currentDismissible) {
                 val consumed = curH - minH
                 if (curH > minH) scope.launch { heightAnim.snapTo(minH) }
-                return -consumed
+                return presentationConsumed - consumed
             }
             val drop = minH - nextRaw
             scope.launch {
                 heightAnim.snapTo(minH)
                 presentation.snapTo((1f - drop / sheetSpan).coerceIn(0f, 1f))
             }
-            return growPx
+            return presentationConsumed + heightDelta
         }
     }
 
