@@ -89,11 +89,12 @@ fun DsActionItem(
     destructive: Boolean = false,
     selected: Boolean? = null,
     leadingIconSize: Dp = DsRoundedIcons.popoverSize,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSelectedFill: Boolean = true
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AgclioDesign.alpha.disabled)
-    val rowFill by dsAnimatedSelectionFill(selected == true)
+    val rowFill by dsAnimatedSelectionFill(selected == true && showSelectedFill)
     val interactive = enabled && LocalActionSurfaceInteractive.current
     val dismissSurface = LocalActionSurfaceDismiss.current
     val resolvedOnClick = {
