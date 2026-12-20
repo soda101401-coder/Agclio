@@ -30,6 +30,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -272,7 +274,10 @@ private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, onSelect: (() -> Uni
         modifier = Modifier
             .widthIn(min = minWidth)
             .background(if (selected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else bgColor)
-            .then(if (onSelect == null) Modifier else Modifier.clickable(onClick = onSelect))
+            .then(
+                if (onSelect == null) Modifier
+                else Modifier.clickable(onClick = onSelect).semantics { this.selected = selected }
+            )
             .padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
