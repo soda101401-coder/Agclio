@@ -265,7 +265,7 @@ object CodexCloudWorkspace {
             }
 
             try {
-                val result = runtime.executeArgvLive(argv = argv, workingDir = runtime.homePath) { line ->
+                val result = runtime.executeArgvLive(argv = argv, workingDir = runtime.homePath, captureOutput = false) { line ->
                     if (cloudMessages[convId]?.lastOrNull()?.id != assistantMsgId) return@executeArgvLive
                     val trimmed = line.trim()
                     if (trimmed.isEmpty()) return@executeArgvLive

@@ -40,9 +40,11 @@ internal suspend fun collectRuntimeCommand(
     suspend fun emit(respond: Boolean = true) {
         val text = line.toString(Charsets.UTF_8.name()).removeSuffix("\r")
         line.reset()
-        output.appendLine(text)
-        if (outputTailChars != null && output.length > outputTailChars) {
-            output.delete(0, output.length - outputTailChars)
+        if (outputTailChars != 0) {
+            output.appendLine(text)
+            if (outputTailChars != null && output.length > outputTailChars) {
+                output.delete(0, output.length - outputTailChars)
+            }
         }
         onLine(text)
         if (!respond || replyClosed) return

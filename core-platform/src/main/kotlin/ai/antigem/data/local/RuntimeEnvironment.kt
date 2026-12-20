@@ -124,10 +124,17 @@ sealed class RuntimeEnvironment {
     /** Native argv execution with carriage-return progress and coroutine cancellation. */
     suspend fun executeArgvLive(argv: List<String>, workingDir: String = homePath,
         environment: Map<String, String> = emptyMap(), onLine: suspend (String) -> Unit): LocalCommandResult =
+        executeArgvLive(argv, workingDir, environment, captureOutput = true, onLine = onLine)
+
+    /** Set [captureOutput] to false when [onLine] already owns the output. */
+    suspend fun executeArgvLive(argv: List<String>, workingDir: String = homePath,
+        environment: Map<String, String> = emptyMap(), captureOutput: Boolean,
+        onLine: suspend (String) -> Unit): LocalCommandResult =
         withContext(Dispatchers.IO) {
             val started = System.nanoTime()
             val execution = start(RuntimeLaunchRequest(argv, workingDir, environment, redirectErrorStream = true))
-            collectRuntimeCommand(execution, started, null, trimOutput = false, onLine = onLine)
+            collectRuntimeCommand(execution, started, null, trimOutput = false,
+                outputTailChars = if (captureOutput) null else 0, onLine = onLine)
         }
 
     open suspend fun executeCommand(
