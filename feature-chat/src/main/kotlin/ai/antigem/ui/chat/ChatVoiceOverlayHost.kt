@@ -793,7 +793,7 @@ private fun VoiceLevelOrb(
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "voice_orb_level"
     )
-    val pulse = if (reducedMotion) {
+    val pulse = if (reducedMotion || phase == VoiceSessionPhase.ERROR || phase == VoiceSessionPhase.IDLE) {
         1f
     } else {
         val transition = rememberInfiniteTransition(label = "voice_orb_pulse")

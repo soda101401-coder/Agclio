@@ -15,6 +15,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 
 import ai.antigem.core.resources.R
+import android.text.format.Formatter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -49,7 +50,6 @@ import ai.antigem.data.updater.DownloadState
 import ai.antigem.theme.AppColors
 import kotlinx.coroutines.launch
 import java.io.File
-import java.util.Locale
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
 
@@ -311,7 +311,8 @@ fun AppUpdateDialog(
                                             showPercent = true
                                         )
                                         Text(
-                                            text = "${formatSize(state.downloadedBytes)} / ${formatSize(state.totalBytes)}",
+                                            text = "${Formatter.formatFileSize(context, state.downloadedBytes)} / " +
+                                                Formatter.formatFileSize(context, state.totalBytes),
                                             style = AgclioDesign.typography.rowSubtitle,
                                             color = onSurfaceVariantColor,
                                             modifier = Modifier.align(Alignment.End)
@@ -319,7 +320,10 @@ fun AppUpdateDialog(
                                     } else {
                                         DsLoadingRow(label = stringResource(R.string.app_update_dialog_downloading))
                                         if (state.downloadedBytes > 0L) Text(
-                                            text = formatSize(state.downloadedBytes),
+                                            text = stringResource(
+                                                R.string.component_transfer_received,
+                                                Formatter.formatFileSize(context, state.downloadedBytes)
+                                            ),
                                             style = AgclioDesign.typography.rowSubtitle,
                                             color = onSurfaceVariantColor
                                         )
@@ -384,10 +388,4 @@ fun AppUpdateDialog(
                 )
             }
     }
-}
-
-private fun formatSize(bytes: Long): String {
-    if (bytes <= 0) return "0 MB"
-    val mb = bytes.toDouble() / (1024.0 * 1024.0)
-    return String.format(Locale.US, "%.1f MB", mb)
 }
