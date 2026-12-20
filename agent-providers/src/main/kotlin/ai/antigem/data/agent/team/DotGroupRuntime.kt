@@ -160,9 +160,10 @@ class DotGroupRuntime internal constructor(
             var sessionId: String? = null
             var streamedText = ""
             val stream: suspend (String) -> Unit = { partial ->
-                if (ownsSlot() && partial.isNotBlank() && partial != streamedText) {
-                    streamedText = partial
-                    onText(partial)
+                val visible = dotVisibleReply(partial, streaming = true)
+                if (ownsSlot() && visible.isNotBlank() && visible != streamedText) {
+                    streamedText = visible
+                    onText(visible)
                 }
             }
             try {
@@ -262,15 +263,15 @@ class DotGroupRuntime internal constructor(
         stillLive: Boolean,
         fallbackPartialText: String = "",
     ): DotGroupTurnResult = when {
-        !stillLive -> DotGroupTurnResult.Aborted(sessionId, outcome.summary.ifBlank { fallbackPartialText })
+        !stillLive -> DotGroupTurnResult.Aborted(sessionId, dotVisibleReply(outcome.summary).ifBlank { fallbackPartialText })
         outcome.status == TeamSessionStatus.COMPLETED ->
-            DotGroupTurnResult.Completed(sessionId, outcome.summary.ifBlank { fallbackPartialText })
+            DotGroupTurnResult.Completed(sessionId, dotVisibleReply(outcome.summary).ifBlank { fallbackPartialText })
         outcome.status == TeamSessionStatus.CANCELLED ||
             outcome.status == TeamSessionStatus.CANCEL_REQUESTED ->
-            DotGroupTurnResult.Aborted(sessionId, outcome.summary.ifBlank { fallbackPartialText })
+            DotGroupTurnResult.Aborted(sessionId, dotVisibleReply(outcome.summary).ifBlank { fallbackPartialText })
         else -> DotGroupTurnResult.Failed(
             sessionId,
-            outcome.summary.ifBlank { "Turn finished with status ${outcome.status.name}" },
+            dotVisibleReply(outcome.summary).ifBlank { "Turn finished with status ${outcome.status.name}" },
         )
     }
 

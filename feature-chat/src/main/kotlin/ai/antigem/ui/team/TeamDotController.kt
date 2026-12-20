@@ -3,6 +3,7 @@ package ai.antigem.ui.team
 import ai.antigem.core.voice.CascadedCallSummarySnapshot
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.team.DotGroupTurnResult
+import ai.antigem.data.agent.team.dotVisibleReply
 import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
@@ -1349,18 +1350,21 @@ private val DOT_INTERNAL_HEADER_LINE = Regex("(?m)^\\[(?:Dot IM Chat \\||Team Ch
 private val DOT_TRAILING_CONTROL_MARKER = Regex("\\s*\\[(?:PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
 
 private fun cleanDotReplyText(raw: String): String {
-    val trimmed = raw.trim()
+    val trimmed = dotVisibleReply(raw).trim()
     if (trimmed.isEmpty()) return ""
     return trimmed
         .replace(DOT_INTERNAL_HEADER_LINE, "")
-        .replace(Regex("^```[a-zA-Z0-9_-]*\\n?"), "")
-        .replace(Regex("\\n?```$"), "")
+        .let { text ->
+            if ("<!--" in text) text else text
+                .replace(Regex("^```[a-zA-Z0-9_-]*\\n?"), "")
+                .replace(Regex("\\n?```$"), "")
+        }
         .replace(DOT_TRAILING_CONTROL_MARKER, "")
         .trim()
 }
 
 private fun formatCoalescedForChat(raw: String): String {
-    val lines = raw.lines()
+    val lines = dotVisibleReply(raw).lines()
         .map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith("[Team Child Update]") }
     return lines.joinToString("\n").trim()

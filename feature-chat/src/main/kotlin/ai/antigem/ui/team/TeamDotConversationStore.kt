@@ -1,5 +1,6 @@
 package ai.antigem.ui.team
 
+import ai.antigem.data.agent.team.dotVisibleReply
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -490,7 +491,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                         } else parsedStatus
                         out += TeamDotThreadItem.DotBubble(
                             id = id,
-                            text = text,
+                            text = dotVisibleReply(text),
                             timestampMs = ts,
                             isAck = obj.optBoolean("isAck", false),
                             isCallSummary = obj.optBoolean("isCallSummary", false),
@@ -501,7 +502,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                             },
                             senderName = obj.optString("senderName").takeIf { it.isNotBlank() },
                             groupStatus = settledStatus,
-                            errorReason = obj.optString("errorReason").takeIf { it.isNotBlank() },
+                            errorReason = dotVisibleReply(obj.optString("errorReason")).takeIf { it.isNotBlank() },
                             failed = failed || settledStatus == GroupBubbleStatus.FAILED,
                             replyTo = obj.optJSONObject("replyTo")?.let { r ->
                                 val refId = r.optString("messageId", "").ifBlank { return@let null }
