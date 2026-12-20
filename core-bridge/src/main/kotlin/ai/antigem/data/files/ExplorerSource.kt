@@ -226,6 +226,7 @@ object PhoneSource : ExplorerSource {
         runCatching { requirePhonePath(dest) }.exceptionOrNull()?.let { return@withContext FsResult(false, error = it.message, failed = sources.size) }
         var done = 0
         var failed = 0
+        var skipped = 0
         var error: String? = null
         for (s in sources) {
             coroutineContext.ensureActive()
@@ -234,11 +235,11 @@ object PhoneSource : ExplorerSource {
             val invalid = runCatching { requirePhonePath(src); requirePhonePath(to) }.exceptionOrNull()
             if (invalid != null) { failed++; error = invalid.message; continue }
             if (to.absolutePath == src.absolutePath) {
-                if (move) { done++; continue }
+                if (move) { skipped++; continue }
                 to = uniqueFile(dest, src.name) // duplicate next to itself
             } else if (to.exists()) {
                 when (conflict) {
-                    ConflictPolicy.SKIP -> { done++; continue }
+                    ConflictPolicy.SKIP -> { skipped++; continue }
                     ConflictPolicy.RENAME -> to = uniqueFile(dest, src.name)
                     ConflictPolicy.OVERWRITE -> {}
                 }
@@ -261,7 +262,7 @@ object PhoneSource : ExplorerSource {
             }.getOrElse { e -> error = e.message; false }
             if (ok) done++ else { failed++; if (error == null) error = "无法${if (move) "移动" else "复制"} ${src.name}" }
         }
-        FsResult(failed == 0, dest.absolutePath, error, failed, done)
+        FsResult(failed == 0, dest.absolutePath, error, failed, done, skipped = skipped)
     }
 
     override suspend fun delete(paths: List<String>): FsResult = withContext(Dispatchers.IO) {
@@ -557,11 +558,12 @@ object CrossTransfer {
         val taken = existing.entries.map { it.name }.toMutableSet()
         // the name each selected item gets there
         val topNames = linkedMapOf<String, String>()
+        var skipped = 0
         for (e in items) {
             if (!validName(e.name) || e.symlink) return FsResult(false, error = "不支持跨设备传输符号链接或无效路径。", failed = items.size)
             val name = when {
                 e.name !in taken -> e.name
-                policy == ConflictPolicy.SKIP -> null
+                policy == ConflictPolicy.SKIP -> { skipped++; null }
                 policy == ConflictPolicy.OVERWRITE -> e.name
                 else -> {
                     val stem = e.name.substringBeforeLast('.', e.name)
@@ -580,7 +582,7 @@ object CrossTransfer {
         val sourceMarker = if (from == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(items.map { it.path }) else null
         val plan = try { plan(from, items, topNames, bridgeScope, sourceMarker) } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            return FsResult(false, error = e.message ?: "无法读取要复制的文件")
+            return FsResult(false, error = e.message ?: "无法读取要复制的文件", failed = items.size - skipped, skipped = skipped)
         }
         val total = plan.filter { !it.isDir }.sumOf { it.size }.coerceAtLeast(1)
         var sent = 0L
@@ -639,6 +641,6 @@ object CrossTransfer {
 
         val completed = topNames.filterValues { it in completedTops && it !in failedTops }.keys.toSet()
         val failed = topNames.values.count { it in failedTops }
-        return FsResult(failed == 0, destPath, error?.trim() ?: if (failed > 0) "部分文件复制失败。" else null, failed, completed.size, completedPaths = completed)
+        return FsResult(failed == 0, destPath, error?.trim() ?: if (failed > 0) "部分文件复制失败。" else null, failed, completed.size, completedPaths = completed, skipped = skipped)
     }
 }

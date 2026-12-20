@@ -587,7 +587,6 @@ internal fun OpenCodeChatBackend.stopStreamingImpl() {
 }
 
 internal fun OpenCodeChatBackend.deleteConversationImpl(id: String) {
-    localTeam.onSessionDeleted(id)
     val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
     backendScope.launch {
         val existed = id in created
@@ -596,6 +595,7 @@ internal fun OpenCodeChatBackend.deleteConversationImpl(id: String) {
             _toasts.tryEmit("无法删除聊天：${r.exceptionOrNull()?.message}")
             return@launch
         }
+        localTeam.onSessionDeleted(id)
         backendScope.launch(worker) {
             promptRetries.removeConversation(id)
             conversationCatalog.localRows.remove(id)

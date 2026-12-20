@@ -732,7 +732,10 @@ internal class FileExplorerState(
                         else -> context.getString(R.string.workspace_file_on_bridge, bridgeTabName(context))
                     }
                     val message = if (move) R.string.workspace_file_move_here_complete else R.string.workspace_file_copy_here_complete
-                    snack(context.getString(message, noun, place, device))
+                    snack(if (r.skipped > 0) context.getString(R.string.workspace_file_transfer_skipped, r.count, r.skipped)
+                        else context.getString(message, noun, place, device))
+                } else if (r.skipped > 0) {
+                    snack(context.getString(R.string.workspace_file_transfer_partial_skipped, r.count, r.skipped, r.failed, r.error ?: ""))
                 } else if (r.count > 0) {
                     snack(context.getString(R.string.workspace_file_partial_operation, r.count, r.failed, r.error ?: ""))
                 }

@@ -47,6 +47,8 @@
     <string name="workspace_file_open_with_cleared">"已清除“始终使用此应用打开”的选择"</string>
     <string name="workspace_file_opening">"正在打开 %1$s…"</string>
     <string name="workspace_file_partial_operation">"已完成 %1$s 项，%2$s 项失败：%3$s"</string>
+    <string name="workspace_file_transfer_skipped">"已完成 %1$d 项，已跳过 %2$d 项"</string>
+    <string name="workspace_file_transfer_partial_skipped">"已完成 %1$d 项，已跳过 %2$d 项，%3$d 项失败：%4$s"</string>
     <string name="workspace_file_path_copied">"已复制路径"</string>
     <string name="workspace_file_paths_copied">"已复制路径"</string>
     <string name="workspace_file_phone">"手机"</string>

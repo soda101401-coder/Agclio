@@ -47,6 +47,8 @@
     <string name="workspace_file_open_with_cleared">"\"Always open with\" choices cleared"</string>
     <string name="workspace_file_opening">"Opening %1$s…"</string>
     <string name="workspace_file_partial_operation">"%1$s done, %2$s failed: %3$s"</string>
+    <string name="workspace_file_transfer_skipped">"%1$d completed, %2$d skipped"</string>
+    <string name="workspace_file_transfer_partial_skipped">"%1$d completed, %2$d skipped, %3$d failed: %4$s"</string>
     <string name="workspace_file_path_copied">"Path copied"</string>
     <string name="workspace_file_paths_copied">"Paths copied"</string>
     <string name="workspace_file_phone">"Phone"</string>
