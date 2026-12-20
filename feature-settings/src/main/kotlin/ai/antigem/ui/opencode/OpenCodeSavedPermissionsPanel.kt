@@ -10,6 +10,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -167,71 +168,76 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
     }
 
     editing?.let { rule ->
-        DsConfirmDialog(
+        SettingsSheet(
             title = stringResource(R.string.open_code_saved_rules_edit_title),
-            message = stringResource(R.string.open_code_saved_rules_edit_message),
-            confirmLabel = stringResource(R.string.open_code_saved_rules_save),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            confirmEnabled = !busy && editAction.isNotBlank(),
+            subtitle = stringResource(R.string.open_code_saved_rules_edit_message),
             onDismiss = { if (!busy) editing = null },
-            onConfirm = {
-                val current = location
-                val action = editAction.trim()
-                val resource = editResource.trim()
-                if (current != null && action.isNotBlank()) {
-                    scope.launch {
-                        operation.run {
-                            backend.client.updateSavedPermission(rule.id, action, resource, current)
-                                .onSuccess {
-                                    editing = null
-                                    readPermissions()
+            footer = {
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                    primaryLabel = stringResource(R.string.open_code_saved_rules_save),
+                    secondaryEnabled = !busy,
+                    primaryEnabled = !busy && editAction.isNotBlank(),
+                    onSecondary = { if (!busy) editing = null },
+                    onPrimary = {
+                        val current = location
+                        val action = editAction.trim()
+                        val resource = editResource.trim()
+                        if (current != null && action.isNotBlank()) {
+                            scope.launch {
+                                operation.run {
+                                    backend.client.updateSavedPermission(rule.id, action, resource, current)
+                                        .onSuccess {
+                                            editing = null
+                                            readPermissions()
+                                        }
+                                        .onFailure { failure = it.message ?: context.getString(R.string.open_code_saved_rules_update_failed) }
                                 }
-                                .onFailure { failure = it.message ?: context.getString(R.string.open_code_saved_rules_update_failed) }
+                            }
                         }
                     }
-                }
-            },
-            content = {
-                val standardActions = listOf(
-                    DsSegmentOption("allow", stringResource(R.string.open_code_saved_rules_allow)),
-                    DsSegmentOption("ask", stringResource(R.string.open_code_saved_rules_ask)),
-                    DsSegmentOption("deny", stringResource(R.string.open_code_saved_rules_deny))
                 )
-                val normalizedAction = editAction.trim().lowercase()
-                val isStandardAction = normalizedAction.isBlank() || standardActions.any { it.value == normalizedAction }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isStandardAction) {
-                        DsAdaptiveSlidingSelector(
-                            options = standardActions,
-                            selected = normalizedAction.ifBlank { "allow" },
-                            onSelect = { selectedAction -> editAction = selectedAction },
-                            enabled = !busy,
-                            style = DsSlidingSelectorStyle.Surface,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        DsTextField(
-                            value = editAction,
-                            onValueChange = { editAction = it },
-                            label = stringResource(R.string.open_code_saved_rules_action),
-                            singleLine = true,
-                            enabled = !busy,
-                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                        )
-                    }
+            }
+        ) {
+            val standardActions = listOf(
+                DsSegmentOption("allow", stringResource(R.string.open_code_saved_rules_allow)),
+                DsSegmentOption("ask", stringResource(R.string.open_code_saved_rules_ask)),
+                DsSegmentOption("deny", stringResource(R.string.open_code_saved_rules_deny))
+            )
+            val normalizedAction = editAction.trim().lowercase()
+            val isStandardAction = normalizedAction.isBlank() || standardActions.any { it.value == normalizedAction }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isStandardAction) {
+                    DsAdaptiveSlidingSelector(
+                        options = standardActions,
+                        selected = normalizedAction.ifBlank { "allow" },
+                        onSelect = { selectedAction -> editAction = selectedAction },
+                        enabled = !busy,
+                        style = DsSlidingSelectorStyle.Surface,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
                     DsTextField(
-                        value = editResource,
-                        onValueChange = { editResource = it },
-                        label = stringResource(R.string.open_code_saved_rules_resource_pattern),
-                        supportingText = stringResource(R.string.open_code_saved_rules_resource_hint),
-                        singleLine = false,
-                        minLines = 2,
-                        maxLines = 4,
-                        enabled = !busy
+                        value = editAction,
+                        onValueChange = { editAction = it },
+                        label = stringResource(R.string.open_code_saved_rules_action),
+                        singleLine = true,
+                        enabled = !busy,
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                     )
                 }
+                DsTextField(
+                    value = editResource,
+                    onValueChange = { editResource = it },
+                    label = stringResource(R.string.open_code_saved_rules_resource_pattern),
+                    supportingText = stringResource(R.string.open_code_saved_rules_resource_hint),
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 4,
+                    enabled = !busy
+                )
             }
-        )
+        }
     }
 
     removing?.let { rule ->

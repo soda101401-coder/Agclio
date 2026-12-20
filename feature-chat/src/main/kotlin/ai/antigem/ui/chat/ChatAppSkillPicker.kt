@@ -8,18 +8,29 @@ import ai.antigem.data.skills.AgentSkillDto
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -166,48 +177,86 @@ private fun AppSkillPicker(
         if (skill == null) onDismiss()
         else { selected = null; body = null; previewFailed = false }
     }
-    DsConfirmDialog(
-        title = skill?.name ?: stringResource(R.string.chat_app_skill_title),
-        confirmLabel = stringResource(R.string.chat_app_skill_attach),
-        dismissLabel = stringResource(if (skill == null) R.string.chat_app_skill_close else R.string.chat_app_skill_back),
-        onDismiss = ::dismiss,
-        confirmEnabled = skill != null && preview != null,
-        onConfirm = { if (skill != null && preview != null) onAttach(skill, preview) },
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        imePadding = true,
     ) {
-        if (skill == null) {
-            DsGroupedCard {
-                DsSettingsRow(
-                    title = stringResource(R.string.chat_app_skill_agent_commands),
-                    icon = DsRoundedIcons.Terminal, showChevron = true, onClick = onNativeCommands,
-                )
-                if (!skills.isNullOrEmpty()) {
-                    // The existing dialog scrolls its body; bound the virtualized catalog within it.
-                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(skills.orEmpty(), key = { it.id }) { entry ->
-                            DsSettingsRow(title = entry.name, subtitle = entry.description.takeIf { it.isNotBlank() },
-                                icon = DsRoundedIcons.Skills, showChevron = true, onClick = {
-                                    body = null
-                                    previewFailed = false
-                                    selected = entry
-                                })
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsSheetHeightCap(0.82f)
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            DsSheetHeader(title = skill?.name ?: stringResource(R.string.chat_app_skill_title))
+            DsMorphingContent(
+                targetState = skill,
+                direction = { from, to ->
+                    when {
+                        from == null && to != null -> 1
+                        from != null && to == null -> -1
+                        else -> 0
+                    }
+                },
+                contentKey = { it?.id },
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                label = "app_skill_picker_body",
+            ) { currentSkill ->
+                if (currentSkill == null) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    ) {
+                        DsGroupedCard {
+                            DsSettingsRow(
+                                title = stringResource(R.string.chat_app_skill_agent_commands),
+                                icon = DsRoundedIcons.Terminal, showChevron = true, onClick = onNativeCommands,
+                            )
+                            if (!skills.isNullOrEmpty()) {
+                                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                                    items(skills.orEmpty(), key = { it.id }) { entry ->
+                                        DsSettingsRow(title = entry.name, subtitle = entry.description.takeIf { it.isNotBlank() },
+                                            icon = DsRoundedIcons.Skills, showChevron = true, onClick = {
+                                                body = null
+                                                previewFailed = false
+                                                selected = entry
+                                            })
+                                    }
+                                }
+                            }
+                        }
+                        when {
+                            listFailed -> Text(stringResource(R.string.chat_app_skill_unavailable))
+                            skills == null -> DsLoadingRow(stringResource(R.string.chat_app_skill_loading))
+                            skills.orEmpty().isEmpty() -> DsSectionFooter(stringResource(R.string.chat_app_skill_empty))
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    ) {
+                        when {
+                            preview != null -> {
+                                Text(preview)
+                                DsSectionFooter(stringResource(R.string.chat_app_skill_preview_notice))
+                            }
+                            previewFailed -> Text(stringResource(R.string.chat_app_skill_unavailable))
+                            else -> DsLoadingRow(stringResource(R.string.chat_app_skill_loading))
                         }
                     }
                 }
             }
-            when {
-                listFailed -> Text(stringResource(R.string.chat_app_skill_unavailable))
-                skills == null -> DsLoadingRow(stringResource(R.string.chat_app_skill_loading))
-                skills.orEmpty().isEmpty() -> DsSectionFooter(stringResource(R.string.chat_app_skill_empty))
-            }
-        } else {
-            when {
-                preview != null -> {
-                    Text(preview)
-                    DsSectionFooter(stringResource(R.string.chat_app_skill_preview_notice))
-                }
-                previewFailed -> Text(stringResource(R.string.chat_app_skill_unavailable))
-                else -> DsLoadingRow(stringResource(R.string.chat_app_skill_loading))
-            }
+            DsActionPair(
+                secondaryLabel = stringResource(if (skill == null) R.string.chat_app_skill_close else R.string.chat_app_skill_back),
+                primaryLabel = stringResource(R.string.chat_app_skill_attach),
+                onSecondary = ::dismiss,
+                onPrimary = { if (skill != null && preview != null) onAttach(skill, preview) },
+                primaryEnabled = skill != null && preview != null,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

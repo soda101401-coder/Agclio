@@ -5,6 +5,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -133,13 +134,18 @@ internal fun ServersSaveProfileDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    DsConfirmDialog(
+    SettingsSheet(
         title = if (remote) stringResource(R.string.servers_settings_screen_save_server_profile) else stringResource(R.string.servers_settings_screen_save_local_profile),
-        confirmLabel = stringResource(R.string.claude_providers_page_save),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = profileName.isNotBlank(),
-        onConfirm = onConfirm,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        footer = {
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.claude_providers_page_save),
+                primaryEnabled = profileName.isNotBlank(),
+                onSecondary = onDismiss,
+                onPrimary = onConfirm
+            )
+        }
     ) {
         DsTextField(
             value = profileName,

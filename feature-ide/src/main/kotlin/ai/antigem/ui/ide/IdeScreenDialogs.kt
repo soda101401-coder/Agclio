@@ -11,16 +11,22 @@ import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -341,98 +347,121 @@ private fun AddRunProfileDialog(
         "开发服务器" to "npm run dev"
     )
 
-    DsConfirmDialog(
-        title = stringResource(R.string.ide_screen_add_run_configuration_2),
-        confirmLabel = stringResource(R.string.ide_screen_save_profile),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = {
-            val config = RunConfiguration(
-                name = profileName.trim().ifEmpty { "运行配置" },
-                type = "terminal",
-                command = commandInput.trim(),
-                cwd = cwdInput.trim().ifEmpty { "\${workspaceFolder}" },
-                isDefault = isDefault
-            )
-            onSaveProfile(config)
-        },
-        onDismiss = onDismiss
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        imePadding = true
     ) {
         Column(
-            // DsConfirmDialog already scrolls its content vertically.
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsSheetHeightCap(0.85f)
         ) {
-            Text(
-                text = stringResource(R.string.ide_screen_saved_into_agclio_run_json_in_your),
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            DsSheetHeader(
+                title = stringResource(R.string.ide_screen_add_run_configuration_2),
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg)
             )
-
-            // Presets row
-            Text(stringResource(R.string.ide_screen_quick_presets), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
+            DsSheetScrollColumn(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    horizontal = AgclioDesign.spacing.lg,
+                    vertical = AgclioDesign.spacing.sm
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(presets) { (presetName, presetCmd) ->
-                    DsPresetChip(
-                        label = presetName,
-                        selected = profileName == presetName,
-                        onClick = {
-                            profileName = presetName
-                            commandInput = presetCmd
-                        }
+                Text(
+                    text = stringResource(R.string.ide_screen_saved_into_agclio_run_json_in_your),
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Presets row
+                Text(stringResource(R.string.ide_screen_quick_presets), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(presets) { (presetName, presetCmd) ->
+                        DsPresetChip(
+                            label = presetName,
+                            selected = profileName == presetName,
+                            onClick = {
+                                profileName = presetName
+                                commandInput = presetCmd
+                            }
+                        )
+                    }
+                }
+
+                DsTextField(
+                    value = profileName,
+                    onValueChange = { profileName = it },
+                    label = stringResource(R.string.ide_screen_profile_name),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                DsTextField(
+                    value = commandInput,
+                    onValueChange = { commandInput = it },
+                    label = stringResource(R.string.ide_screen_command_to_execute),
+                    placeholder = stringResource(R.string.ide_screen_python3_file),
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                DsTextField(
+                    value = cwdInput,
+                    onValueChange = { cwdInput = it },
+                    label = stringResource(R.string.ide_screen_working_directory_cwd),
+                    placeholder = stringResource(R.string.ide_screen_workspacefolder),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { isDefault = !isDefault }
+                ) {
+                    DsCheckbox(checked = isDefault, onCheckedChange = { isDefault = it })
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.ide_screen_set_as_default_run_profile), fontSize = 12.5.sp)
+                }
+
+                Surface(
+                    color = dsSoftSelectedFill(),
+                    shape = RoundedCornerShape(AgclioDesign.radii.sm),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(stringResource(R.string.ide_screen_supported_variables), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.ide_screen_file_filebasename_filebasenamenoextension_filedirname), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.ide_screen_save_profile),
+                onSecondary = onDismiss,
+                onPrimary = {
+                    val config = RunConfiguration(
+                        name = profileName.trim().ifEmpty { "运行配置" },
+                        type = "terminal",
+                        command = commandInput.trim(),
+                        cwd = cwdInput.trim().ifEmpty { "\${workspaceFolder}" },
+                        isDefault = isDefault
                     )
-                }
-            }
-
-            DsTextField(
-                value = profileName,
-                onValueChange = { profileName = it },
-                label = stringResource(R.string.ide_screen_profile_name),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                    onSaveProfile(config)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg)
+                    .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg)
             )
-
-            DsTextField(
-                value = commandInput,
-                onValueChange = { commandInput = it },
-                label = stringResource(R.string.ide_screen_command_to_execute),
-                placeholder = stringResource(R.string.ide_screen_python3_file),
-                singleLine = false,
-                minLines = 2,
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            DsTextField(
-                value = cwdInput,
-                onValueChange = { cwdInput = it },
-                label = stringResource(R.string.ide_screen_working_directory_cwd),
-                placeholder = stringResource(R.string.ide_screen_workspacefolder),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { isDefault = !isDefault }
-            ) {
-                DsCheckbox(checked = isDefault, onCheckedChange = { isDefault = it })
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.ide_screen_set_as_default_run_profile), fontSize = 12.5.sp)
-            }
-
-            Surface(
-                color = dsSoftSelectedFill(),
-                shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Text(stringResource(R.string.ide_screen_supported_variables), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.ide_screen_file_filebasename_filebasenamenoextension_filedirname), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
         }
     }
 }

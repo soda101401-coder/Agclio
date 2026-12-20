@@ -3,19 +3,22 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoWorkspace
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -84,80 +87,102 @@ fun PaseoChildTaskDialog(
     }
     val draft = PaseoChildTaskDraft(title, prompt, workspaceId, selectedProvider?.id.orEmpty(), modelId, profileId, idempotencyKey)
 
-    DsConfirmDialog(
-        title = "委派任务",
-        confirmLabel = if (creating) "正在委派…" else "创建并发送",
-        dismissLabel = "取消",
-        confirmEnabled = !creating,
-        onConfirm = {
-            attempted = true
-            if (draft.validationError() != null) return@DsConfirmDialog
-            creating = true
-            failure = null
-            scope.launch {
-                try {
-                    onCreate(draft)
-                    onDismiss()
-                } catch (_: TimeoutCancellationException) {
-                    failure = "Paseo 创建确认超时，可重试同一任务。"
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    failure = error.message ?: "Paseo 创建子任务失败。"
-                } finally {
-                    creating = false
-                }
-            }
-        },
-        onDismiss = { if (!creating) onDismiss() }
+    DsBottomSheet(
+        onDismiss = { if (!creating) onDismiss() },
+        skipPartiallyExpanded = true,
+        imePadding = true,
+        dismissible = !creating
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsSheetHeightCap(0.85f)
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            DsTextField(
-                value = title,
-                onValueChange = { title = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = "标题（可选）",
-                singleLine = true
-            )
-            DsTextField(
-                value = prompt,
-                onValueChange = { prompt = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = "任务提示",
-                singleLine = false,
-                minLines = 4
-            )
-            PaseoChildChoice("工作区", workspaces.map { it.id to it.displayName }, workspaceId) { workspaceId = it }
-            PaseoChildChoice("Provider", availableProviders.map { it.id to it.id }, providerId) {
-                providerId = it
-                modelId = ""
-                profileId = null
-            }
-            PaseoChildChoice("模型", selectedProvider?.models.orEmpty().map { it.id to it.label }, modelId) { modelId = it; profileId = null }
-            PaseoChildChoice(
-                "Agent Profile",
-                listOf("" to "不使用 Profile") + profiles.filter { profile -> availableProviders.any { it.id == profile.provider } }.map { it.id to it.name },
-                profileId.orEmpty()
-            ) { id ->
-                profileId = id.takeIf(String::isNotBlank)
-                profiles.firstOrNull { it.id == id }?.let { profile ->
-                    providerId = profile.provider
-                    modelId = profile.model.orEmpty()
+            DsSheetHeader(title = "委派任务")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                DsTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "标题（可选）",
+                    singleLine = true
+                )
+                DsTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "任务提示",
+                    singleLine = false,
+                    minLines = 4
+                )
+                PaseoChildChoice("工作区", workspaces.map { it.id to it.displayName }, workspaceId) { workspaceId = it }
+                PaseoChildChoice("Provider", availableProviders.map { it.id to it.id }, providerId) {
+                    providerId = it
+                    modelId = ""
+                    profileId = null
+                }
+                PaseoChildChoice("模型", selectedProvider?.models.orEmpty().map { it.id to it.label }, modelId) { modelId = it; profileId = null }
+                PaseoChildChoice(
+                    "Agent Profile",
+                    listOf("" to "不使用 Profile") + profiles.filter { profile -> availableProviders.any { it.id == profile.provider } }.map { it.id to it.name },
+                    profileId.orEmpty()
+                ) { id ->
+                    profileId = id.takeIf(String::isNotBlank)
+                    profiles.firstOrNull { it.id == id }?.let { profile ->
+                        providerId = profile.provider
+                        modelId = profile.model.orEmpty()
+                    }
+                }
+                if (attempted) {
+                    val message = when (draft.validationError()) {
+                        PaseoChildValidationError.EMPTY_CHILD_PROMPT -> "请输入明确的子任务提示"
+                        PaseoChildValidationError.MISSING_WORKSPACE -> "请选择工作区"
+                        PaseoChildValidationError.MISSING_PROVIDER -> "请选择可用 Provider"
+                        null -> null
+                    }
+                    message?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                 }
             }
-            if (attempted) {
-                val message = when (draft.validationError()) {
-                    PaseoChildValidationError.EMPTY_CHILD_PROMPT -> "请输入明确的子任务提示"
-                    PaseoChildValidationError.MISSING_WORKSPACE -> "请选择工作区"
-                    PaseoChildValidationError.MISSING_PROVIDER -> "请选择可用 Provider"
-                    null -> null
-                }
-                message?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            }
+            DsActionPair(
+                secondaryLabel = "取消",
+                primaryLabel = if (creating) "正在委派…" else "创建并发送",
+                onSecondary = { if (!creating) onDismiss() },
+                onPrimary = {
+                    attempted = true
+                    if (draft.validationError() != null) return@DsActionPair
+                    creating = true
+                    failure = null
+                    scope.launch {
+                        try {
+                            onCreate(draft)
+                            onDismiss()
+                        } catch (_: TimeoutCancellationException) {
+                            failure = "Paseo 创建确认超时，可重试同一任务。"
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            failure = error.message ?: "Paseo 创建子任务失败。"
+                        } finally {
+                            creating = false
+                        }
+                    }
+                },
+                primaryEnabled = !creating,
+                secondaryEnabled = !creating,
+                primaryLoading = creating,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

@@ -7,7 +7,6 @@ import ai.antigem.data.automation.LocalAutomationTask
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsNumberPicker
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
@@ -195,7 +194,7 @@ internal fun LocalAutomationEditorDialog(
         else -> validMinutes
     }
 
-    DsConfirmDialog(
+    SettingsSheet(
         title = stringResource(
             when {
                 rescheduleTask != null -> R.string.local_automations_reschedule
@@ -203,55 +202,60 @@ internal fun LocalAutomationEditorDialog(
                 else -> R.string.local_automations_edit_task
             }
         ),
-        message = if (rescheduleTask != null) stringResource(R.string.local_automations_reschedule_detail) else null,
-        confirmLabel = stringResource(
-            if (rescheduleTask != null) R.string.local_automations_reschedule_confirm else R.string.local_automations_save
-        ),
-        dismissLabel = stringResource(R.string.local_automations_cancel),
-        confirmEnabled = canSave,
-        onConfirm = {
-            if (rescheduleTask != null) {
-                val now = System.currentTimeMillis()
-                val minutes = intervalText.toIntOrNull()
-                if (minutes != null && minutes >= LocalAutomationTask.MIN_INTERVAL_MINUTES &&
-                    rescheduleTask.requiresReschedule(now)
-                ) onSave(rescheduleTask.rescheduleOnce(now, minutes))
-                return@DsConfirmDialog
-            }
-            if (scheduleType == AutomationScheduleType.DAILY && !dailyTime.isReady) return@DsConfirmDialog
-            val intervalMins = intervalText.toIntOrNull()?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
-            val hour = dailyTime.hour.coerceIn(0, 23)
-            val minute = dailyTime.minute.coerceIn(0, 59)
-            val onceAt = if (scheduleType == AutomationScheduleType.ONCE) {
-                val now = System.currentTimeMillis()
-                if (initial != null && initial.scheduleType == scheduleType &&
-                    initial.intervalMinutes == intervalMins && initial.onceAtMs > now) initial.onceAtMs
-                else now + intervalMins * 60_000L
-            } else {
-                0L
-            }
-            val result = (initial ?: LocalAutomationTask(name = "", prompt = "")).copy(
-                name = name.trim().ifBlank { engine.displayName },
-                prompt = prompt.trim(),
-                engine = engine,
-                workingDir = workingDir.trim(),
-                scheduleType = scheduleType,
-                intervalMinutes = intervalMins,
-                dailyHour = hour,
-                dailyMinute = minute,
-                onceAtMs = onceAt,
-                enabled = initial?.enabled ?: true,
-                requireWifi = requireWifi,
-                requireCharging = requireCharging,
-                notifyOnlyOnIssue = notifyOnlyOnIssue
+        subtitle = if (rescheduleTask != null) stringResource(R.string.local_automations_reschedule_detail) else null,
+        onDismiss = onDismiss,
+        footer = {
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.local_automations_cancel),
+                primaryLabel = stringResource(
+                    if (rescheduleTask != null) R.string.local_automations_reschedule_confirm else R.string.local_automations_save
+                ),
+                primaryEnabled = canSave,
+                onSecondary = onDismiss,
+                onPrimary = {
+                    if (rescheduleTask != null) {
+                        val now = System.currentTimeMillis()
+                        val minutes = intervalText.toIntOrNull()
+                        if (minutes != null && minutes >= LocalAutomationTask.MIN_INTERVAL_MINUTES &&
+                            rescheduleTask.requiresReschedule(now)
+                        ) onSave(rescheduleTask.rescheduleOnce(now, minutes))
+                        return@DsActionPair
+                    }
+                    if (scheduleType == AutomationScheduleType.DAILY && !dailyTime.isReady) return@DsActionPair
+                    val intervalMins = intervalText.toIntOrNull()?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
+                    val hour = dailyTime.hour.coerceIn(0, 23)
+                    val minute = dailyTime.minute.coerceIn(0, 59)
+                    val onceAt = if (scheduleType == AutomationScheduleType.ONCE) {
+                        val now = System.currentTimeMillis()
+                        if (initial != null && initial.scheduleType == scheduleType &&
+                            initial.intervalMinutes == intervalMins && initial.onceAtMs > now) initial.onceAtMs
+                        else now + intervalMins * 60_000L
+                    } else {
+                        0L
+                    }
+                    val result = (initial ?: LocalAutomationTask(name = "", prompt = "")).copy(
+                        name = name.trim().ifBlank { engine.displayName },
+                        prompt = prompt.trim(),
+                        engine = engine,
+                        workingDir = workingDir.trim(),
+                        scheduleType = scheduleType,
+                        intervalMinutes = intervalMins,
+                        dailyHour = hour,
+                        dailyMinute = minute,
+                        onceAtMs = onceAt,
+                        enabled = initial?.enabled ?: true,
+                        requireWifi = requireWifi,
+                        requireCharging = requireCharging,
+                        notifyOnlyOnIssue = notifyOnlyOnIssue
+                    )
+                    onSave(result)
+                }
             )
-            onSave(result)
-        },
-        onDismiss = onDismiss
+        }
     ) {
         if (rescheduleTask != null) {
             AutomationMinutesField(intervalText, { intervalText = it }, once = true)
-            return@DsConfirmDialog
+            return@SettingsSheet
         }
         Column(
             modifier = Modifier.fillMaxWidth(),

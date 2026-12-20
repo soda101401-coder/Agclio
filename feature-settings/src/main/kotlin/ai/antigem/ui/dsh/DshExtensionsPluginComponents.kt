@@ -11,8 +11,8 @@ import ai.antigem.protocol.dsh.DshPluginBundle
 import ai.antigem.protocol.dsh.DshPluginRegistries
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -24,6 +24,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSheet
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -302,20 +303,25 @@ internal fun DshInstallPluginDialog(
     var spec by remember { mutableStateOf("") }
     var regTab by remember { mutableIntStateOf(0) } // 0: mirror, 1: official, 2: default
 
-    DsConfirmDialog(
+    SettingsSheet(
         title = resources.getString(R.string.agclio_dsh_plugin_component_dialog_install),
-        confirmLabel = resources.getString(R.string.agclio_dsh_plugin_component_install),
-        dismissLabel = resources.getString(R.string.accounts_ui_cancel),
-        confirmEnabled = spec.trim().isNotEmpty(),
-        onConfirm = {
-            val reg = when (regTab) {
-                0 -> registries.mirror
-                1 -> registries.official
-                else -> null
-            }
-            onInstall(spec.trim(), reg)
-        },
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        footer = {
+            DsActionPair(
+                secondaryLabel = resources.getString(R.string.accounts_ui_cancel),
+                primaryLabel = resources.getString(R.string.agclio_dsh_plugin_component_install),
+                primaryEnabled = spec.trim().isNotEmpty(),
+                onSecondary = onDismiss,
+                onPrimary = {
+                    val reg = when (regTab) {
+                        0 -> registries.mirror
+                        1 -> registries.official
+                        else -> null
+                    }
+                    onInstall(spec.trim(), reg)
+                }
+            )
+        }
     ) {
         DsTextField(
             value = spec,

@@ -12,6 +12,7 @@ import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
@@ -32,6 +33,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsInsetBlock
+import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -83,18 +85,25 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
     val budget = budgetText.trim().toIntOrNull()
     val budgetOk = thinkMode != "budget" || (budget != null && budget >= 1024)
     val inherited = if (provider.thinking_budget > 0) stringResource(R.string.agclio_claude_provider_thinking_count, tokenLabel(provider.thinking_budget.toLong())) else stringResource(R.string.agclio_claude_provider_no_thinking_budget)
-    DsConfirmDialog(
+    SettingsSheet(
         title = model.id,
-        confirmLabel = stringResource(R.string.agclio_claude_provider_confirm),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = ctxValue != null && outValue != null && budgetOk,
         onDismiss = onDismiss,
-        onConfirm = {
-            onSave(
-                model.copy(
-                    name = name.trim().ifBlank { null }, context_length = ctxValue ?: 0, max_output_tokens = outValue ?: 0,
-                    thinking_mode = thinkMode, thinking_budget = if (thinkMode == "budget") budget ?: 0 else 0
-                )
+        scrollContent = true,
+        footer = {
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.agclio_claude_provider_confirm),
+                onSecondary = onDismiss,
+                onPrimary = {
+                    onSave(
+                        model.copy(
+                            name = name.trim().ifBlank { null }, context_length = ctxValue ?: 0, max_output_tokens = outValue ?: 0,
+                            thinking_mode = thinkMode, thinking_budget = if (thinkMode == "budget") budget ?: 0 else 0
+                        )
+                    )
+                },
+                primaryEnabled = ctxValue != null && outValue != null && budgetOk,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     ) {
@@ -169,12 +178,19 @@ internal fun FetchedModelsDialog(
     var picked by remember { mutableStateOf(models.map { it.id }.filter { it !in existing }.toSet()) }
     var query by remember { mutableStateOf("") }
     val shown = models.filter { query.isBlank() || it.id.contains(query, true) || it.name.orEmpty().contains(query, true) }
-    DsConfirmDialog(
+    SettingsSheet(
         title = stringResource(R.string.claude_providers_page_models_2, providerName.toString(), models.size.toString()),
-        confirmLabel = if (picked.isEmpty()) stringResource(R.string.claude_providers_page_update_sizes) else stringResource(R.string.claude_providers_page_add, picked.size.toString()),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = { onAdd(models.filter { it.id in picked }) },
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        scrollContent = false,
+        footer = {
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = if (picked.isEmpty()) stringResource(R.string.claude_providers_page_update_sizes) else stringResource(R.string.claude_providers_page_add, picked.size.toString()),
+                onSecondary = onDismiss,
+                onPrimary = { onAdd(models.filter { it.id in picked }) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (models.size > 8) {
@@ -368,12 +384,19 @@ internal fun ModelsMappingDialog(
     val current = lists.firstOrNull { it.path == m.list_path } ?: lists.firstOrNull()
     val itemKeys = current?.keys.orEmpty()
     var sizeText by remember { mutableStateOf(if (initial.page_size > 0) initial.page_size.toString() else "") }
-    DsConfirmDialog(
+    SettingsSheet(
         title = stringResource(R.string.claude_providers_page_field_mapping_pagination_2),
-        confirmLabel = stringResource(R.string.claude_providers_page_apply_fetch),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = { onApply(m) },
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        scrollContent = true,
+        footer = {
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.claude_providers_page_apply_fetch),
+                onSecondary = onDismiss,
+                onPrimary = { onApply(m) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(

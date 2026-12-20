@@ -8,24 +8,23 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,8 +51,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.daemon.ProjectItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -201,74 +198,56 @@ fun GitCloneDialog(
         if (logs.isNotEmpty()) listState.scrollToItem(logs.size - 1)
     }
 
-    DsModalDialog(
-        onDismissRequest = { if (!isRunning) onDismiss() },
-        modifier = Modifier
-            .widthIn(max = 480.dp)
-            .fillMaxWidth(0.92f),
-        properties = DialogProperties(
-            dismissOnBackPress = !isRunning,
-            dismissOnClickOutside = !isRunning,
-            usePlatformDefaultWidth = false
-        ),
-        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        animateContentSize = false
+    DsBottomSheet(
+        onDismiss = { if (!isRunning) onDismiss() },
+        skipPartiallyExpanded = true,
+        imePadding = true,
+        dismissible = !isRunning
     ) {
         Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AgclioDesign.spacing.lg)
+                    .dsSheetHeightCap(0.85f)
+                    .padding(horizontal = AgclioDesign.spacing.lg)
+                    .padding(bottom = AgclioDesign.spacing.lg)
             ) {
                 // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                    ) {
-                        when {
-                            !started -> Icon(DsRoundedIcons.Download, contentDescription = null,
-                                tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                            isRunning -> Icon(DsRoundedIcons.Terminal, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                            exitCode == 0 -> Icon(DsRoundedIcons.Success, contentDescription = null,
-                                tint = AppColors.success, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                            else -> Icon(DsRoundedIcons.Error, contentDescription = null,
-                                tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                        }
-                        Column {
-                            Text(
-                                text = stringResource(R.string.git_clone_dialog_clone_git_repository),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = when {
-                                    !started -> if (githubSignedIn) stringResource(R.string.git_clone_dialog_public_and_your_github_repositories_cloned_into)
-                                        else stringResource(R.string.git_clone_dialog_public_repositories_only_cloned_into_your_home)
-                                    isRunning -> stringResource(R.string.git_clone_dialog_cloning)
-                                    exitCode == 0 -> stringResource(R.string.git_clone_dialog_cloned_in_s_opening_project, ((durationMs / 1000.0)).toString())
-                                    else -> stringResource(R.string.git_clone_dialog_clone_failed_exit, exitCode.toString())
-                                },
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = when {
-                                    !started -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    exitCode == 0 -> AppColors.success
-                                    else -> AppColors.danger
-                                }
-                            )
-                        }
+                    when {
+                        !started -> Icon(DsRoundedIcons.Download, contentDescription = null,
+                            tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                        isRunning -> Icon(DsRoundedIcons.Terminal, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                        exitCode == 0 -> Icon(DsRoundedIcons.Success, contentDescription = null,
+                            tint = AppColors.success, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                        else -> Icon(DsRoundedIcons.Error, contentDescription = null,
+                            tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                     }
-                    if (!isRunning) {
-                        DsIconButton(
-                            icon = DsIconKind.Close.vector,
-                            label = stringResource(R.string.accounts_ui_close),
-                            onClick = onDismiss
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.git_clone_dialog_clone_git_repository),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when {
+                                !started -> if (githubSignedIn) stringResource(R.string.git_clone_dialog_public_and_your_github_repositories_cloned_into)
+                                    else stringResource(R.string.git_clone_dialog_public_repositories_only_cloned_into_your_home)
+                                isRunning -> stringResource(R.string.git_clone_dialog_cloning)
+                                exitCode == 0 -> stringResource(R.string.git_clone_dialog_cloned_in_s_opening_project, ((durationMs / 1000.0)).toString())
+                                else -> stringResource(R.string.git_clone_dialog_clone_failed_exit, exitCode.toString())
+                            },
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = when {
+                                !started -> MaterialTheme.colorScheme.onSurfaceVariant
+                                isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
+                                exitCode == 0 -> AppColors.success
+                                else -> AppColors.danger
+                            }
                         )
                     }
                 }

@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.toVisualStatus
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConnectionNotice
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -302,26 +303,34 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         }
     }
     target?.let { choice ->
-        DsConfirmDialog(title = stringResource(R.string.runtime_host_start), confirmLabel = stringResource(R.string.runtime_host_start),
-            dismissLabel = stringResource(R.string.linux_dns_cancel),
-            message = stringResource(R.string.runtime_host_command_hint),
-            confirmEnabled = connected && choice in targets && command.isNotBlank() && command.toByteArray().size <= 8192,
+        SettingsSheet(
+            title = stringResource(R.string.runtime_host_start),
+            subtitle = stringResource(R.string.runtime_host_command_hint),
             onDismiss = { target = null },
-            onConfirm = {
-                target = null
-                error = null
-                try {
-                    // startForegroundService is called from this visible user action.
-                    requested = RuntimeHostClient.start(context, command, choice.distro, choice.policy)
-                } catch (failure: Exception) { error = failure.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.runtime_host_submit_error) }
-            }, content = {
-                DsAnchoredChoiceRow(title = stringResource(R.string.linux_settings_distribution),
-                    options = targets.map { DsSegmentOption(it, it.title) },
-                    selected = choice, onSelect = { target = it })
-                DsTextField(value = command, onValueChange = { command = it },
-                    label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6,
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-            })
+            footer = {
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.linux_dns_cancel),
+                    primaryLabel = stringResource(R.string.runtime_host_start),
+                    primaryEnabled = connected && choice in targets && command.isNotBlank() && command.toByteArray().size <= 8192,
+                    onSecondary = { target = null },
+                    onPrimary = {
+                        target = null
+                        error = null
+                        try {
+                            // startForegroundService is called from this visible user action.
+                            requested = RuntimeHostClient.start(context, command, choice.distro, choice.policy)
+                        } catch (failure: Exception) { error = failure.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.runtime_host_submit_error) }
+                    }
+                )
+            }
+        ) {
+            DsAnchoredChoiceRow(title = stringResource(R.string.linux_settings_distribution),
+                options = targets.map { DsSegmentOption(it, it.title) },
+                selected = choice, onSelect = { target = it })
+            DsTextField(value = command, onValueChange = { command = it },
+                label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6,
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+        }
     }
     detailId?.let { id ->
         var logsExpanded by rememberSaveable(id) { mutableStateOf(false) }

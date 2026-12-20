@@ -3,6 +3,7 @@ package ai.antigem.ui.ide
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.GitStatusResponse
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
@@ -19,9 +20,12 @@ import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -68,114 +72,148 @@ internal fun GitConfigDialog(
 ) {
     val focusManager = LocalFocusManager.current
 
-    DsConfirmDialog(
-        title = if (configPromptReason != null) stringResource(R.string.git_source_control_view_git_author_setup) else stringResource(R.string.git_source_control_view_git_configuration),
-        confirmLabel = if (configPromptReason != null) stringResource(R.string.git_source_control_view_save_continue) else stringResource(R.string.claude_providers_page_save),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = onConfirm,
-        onDismiss = onDismiss
+    val title = if (configPromptReason != null) {
+        stringResource(R.string.git_source_control_view_git_author_setup)
+    } else {
+        stringResource(R.string.git_source_control_view_git_configuration)
+    }
+    val saveLabel = if (configPromptReason != null) {
+        stringResource(R.string.git_source_control_view_save_continue)
+    } else {
+        stringResource(R.string.claude_providers_page_save)
+    }
+
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        imePadding = true
     ) {
         Column(
-            // DsConfirmDialog already scrolls its content vertically.
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsSheetHeightCap(0.85f)
         ) {
-            if (configPromptReason != null) {
-                DsHintBanner(
-                    text = configPromptReason,
-                    icon = DsRoundedIcons.About,
-                    tone = DsStatusTone.WARNING
-                )
-            }
-
-            // user.name
-            DsTextField(
-                value = configUserName,
-                onValueChange = onConfigUserNameChange,
-                label = stringResource(R.string.git_source_control_view_author_name_user_name),
-                placeholder = stringResource(R.string.git_source_control_view_e_g_john_doe),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                modifier = Modifier.fillMaxWidth()
+            DsSheetHeader(
+                title = title,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg)
             )
-
-            // user.email
-            DsTextField(
-                value = configUserEmail,
-                onValueChange = onConfigUserEmailChange,
-                label = stringResource(R.string.git_source_control_view_author_email_user_email),
-                placeholder = stringResource(R.string.git_source_control_view_e_g_john_example_com),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // pull.rebase strategy
-            Column {
-                Text(
-                    stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                DsAdaptiveSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption("false", stringResource(R.string.git_source_control_view_merge_default_false)),
-                        DsSegmentOption("true", stringResource(R.string.git_source_control_view_rebase_true)),
-                        DsSegmentOption("merges", stringResource(R.string.git_source_control_view_preserve_merges_merges))
-                    ),
-                    selected = when (configPullRebase) {
-                        "true" -> "true"
-                        "merges" -> "merges"
-                        else -> "false"
-                    },
-                    onSelect = onConfigPullRebaseChange,
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // Remote Origin URL
-            DsTextField(
-                value = configRemoteUrl,
-                onValueChange = onConfigRemoteUrlChange,
-                label = stringResource(R.string.git_source_control_view_remote_origin_url),
-                placeholder = "https://github.com/user/repo.git",
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); onConfirm() }),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Global Checkbox
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            DsSheetScrollColumn(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onConfigIsGlobalChange(!configIsGlobal) }
-                    .padding(vertical = 4.dp)
+                    .weight(1f, fill = false)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    horizontal = AgclioDesign.spacing.lg,
+                    vertical = AgclioDesign.spacing.sm
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                DsCheckbox(
-                    checked = configIsGlobal,
-                    onCheckedChange = onConfigIsGlobalChange
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Column {
-                    Text(
-                        stringResource(R.string.git_source_control_view_save_as_global_config_global),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        stringResource(R.string.git_source_control_view_applies_across_all_repositories_in_termux),
-                        fontSize = 10.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (configPromptReason != null) {
+                    DsHintBanner(
+                        text = configPromptReason,
+                        icon = DsRoundedIcons.About,
+                        tone = DsStatusTone.WARNING
                     )
                 }
+
+                // user.name
+                DsTextField(
+                    value = configUserName,
+                    onValueChange = onConfigUserNameChange,
+                    label = stringResource(R.string.git_source_control_view_author_name_user_name),
+                    placeholder = stringResource(R.string.git_source_control_view_e_g_john_doe),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // user.email
+                DsTextField(
+                    value = configUserEmail,
+                    onValueChange = onConfigUserEmailChange,
+                    label = stringResource(R.string.git_source_control_view_author_email_user_email),
+                    placeholder = stringResource(R.string.git_source_control_view_e_g_john_example_com),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // pull.rebase strategy
+                Column {
+                    Text(
+                        stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    DsAdaptiveSlidingSelector(
+                        options = listOf(
+                            DsSegmentOption("false", stringResource(R.string.git_source_control_view_merge_default_false)),
+                            DsSegmentOption("true", stringResource(R.string.git_source_control_view_rebase_true)),
+                            DsSegmentOption("merges", stringResource(R.string.git_source_control_view_preserve_merges_merges))
+                        ),
+                        selected = when (configPullRebase) {
+                            "true" -> "true"
+                            "merges" -> "merges"
+                            else -> "false"
+                        },
+                        onSelect = onConfigPullRebaseChange,
+                        style = DsSlidingSelectorStyle.HighContrast,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Remote Origin URL
+                DsTextField(
+                    value = configRemoteUrl,
+                    onValueChange = onConfigRemoteUrlChange,
+                    label = stringResource(R.string.git_source_control_view_remote_origin_url),
+                    placeholder = "https://github.com/user/repo.git",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); onConfirm() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Global Checkbox
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onConfigIsGlobalChange(!configIsGlobal) }
+                        .padding(vertical = 4.dp)
+                ) {
+                    DsCheckbox(
+                        checked = configIsGlobal,
+                        onCheckedChange = onConfigIsGlobalChange
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column {
+                        Text(
+                            stringResource(R.string.git_source_control_view_save_as_global_config_global),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            stringResource(R.string.git_source_control_view_applies_across_all_repositories_in_termux),
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = saveLabel,
+                onSecondary = onDismiss,
+                onPrimary = onConfirm,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg)
+                    .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg)
+            )
         }
     }
 }
