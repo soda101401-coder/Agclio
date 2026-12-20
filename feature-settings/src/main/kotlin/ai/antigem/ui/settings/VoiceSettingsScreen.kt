@@ -6,7 +6,6 @@ import ai.antigem.core.voice.OpenAiAudioClient
 import ai.antigem.core.voice.VoiceCredentialSlot
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.launch
 import ai.antigem.core.voice.SttProviderKind
 import ai.antigem.core.voice.TtsProviderKind
@@ -23,12 +22,14 @@ import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -175,13 +176,32 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
 
                 DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
 
-                DsTextField(
-                    label = stringResource(R.string.voice_settings_language),
-                    value = settings.dictationLanguage,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = stringResource(R.string.voice_settings_language_placeholder),
-                    onValueChange = { v -> VoicePreferences.update(context) { it.copy(dictationLanguage = v) } }
+                var showLanguageDialog by remember { mutableStateOf(false) }
+                DsSettingsRow(
+                    title = stringResource(R.string.voice_settings_language),
+                    trailingText = settings.dictationLanguage.ifBlank {
+                        stringResource(R.string.voice_settings_language_placeholder)
+                    },
+                    showChevron = true,
+                    onClick = { showLanguageDialog = true }
                 )
+                if (showLanguageDialog) {
+                    DsInputDialog(
+                        title = stringResource(R.string.voice_settings_language),
+                        initialValue = settings.dictationLanguage,
+                        confirmLabel = stringResource(android.R.string.ok),
+                        dismissLabel = stringResource(android.R.string.cancel),
+                        label = stringResource(R.string.voice_settings_language),
+                        placeholder = stringResource(R.string.voice_settings_language_placeholder),
+                        resetValue = "",
+                        resetLabel = stringResource(R.string.codex_fx_reset),
+                        onDismiss = { showLanguageDialog = false },
+                        onConfirm = { v ->
+                            VoicePreferences.update(context) { it.copy(dictationLanguage = v.trim()) }
+                            showLanguageDialog = false
+                        }
+                    )
+                }
 
                 DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
 
@@ -482,34 +502,69 @@ private fun VoiceExternalApiCard(
                 }
 
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                DsTextField(
-                    label = stringResource(R.string.voice_ext_stt_base_url),
-                    value = settings.dictationBaseUrl,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "https://api.openai.com/v1",
-                    onValueChange = { url -> saveSttUrlAndKey(newUrl = url) }
-                )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                DsTextField(
-                    label = stringResource(R.string.voice_ext_stt_model),
-                    value = settings.dictationModel,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "gpt-4o-mini-transcribe",
-                    onValueChange = { model -> saveSttUrlAndKey(newUrl = settings.dictationBaseUrl, newModel = model) }
-                )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                DsTextField(
-                    label = stringResource(R.string.voice_ext_stt_api_key),
-                    value = sttApiKey,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = stringResource(R.string.voice_ext_api_key_placeholder),
-                    visualTransformation = PasswordVisualTransformation(),
-                    onValueChange = { key ->
-                        sttApiKey = key
-                        VoicePreferences.setApiKey(context, VoiceCredentialSlot.DICTATION_STT, key)
-                        VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_STT, key)
+                var sttEditField by remember { mutableStateOf<String?>(null) }
+                val notConfiguredLabel = stringResource(R.string.memory_manage_not_configured)
+                DsSettingsGroup(3) { idx ->
+                    when (idx) {
+                        0 -> DsSettingsRow(
+                            title = stringResource(R.string.voice_ext_stt_base_url),
+                            trailingText = shortEndpointHost(settings.dictationBaseUrl).ifBlank { notConfiguredLabel },
+                            showChevron = true,
+                            onClick = { sttEditField = "url" }
+                        )
+                        1 -> DsSettingsRow(
+                            title = stringResource(R.string.voice_ext_stt_model),
+                            trailingText = settings.dictationModel.ifBlank { notConfiguredLabel },
+                            showChevron = true,
+                            onClick = { sttEditField = "model" }
+                        )
+                        else -> DsSettingsRow(
+                            title = stringResource(R.string.voice_ext_stt_api_key),
+                            trailingText = if (sttApiKey.isNotBlank()) "••••••••" else notConfiguredLabel,
+                            showChevron = true,
+                            onClick = { sttEditField = "key" }
+                        )
                     }
-                )
+                }
+                sttEditField?.let { field ->
+                    DsInputDialog(
+                        title = stringResource(when (field) {
+                            "url" -> R.string.voice_ext_stt_base_url
+                            "model" -> R.string.voice_ext_stt_model
+                            else -> R.string.voice_ext_stt_api_key
+                        }),
+                        initialValue = when (field) {
+                            "url" -> settings.dictationBaseUrl
+                            "model" -> settings.dictationModel
+                            else -> sttApiKey
+                        },
+                        confirmLabel = stringResource(android.R.string.ok),
+                        dismissLabel = stringResource(android.R.string.cancel),
+                        placeholder = when (field) {
+                            "url" -> "https://api.openai.com/v1"
+                            "model" -> "gpt-4o-mini-transcribe"
+                            else -> stringResource(R.string.voice_ext_api_key_placeholder)
+                        },
+                        isUrl = field == "url",
+                        secret = field == "key",
+                        resetValue = if (field == "key") "" else null,
+                        resetLabel = if (field == "key") stringResource(R.string.voice_ext_clear_key) else null,
+                        onDismiss = { sttEditField = null },
+                        onConfirm = { v ->
+                            val clean = v.trim()
+                            when (field) {
+                                "url" -> saveSttUrlAndKey(newUrl = clean)
+                                "model" -> saveSttUrlAndKey(newUrl = settings.dictationBaseUrl, newModel = clean)
+                                else -> {
+                                    sttApiKey = clean
+                                    VoicePreferences.setApiKey(context, VoiceCredentialSlot.DICTATION_STT, clean)
+                                    VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_STT, clean)
+                                }
+                            }
+                            sttEditField = null
+                        }
+                    )
+                }
                 Spacer(Modifier.height(AgclioDesign.spacing.xs))
                 val testAction = DsAction(
                     label = stringResource(if (testingStt) R.string.voice_ext_testing else R.string.voice_ext_test_stt),
@@ -580,41 +635,78 @@ private fun VoiceExternalApiCard(
                         saveTtsUrlAndKey(newUrl = settings.dictationBaseUrl, key = sttApiKey)
                     }
                 )
-                DsTextField(
-                    label = stringResource(R.string.voice_ext_tts_base_url),
-                    value = settings.ttsBaseUrl,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "https://api.openai.com/v1",
-                    onValueChange = { url -> saveTtsUrlAndKey(newUrl = url) }
-                )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                DsTextField(
-                    label = stringResource(R.string.voice_ext_tts_model),
-                    value = settings.ttsModel,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "gpt-4o-mini-tts",
-                    onValueChange = { model -> saveTtsUrlAndKey(newUrl = settings.ttsBaseUrl, newModel = model) }
-                )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                DsTextField(
-                    label = stringResource(R.string.voice_ext_tts_voice),
-                    value = settings.ttsVoice,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "marin",
-                    onValueChange = { voice -> saveTtsUrlAndKey(newUrl = settings.ttsBaseUrl, newVoice = voice) }
-                )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                DsTextField(
-                    label = stringResource(R.string.voice_ext_tts_api_key),
-                    value = ttsApiKey,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = stringResource(R.string.voice_ext_api_key_placeholder),
-                    visualTransformation = PasswordVisualTransformation(),
-                    onValueChange = { key ->
-                        ttsApiKey = key
-                        VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS, key)
+                var ttsEditField by remember { mutableStateOf<String?>(null) }
+                val notConfiguredLabel = stringResource(R.string.memory_manage_not_configured)
+                DsSettingsGroup(4) { idx ->
+                    when (idx) {
+                        0 -> DsSettingsRow(
+                            title = stringResource(R.string.voice_ext_tts_base_url),
+                            trailingText = shortEndpointHost(settings.ttsBaseUrl).ifBlank { notConfiguredLabel },
+                            showChevron = true,
+                            onClick = { ttsEditField = "url" }
+                        )
+                        1 -> DsSettingsRow(
+                            title = stringResource(R.string.voice_ext_tts_model),
+                            trailingText = settings.ttsModel.ifBlank { notConfiguredLabel },
+                            showChevron = true,
+                            onClick = { ttsEditField = "model" }
+                        )
+                        2 -> DsSettingsRow(
+                            title = stringResource(R.string.voice_ext_tts_voice),
+                            trailingText = settings.ttsVoice.ifBlank { notConfiguredLabel },
+                            showChevron = true,
+                            onClick = { ttsEditField = "voice" }
+                        )
+                        else -> DsSettingsRow(
+                            title = stringResource(R.string.voice_ext_tts_api_key),
+                            trailingText = if (ttsApiKey.isNotBlank()) "••••••••" else notConfiguredLabel,
+                            showChevron = true,
+                            onClick = { ttsEditField = "key" }
+                        )
                     }
-                )
+                }
+                ttsEditField?.let { field ->
+                    DsInputDialog(
+                        title = stringResource(when (field) {
+                            "url" -> R.string.voice_ext_tts_base_url
+                            "model" -> R.string.voice_ext_tts_model
+                            "voice" -> R.string.voice_ext_tts_voice
+                            else -> R.string.voice_ext_tts_api_key
+                        }),
+                        initialValue = when (field) {
+                            "url" -> settings.ttsBaseUrl
+                            "model" -> settings.ttsModel
+                            "voice" -> settings.ttsVoice
+                            else -> ttsApiKey
+                        },
+                        confirmLabel = stringResource(android.R.string.ok),
+                        dismissLabel = stringResource(android.R.string.cancel),
+                        placeholder = when (field) {
+                            "url" -> "https://api.openai.com/v1"
+                            "model" -> "gpt-4o-mini-tts"
+                            "voice" -> "marin"
+                            else -> stringResource(R.string.voice_ext_api_key_placeholder)
+                        },
+                        isUrl = field == "url",
+                        secret = field == "key",
+                        resetValue = if (field == "key") "" else null,
+                        resetLabel = if (field == "key") stringResource(R.string.voice_ext_clear_key) else null,
+                        onDismiss = { ttsEditField = null },
+                        onConfirm = { v ->
+                            val clean = v.trim()
+                            when (field) {
+                                "url" -> saveTtsUrlAndKey(newUrl = clean)
+                                "model" -> saveTtsUrlAndKey(newUrl = settings.ttsBaseUrl, newModel = clean)
+                                "voice" -> saveTtsUrlAndKey(newUrl = settings.ttsBaseUrl, newVoice = clean)
+                                else -> {
+                                    ttsApiKey = clean
+                                    VoicePreferences.setApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS, clean)
+                                }
+                            }
+                            ttsEditField = null
+                        }
+                    )
+                }
                 Spacer(Modifier.height(AgclioDesign.spacing.xs))
                 val testAction = DsAction(
                     label = stringResource(if (testingTts) R.string.voice_ext_testing else R.string.voice_ext_test_tts),
@@ -664,4 +756,13 @@ private fun VoiceExternalApiCard(
             }
         }
     }
+}
+
+private fun shortEndpointHost(url: String): String {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return ""
+    return runCatching {
+        val host = java.net.URI(trimmed).host
+        if (!host.isNullOrBlank()) host else trimmed
+    }.getOrDefault(trimmed)
 }

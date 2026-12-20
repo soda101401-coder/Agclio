@@ -6,6 +6,8 @@ import ai.antigem.data.automation.AutomationScheduleType
 import ai.antigem.data.automation.LocalAutomationTask
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsNumberPicker
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,7 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 
 @Composable
 internal fun LocalAutomationCreateCard(
@@ -83,13 +84,16 @@ internal fun LocalAutomationCreateCard(
         title = stringResource(R.string.local_automations_new_task),
         label = "local_automation_create_card"
     ) {
-        DsTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = stringResource(R.string.local_automations_field_name),
-            placeholder = stringResource(R.string.local_automations_field_name_hint),
-            singleLine = true
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.local_automations_field_name),
+                value = name,
+                onValueChange = { name = it },
+                placeholder = stringResource(R.string.local_automations_field_name_hint),
+                imeAction = ImeAction.Next,
+                showDivider = false
+            )
+        }
         DsOptionRow(
             title = stringResource(R.string.local_automations_field_engine),
             options = engineOptions,
@@ -129,13 +133,16 @@ internal fun LocalAutomationCreateCard(
                 )
             }
         }
-        DsTextField(
-            value = workingDir,
-            onValueChange = { workingDir = it },
-            label = stringResource(R.string.local_automations_field_workdir),
-            placeholder = stringResource(R.string.local_automations_field_workdir_hint),
-            singleLine = true
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.local_automations_field_workdir),
+                value = workingDir,
+                onValueChange = { workingDir = it },
+                placeholder = stringResource(R.string.local_automations_field_workdir_hint),
+                imeAction = ImeAction.Done,
+                showDivider = false
+            )
+        }
         DsActionPair(
             secondaryLabel = stringResource(R.string.local_automations_cancel),
             primaryLabel = stringResource(R.string.local_automations_save),
@@ -261,13 +268,16 @@ internal fun LocalAutomationEditorDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
-            DsTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = stringResource(R.string.local_automations_field_name),
-                placeholder = stringResource(R.string.local_automations_field_name_hint),
-                singleLine = true
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.local_automations_field_name),
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = stringResource(R.string.local_automations_field_name_hint),
+                    imeAction = ImeAction.Next,
+                    showDivider = false
+                )
+            }
 
             DsOptionRow(
                 title = stringResource(R.string.local_automations_field_engine),
@@ -307,13 +317,16 @@ internal fun LocalAutomationEditorDialog(
                 AutomationMinutesField(intervalText, { intervalText = it }, once = scheduleType == AutomationScheduleType.ONCE)
             }
 
-            DsTextField(
-                value = workingDir,
-                onValueChange = { workingDir = it },
-                label = stringResource(R.string.local_automations_field_workdir),
-                placeholder = stringResource(R.string.local_automations_field_workdir_hint),
-                singleLine = true
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.local_automations_field_workdir),
+                    value = workingDir,
+                    onValueChange = { workingDir = it },
+                    placeholder = stringResource(R.string.local_automations_field_workdir_hint),
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+            }
 
             DsSettingsRow(
                 title = stringResource(R.string.local_automations_opt_wifi),
@@ -375,13 +388,18 @@ private fun AutomationDailyTimeWheels(time: DailyAutomationTime) {
 
 @Composable
 private fun AutomationMinutesField(value: String, onValueChange: (String) -> Unit, once: Boolean) {
-    DsTextField(
-        value = value,
-        onValueChange = { onValueChange(it.filter(Char::isDigit).take(4)) },
-        label = stringResource(
-            if (once) R.string.local_automations_field_delay_mins else R.string.local_automations_field_interval_mins
-        ),
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-    )
+    DsFormGroup {
+        DsFormFieldRow(
+            label = stringResource(
+                if (once) R.string.local_automations_field_delay_mins else R.string.local_automations_field_interval_mins
+            ),
+            value = value,
+            onValueChange = onValueChange,
+            unit = "min",
+            digitsOnly = true,
+            maxLength = 4,
+            imeAction = ImeAction.Done,
+            showDivider = false
+        )
+    }
 }

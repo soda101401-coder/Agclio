@@ -11,14 +11,15 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import android.content.Context
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -116,73 +118,65 @@ internal fun ExternalExtensionAddCard(
 
         when (addType) {
             0 -> {
-                DsSettingsGroup(3) { index ->
-                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                        when (index) {
-                            0 -> DsTextField(
-                                value = nameInput,
-                                onValueChange = { nameInput = it },
-                                label = stringResource(R.string.ext_plaza_add_name),
-                                placeholder = "my-remote-mcp",
-                                singleLine = true,
-                                enabled = !submitting,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            1 -> DsTextField(
-                                value = targetInput,
-                                onValueChange = { targetInput = it },
-                                label = stringResource(R.string.ext_plaza_add_mcp_url),
-                                placeholder = "https://example.com/mcp",
-                                supportingText = stringResource(R.string.ext_plaza_add_mcp_transport_help),
-                                singleLine = true,
-                                enabled = !submitting,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            else -> DsPasswordField(
-                                value = keyInput,
-                                onValueChange = { keyInput = it },
-                                label = stringResource(R.string.ext_plaza_api_key_label),
-                                showDescription = stringResource(R.string.agclio_dsh_models_show_key),
-                                hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
-                                supportingText = stringResource(R.string.ext_plaza_api_key_optional_hint),
-                                enabled = !submitting,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+                DsFormGroup {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.ext_plaza_add_name),
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        placeholder = "my-remote-mcp",
+                        enabled = !submitting,
+                        imeAction = ImeAction.Next
+                    )
+                    DsFormFieldRow(
+                        label = stringResource(R.string.ext_plaza_add_mcp_url),
+                        value = targetInput,
+                        onValueChange = { targetInput = it },
+                        placeholder = "https://example.com/mcp",
+                        supportingText = stringResource(R.string.ext_plaza_add_mcp_transport_help),
+                        enabled = !submitting,
+                        isUrl = true,
+                        imeAction = ImeAction.Next,
+                        required = true
+                    )
+                    DsPasswordFormFieldRow(
+                        label = stringResource(R.string.ext_plaza_api_key_label),
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                        hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                        supportingText = stringResource(R.string.ext_plaza_api_key_optional_hint),
+                        enabled = !submitting,
+                        imeAction = ImeAction.Done,
+                        showDivider = false
+                    )
                 }
             }
             1 -> {
-                DsSettingsGroup(2) { index ->
-                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                        if (index == 0) {
-                            DsTextField(
-                                value = targetInput,
-                                onValueChange = { targetInput = it },
-                                label = stringResource(R.string.ext_plaza_add_github_repo),
-                                placeholder = stringResource(R.string.ext_plaza_add_repo_example, "vercel-labs/agent-skills"),
-                                singleLine = true,
-                                enabled = !submitting,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            DsTextField(
-                                value = nameInput,
-                                onValueChange = { nameInput = it },
-                                label = stringResource(R.string.ext_plaza_add_display_name_optional),
-                                placeholder = stringResource(R.string.ext_plaza_add_display_name_help),
-                                singleLine = true,
-                                enabled = !submitting,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+                DsFormGroup {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.ext_plaza_add_github_repo),
+                        value = targetInput,
+                        onValueChange = { targetInput = it },
+                        placeholder = stringResource(R.string.ext_plaza_add_repo_example, "vercel-labs/agent-skills"),
+                        enabled = !submitting,
+                        imeAction = ImeAction.Next,
+                        required = true
+                    )
+                    DsFormFieldRow(
+                        label = stringResource(R.string.ext_plaza_add_display_name_optional),
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        placeholder = stringResource(R.string.ext_plaza_add_display_name_help),
+                        enabled = !submitting,
+                        imeAction = ImeAction.Done,
+                        showDivider = false
+                    )
                 }
             }
             else -> {
                 DsSettingsGroup(2) { index ->
-                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                        if (index == 0) {
+                    if (index == 0) {
+                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                                 enabledAgents.filter {
                                     (it == AgentKind.CLAUDE && claude != null) || (it == AgentKind.CODEX && codexAvailable)
@@ -192,17 +186,18 @@ internal fun ExternalExtensionAddCard(
                                     })
                                 }
                             }
-                        } else {
-                            DsTextField(
-                                value = targetInput,
-                                onValueChange = { targetInput = it },
-                                label = stringResource(R.string.ext_plaza_add_marketplace_repo),
-                                placeholder = stringResource(R.string.ext_plaza_add_repo_example, "wshobson/agents"),
-                                singleLine = true,
-                                enabled = !submitting,
-                                modifier = Modifier.fillMaxWidth()
-                            )
                         }
+                    } else {
+                        DsFormFieldRow(
+                            label = stringResource(R.string.ext_plaza_add_marketplace_repo),
+                            value = targetInput,
+                            onValueChange = { targetInput = it },
+                            placeholder = stringResource(R.string.ext_plaza_add_repo_example, "wshobson/agents"),
+                            enabled = !submitting,
+                            imeAction = ImeAction.Done,
+                            required = true,
+                            showDivider = false
+                        )
                     }
                 }
             }

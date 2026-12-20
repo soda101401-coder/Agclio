@@ -16,7 +16,7 @@ import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsOptionRow
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -25,7 +25,6 @@ import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.SettingsContentCard
@@ -38,7 +37,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -229,53 +227,54 @@ internal fun EditProviderSubPage(
 
         // Primary user task: Connection & credentials
         SettingsSection(title = stringResource(R.string.agclio_dsh_models_connection)) {
-            SettingsContentCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (row.entry.declared) {
-                        DsTextField(
-                            value = displayNameDraft,
-                            onValueChange = { displayNameDraft = it },
-                            label = stringResource(R.string.agclio_dsh_models_display_name_edit),
-                            singleLine = true,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsOptionRow(
-                            title = stringResource(R.string.agclio_dsh_models_protocol),
-                            options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
-                            selected = protocolDraft,
-                            onSelect = { protocolDraft = it },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    DsPasswordField(
-                        value = apiKeyDraft,
-                        onValueChange = { apiKeyDraft = it },
-                        label = if (row.credential?.configured == true) stringResource(R.string.agclio_dsh_models_update_key) else "API Key",
-                        showDescription = stringResource(R.string.agclio_dsh_models_show_key),
-                        hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
-                        supportingText = if (row.credential?.configured == true) {
-                            stringResource(R.string.agclio_dsh_models_keep_key)
-                        } else {
-                            stringResource(R.string.agclio_dsh_models_key_storage)
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    DsTextField(
-                        value = baseUrlDraft,
-                        onValueChange = { baseUrlDraft = it },
-                        label = "Base URL",
-                        placeholder = row.entry.defaultBaseURL ?: stringResource(R.string.agclio_dsh_models_default_url),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        singleLine = true,
+            if (row.entry.declared) {
+                SettingsContentCard {
+                    DsOptionRow(
+                        title = stringResource(R.string.agclio_dsh_models_protocol),
+                        options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
+                        selected = protocolDraft,
+                        onSelect = { protocolDraft = it },
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
+            DsFormGroup {
+                if (row.entry.declared) {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_models_display_name_edit),
+                        value = displayNameDraft,
+                        onValueChange = { displayNameDraft = it },
+                        enabled = !busy,
+                        imeAction = ImeAction.Next
+                    )
+                }
+
+                DsPasswordFormFieldRow(
+                    label = if (row.credential?.configured == true) stringResource(R.string.agclio_dsh_models_update_key) else "API Key",
+                    value = apiKeyDraft,
+                    onValueChange = { apiKeyDraft = it },
+                    showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                    hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                    supportingText = if (row.credential?.configured == true) {
+                        stringResource(R.string.agclio_dsh_models_keep_key)
+                    } else {
+                        stringResource(R.string.agclio_dsh_models_key_storage)
+                    },
+                    enabled = !busy,
+                    imeAction = ImeAction.Next
+                )
+
+                DsFormFieldRow(
+                    label = "Base URL",
+                    value = baseUrlDraft,
+                    onValueChange = { baseUrlDraft = it },
+                    placeholder = row.entry.defaultBaseURL ?: stringResource(R.string.agclio_dsh_models_default_url),
+                    isUrl = true,
+                    enabled = !busy,
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
             }
         }
 
@@ -507,30 +506,39 @@ private fun ModelEditorBottomSheet(
                         value = id,
                         onValueChange = { id = it },
                         placeholder = "gpt-4.1",
-                        enabled = !busy
+                        enabled = !busy,
+                        required = true,
+                        imeAction = ImeAction.Next
                     )
                     DsFormFieldRow(
                         label = stringResource(R.string.agclio_dsh_models_display_name),
                         value = name,
                         onValueChange = { name = it },
-                        enabled = !busy
+                        enabled = !busy,
+                        imeAction = ImeAction.Next
                     )
                     DsFormFieldRow(
                         label = stringResource(R.string.agclio_dsh_models_context_tokens),
                         value = contextWindow,
                         onValueChange = { contextWindow = it },
                         placeholder = "128000",
+                        unit = "tokens",
+                        digitsOnly = true,
+                        maxLength = 9,
                         enabled = !busy,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        imeAction = ImeAction.Next
                     )
                     DsFormFieldRow(
                         label = stringResource(R.string.agclio_dsh_models_output_tokens),
                         value = maxTokens,
                         onValueChange = { maxTokens = it },
                         placeholder = "8192",
+                        unit = "tokens",
+                        digitsOnly = true,
+                        maxLength = 9,
                         enabled = !busy,
-                        showDivider = false,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        imeAction = ImeAction.Done,
+                        showDivider = false
                     )
                 }
 

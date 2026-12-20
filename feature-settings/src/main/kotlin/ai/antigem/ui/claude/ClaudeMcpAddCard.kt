@@ -4,6 +4,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsOptionRow
@@ -15,11 +17,11 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.settings.SettingsContentCard
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -126,18 +128,36 @@ internal fun ClaudeAddMcpExpandCard(
             modifier = Modifier.fillMaxWidth(),
             label = "claude_mcp_transport"
         ) { selectedTransport ->
-            DsSettingsGroup(3) { index ->
-                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                    when (index) {
-                        0 -> DsTextField(
-                            value = name,
-                            onValueChange = { name = it.trim() },
-                            label = stringResource(R.string.browser_screen_name),
-                            placeholder = "例如 filesystem 或 github",
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                DsFormGroup {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.browser_screen_name),
+                        value = name,
+                        onValueChange = { name = it.trim() },
+                        placeholder = "例如 filesystem 或 github",
+                        imeAction = ImeAction.Next,
+                        required = true,
+                        showDivider = selectedTransport != "stdio"
+                    )
+                    if (selectedTransport != "stdio") {
+                        DsFormFieldRow(
+                            label = "URL",
+                            value = url,
+                            onValueChange = { url = it.trim() },
+                            placeholder = "https://example.com/mcp",
+                            isUrl = true,
+                            imeAction = ImeAction.Next,
+                            required = true,
+                            showDivider = false
                         )
-                        1 -> if (selectedTransport == "stdio") {
+                    }
+                }
+                DsSettingsGroup(if (selectedTransport == "stdio") 2 else 1) { index ->
+                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        if (selectedTransport == "stdio" && index == 0) {
                             DsTextField(
                                 value = command,
                                 onValueChange = { command = it },
@@ -146,18 +166,7 @@ internal fun ClaudeAddMcpExpandCard(
                                 singleLine = false,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                        } else {
-                            DsTextField(
-                                value = url,
-                                onValueChange = { url = it.trim() },
-                                label = "URL",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = "https://example.com/mcp"
-                            )
-                        }
-                        else -> if (selectedTransport == "stdio") {
+                        } else if (selectedTransport == "stdio") {
                             DsTextField(
                                 value = pairs,
                                 onValueChange = { pairs = it },

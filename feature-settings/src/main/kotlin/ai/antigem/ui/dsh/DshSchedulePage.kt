@@ -16,6 +16,8 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -39,7 +41,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -452,13 +453,16 @@ private fun DshScheduleCreateCard(
         title = stringResource(R.string.agclio_dsh_schedule_new),
         label = "dsh_schedule_create_card"
     ) {
-        DsTextField(
-            value = title,
-            onValueChange = { title = it },
-            label = stringResource(R.string.agclio_dsh_schedule_name),
-            placeholder = stringResource(R.string.agclio_dsh_schedule_name_example),
-            singleLine = true
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.agclio_dsh_schedule_name),
+                value = title,
+                onValueChange = { title = it },
+                placeholder = stringResource(R.string.agclio_dsh_schedule_name_example),
+                imeAction = ImeAction.Next,
+                showDivider = false
+            )
+        }
         DsTextField(
             value = prompt,
             onValueChange = { prompt = it },
@@ -480,37 +484,48 @@ private fun DshScheduleCreateCard(
             modifier = Modifier.fillMaxWidth(),
             label = "dsh_schedule_kind"
         ) { selectedKind ->
-            when (selectedKind) {
-                "daily" -> DsTextField(
-                    value = dailyTime,
-                    onValueChange = { dailyTime = it },
-                    label = stringResource(R.string.agclio_dsh_schedule_time),
-                    placeholder = "09:00",
-                    singleLine = true
-                )
-                "every" -> DsTextField(
-                    value = intervalMinutes,
-                    onValueChange = { intervalMinutes = it.filter(Char::isDigit) },
-                    label = stringResource(R.string.agclio_dsh_schedule_minutes),
-                    placeholder = "60",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-                "after" -> DsTextField(
-                    value = afterMinutes,
-                    onValueChange = { afterMinutes = it.filter(Char::isDigit) },
-                    label = stringResource(R.string.agclio_dsh_schedule_after_minutes),
-                    placeholder = "10",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-                "cron" -> DsTextField(
-                    value = cronExpr,
-                    onValueChange = { cronExpr = it },
-                    label = stringResource(R.string.agclio_dsh_schedule_cron_format),
-                    placeholder = "0 9 * * 1-5",
-                    singleLine = true
-                )
+            DsFormGroup {
+                when (selectedKind) {
+                    "daily" -> DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_schedule_time),
+                        value = dailyTime,
+                        onValueChange = { dailyTime = it },
+                        placeholder = "09:00",
+                        maxLength = 5,
+                        imeAction = ImeAction.Done,
+                        showDivider = false
+                    )
+                    "every" -> DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_schedule_minutes),
+                        value = intervalMinutes,
+                        onValueChange = { intervalMinutes = it },
+                        placeholder = "60",
+                        unit = "min",
+                        digitsOnly = true,
+                        maxLength = 6,
+                        imeAction = ImeAction.Done,
+                        showDivider = false
+                    )
+                    "after" -> DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_schedule_after_minutes),
+                        value = afterMinutes,
+                        onValueChange = { afterMinutes = it },
+                        placeholder = "10",
+                        unit = "min",
+                        digitsOnly = true,
+                        maxLength = 6,
+                        imeAction = ImeAction.Done,
+                        showDivider = false
+                    )
+                    "cron" -> DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_schedule_cron_format),
+                        value = cronExpr,
+                        onValueChange = { cronExpr = it },
+                        placeholder = "0 9 * * 1-5",
+                        imeAction = ImeAction.Done,
+                        showDivider = false
+                    )
+                }
             }
         }
         if (!currentSessionId.isNullOrBlank()) {

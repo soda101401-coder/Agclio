@@ -11,10 +11,12 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInputDialog
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPickerSubPage
 import androidx.compose.foundation.clickable
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonArray
@@ -83,14 +83,13 @@ internal fun SubagentSettingsCard(
         modelNs?.value.routeField("defaultModel")
     }
 
-    var maxDepthText by remember(limitsNs?.revision, savedMaxDepth) { mutableStateOf(savedMaxDepth) }
-    var maxActiveText by remember(limitsNs?.revision, savedMaxActive) { mutableStateOf(savedMaxActive) }
     var modelEnabled by remember(modelNs?.revision, savedModelEnabled) { mutableStateOf(savedModelEnabled) }
     var allowedKeys by remember(modelNs?.revision, savedAllowedModels) {
         mutableStateOf(savedAllowedModels.map { it.key }.toSet())
     }
     var defaultModel by remember(modelNs?.revision, savedDefaultModel) { mutableStateOf(savedDefaultModel) }
     var showDefaultPicker by remember { mutableStateOf(false) }
+    var editingLimitField by remember { mutableStateOf<String?>(null) }
     val inheritModel = stringResource(R.string.agclio_dsh_engine_inherit)
     val inheritDetail = stringResource(R.string.agclio_dsh_engine_inherit_detail)
 
@@ -125,25 +124,15 @@ internal fun SubagentSettingsCard(
     }
     val choiceByKey = remember(allChoices) { allChoices.associateBy { it.route.key } }
 
-    val maxDepthTrimmed = maxDepthText.trim()
-    val parsedMaxDepth = maxDepthTrimmed.toIntOrNull()
-    val maxDepthInvalid = maxDepthTrimmed.isNotEmpty() && (parsedMaxDepth == null || parsedMaxDepth < 0)
-
-    val maxActiveTrimmed = maxActiveText.trim()
-    val parsedMaxActive = maxActiveTrimmed.toIntOrNull()
-    val maxActiveInvalid = maxActiveTrimmed.isNotEmpty() && (parsedMaxActive == null || parsedMaxActive < 1)
-
     val allowedRequiredError = modelNs != null && modelEnabled && allowedKeys.isEmpty()
-
-    val limitsDirty = limitsNs != null && (maxDepthTrimmed != savedMaxDepth || maxActiveTrimmed != savedMaxActive)
     val savedAllowedKeySet = remember(savedAllowedModels) { savedAllowedModels.map { it.key }.toSet() }
     val modelsDirty = modelNs != null && (
         modelEnabled != savedModelEnabled ||
             allowedKeys != savedAllowedKeySet ||
             defaultModel != savedDefaultModel
         )
-    val isDirty = limitsDirty || modelsDirty
-    val isInvalid = maxDepthInvalid || maxActiveInvalid || allowedRequiredError
+    val isDirty = modelsDirty
+    val isInvalid = allowedRequiredError
 
     SettingsContentCard {
         EditorStatusRow(
@@ -166,27 +155,40 @@ internal fun SubagentSettingsCard(
         }
 
         if (limitsNs != null) {
+            val baseMaxDepth = limitsNs.base.intField("maxDepth")
+            val baseMaxActive = limitsNs.base.intField("maxActiveSubagents")
+            val maxDepthDisplay = when {
+                savedMaxDepth.isNotEmpty() -> savedMaxDepth
+                baseMaxDepth != null -> stringResource(R.string.agclio_dsh_engine_default_value, baseMaxDepth)
+                else -> stringResource(R.string.agclio_dsh_engine_blank_default)
+            }
+            val maxActiveDisplay = when {
+                savedMaxActive.isNotEmpty() -> savedMaxActive
+                baseMaxActive != null -> stringResource(R.string.agclio_dsh_engine_default_value, baseMaxActive)
+                else -> stringResource(R.string.agclio_dsh_engine_blank_default)
+            }
             DsHairlineDivider()
-            DsTextField(
-                value = maxDepthText,
-                onValueChange = { maxDepthText = it },
-                label = stringResource(R.string.agclio_dsh_engine_max_depth),
-                placeholder = limitsNs.base.intField("maxDepth")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-                supportingText = if (maxDepthInvalid) stringResource(R.string.agclio_dsh_engine_depth_invalid) else stringResource(R.string.agclio_dsh_engine_depth_help),
-                isError = maxDepthInvalid,
-                enabled = !disabled,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            DsTextField(
-                value = maxActiveText,
-                onValueChange = { maxActiveText = it },
-                label = stringResource(R.string.agclio_dsh_engine_max_active),
-                placeholder = limitsNs.base.intField("maxActiveSubagents")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-                supportingText = if (maxActiveInvalid) stringResource(R.string.agclio_dsh_engine_active_invalid) else stringResource(R.string.agclio_dsh_engine_active_help),
-                isError = maxActiveInvalid,
-                enabled = !disabled,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
+            DsSettingsGroup(2) { index ->
+                if (index == 0) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agclio_dsh_engine_max_depth),
+                        subtitle = stringResource(R.string.agclio_dsh_engine_depth_help),
+                        trailingText = maxDepthDisplay,
+                        enabled = !disabled,
+                        showChevron = !disabled,
+                        onClick = { editingLimitField = "maxDepth" }
+                    )
+                } else {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agclio_dsh_engine_max_active),
+                        subtitle = stringResource(R.string.agclio_dsh_engine_active_help),
+                        trailingText = maxActiveDisplay,
+                        enabled = !disabled,
+                        showChevron = !disabled,
+                        onClick = { editingLimitField = "maxActiveSubagents" }
+                    )
+                }
+            }
         }
 
         if (modelNs != null) {
@@ -325,27 +327,11 @@ internal fun SubagentSettingsCard(
             canSave = !disabled && isDirty && !isInvalid,
             canDiscard = !anySaving && isDirty,
             onDiscard = {
-                maxDepthText = savedMaxDepth
-                maxActiveText = savedMaxActive
                 modelEnabled = savedModelEnabled
                 allowedKeys = savedAllowedKeySet
                 defaultModel = savedDefaultModel
             },
             onSave = {
-                val limitOps = buildList {
-                    if (limitsNs != null) {
-                        if (maxDepthTrimmed != savedMaxDepth) {
-                            if (maxDepthTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxDepth")))
-                            else parsedMaxDepth?.let { add(DshSettingsOp.Set(listOf("maxDepth"), JsonPrimitive(it))) }
-                        }
-                        if (maxActiveTrimmed != savedMaxActive) {
-                            if (maxActiveTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxActiveSubagents")))
-                            else parsedMaxActive?.let {
-                                add(DshSettingsOp.Set(listOf("maxActiveSubagents"), JsonPrimitive(it)))
-                            }
-                        }
-                    }
-                }
                 val modelOps = buildList {
                     if (modelNs != null && modelsDirty) {
                         // Write only changed fields; other effective values may be inherited.
@@ -385,7 +371,50 @@ internal fun SubagentSettingsCard(
                         }
                     }
                 }
-                onSave(limitOps, modelOps)
+                onSave(emptyList(), modelOps)
+            }
+        )
+    }
+
+    editingLimitField?.let { field ->
+        val ns = limitsNs ?: return@let
+        val isDepth = field == "maxDepth"
+        val currentValue = if (isDepth) savedMaxDepth else savedMaxActive
+        val baseValue = if (isDepth) ns.base.intField("maxDepth") else ns.base.intField("maxActiveSubagents")
+        val errorMsg = stringResource(if (isDepth) R.string.agclio_dsh_engine_depth_invalid else R.string.agclio_dsh_engine_active_invalid)
+        val helpMsg = stringResource(if (isDepth) R.string.agclio_dsh_engine_depth_help else R.string.agclio_dsh_engine_active_help)
+        DsInputDialog(
+            title = stringResource(if (isDepth) R.string.agclio_dsh_engine_max_depth else R.string.agclio_dsh_engine_max_active),
+            initialValue = currentValue,
+            confirmLabel = stringResource(android.R.string.ok),
+            dismissLabel = stringResource(android.R.string.cancel),
+            placeholder = baseValue?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) }
+                ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            supportingText = helpMsg,
+            digitsOnly = true,
+            resetValue = "",
+            resetLabel = stringResource(R.string.codex_fx_reset),
+            validator = { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) null
+                else {
+                    val parsed = trimmed.toIntOrNull()
+                    val min = if (isDepth) 0 else 1
+                    if (parsed == null || parsed < min) errorMsg else null
+                }
+            },
+            onDismiss = { editingLimitField = null },
+            onConfirm = { raw ->
+                val trimmed = raw.trim()
+                editingLimitField = null
+                if (trimmed != currentValue) {
+                    val op = if (trimmed.isEmpty()) {
+                        DshSettingsOp.Unset(listOf(field))
+                    } else {
+                        trimmed.toIntOrNull()?.let { DshSettingsOp.Set(listOf(field), JsonPrimitive(it)) }
+                    }
+                    if (op != null) onSave(listOf(op), emptyList())
+                }
             }
         )
     }

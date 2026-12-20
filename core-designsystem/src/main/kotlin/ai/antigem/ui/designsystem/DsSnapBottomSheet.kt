@@ -566,9 +566,16 @@ fun DsSnapBottomSheet(
                         ),
                 ) {
                     LookaheadScope {
+                        val sheetIsDark = ai.antigem.theme.isAppInDarkTheme()
                         Surface(
                             modifier = modifier
                                 .fillMaxWidth()
+                                .dsSoftPopoverShadow(
+                                    elevation = if (sheetIsDark) 14.dp else 16.dp,
+                                    cornerRadius = AgclioDesign.radii.sheet,
+                                    isDark = sheetIsDark,
+                                    alphaScale = 1f,
+                                )
                                 .semantics {
                                     if (dismissible) dismiss {
                                         requestAnimatedDismiss()

@@ -43,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsTextField
@@ -58,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.text.input.ImeAction
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.o
@@ -347,18 +350,18 @@ private fun CodexMcpExpandCard(
                     onSelect = { next -> if (!saving) d = d.copy(remote = next) },
                     enabled = !saving
                 )
-                1 -> Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                    DsTextField(
-                        value = d.name,
-                        onValueChange = { d = d.copy(name = it) },
-                        label = stringResource(R.string.browser_screen_name),
-                        enabled = displayInitial.isNew && !saving,
-                        isError = d.name.isNotBlank() && !nameOk,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = stringResource(R.string.codex_mcp_page_name_example)
-                    )
-                }
+                1 -> DsFormFieldRow(
+                    label = stringResource(R.string.browser_screen_name),
+                    value = d.name,
+                    onValueChange = { d = d.copy(name = it) },
+                    placeholder = stringResource(R.string.codex_mcp_page_name_example),
+                    enabled = displayInitial.isNew && !saving,
+                    isError = d.name.isNotBlank() && !nameOk,
+                    isValid = d.name.isNotBlank() && nameOk,
+                    required = true,
+                    imeAction = ImeAction.Next,
+                    showDivider = false
+                )
                 else -> {
                     val disabled = d.disabled ?: false
                     DsSettingsRow(
@@ -381,20 +384,26 @@ private fun CodexMcpExpandCard(
             modifier = Modifier.fillMaxWidth(),
             label = "codex_mcp_transport"
         ) { isRemote ->
-            if (isRemote) {
-                DsSettingsGroup(2) { index ->
-                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                        if (index == 0) {
-                            DsTextField(
-                                value = d.url,
-                                onValueChange = { d = d.copy(url = it) },
-                                label = "URL",
-                                placeholder = "https://example.com/mcp",
-                                singleLine = true,
-                                enabled = !saving,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                if (isRemote) {
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = "URL",
+                            value = d.url,
+                            onValueChange = { d = d.copy(url = it) },
+                            placeholder = "https://example.com/mcp",
+                            enabled = !saving,
+                            isUrl = true,
+                            imeAction = ImeAction.Next,
+                            required = true,
+                            showDivider = false
+                        )
+                    }
+                    DsSettingsGroup(1) {
+                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                             DsTextField(
                                 value = d.headers,
                                 onValueChange = { d = d.copy(headers = it) },
@@ -407,22 +416,20 @@ private fun CodexMcpExpandCard(
                             )
                         }
                     }
-                }
-            } else {
-                DsSettingsGroup(2) { index ->
-                    if (index == 0) {
-                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                            DsTextField(
-                                value = d.command,
-                                onValueChange = { d = d.copy(command = it) },
-                                label = stringResource(R.string.agy_cloud_ui_command),
-                                placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
-                                singleLine = true,
-                                enabled = !saving,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    } else {
+                } else {
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agy_cloud_ui_command),
+                            value = d.command,
+                            onValueChange = { d = d.copy(command = it) },
+                            placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
+                            enabled = !saving,
+                            imeAction = ImeAction.Next,
+                            required = true,
+                            showDivider = false
+                        )
+                    }
+                    DsSettingsGroup(1) {
                         Column(
                             modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)

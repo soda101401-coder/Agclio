@@ -11,11 +11,13 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
-import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -24,7 +26,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -33,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -244,16 +246,37 @@ internal fun AgentMemoryAdvancedSection(
                                 }
                             }
                         )
+                        var showApiKeyDialog by remember { mutableStateOf(false) }
                         Spacer(Modifier.height(10.dp))
-                        DsPasswordField(
-                            value = extractApiKey,
-                            onValueChange = { AgentMemory.setExtractApiKey(it) },
-                            label = stringResource(R.string.memory_manage_api_key),
-                            supportingText = stringResource(R.string.memory_manage_api_key_optional),
-                            showDescription = stringResource(R.string.memory_manage_api_key_show),
-                            hideDescription = stringResource(R.string.memory_manage_api_key_hide),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        DsSettingsGroup(1) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.memory_manage_api_key),
+                                subtitle = stringResource(R.string.memory_manage_api_key_optional),
+                                trailingText = if (extractApiKey.isNotBlank()) "••••••••" else stringResource(R.string.memory_manage_not_configured),
+                                showChevron = true,
+                                onClick = { showApiKeyDialog = true }
+                            )
+                        }
+                        if (showApiKeyDialog) {
+                            DsInputDialog(
+                                title = stringResource(R.string.memory_manage_api_key),
+                                initialValue = extractApiKey,
+                                confirmLabel = stringResource(android.R.string.ok),
+                                dismissLabel = stringResource(android.R.string.cancel),
+                                label = stringResource(R.string.memory_manage_api_key),
+                                supportingText = stringResource(R.string.memory_manage_api_key_optional),
+                                secret = true,
+                                showPasswordDescription = stringResource(R.string.memory_manage_api_key_show),
+                                hidePasswordDescription = stringResource(R.string.memory_manage_api_key_hide),
+                                resetValue = "",
+                                resetLabel = stringResource(R.string.codex_fx_reset),
+                                onDismiss = { showApiKeyDialog = false },
+                                onConfirm = { key ->
+                                    AgentMemory.setExtractApiKey(key.trim())
+                                    showApiKeyDialog = false
+                                }
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         DsOptionRow(
                             title = stringResource(R.string.agclio_memory_advanced_extract_interval),
@@ -287,23 +310,24 @@ internal fun AgentMemoryAdvancedSection(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                DsTextField(
-                                    value = extractBaseUrl,
-                                    onValueChange = { AgentMemory.setExtractBaseUrl(it) },
-                                    singleLine = true,
-                                    label = "API Base URL",
-                                    placeholder = if (extractFormat == "anthropic") "https://api.anthropic.com/v1" else "https://generativelanguage.googleapis.com/v1beta/openai",
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                DsTextField(
-                                    value = extractModel,
-                                    onValueChange = { AgentMemory.setExtractModel(it) },
-                                    singleLine = true,
-                                    label = stringResource(R.string.agclio_memory_advanced_model_name),
-                                    placeholder = if (extractFormat == "anthropic") "claude-haiku-4-5" else "gemini-4-hydrogen / glm-4.7-flash",
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                DsFormGroup {
+                                    DsFormFieldRow(
+                                        label = "API Base URL",
+                                        value = extractBaseUrl,
+                                        onValueChange = { AgentMemory.setExtractBaseUrl(it) },
+                                        placeholder = if (extractFormat == "anthropic") "https://api.anthropic.com/v1" else "https://generativelanguage.googleapis.com/v1beta/openai",
+                                        isUrl = true,
+                                        imeAction = ImeAction.Next
+                                    )
+                                    DsFormFieldRow(
+                                        label = stringResource(R.string.agclio_memory_advanced_model_name),
+                                        value = extractModel,
+                                        onValueChange = { AgentMemory.setExtractModel(it) },
+                                        placeholder = if (extractFormat == "anthropic") "claude-haiku-4-5" else "gemini-4-hydrogen / glm-4.7-flash",
+                                        showDivider = false,
+                                        imeAction = ImeAction.Done
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(10.dp))

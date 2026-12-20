@@ -405,11 +405,17 @@ private fun DsOverscrollActionBadge(
     }
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
+    val isDark = ai.antigem.theme.isAppInDarkTheme()
     Surface(
-        modifier = modifier,
+        modifier = modifier.dsSoftPopoverShadow(
+            elevation = if (isDark) 10.dp else 12.dp,
+            cornerRadius = 24.dp,
+            isDark = isDark,
+            alphaScale = 0.94f,
+        ),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-        shadowElevation = AgclioDesign.elevation.raised,
+        shadowElevation = AgclioDesign.elevation.flat,
     ) {
         Row(
             modifier = Modifier.padding(

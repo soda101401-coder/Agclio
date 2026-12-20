@@ -12,10 +12,12 @@ import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsOptionRow
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -35,7 +37,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,7 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -235,24 +236,37 @@ internal fun ProviderEditor(
 
         // ---- connection
         EditorSection(stringResource(R.string.agclio_claude_provider_connection)) {
-            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = stringResource(R.string.agclio_claude_provider_provider_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-            DsTextField(
-                value = baseUrl,
-                onValueChange = { baseUrl = it },
-                label = stringResource(R.string.claude_providers_page_base_url),
-                placeholder = "https://api.example.com/anthropic",
-                supportingText = stringResource(R.string.claude_providers_page_claude_code_calls_base_url_v1_messages),
-                modifier = Modifier.fillMaxWidth()
-            )
-            DsPasswordField(
-                value = key,
-                onValueChange = { key = it },
-                label = stringResource(R.string.claude_providers_page_api_key),
-                showDescription = stringResource(R.string.agclio_claude_provider_show),
-                hideDescription = stringResource(R.string.agclio_claude_provider_hide),
-                supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
-                modifier = Modifier.fillMaxWidth()
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.browser_screen_name),
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = stringResource(R.string.agclio_claude_provider_provider_example),
+                    required = true,
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_base_url),
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    placeholder = "https://api.example.com/anthropic",
+                    supportingText = stringResource(R.string.claude_providers_page_claude_code_calls_base_url_v1_messages),
+                    isUrl = true,
+                    required = true,
+                    imeAction = ImeAction.Next
+                )
+                DsPasswordFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_api_key),
+                    value = key,
+                    onValueChange = { key = it },
+                    showDescription = stringResource(R.string.agclio_claude_provider_show),
+                    hideDescription = stringResource(R.string.agclio_claude_provider_hide),
+                    supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
+                    required = isNew,
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+            }
             DsOptionRow(
                 title = stringResource(R.string.claude_providers_page_how_the_key_is_sent),
                 options = listOf(
@@ -285,13 +299,17 @@ internal fun ProviderEditor(
         // ---- models
         EditorSection(stringResource(R.string.agclio_claude_provider_models_count, models.size), stringResource(R.string.agclio_claude_provider_model_guide)) {
             if (!openRouter) {
-                DsTextField(
-                    value = modelsUrl,
-                    onValueChange = { modelsUrl = it },
-                    label = stringResource(R.string.claude_providers_page_models_url_optional),
-                    placeholder = "https://api.example.com/v1/models",
-                    modifier = Modifier.fillMaxWidth()
-                )
+                DsFormGroup {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.claude_providers_page_models_url_optional),
+                        value = modelsUrl,
+                        onValueChange = { modelsUrl = it },
+                        placeholder = "https://api.example.com/v1/models",
+                        isUrl = true,
+                        imeAction = ImeAction.Done,
+                        showDivider = false
+                    )
+                }
             } else {
                 DsSettingsRow(
                     title = stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools),
@@ -402,54 +420,66 @@ internal fun ProviderEditor(
                 }
             )
             if (sendThinking) {
-                DsTextField(
-                    value = budgetText,
-                    onValueChange = { budgetText = it.filter(Char::isDigit) },
-                    label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "16000",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                )
+                DsFormGroup {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
+                        value = budgetText,
+                        onValueChange = { budgetText = it },
+                        unit = "tokens",
+                        digitsOnly = true,
+                        maxLength = 7,
+                        imeAction = ImeAction.Done,
+                        placeholder = "16000",
+                        showDivider = false
+                    )
+                }
             }
             Text(
                 stringResource(R.string.claude_providers_page_this_is_the_provider_s_default_any),
                 style = AgclioDesign.typography.rowSubtitle, color = muted
             )
             Text(stringResource(R.string.claude_providers_page_defaults_for_models_without_their_own_size), style = AgclioDesign.typography.rowTitle)
-            DsTextField(
-                value = defaultCtxText,
-                onValueChange = { defaultCtxText = it },
-                label = stringResource(R.string.claude_providers_page_default_context_window),
-                isError = parseTokens(defaultCtxText) == null,
-                placeholder = stringResource(R.string.claude_providers_page_e_g_128k_blank_unknown),
-                modifier = Modifier.fillMaxWidth()
-            )
-            DsTextField(
-                value = defaultOutText,
-                onValueChange = { defaultOutText = it },
-                label = stringResource(R.string.claude_providers_page_default_max_output),
-                isError = parseTokens(defaultOutText) == null,
-                placeholder = stringResource(R.string.claude_providers_page_e_g_8k_blank_unknown),
-                modifier = Modifier.fillMaxWidth()
-            )
-            DsTextField(
-                value = timeoutText,
-                onValueChange = { timeoutText = it.filter(Char::isDigit) },
-                label = stringResource(R.string.claude_providers_page_request_timeout_seconds_optional),
-                placeholder = stringResource(R.string.claude_providers_page_default),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
-            DsTextField(
-                value = retriesText,
-                onValueChange = { retriesText = it.filter(Char::isDigit) },
-                label = stringResource(R.string.claude_providers_page_retries_when_a_request_fails_0_10),
-                placeholder = stringResource(R.string.claude_providers_page_default_3),
-                supportingText = stringResource(R.string.claude_providers_page_rate_limits_rejected_keys_and_network_errors),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_default_context_window),
+                    value = defaultCtxText,
+                    onValueChange = { defaultCtxText = it },
+                    isError = parseTokens(defaultCtxText) == null,
+                    unit = "tokens",
+                    placeholder = stringResource(R.string.claude_providers_page_e_g_128k_blank_unknown),
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_default_max_output),
+                    value = defaultOutText,
+                    onValueChange = { defaultOutText = it },
+                    isError = parseTokens(defaultOutText) == null,
+                    unit = "tokens",
+                    placeholder = stringResource(R.string.claude_providers_page_e_g_8k_blank_unknown),
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_request_timeout_seconds_optional),
+                    value = timeoutText,
+                    onValueChange = { timeoutText = it },
+                    placeholder = stringResource(R.string.claude_providers_page_default),
+                    unit = "s",
+                    digitsOnly = true,
+                    maxLength = 5,
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_retries_when_a_request_fails_0_10),
+                    value = retriesText,
+                    onValueChange = { retriesText = it },
+                    placeholder = stringResource(R.string.claude_providers_page_default_3),
+                    supportingText = stringResource(R.string.claude_providers_page_rate_limits_rejected_keys_and_network_errors),
+                    digitsOnly = true,
+                    maxLength = 2,
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+            }
             DsSettingsRow(
                 title = stringResource(R.string.claude_providers_page_disable_experimental_betas),
                 subtitle = stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400),
@@ -547,22 +577,25 @@ private fun ModelIdField(
 ) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        DsTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = label,
-            placeholder = placeholder,
-            modifier = Modifier.fillMaxWidth(),
-            trailingIcon = if (models.isNotEmpty()) {
-                {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Down,
-                        label = stringResource(R.string.claude_providers_page_choose_from_the_provider_s_models),
-                        onClick = { open = !open }
-                    )
-                }
-            } else null
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = label,
+                value = value,
+                onValueChange = onValueChange,
+                placeholder = placeholder,
+                imeAction = ImeAction.Done,
+                showDivider = false,
+                trailingIcon = if (models.isNotEmpty()) {
+                    {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Down,
+                            label = stringResource(R.string.claude_providers_page_choose_from_the_provider_s_models),
+                            onClick = { open = !open }
+                        )
+                    }
+                } else null
+            )
+        }
         DsAnchoredChoiceMenu(
             expanded = open,
             options = buildList {

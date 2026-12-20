@@ -4,21 +4,16 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeCustomModel
 import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsOptionRow
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.settings.SettingsContentCard
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,10 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.launch
 
 @Composable
@@ -83,49 +77,46 @@ internal fun OpenCodeCustomProviderExpandCard(
                 onSelect = { if (!saving) kind = it }
             )
         }
-        DsSettingsGroup(4) { index ->
-            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                when (index) {
-                    0 -> DsTextField(
-                        value = name,
-                        onValueChange = { name = it; saveError = null },
-                        label = stringResource(R.string.open_code_custom_provider_name),
-                        placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
-                        singleLine = true,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    1 -> DsTextField(
-                        value = baseUrl,
-                        onValueChange = { baseUrl = it; saveError = null },
-                        label = stringResource(R.string.claude_providers_page_base_url),
-                        placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        singleLine = true,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    2 -> DsPasswordField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it; saveError = null },
-                        label = stringResource(R.string.open_code_custom_provider_api_key),
-                        supportingText = stringResource(R.string.open_code_custom_provider_local_key_hint),
-                        showDescription = stringResource(R.string.open_code_custom_provider_show_key),
-                        hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    else -> DsTextField(
-                        value = modelInput,
-                        onValueChange = { modelInput = it; saveError = null },
-                        label = stringResource(R.string.open_code_custom_provider_model_id),
-                        placeholder = stringResource(R.string.open_code_custom_provider_model_example),
-                        singleLine = true,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.open_code_custom_provider_name),
+                value = name,
+                onValueChange = { name = it; saveError = null },
+                placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
+                enabled = !saving,
+                required = true,
+                imeAction = ImeAction.Next
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.claude_providers_page_base_url),
+                value = baseUrl,
+                onValueChange = { baseUrl = it; saveError = null },
+                placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
+                isUrl = true,
+                enabled = !saving,
+                required = true,
+                imeAction = ImeAction.Next
+            )
+            DsPasswordFormFieldRow(
+                label = stringResource(R.string.open_code_custom_provider_api_key),
+                value = apiKey,
+                onValueChange = { apiKey = it; saveError = null },
+                supportingText = stringResource(R.string.open_code_custom_provider_local_key_hint),
+                showDescription = stringResource(R.string.open_code_custom_provider_show_key),
+                hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
+                enabled = !saving,
+                imeAction = ImeAction.Next
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.open_code_custom_provider_model_id),
+                value = modelInput,
+                onValueChange = { modelInput = it; saveError = null },
+                placeholder = stringResource(R.string.open_code_custom_provider_model_example),
+                enabled = !saving,
+                required = true,
+                imeAction = ImeAction.Done,
+                showDivider = false
+            )
         }
         saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         DsActionPair(

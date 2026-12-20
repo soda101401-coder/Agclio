@@ -15,17 +15,18 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.IOException
@@ -194,14 +196,17 @@ internal fun BackupsSettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 BackupNote(stringResource(R.string.agclio_ui_backup_credential_warning))
-                                DsPasswordField(
-                                    value = backupChatsPassword,
-                                    onValueChange = { backupChatsPassword = it },
-                                    label = stringResource(R.string.settings_dialog_encryption_password_optional),
-                                    showDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
-                                    hideDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                DsFormGroup {
+                                    DsPasswordFormFieldRow(
+                                        label = stringResource(R.string.settings_dialog_encryption_password_optional),
+                                        value = backupChatsPassword,
+                                        onValueChange = { backupChatsPassword = it },
+                                        showDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
+                                        hideDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
+                                        showDivider = false,
+                                        imeAction = ImeAction.Done
+                                    )
+                                }
                                 DsActionPair(
                                     secondaryLabel = stringResource(R.string.accounts_ui_cancel),
                                     primaryLabel = stringResource(R.string.settings_dialog_start_backup),
@@ -264,29 +269,31 @@ internal fun BackupsSettingsScreen(
                                     style = AgclioDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                DsTextField(
-                                    value = restoreFilePath,
-                                    onValueChange = { restoreFilePath = it },
-                                    label = stringResource(R.string.settings_dialog_backup_archive_path),
-                                    singleLine = true,
-                                    trailingIcon = {
-                                        DsIconButton(
-                                            icon = DsRoundedIcons.FolderOpen,
-                                            label = stringResource(R.string.settings_dialog_choose_file),
-                                            onClick = { filePickerLauncher.launch("*/*") }
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = "/sdcard/Download/backup.tar.gz"
-                                )
-                                DsPasswordField(
-                                    value = restorePassword,
-                                    onValueChange = { restorePassword = it },
-                                    label = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
-                                    showDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
-                                    hideDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                DsFormGroup {
+                                    DsFormFieldRow(
+                                        label = stringResource(R.string.settings_dialog_backup_archive_path),
+                                        value = restoreFilePath,
+                                        onValueChange = { restoreFilePath = it },
+                                        placeholder = "/sdcard/Download/backup.tar.gz",
+                                        imeAction = ImeAction.Next,
+                                        trailingIcon = {
+                                            DsIconButton(
+                                                icon = DsRoundedIcons.FolderOpen,
+                                                label = stringResource(R.string.settings_dialog_choose_file),
+                                                onClick = { filePickerLauncher.launch("*/*") }
+                                            )
+                                        }
+                                    )
+                                    DsPasswordFormFieldRow(
+                                        label = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                                        value = restorePassword,
+                                        onValueChange = { restorePassword = it },
+                                        showDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                                        hideDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                                        showDivider = false,
+                                        imeAction = ImeAction.Done
+                                    )
+                                }
                                 DsActionPair(
                                     secondaryLabel = stringResource(R.string.accounts_ui_cancel),
                                     primaryLabel = stringResource(R.string.settings_dialog_start_restore),

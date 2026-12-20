@@ -19,16 +19,17 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
@@ -51,7 +52,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,7 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -405,48 +405,46 @@ private fun ClaudeAddProviderExpandCard(
             DsHintBanner(text = err, tone = DsStatusTone.DANGER)
         }
 
-        DsSettingsGroup(3) { index ->
-            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                when (index) {
-                    0 -> DsTextField(
-                        value = name,
-                        onValueChange = {
-                            name = it
-                            error = null
-                        },
-                        label = stringResource(R.string.browser_screen_name),
-                        placeholder = "OpenRouter / DeepSeek",
-                        singleLine = true,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    1 -> DsTextField(
-                        value = baseUrl,
-                        onValueChange = {
-                            baseUrl = it
-                            error = null
-                        },
-                        label = "Base URL",
-                        placeholder = "https://api.example.com/anthropic",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        singleLine = true,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    else -> DsPasswordField(
-                        value = apiKey,
-                        onValueChange = {
-                            apiKey = it
-                            error = null
-                        },
-                        label = "API Key",
-                        showDescription = stringResource(R.string.agclio_dsh_models_show_key),
-                        hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.browser_screen_name),
+                value = name,
+                onValueChange = {
+                    name = it
+                    error = null
+                },
+                placeholder = "OpenRouter / DeepSeek",
+                enabled = !saving,
+                required = true,
+                imeAction = ImeAction.Next
+            )
+            DsFormFieldRow(
+                label = "Base URL",
+                value = baseUrl,
+                onValueChange = {
+                    baseUrl = it
+                    error = null
+                },
+                placeholder = "https://api.example.com/anthropic",
+                isUrl = true,
+                enabled = !saving,
+                required = true,
+                imeAction = ImeAction.Next
+            )
+            DsPasswordFormFieldRow(
+                label = "API Key",
+                value = apiKey,
+                onValueChange = {
+                    apiKey = it
+                    error = null
+                },
+                showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                enabled = !saving,
+                required = true,
+                imeAction = ImeAction.Done,
+                showDivider = false
+            )
         }
 
         val canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && apiKey.isNotBlank()

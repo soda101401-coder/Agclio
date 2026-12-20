@@ -7,26 +7,23 @@ import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsOptionRow
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
-import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.settings.SettingsPickerSubPage
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -261,38 +258,33 @@ internal fun DshAddProviderExpandCard(
                         )
                     }
 
-                    DsSettingsGroup(2) { index ->
-                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                            if (index == 0) {
-                                DsPasswordField(
-                                    value = catalogKey,
-                                    onValueChange = {
-                                        catalogKey = it
-                                        validationError = null
-                                    },
-                                    label = "API Key",
-                                    showDescription = stringResource(R.string.agclio_dsh_models_show_key),
-                                    hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
-                                    supportingText = stringResource(R.string.agclio_dsh_models_key_storage),
-                                    enabled = !busy,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
-                                DsTextField(
-                                    value = catalogBaseUrl,
-                                    onValueChange = {
-                                        catalogBaseUrl = it
-                                        validationError = null
-                                    },
-                                    label = stringResource(R.string.agclio_dsh_models_optional_url),
-                                    placeholder = selectedCatalog.entry.defaultBaseURL ?: stringResource(R.string.agclio_dsh_models_default_url),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                    singleLine = true,
-                                    enabled = !busy,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
+                    DsFormGroup {
+                        DsPasswordFormFieldRow(
+                            label = "API Key",
+                            value = catalogKey,
+                            onValueChange = {
+                                catalogKey = it
+                                validationError = null
+                            },
+                            showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                            hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                            supportingText = stringResource(R.string.agclio_dsh_models_key_storage),
+                            enabled = !busy,
+                            imeAction = ImeAction.Next
+                        )
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agclio_dsh_models_optional_url),
+                            value = catalogBaseUrl,
+                            onValueChange = {
+                                catalogBaseUrl = it
+                                validationError = null
+                            },
+                            placeholder = selectedCatalog.entry.defaultBaseURL ?: stringResource(R.string.agclio_dsh_models_default_url),
+                            isUrl = true,
+                            enabled = !busy,
+                            imeAction = ImeAction.Done,
+                            showDivider = false
+                        )
                     }
 
                     ModelListSection(
@@ -319,73 +311,75 @@ internal fun DshAddProviderExpandCard(
                         }
                     )
                 } else {
-                    DsSettingsGroup(5) { index ->
-                        when (index) {
-                            2 -> DsOptionRow(
-                                title = stringResource(R.string.agclio_dsh_models_protocol),
-                                options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
-                                selected = protocol,
-                                onSelect = { protocol = it },
-                                enabled = !busy
-                            )
-                            else -> Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                                when (index) {
-                                    0 -> DsTextField(
-                                        value = routeId,
-                                        onValueChange = {
-                                            routeId = it.lowercase()
-                                            validationError = null
-                                        },
-                                        label = stringResource(R.string.agclio_dsh_models_route),
-                                        placeholder = "my-relay",
-                                        supportingText = stringResource(R.string.agclio_dsh_models_route_format),
-                                        singleLine = true,
-                                        enabled = !busy,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    1 -> DsTextField(
-                                        value = displayName,
-                                        onValueChange = { displayName = it },
-                                        label = stringResource(R.string.agclio_dsh_models_display_name),
-                                        placeholder = stringResource(R.string.agclio_dsh_models_display_example),
-                                        singleLine = true,
-                                        enabled = !busy,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    3 -> DsTextField(
-                                        value = customBaseUrl,
-                                        onValueChange = {
-                                            customBaseUrl = it
-                                            validationError = null
-                                        },
-                                        label = stringResource(R.string.agclio_dsh_models_url),
-                                        placeholder = when (protocol) {
-                                            PROTOCOL_ANTHROPIC -> "https://api.example.com"
-                                            PROTOCOL_GEMINI -> "https://generativelanguage.googleapis.com/v1beta"
-                                            else -> "https://api.example.com/v1"
-                                        },
-                                        supportingText = if (protocol == PROTOCOL_ANTHROPIC) stringResource(R.string.agclio_dsh_models_anthropic_path) else null,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                        singleLine = true,
-                                        enabled = !busy,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    else -> DsPasswordField(
-                                        value = customKey,
-                                        onValueChange = {
-                                            customKey = it
-                                            validationError = null
-                                        },
-                                        label = if (protocol == PROTOCOL_GEMINI) stringResource(R.string.agclio_dsh_models_required_key) else stringResource(R.string.agclio_dsh_models_optional_key),
-                                        showDescription = stringResource(R.string.agclio_dsh_models_show_key),
-                                        hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
-                                        supportingText = if (protocol == PROTOCOL_GEMINI) stringResource(R.string.agclio_dsh_models_gemini_key) else stringResource(R.string.agclio_dsh_models_key_optional_guide),
-                                        enabled = !busy,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agclio_dsh_models_route),
+                            value = routeId,
+                            onValueChange = {
+                                routeId = it.lowercase()
+                                validationError = null
+                            },
+                            placeholder = "my-relay",
+                            supportingText = stringResource(R.string.agclio_dsh_models_route_format),
+                            enabled = !busy,
+                            required = true,
+                            imeAction = ImeAction.Next
+                        )
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agclio_dsh_models_display_name),
+                            value = displayName,
+                            onValueChange = { displayName = it },
+                            placeholder = stringResource(R.string.agclio_dsh_models_display_example),
+                            enabled = !busy,
+                            imeAction = ImeAction.Next,
+                            showDivider = false
+                        )
+                    }
+
+                    DsGroupedCard {
+                        DsOptionRow(
+                            title = stringResource(R.string.agclio_dsh_models_protocol),
+                            options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
+                            selected = protocol,
+                            onSelect = { protocol = it },
+                            enabled = !busy
+                        )
+                    }
+
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agclio_dsh_models_url),
+                            value = customBaseUrl,
+                            onValueChange = {
+                                customBaseUrl = it
+                                validationError = null
+                            },
+                            placeholder = when (protocol) {
+                                PROTOCOL_ANTHROPIC -> "https://api.example.com"
+                                PROTOCOL_GEMINI -> "https://generativelanguage.googleapis.com/v1beta"
+                                else -> "https://api.example.com/v1"
+                            },
+                            supportingText = if (protocol == PROTOCOL_ANTHROPIC) stringResource(R.string.agclio_dsh_models_anthropic_path) else null,
+                            isUrl = true,
+                            enabled = !busy,
+                            required = true,
+                            imeAction = ImeAction.Next
+                        )
+                        DsPasswordFormFieldRow(
+                            label = if (protocol == PROTOCOL_GEMINI) stringResource(R.string.agclio_dsh_models_required_key) else stringResource(R.string.agclio_dsh_models_optional_key),
+                            value = customKey,
+                            onValueChange = {
+                                customKey = it
+                                validationError = null
+                            },
+                            showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                            hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                            supportingText = if (protocol == PROTOCOL_GEMINI) stringResource(R.string.agclio_dsh_models_gemini_key) else stringResource(R.string.agclio_dsh_models_key_optional_guide),
+                            enabled = !busy,
+                            required = protocol == PROTOCOL_GEMINI,
+                            imeAction = ImeAction.Done,
+                            showDivider = false
+                        )
                     }
 
                     ModelListSection(

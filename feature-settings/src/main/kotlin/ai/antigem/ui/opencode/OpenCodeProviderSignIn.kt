@@ -16,17 +16,18 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSheet
 import android.content.ClipData
@@ -67,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -253,7 +255,17 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                     // the provider shows a code to paste back
                     if (a.mode == "code" || a.paste) {
                         Spacer(Modifier.height(12.dp))
-                        DsTextField(value = pasted, onValueChange = { pasted = it }, label = stringResource(R.string.open_code_providers_page_code_from_the_provider), modifier = Modifier.fillMaxWidth(), placeholder = stringResource(R.string.agclio_opencode_auth_paste_code), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = stringResource(R.string.open_code_providers_page_code_from_the_provider),
+                                value = pasted,
+                                onValueChange = { pasted = it },
+                                placeholder = stringResource(R.string.agclio_opencode_auth_paste_code),
+                                required = true,
+                                imeAction = ImeAction.Done,
+                                showDivider = false
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         DsButton(
                             text = stringResource(R.string.claude_login_dialog_submit_code),
@@ -289,13 +301,18 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            DsTextField(
-                                value = pasted,
-                                onValueChange = { pasted = it },
-                                placeholder = "http://127.0.0.1:…/callback?code=…",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            DsFormGroup {
+                                DsFormFieldRow(
+                                    label = "URL",
+                                    value = pasted,
+                                    onValueChange = { pasted = it },
+                                    placeholder = "http://127.0.0.1:…/callback?code=…",
+                                    isUrl = true,
+                                    required = true,
+                                    imeAction = ImeAction.Done,
+                                    showDivider = false
+                                )
+                            }
                             DsButton(
                                 text = stringResource(R.string.open_code_providers_page_finish_sign_in),
                                 kind = DsButtonKind.SECONDARY,
@@ -337,14 +354,18 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                     Spacer(Modifier.height(10.dp))
                     AuthForm(m.form, answers)
                     if (m.isKey) {
-                        DsPasswordField(
-                            value = key,
-                            onValueChange = { key = it },
-                            label = stringResource(R.string.claude_providers_page_api_key),
-                            showDescription = stringResource(R.string.agclio_opencode_auth_show),
-                            hideDescription = stringResource(R.string.agclio_opencode_auth_hide),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        DsFormGroup {
+                            DsPasswordFormFieldRow(
+                                label = stringResource(R.string.claude_providers_page_api_key),
+                                value = key,
+                                onValueChange = { key = it },
+                                showDescription = stringResource(R.string.agclio_opencode_auth_show),
+                                hideDescription = stringResource(R.string.agclio_opencode_auth_hide),
+                                required = true,
+                                imeAction = ImeAction.Done,
+                                showDivider = false
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             if (integ.connections.any { it.method == "key" }) stringResource(R.string.open_code_providers_page_saved_by_opencode_on_the_server_it, integ.name.toString())
@@ -412,12 +433,18 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
                 }
             }
             if (f.custom) {
-                DsTextField(
-                    value = value,
-                    onValueChange = { answers[f.key] = it },
-                    placeholder = f.placeholder ?: stringResource(R.string.open_code_providers_page_or_type_it),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Spacer(Modifier.height(6.dp))
+                DsFormGroup {
+                    DsFormFieldRow(
+                        label = f.title,
+                        value = value,
+                        onValueChange = { answers[f.key] = it },
+                        placeholder = f.placeholder ?: stringResource(R.string.open_code_providers_page_or_type_it),
+                        required = f.required,
+                        imeAction = ImeAction.Next,
+                        showDivider = false
+                    )
+                }
             }
         } else if (f.type == "boolean") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -425,13 +452,19 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
                 DsPresetChip(selected = value == "false", onClick = { answers[f.key] = "false" }, label = stringResource(android.R.string.no))
             }
         } else {
-            DsTextField(
-                value = value,
-                onValueChange = { answers[f.key] = it },
-                placeholder = f.placeholder,
-                keyboardOptions = KeyboardOptions(keyboardType = if (f.type == "number" || f.type == "integer") KeyboardType.Number else KeyboardType.Text),
-                modifier = Modifier.fillMaxWidth()
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = f.title,
+                    value = value,
+                    onValueChange = { answers[f.key] = it },
+                    placeholder = f.placeholder,
+                    digitsOnly = f.type == "integer",
+                    keyboardOptions = if (f.type == "number") KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+                    required = f.required,
+                    imeAction = ImeAction.Next,
+                    showDivider = false
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
     }

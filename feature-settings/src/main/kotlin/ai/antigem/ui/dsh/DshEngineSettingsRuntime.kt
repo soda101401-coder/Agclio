@@ -8,12 +8,12 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsFormFieldRow
-import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.SettingsSection
@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,25 +56,11 @@ internal fun ShellSettingsEditor(
 
     val savedTimeout = shellNs?.value.longField("timeoutMs")?.toString().orEmpty()
     val savedMaxOutput = shellNs?.value.longField("maxOutputBytes")?.toString().orEmpty()
-
-    var timeoutText by remember(shellNs?.revision, savedTimeout) { mutableStateOf(savedTimeout) }
-    var maxOutputText by remember(shellNs?.revision, savedMaxOutput) { mutableStateOf(savedMaxOutput) }
-
-    val timeoutTrimmed = timeoutText.trim()
-    val parsedTimeout = timeoutTrimmed.toLongOrNull()
-    val timeoutInvalid = timeoutTrimmed.isNotEmpty() && (parsedTimeout == null || parsedTimeout <= 0L)
-
-    val maxOutputTrimmed = maxOutputText.trim()
-    val parsedMaxOutput = maxOutputTrimmed.toLongOrNull()
-    val maxOutputInvalid = maxOutputTrimmed.isNotEmpty() && (parsedMaxOutput == null || parsedMaxOutput <= 0L)
-
-    val isDirty = available && (timeoutTrimmed != savedTimeout || maxOutputTrimmed != savedMaxOutput)
-    val isInvalid = timeoutInvalid || maxOutputInvalid
+    var editingField by remember { mutableStateOf<String?>(null) }
 
     val shellBadge: Pair<String, DsStatusTone>? = when {
         !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
         !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
-        isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
         else -> null
     }
     shellBadge?.let { (label, tone) ->
@@ -99,55 +83,96 @@ internal fun ShellSettingsEditor(
     }
 
     val targetNs = shellNs ?: return
+    val baseTimeout = targetNs.base.longField("timeoutMs")
+    val baseMaxOutput = targetNs.base.longField("maxOutputBytes")
+    val timeoutLabel = stringResource(R.string.agclio_dsh_engine_timeout)
+    val maxOutputLabel = stringResource(R.string.agclio_dsh_engine_max_output)
+    val positiveError = stringResource(R.string.agclio_dsh_engine_positive_default)
+    val resetLabel = stringResource(R.string.codex_fx_reset)
+    val okLabel = stringResource(android.R.string.ok)
+    val cancelLabel = stringResource(android.R.string.cancel)
 
-    DsFormGroup {
-        DsFormFieldRow(
-            label = stringResource(R.string.agclio_dsh_engine_timeout),
-            value = timeoutText,
-            onValueChange = { timeoutText = it },
-            placeholder = targetNs.base.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-            supportingText = if (timeoutInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_timeout_help),
-            isError = timeoutInvalid,
-            enabled = !disabled,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-        )
-        DsFormFieldRow(
-            label = stringResource(R.string.agclio_dsh_engine_max_output),
-            value = maxOutputText,
-            onValueChange = { maxOutputText = it },
-            placeholder = targetNs.base.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-            supportingText = if (maxOutputInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_output_help),
-            isError = maxOutputInvalid,
-            enabled = !disabled,
-            showDivider = false,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-        )
+    val timeoutValueDisplay = when {
+        savedTimeout.isNotEmpty() -> "$savedTimeout ms"
+        baseTimeout != null -> stringResource(R.string.agclio_dsh_engine_default_value, "$baseTimeout ms")
+        else -> stringResource(R.string.agclio_dsh_engine_blank_default)
+    }
+    val maxOutputValueDisplay = when {
+        savedMaxOutput.isNotEmpty() -> formatByteCap(savedMaxOutput.toLongOrNull()) ?: "$savedMaxOutput B"
+        baseMaxOutput != null -> stringResource(R.string.agclio_dsh_engine_default_value, formatByteCap(baseMaxOutput) ?: "$baseMaxOutput B")
+        else -> stringResource(R.string.agclio_dsh_engine_blank_default)
     }
 
-    SectionActionRow(
-        saving = saving,
-        canSave = !disabled && isDirty && !isInvalid,
-        canDiscard = !anySaving && isDirty,
-        onDiscard = {
-            timeoutText = savedTimeout
-            maxOutputText = savedMaxOutput
-        },
-        onSave = {
-            val ops = buildList {
-                if (timeoutTrimmed != savedTimeout) {
-                    if (timeoutTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("timeoutMs")))
-                    else parsedTimeout?.let { add(DshSettingsOp.Set(listOf("timeoutMs"), JsonPrimitive(it))) }
+    DsSettingsGroup(2) { index ->
+        if (index == 0) {
+            DsSettingsRow(
+                title = timeoutLabel,
+                subtitle = stringResource(R.string.agclio_dsh_engine_timeout_help),
+                trailingText = timeoutValueDisplay,
+                enabled = !disabled,
+                showChevron = !disabled,
+                onClick = { editingField = "timeoutMs" }
+            )
+        } else {
+            DsSettingsRow(
+                title = maxOutputLabel,
+                subtitle = stringResource(R.string.agclio_dsh_engine_output_help),
+                trailingText = maxOutputValueDisplay,
+                enabled = !disabled,
+                showChevron = !disabled,
+                onClick = { editingField = "maxOutputBytes" }
+            )
+        }
+    }
+
+    editingField?.let { field ->
+        val isTimeout = field == "timeoutMs"
+        val currentValue = if (isTimeout) savedTimeout else savedMaxOutput
+        val baseValue = if (isTimeout) baseTimeout else baseMaxOutput
+        DsInputDialog(
+            title = if (isTimeout) timeoutLabel else maxOutputLabel,
+            initialValue = currentValue,
+            confirmLabel = okLabel,
+            dismissLabel = cancelLabel,
+            placeholder = baseValue?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) }
+                ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            supportingText = stringResource(if (isTimeout) R.string.agclio_dsh_engine_timeout_help else R.string.agclio_dsh_engine_output_help),
+            unit = if (isTimeout) "ms" else "bytes",
+            digitsOnly = true,
+            resetValue = "",
+            resetLabel = resetLabel,
+            validator = { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) null
+                else {
+                    val parsed = trimmed.toLongOrNull()
+                    if (parsed == null || parsed <= 0L) positiveError else null
                 }
-                if (maxOutputTrimmed != savedMaxOutput) {
-                    if (maxOutputTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxOutputBytes")))
-                    else parsedMaxOutput?.let {
-                        add(DshSettingsOp.Set(listOf("maxOutputBytes"), JsonPrimitive(it)))
+            },
+            onDismiss = { editingField = null },
+            onConfirm = { raw ->
+                val trimmed = raw.trim()
+                editingField = null
+                if (trimmed != currentValue) {
+                    val op = if (trimmed.isEmpty()) {
+                        DshSettingsOp.Unset(listOf(field))
+                    } else {
+                        trimmed.toLongOrNull()?.let { DshSettingsOp.Set(listOf(field), JsonPrimitive(it)) }
                     }
+                    if (op != null) onSave(targetNs, listOf(op))
                 }
             }
-            if (ops.isNotEmpty()) onSave(targetNs, ops)
-        }
-    )
+        )
+    }
+}
+
+private fun formatByteCap(bytes: Long?): String? {
+    if (bytes == null || bytes <= 0L) return null
+    return when {
+        bytes >= 1024L * 1024L && bytes % (1024L * 1024L) == 0L -> "${bytes / (1024L * 1024L)} MB"
+        bytes >= 1024L && bytes % 1024L == 0L -> "${bytes / 1024L} KB"
+        else -> "$bytes B"
+    }
 }
 
 // ── 4. Agent Loop Parallel Tool Calls ───────────────────────────────────────
@@ -164,17 +189,11 @@ internal fun AgentLoopSettingsEditor(
     val disabled = !available || !writable || anySaving
 
     val savedMaxParallel = loopNs?.value.intField("maxParallelToolCalls")?.toString().orEmpty()
-    var maxParallelText by remember(loopNs?.revision, savedMaxParallel) { mutableStateOf(savedMaxParallel) }
-
-    val trimmed = maxParallelText.trim()
-    val parsed = trimmed.toIntOrNull()
-    val invalid = trimmed.isNotEmpty() && (parsed == null || parsed < 1)
-    val isDirty = available && trimmed != savedMaxParallel
+    var editingParallel by remember { mutableStateOf(false) }
 
     val loopBadge: Pair<String, DsStatusTone>? = when {
         !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
         !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
-        isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
         else -> null
     }
     loopBadge?.let { (label, tone) ->
@@ -197,38 +216,61 @@ internal fun AgentLoopSettingsEditor(
     }
 
     val targetNs = loopNs ?: return
+    val baseParallel = targetNs.base.intField("maxParallelToolCalls")
+    val parallelLabel = stringResource(R.string.agclio_dsh_engine_parallel_tools)
+    val positiveError = stringResource(R.string.agclio_dsh_engine_positive_default)
+    val parallelDisplay = when {
+        savedMaxParallel.isNotEmpty() -> savedMaxParallel
+        baseParallel != null -> stringResource(R.string.agclio_dsh_engine_default_value, baseParallel)
+        else -> stringResource(R.string.agclio_dsh_engine_blank_default)
+    }
 
-    DsFormGroup {
-        DsFormFieldRow(
-            label = stringResource(R.string.agclio_dsh_engine_parallel_tools),
-            value = maxParallelText,
-            onValueChange = { maxParallelText = it },
-            placeholder = targetNs.base.intField("maxParallelToolCalls")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-            supportingText = if (invalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_parallel_help),
-            isError = invalid,
+    DsSettingsGroup(1) {
+        DsSettingsRow(
+            title = parallelLabel,
+            subtitle = stringResource(R.string.agclio_dsh_engine_parallel_help),
+            trailingText = parallelDisplay,
             enabled = !disabled,
-            showDivider = false,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            showChevron = !disabled,
+            onClick = { editingParallel = true }
         )
     }
 
-    SectionActionRow(
-        saving = saving,
-        canSave = !disabled && isDirty && !invalid,
-        canDiscard = !anySaving && isDirty,
-        onDiscard = { maxParallelText = savedMaxParallel },
-        onSave = {
-            val ops = buildList {
+    if (editingParallel) {
+        DsInputDialog(
+            title = parallelLabel,
+            initialValue = savedMaxParallel,
+            confirmLabel = stringResource(android.R.string.ok),
+            dismissLabel = stringResource(android.R.string.cancel),
+            placeholder = baseParallel?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) }
+                ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            supportingText = stringResource(R.string.agclio_dsh_engine_parallel_help),
+            digitsOnly = true,
+            resetValue = "",
+            resetLabel = stringResource(R.string.codex_fx_reset),
+            validator = { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) null
+                else {
+                    val parsed = trimmed.toIntOrNull()
+                    if (parsed == null || parsed < 1) positiveError else null
+                }
+            },
+            onDismiss = { editingParallel = false },
+            onConfirm = { raw ->
+                val trimmed = raw.trim()
+                editingParallel = false
                 if (trimmed != savedMaxParallel) {
-                    if (trimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxParallelToolCalls")))
-                    else parsed?.let {
-                        add(DshSettingsOp.Set(listOf("maxParallelToolCalls"), JsonPrimitive(it)))
+                    val op = if (trimmed.isEmpty()) {
+                        DshSettingsOp.Unset(listOf("maxParallelToolCalls"))
+                    } else {
+                        trimmed.toIntOrNull()?.let { DshSettingsOp.Set(listOf("maxParallelToolCalls"), JsonPrimitive(it)) }
                     }
+                    if (op != null) onSave(targetNs, listOf(op))
                 }
             }
-            if (ops.isNotEmpty()) onSave(targetNs, ops)
-        }
-    )
+        )
+    }
 }
 
 @Composable

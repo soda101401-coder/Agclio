@@ -20,6 +20,8 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsJoinedActionPair
@@ -29,7 +31,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSpacedColumn
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.clickable
@@ -48,7 +49,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,7 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -106,24 +106,35 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.claude_providers_page_display_name_optional), modifier = Modifier.fillMaxWidth(), placeholder = stringResource(R.string.agclio_claude_provider_use_id), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-            DsTextField(
-                value = ctx,
-                onValueChange = { ctx = it },
-                label = stringResource(R.string.claude_providers_page_context_window_tokens),
-                isError = ctxValue == null,
-                placeholder = if (provider.default_context > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_context)).toString()) else stringResource(R.string.agclio_claude_provider_context_example),
-                supportingText = stringResource(R.string.claude_providers_page_used_by_the_context_chip_and_for),
-                modifier = Modifier.fillMaxWidth()
-            )
-            DsTextField(
-                value = out,
-                onValueChange = { out = it },
-                label = stringResource(R.string.claude_providers_page_max_output_tokens_optional),
-                isError = outValue == null,
-                placeholder = if (provider.default_max_output > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_max_output)).toString()) else stringResource(R.string.claude_providers_page_e_g_8k),
-                modifier = Modifier.fillMaxWidth()
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_display_name_optional),
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = stringResource(R.string.agclio_claude_provider_use_id),
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_context_window_tokens),
+                    value = ctx,
+                    onValueChange = { ctx = it },
+                    isError = ctxValue == null,
+                    unit = "tokens",
+                    placeholder = if (provider.default_context > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_context)).toString()) else stringResource(R.string.agclio_claude_provider_context_example),
+                    supportingText = stringResource(R.string.claude_providers_page_used_by_the_context_chip_and_for),
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_max_output_tokens_optional),
+                    value = out,
+                    onValueChange = { out = it },
+                    isError = outValue == null,
+                    unit = "tokens",
+                    placeholder = if (provider.default_max_output > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_max_output)).toString()) else stringResource(R.string.claude_providers_page_e_g_8k),
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+            }
             DsOptionRow(
                 title = stringResource(R.string.claude_chat_controls_thinking),
                 subtitle = stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this).takeIf { model.can_think },
@@ -146,17 +157,21 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
                 when (mode) {
                     "" -> Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted)
                     "off" -> Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                    else -> DsTextField(
-                        value = budgetText,
-                        onValueChange = { budgetText = it.filter(Char::isDigit) },
-                        label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
-                        isError = !budgetOk,
-                        supportingText = stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = "16000",
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                    )
+                    else -> DsFormGroup {
+                        DsFormFieldRow(
+                            label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
+                            value = budgetText,
+                            onValueChange = { budgetText = it },
+                            isError = !budgetOk,
+                            supportingText = stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is),
+                            unit = "tokens",
+                            digitsOnly = true,
+                            maxLength = 7,
+                            imeAction = ImeAction.Done,
+                            placeholder = "16000",
+                            showDivider = false
+                        )
+                    }
                 }
             }
         }
@@ -323,18 +338,21 @@ private fun SuggestField(
     label: String,
     options: List<ClaudeRawKey>,
     placeholder: String? = null,
-    autoLabel: String? = null
+    autoLabel: String? = null,
+    showDivider: Boolean = true,
+    imeAction: ImeAction = ImeAction.Next
 ) {
     val automatic = stringResource(R.string.agclio_claude_provider_auto_detect)
     val root = stringResource(R.string.agclio_claude_provider_top_level)
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        DsTextField(
+        DsFormFieldRow(
+            label = label,
             value = value,
             onValueChange = onValueChange,
-            label = label,
             placeholder = placeholder ?: automatic,
-            modifier = Modifier.fillMaxWidth(),
+            showDivider = showDivider,
+            imeAction = imeAction,
             trailingIcon = {
                 DsIconButton(
                     icon = DsRoundedIcons.Down,
@@ -407,22 +425,28 @@ internal fun ModelsMappingDialog(
                 style = AgclioDesign.typography.rowSubtitle, color = muted
             )
             Text(stringResource(R.string.claude_providers_page_where_the_models_are), style = AgclioDesign.typography.rowTitle)
-            SuggestField(
-                m.list_path, { m = m.copy(list_path = it) }, stringResource(R.string.agclio_claude_provider_list_path),
-                lists.map { ClaudeRawKey(it.path, stringResource(if (it.strings) R.string.agclio_claude_provider_string_entries else R.string.agclio_claude_provider_entries, it.count)) }
-            )
+            DsFormGroup {
+                SuggestField(
+                    m.list_path, { m = m.copy(list_path = it) }, stringResource(R.string.agclio_claude_provider_list_path),
+                    lists.map { ClaudeRawKey(it.path, stringResource(if (it.strings) R.string.agclio_claude_provider_string_entries else R.string.agclio_claude_provider_entries, it.count)) },
+                    showDivider = false
+                )
+            }
             Text(stringResource(R.string.claude_providers_page_fields_of_one_model), style = AgclioDesign.typography.rowTitle)
-            SuggestField(m.id_field, { m = m.copy(id_field = it) }, "ID", itemKeys)
-            SuggestField(m.name_field, { m = m.copy(name_field = it) }, stringResource(R.string.agclio_claude_provider_display_name), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
-            SuggestField(m.context_field, { m = m.copy(context_field = it) }, stringResource(R.string.agclio_claude_provider_context_window), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
-            SuggestField(m.max_output_field, { m = m.copy(max_output_field = it) }, stringResource(R.string.agclio_claude_provider_max_output), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
-            DsTextField(
-                value = m.strip_prefix,
-                onValueChange = { m = m.copy(strip_prefix = it) },
-                label = stringResource(R.string.claude_providers_page_remove_from_the_start_of_every_id),
-                placeholder = stringResource(R.string.claude_providers_page_e_g_models),
-                modifier = Modifier.fillMaxWidth()
-            )
+            DsFormGroup {
+                SuggestField(m.id_field, { m = m.copy(id_field = it) }, "ID", itemKeys)
+                SuggestField(m.name_field, { m = m.copy(name_field = it) }, stringResource(R.string.agclio_claude_provider_display_name), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
+                SuggestField(m.context_field, { m = m.copy(context_field = it) }, stringResource(R.string.agclio_claude_provider_context_window), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
+                SuggestField(m.max_output_field, { m = m.copy(max_output_field = it) }, stringResource(R.string.agclio_claude_provider_max_output), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_remove_from_the_start_of_every_id),
+                    value = m.strip_prefix,
+                    onValueChange = { m = m.copy(strip_prefix = it) },
+                    placeholder = stringResource(R.string.claude_providers_page_e_g_models),
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+            }
 
             DsAnchoredChoiceRow(
                 title = stringResource(R.string.claude_providers_page_pagination),
@@ -464,42 +488,47 @@ internal fun ModelsMappingDialog(
                         },
                         style = AgclioDesign.typography.rowSubtitle, color = muted
                     )
-                    if (pagination == "cursor") {
-                        SuggestField(m.more_field, { m = m.copy(more_field = it) }, stringResource(R.string.agclio_claude_provider_more_field), topKeys, "has_more")
-                    }
-                    if (pagination == "cursor" || pagination == "token" || pagination == "next_url") {
-                        SuggestField(
-                            m.next_field, { m = m.copy(next_field = it) },
-                            when (pagination) { "cursor" -> stringResource(R.string.agclio_claude_provider_last_id_field); "token" -> stringResource(R.string.agclio_claude_provider_token_field); else -> stringResource(R.string.agclio_claude_provider_url_field) },
-                            topKeys, stringResource(R.string.agclio_claude_provider_default_field)
-                        )
-                    }
-                    if (pagination == "cursor" || pagination == "token") {
-                        DsTextField(
-                            value = m.page_param,
-                            onValueChange = { m = m.copy(page_param = it) },
-                            label = stringResource(R.string.claude_providers_page_query_parameter_to_send_it_in),
-                            placeholder = if (pagination == "cursor") "after_id" else "page_token",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
                     if (pagination != "none") {
-                        DsTextField(
-                            value = sizeText,
-                            onValueChange = { sizeText = it.filter(Char::isDigit); m = m.copy(page_size = sizeText.toIntOrNull() ?: 0) },
-                            label = stringResource(R.string.claude_providers_page_page_size_optional),
-                            placeholder = stringResource(R.string.claude_providers_page_provider_s_default),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsExpandableContent(expanded = m.page_size > 0) {
-                            DsTextField(
-                                value = m.limit_param,
-                                onValueChange = { m = m.copy(limit_param = it) },
-                                label = stringResource(R.string.claude_providers_page_parameter_name_for_the_page_size),
-                                placeholder = "limit",
-                                modifier = Modifier.fillMaxWidth()
+                        DsFormGroup {
+                            if (pagination == "cursor") {
+                                SuggestField(m.more_field, { m = m.copy(more_field = it) }, stringResource(R.string.agclio_claude_provider_more_field), topKeys, "has_more")
+                            }
+                            if (pagination == "cursor" || pagination == "token" || pagination == "next_url") {
+                                SuggestField(
+                                    m.next_field, { m = m.copy(next_field = it) },
+                                    when (pagination) { "cursor" -> stringResource(R.string.agclio_claude_provider_last_id_field); "token" -> stringResource(R.string.agclio_claude_provider_token_field); else -> stringResource(R.string.agclio_claude_provider_url_field) },
+                                    topKeys, stringResource(R.string.agclio_claude_provider_default_field)
+                                )
+                            }
+                            if (pagination == "cursor" || pagination == "token") {
+                                DsFormFieldRow(
+                                    label = stringResource(R.string.claude_providers_page_query_parameter_to_send_it_in),
+                                    value = m.page_param,
+                                    onValueChange = { m = m.copy(page_param = it) },
+                                    placeholder = if (pagination == "cursor") "after_id" else "page_token",
+                                    imeAction = ImeAction.Next
+                                )
+                            }
+                            DsFormFieldRow(
+                                label = stringResource(R.string.claude_providers_page_page_size_optional),
+                                value = sizeText,
+                                onValueChange = { sizeText = it; m = m.copy(page_size = it.toIntOrNull() ?: 0) },
+                                placeholder = stringResource(R.string.claude_providers_page_provider_s_default),
+                                digitsOnly = true,
+                                maxLength = 6,
+                                imeAction = if (m.page_size > 0) ImeAction.Next else ImeAction.Done,
+                                showDivider = m.page_size > 0
                             )
+                            DsExpandableContent(expanded = m.page_size > 0) {
+                                DsFormFieldRow(
+                                    label = stringResource(R.string.claude_providers_page_parameter_name_for_the_page_size),
+                                    value = m.limit_param,
+                                    onValueChange = { m = m.copy(limit_param = it) },
+                                    placeholder = "limit",
+                                    imeAction = ImeAction.Done,
+                                    showDivider = false
+                                )
+                            }
                         }
                     }
                 }

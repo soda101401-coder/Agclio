@@ -10,6 +10,8 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -29,7 +31,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -539,16 +540,20 @@ private fun ClaudeHookRuleExpandCard(
         ),
         label = "claude_hook_rule_expand_card",
     ) {
-        DsTextField(
-            value = event,
-            onValueChange = {
-                event = it
-                validationError = null
-            },
-            label = stringResource(R.string.claude_hooks_field_event),
-            placeholder = stringResource(R.string.claude_hooks_field_event_placeholder),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.claude_hooks_field_event),
+                value = event,
+                onValueChange = {
+                    event = it
+                    validationError = null
+                },
+                placeholder = stringResource(R.string.claude_hooks_field_event_placeholder),
+                required = true,
+                imeAction = ImeAction.Next,
+                showDivider = false
+            )
+        }
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -568,13 +573,29 @@ private fun ClaudeHookRuleExpandCard(
                 )
             }
         }
-        DsTextField(
-            value = matcher,
-            onValueChange = { matcher = it },
-            label = stringResource(R.string.claude_hooks_field_matcher),
-            placeholder = stringResource(R.string.claude_hooks_field_matcher_placeholder),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.claude_hooks_field_matcher),
+                value = matcher,
+                onValueChange = { matcher = it },
+                placeholder = stringResource(R.string.claude_hooks_field_matcher_placeholder),
+                imeAction = ImeAction.Next
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.claude_hooks_field_timeout),
+                value = timeoutText,
+                onValueChange = {
+                    timeoutText = it
+                    validationError = null
+                },
+                placeholder = stringResource(R.string.claude_hooks_field_timeout_placeholder),
+                unit = "s",
+                digitsOnly = true,
+                maxLength = 5,
+                imeAction = ImeAction.Done,
+                showDivider = false
+            )
+        }
         DsTextField(
             value = command,
             onValueChange = {
@@ -585,17 +606,6 @@ private fun ClaudeHookRuleExpandCard(
             placeholder = stringResource(R.string.claude_hooks_field_command_placeholder),
             singleLine = false,
             minLines = 3,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DsTextField(
-            value = timeoutText,
-            onValueChange = {
-                timeoutText = it
-                validationError = null
-            },
-            label = stringResource(R.string.claude_hooks_field_timeout),
-            placeholder = stringResource(R.string.claude_hooks_field_timeout_placeholder),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
         )
         validationError?.let { err ->

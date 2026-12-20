@@ -13,12 +13,14 @@ import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -26,9 +28,6 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsTextFieldColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import java.net.URI
 import kotlinx.coroutines.CancellationException
@@ -138,13 +138,17 @@ internal fun PaseoLocalConnectionEditor(
             )
         }
         DsExpandableContent(expanded = mode == PaseoConnectionMode.MANUAL) {
-            DsTextField(
-                value = endpoint,
-                onValueChange = onEndpointChange,
-                label = stringResource(R.string.agclio_paseo_endpoint),
-                placeholder = "http://127.0.0.1:8787",
-                colors = dsTextFieldColors(dsGroupedCardColor()),
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.agclio_paseo_endpoint),
+                    value = endpoint,
+                    onValueChange = onEndpointChange,
+                    placeholder = "http://127.0.0.1:8787",
+                    isUrl = true,
+                    showDivider = false,
+                    imeAction = ImeAction.Done,
+                )
+            }
         }
         DsGroupedCard {
             DsOptionRow(
@@ -166,21 +170,27 @@ internal fun PaseoLocalConnectionEditor(
             label = "paseo_auth_mode_fields",
         ) { selectedAuth ->
             when (selectedAuth) {
-                PaseoAuthMode.PASSWORD -> DsPasswordField(
-                    value = password,
-                    onValueChange = onPasswordChange,
-                    label = stringResource(R.string.agclio_paseo_daemon_password),
-                    showDescription = stringResource(R.string.agclio_paseo_show_password),
-                    hideDescription = stringResource(R.string.agclio_paseo_hide_password),
-                )
-                PaseoAuthMode.LOCAL_CREDENTIAL -> DsTextField(
-                    value = dataDirectory,
-                    onValueChange = onDataDirectoryChange,
-                    label = stringResource(R.string.agclio_paseo_data_directory),
-                    singleLine = true,
-                    placeholder = stringResource(R.string.agclio_paseo_ui_data_dir_example),
-                    colors = dsTextFieldColors(dsGroupedCardColor()),
-                )
+                PaseoAuthMode.PASSWORD -> DsFormGroup {
+                    DsPasswordFormFieldRow(
+                        label = stringResource(R.string.agclio_paseo_daemon_password),
+                        value = password,
+                        onValueChange = onPasswordChange,
+                        showDescription = stringResource(R.string.agclio_paseo_show_password),
+                        hideDescription = stringResource(R.string.agclio_paseo_hide_password),
+                        showDivider = false,
+                        imeAction = ImeAction.Done,
+                    )
+                }
+                PaseoAuthMode.LOCAL_CREDENTIAL -> DsFormGroup {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.agclio_paseo_data_directory),
+                        value = dataDirectory,
+                        onValueChange = onDataDirectoryChange,
+                        placeholder = stringResource(R.string.agclio_paseo_ui_data_dir_example),
+                        showDivider = false,
+                        imeAction = ImeAction.Done,
+                    )
+                }
                 PaseoAuthMode.NONE -> {}
             }
         }

@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -118,6 +120,10 @@ fun DsFormFieldRow(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailingIcon: (@Composable () -> Unit)? = null,
+    digitsOnly: Boolean = false,
+    isUrl: Boolean = false,
+    maxLength: Int? = null,
+    imeAction: ImeAction = ImeAction.Default,
     required: Boolean = false,
     isValid: Boolean = false
 ) {
@@ -249,9 +255,32 @@ fun DsFormFieldRow(
                         )
                     }
                 }
+                val resolvedKeyboardOptions = remember(keyboardOptions, digitsOnly, isUrl, imeAction) {
+                    val base = when {
+                        keyboardOptions != KeyboardOptions.Default -> keyboardOptions
+                        digitsOnly -> KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            autoCorrectEnabled = false,
+                        )
+                        isUrl -> KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            autoCorrectEnabled = false,
+                        )
+                        else -> KeyboardOptions.Default
+                    }
+                    if (imeAction != ImeAction.Default && (base.imeAction == ImeAction.Unspecified || base.imeAction == ImeAction.Default)) {
+                        base.copy(imeAction = imeAction)
+                    } else base
+                }
                 BasicTextField(
                     value = value,
-                    onValueChange = onValueChange,
+                    onValueChange = { raw ->
+                        var next = if (digitsOnly) raw.filter(Char::isDigit) else raw
+                        if (maxLength != null && maxLength > 0 && next.length > maxLength) {
+                            next = next.take(maxLength)
+                        }
+                        onValueChange(next)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .then(if (showDivider) Modifier else Modifier.drawBehind {
@@ -267,7 +296,7 @@ fun DsFormFieldRow(
                     readOnly = readOnly,
                     singleLine = true,
                     textStyle = inputStyle,
-                    keyboardOptions = keyboardOptions,
+                    keyboardOptions = resolvedKeyboardOptions,
                     keyboardActions = keyboardActions,
                     visualTransformation = visualTransformation,
                     interactionSource = interaction,
@@ -395,8 +424,13 @@ fun DsPasswordFormFieldRow(
     isError: Boolean = false,
     enabled: Boolean = true,
     showDivider: Boolean = true,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(
+        keyboardType = KeyboardType.Password,
+        autoCorrectEnabled = false,
+    ),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    maxLength: Int? = null,
+    imeAction: ImeAction = ImeAction.Default,
     required: Boolean = false,
     isValid: Boolean = false
 ) {
@@ -413,6 +447,8 @@ fun DsPasswordFormFieldRow(
         showDivider = showDivider,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
+        maxLength = maxLength,
+        imeAction = imeAction,
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             DsIconButton(

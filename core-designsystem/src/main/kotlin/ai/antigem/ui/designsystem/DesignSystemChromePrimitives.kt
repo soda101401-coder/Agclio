@@ -608,7 +608,7 @@ private fun DsTopBarLayout(
 }
 
 /** Feather the edge in the card's draw pass so the popup motion transforms both together. */
-private fun Modifier.dsSoftPopoverShadow(
+fun Modifier.dsSoftPopoverShadow(
     elevation: Dp,
     cornerRadius: Dp,
     isDark: Boolean,

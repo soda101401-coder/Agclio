@@ -148,6 +148,7 @@ internal fun DsConfirmDialogImpl(
                 setWindowAnimations(0)
                 setDimAmount(0f)
                 clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                decorView.elevation = 0f
             }
         }
         ai.antigem.theme.ApplyDialogSystemBarContrast(cardColor)
@@ -195,6 +196,12 @@ internal fun DsConfirmDialogImpl(
                         scaleY = s
                     }
                     .dsElasticPress(enabled = !exiting)
+                    .dsSoftPopoverShadow(
+                        elevation = if (darkTheme) 16.dp else 18.dp,
+                        cornerRadius = Ios27Motion.AlertCornerRadius,
+                        isDark = darkTheme,
+                        alphaScale = 1f,
+                    )
                     .clickable(
                         interactionSource = cardInteraction,
                         indication = null,
@@ -203,7 +210,7 @@ internal fun DsConfirmDialogImpl(
                     ),
                 shape = cardShape,
                 color = cardColor,
-                shadowElevation = AgclioDesign.elevation.modal,
+                shadowElevation = AgclioDesign.elevation.flat,
                 tonalElevation = AgclioDesign.elevation.flat,
                 border = BorderStroke(AgclioDesign.borders.hairline, cardBorderColor),
             ) {

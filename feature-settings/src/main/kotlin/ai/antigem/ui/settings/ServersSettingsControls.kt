@@ -33,7 +33,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.designsystem.dsStatusContentColor
@@ -49,7 +48,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,7 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -124,21 +122,24 @@ internal fun PortForwardsCard(
         title = stringResource(if (formIndex < 0) R.string.forward_add else R.string.forward_edit),
         label = "port_forward_expand_card"
     ) {
-        DsTextField(
-            label = stringResource(R.string.forward_name_optional),
-            value = name,
-            onValueChange = { name = it.take(40) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
         DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.forward_name_optional),
+                value = name,
+                onValueChange = { name = it },
+                maxLength = 40,
+                imeAction = ImeAction.Next
+            )
             DsFormFieldRow(
                 label = stringResource(R.string.forward_server_port),
                 value = serverPort,
                 onValueChange = { serverPort = it; serverError = null; if (localPort.isBlank()) localError = null },
                 supportingText = serverError?.let { stringResource(it) },
                 isError = serverError != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                digitsOnly = true,
+                maxLength = 5,
+                imeAction = ImeAction.Next,
+                required = true
             )
             DsFormFieldRow(
                 label = stringResource(R.string.forward_phone_port),
@@ -146,8 +147,10 @@ internal fun PortForwardsCard(
                 onValueChange = { localPort = it; localError = null },
                 supportingText = stringResource(localError ?: R.string.forward_phone_port_hint),
                 isError = localError != null,
-                showDivider = false,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                digitsOnly = true,
+                maxLength = 5,
+                imeAction = ImeAction.Done,
+                showDivider = false
             )
         }
         list.getOrNull(formIndex)?.let { item ->

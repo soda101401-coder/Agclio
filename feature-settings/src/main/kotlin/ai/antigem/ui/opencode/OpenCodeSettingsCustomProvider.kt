@@ -11,9 +11,11 @@ import ai.antigem.ui.components.BrandMarks
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsOptionRow
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
@@ -35,7 +37,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,7 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -209,14 +210,6 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                     )
                                 }
                             }
-                            DsTextField(
-                                value = name,
-                                onValueChange = { name = it },
-                                label = stringResource(R.string.open_code_custom_provider_name),
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
-                                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                            )
                             DsOptionRow(
                                 title = stringResource(R.string.agclio_dsh_models_protocol),
                                 options = listOf(
@@ -231,38 +224,50 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                     }
                                 }
                             )
-                            DsTextField(
-                                value = baseUrl,
-                                onValueChange = {
-                                    if (baseUrl != it) {
-                                        baseUrl = it
-                                        invalidateDiscovery()
-                                    }
-                                },
-                                label = stringResource(R.string.claude_providers_page_base_url),
-                                placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            DsPasswordField(
-                                value = apiKey,
-                                onValueChange = {
-                                    if (apiKey != it) {
-                                        apiKey = it
-                                        invalidateDiscovery()
-                                    }
-                                },
-                                label = stringResource(R.string.open_code_custom_provider_api_key),
-                                supportingText = if (!isNew && initial.has_api_key) {
-                                    val hint = initial.api_key_hint ?: stringResource(R.string.open_code_custom_provider_saved_key)
-                                    stringResource(R.string.open_code_custom_provider_keep_key, hint)
-                                } else {
-                                    stringResource(R.string.open_code_custom_provider_local_key_hint)
-                                },
-                                showDescription = stringResource(R.string.open_code_custom_provider_show_key),
-                                hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            DsFormGroup {
+                                DsFormFieldRow(
+                                    label = stringResource(R.string.open_code_custom_provider_name),
+                                    value = name,
+                                    onValueChange = { name = it },
+                                    placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
+                                    required = true,
+                                    imeAction = ImeAction.Next
+                                )
+                                DsFormFieldRow(
+                                    label = stringResource(R.string.claude_providers_page_base_url),
+                                    value = baseUrl,
+                                    onValueChange = {
+                                        if (baseUrl != it) {
+                                            baseUrl = it
+                                            invalidateDiscovery()
+                                        }
+                                    },
+                                    placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
+                                    isUrl = true,
+                                    required = true,
+                                    imeAction = ImeAction.Next
+                                )
+                                DsPasswordFormFieldRow(
+                                    label = stringResource(R.string.open_code_custom_provider_api_key),
+                                    value = apiKey,
+                                    onValueChange = {
+                                        if (apiKey != it) {
+                                            apiKey = it
+                                            invalidateDiscovery()
+                                        }
+                                    },
+                                    supportingText = if (!isNew && initial.has_api_key) {
+                                        val hint = initial.api_key_hint ?: stringResource(R.string.open_code_custom_provider_saved_key)
+                                        stringResource(R.string.open_code_custom_provider_keep_key, hint)
+                                    } else {
+                                        stringResource(R.string.open_code_custom_provider_local_key_hint)
+                                    },
+                                    showDescription = stringResource(R.string.open_code_custom_provider_show_key),
+                                    hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
+                                    imeAction = ImeAction.Done,
+                                    showDivider = false
+                                )
+                            }
                         }
                     }
                     item(key = "models-header") {

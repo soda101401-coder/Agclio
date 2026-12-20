@@ -14,13 +14,10 @@ import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import android.content.res.Resources
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 
 private enum class CodexContextField { WINDOW, COMPACT }
@@ -272,27 +269,32 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     editingContextField?.let { field ->
         val isWindow = field == CodexContextField.WINDOW
         val fieldLabel = res.getString(if (isWindow) R.string.codex_fx_limit else R.string.codex_fx_compact)
+        val exampleText = res.getString(if (isWindow) R.string.codex_fx_example_context else R.string.codex_fx_example_compact)
         DsInputDialog(
             title = fieldLabel,
             initialValue = if (isWindow) contextWindowInput else autoCompactInput,
             confirmLabel = res.getString(android.R.string.ok),
             dismissLabel = res.getString(android.R.string.cancel),
             label = fieldLabel,
-            placeholder = res.getString(if (isWindow) R.string.codex_fx_example_context else R.string.codex_fx_example_compact),
+            placeholder = exampleText,
+            supportingText = exampleText,
+            unit = "tokens",
+            digitsOnly = true,
+            resetValue = "",
+            resetLabel = res.getString(R.string.codex_fx_reset),
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             validator = { raw ->
                 val trimmed = raw.trim()
                 when {
                     trimmed.isEmpty() -> null
-                    trimmed.any { !it.isDigit() } || trimmed.toLongOrNull() == null ->
+                    trimmed.toLongOrNull() == null ->
                         res.getString(R.string.codex_fx_limit_out_of_range, fieldLabel)
                     else -> null
                 }
             },
             onDismiss = { editingContextField = null },
             onConfirm = { raw ->
-                val cleaned = raw.trim().filter(Char::isDigit)
+                val cleaned = raw.trim()
                 if (isWindow) contextWindowInput = cleaned else autoCompactInput = cleaned
                 contextMessage = null
                 editingContextField = null

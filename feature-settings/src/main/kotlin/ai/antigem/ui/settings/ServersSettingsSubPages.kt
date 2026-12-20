@@ -25,7 +25,7 @@ import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -260,15 +259,17 @@ internal fun ServersRemoteConnectionPage(
         }
         ai.antigem.ui.agents.BridgeVersionLine()
 
-        DsTextField(
-            value = bridgeText,
-            onValueChange = { onBridgeTextChange(it); onClearSaveFeedback(); onBridgeTestStatusChange(null) },
-            label = stringResource(R.string.servers_settings_screen_ide_bridge_address),
-            placeholder = if (remote && !tunnel) "https://bridge.example.com" else AuthPreferences.DEFAULT_BRIDGE_HTTP_URL,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.servers_settings_screen_ide_bridge_address),
+                value = bridgeText,
+                onValueChange = { onBridgeTextChange(it); onClearSaveFeedback(); onBridgeTestStatusChange(null) },
+                placeholder = if (remote && !tunnel) "https://bridge.example.com" else AuthPreferences.DEFAULT_BRIDGE_HTTP_URL,
+                isUrl = true,
+                imeAction = ImeAction.Done,
+                showDivider = false
+            )
+        }
 
         DsButton(
             text = stringResource(R.string.servers_settings_screen_test_bridge),
@@ -315,15 +316,17 @@ internal fun ServersRemoteConnectionPage(
             if (it.first == null) DsLoadingRow(label = it.second)
             else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.NEUTRAL else DsStatusTone.DANGER)
         }
-        DsTextField(
-            value = hubText,
-            onValueChange = { onHubTextChange(it); onClearSaveFeedback(); onHubTestStatusChange(null) },
-            label = stringResource(R.string.servers_settings_screen_agy_hub_address),
-            placeholder = if (remote && !tunnel) "https://hub.example.com" else AuthPreferences.DEFAULT_HUB_URL,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.servers_settings_screen_agy_hub_address),
+                value = hubText,
+                onValueChange = { onHubTextChange(it); onClearSaveFeedback(); onHubTestStatusChange(null) },
+                placeholder = if (remote && !tunnel) "https://hub.example.com" else AuthPreferences.DEFAULT_HUB_URL,
+                isUrl = true,
+                imeAction = ImeAction.Done,
+                showDivider = false
+            )
+        }
 
         DsButton(
             text = stringResource(R.string.servers_settings_screen_test_hub),
@@ -364,29 +367,32 @@ internal fun ServersRemoteConnectionPage(
         Text(stringResource(R.string.servers_settings_screen_ports_on_the_server), style = AgclioDesign.typography.rowTitle)
         DsFormGroup {
             DsFormFieldRow(
-                value = listenBridge,
-                onValueChange = { onListenBridgeChange(it.filter(Char::isDigit)); onClearSaveFeedback() },
                 label = stringResource(R.string.servers_settings_screen_bridge_listens_on),
+                value = listenBridge,
+                onValueChange = { onListenBridgeChange(it); onClearSaveFeedback() },
                 placeholder = ai.antigem.data.preferences.AppBuildConfig.bridgePort.toString(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                digitsOnly = true,
+                maxLength = 5,
+                imeAction = ImeAction.Next
             )
             DsFormFieldRow(
-                value = listenHub,
-                onValueChange = { onListenHubChange(it.filter(Char::isDigit)); onClearSaveFeedback() },
                 label = stringResource(R.string.servers_settings_screen_hub_listens_on),
+                value = listenHub,
+                onValueChange = { onListenHubChange(it); onClearSaveFeedback() },
                 placeholder = ai.antigem.data.preferences.AppBuildConfig.hubPort.toString(),
-                showDivider = false,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                digitsOnly = true,
+                maxLength = 5,
+                imeAction = ImeAction.Next
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.servers_settings_screen_bridge_bind_address),
+                value = listenBind,
+                onValueChange = { onListenBindChange(it); onClearSaveFeedback() },
+                placeholder = stringResource(R.string.servers_settings_bind_placeholder),
+                imeAction = ImeAction.Done,
+                showDivider = false
             )
         }
-        DsTextField(
-            value = listenBind,
-            onValueChange = { onListenBindChange(it); onClearSaveFeedback() },
-            label = stringResource(R.string.servers_settings_screen_bridge_bind_address),
-            placeholder = stringResource(R.string.servers_settings_bind_placeholder),
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
     }
     if (remote && AuthPreferences.currentRemoteMode) {
         RemoteServerCard(cardBg, subtle, onShowLog = onShowServerLog)
@@ -466,19 +472,22 @@ internal fun ServersPathsPage(
         DsSettingsRow(title = stringResource(R.string.agclio_server_subpage_reset_paths), icon = DsRoundedIcons.Refresh, onClick = onResetDefaults)
     }
     if (remote) RuntimeFormCard {
-        DsTextField(
-            value = remoteInstallDir,
-            onValueChange = {
-                if (remoteBridgeBin == RemoteServerManager.defaultBridgeBin(remoteInstallDir)) {
-                    onRemoteBridgeBinChange(RemoteServerManager.defaultBridgeBin(it))
-                }
-                onRemoteInstallDirChange(it)
-                onClearSaveFeedback()
-            },
-            label = stringResource(R.string.servers_settings_screen_bridge_folder_in_the_server_home),
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = stringResource(R.string.agclio_server_subpage_install_dir_example)
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.servers_settings_screen_bridge_folder_in_the_server_home),
+                value = remoteInstallDir,
+                onValueChange = {
+                    if (remoteBridgeBin == RemoteServerManager.defaultBridgeBin(remoteInstallDir)) {
+                        onRemoteBridgeBinChange(RemoteServerManager.defaultBridgeBin(it))
+                    }
+                    onRemoteInstallDirChange(it)
+                    onClearSaveFeedback()
+                },
+                placeholder = stringResource(R.string.agclio_server_subpage_install_dir_example),
+                imeAction = ImeAction.Done,
+                showDivider = false
+            )
+        }
     }
 }
 
@@ -517,33 +526,35 @@ internal fun ServersSshPage(
                     Text(stringResource(R.string.servers_settings_screen_ssh_access), style = AgclioDesign.typography.rowTitle)
                 }
             }
-            DsTextField(
-                value = sshHost,
-                onValueChange = { onSshHostChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
-                label = stringResource(R.string.servers_settings_screen_ssh_host),
-                placeholder = stringResource(R.string.servers_settings_screen_server_host_or_ip),
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-            )
             DsFormGroup {
                 DsFormFieldRow(
-                    value = sshPort,
-                    onValueChange = { onSshPortChange(it.filter(Char::isDigit)); onSshTestStatusChange(null); onClearSaveFeedback() },
+                    label = stringResource(R.string.servers_settings_screen_ssh_host),
+                    value = sshHost,
+                    onValueChange = { onSshHostChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
+                    placeholder = stringResource(R.string.servers_settings_screen_server_host_or_ip),
+                    isUrl = true,
+                    imeAction = ImeAction.Next,
+                    required = true
+                )
+                DsFormFieldRow(
                     label = stringResource(R.string.cloud_preview_port),
-                    showDivider = false,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    placeholder = "22"
+                    value = sshPort,
+                    onValueChange = { onSshPortChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
+                    placeholder = "22",
+                    digitsOnly = true,
+                    maxLength = 5,
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.servers_settings_screen_user),
+                    value = sshUser,
+                    onValueChange = { onSshUserChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
+                    placeholder = stringResource(R.string.servers_settings_screen_not_root_if_you_can_avoid_it),
+                    imeAction = ImeAction.Done,
+                    required = true,
+                    showDivider = false
                 )
             }
-            DsTextField(
-                value = sshUser,
-                onValueChange = { onSshUserChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
-                label = stringResource(R.string.servers_settings_screen_user),
-                placeholder = stringResource(R.string.servers_settings_screen_not_root_if_you_can_avoid_it),
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
             var authTab by remember(sshKey.isNotBlank()) { mutableStateOf(if (sshKey.isNotBlank()) "key" else "password") }
             Text(stringResource(R.string.agclio_server_subpage_auth_credentials), style = AgclioDesign.typography.rowTitle)
             SettingsSegments(listOf("password" to stringResource(R.string.agclio_server_subpage_password), "key" to stringResource(R.string.agclio_server_subpage_private_key)), authTab, { authTab = it })
@@ -558,14 +569,17 @@ internal fun ServersSshPage(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (selectedAuthTab == "password") {
-                        DsPasswordField(
-                            value = sshPass,
-                            onValueChange = { onSshPassChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
-                            label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
-                            showDescription = stringResource(R.string.agclio_server_subpage_show_password),
-                            hideDescription = stringResource(R.string.agclio_server_subpage_hide_password),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        DsFormGroup {
+                            DsPasswordFormFieldRow(
+                                label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
+                                value = sshPass,
+                                onValueChange = { onSshPassChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
+                                showDescription = stringResource(R.string.agclio_server_subpage_show_password),
+                                hideDescription = stringResource(R.string.agclio_server_subpage_hide_password),
+                                imeAction = ImeAction.Done,
+                                showDivider = false
+                            )
+                        }
                         if (sshKey.isNotBlank()) {
                             var confirmRemoveKey by remember { mutableStateOf(false) }
                             Hint(stringResource(R.string.agclio_server_subpage_saved_key))
@@ -620,14 +634,17 @@ internal fun ServersSshPage(
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (sshKey.isNotBlank()) {
-                            DsPasswordField(
-                                value = sshPassphrase,
-                                onValueChange = { onSshPassphraseChange(it); onClearSaveFeedback() },
-                                label = stringResource(R.string.servers_settings_screen_key_passphrase_if_it_has_one),
-                                showDescription = stringResource(R.string.agclio_server_subpage_show_passphrase),
-                                hideDescription = stringResource(R.string.agclio_server_subpage_hide_passphrase),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            DsFormGroup {
+                                DsPasswordFormFieldRow(
+                                    label = stringResource(R.string.servers_settings_screen_key_passphrase_if_it_has_one),
+                                    value = sshPassphrase,
+                                    onValueChange = { onSshPassphraseChange(it); onClearSaveFeedback() },
+                                    showDescription = stringResource(R.string.agclio_server_subpage_show_passphrase),
+                                    hideDescription = stringResource(R.string.agclio_server_subpage_hide_passphrase),
+                                    imeAction = ImeAction.Done,
+                                    showDivider = false
+                                )
+                            }
                         }
                     }
                 }
@@ -714,23 +731,25 @@ internal fun ServersProxyPage(
                     Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), style = AgclioDesign.typography.rowTitle)
                 }
             }
-            DsTextField(
-                value = edgeName,
-                onValueChange = { onEdgeNameChange(it.trim()); onClearSaveFeedback() },
-                label = stringResource(R.string.servers_settings_screen_header_name),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = stringResource(R.string.agclio_server_subpage_header_hint)
-            )
-            DsPasswordField(
-                value = edgeValue,
-                onValueChange = { onEdgeValueChange(it.trim()); onClearSaveFeedback() },
-                label = stringResource(R.string.servers_settings_screen_header_value_secret),
-                showDescription = stringResource(R.string.agclio_server_subpage_show_key),
-                hideDescription = stringResource(R.string.agclio_server_subpage_hide_key),
-                supportingText = stringResource(R.string.servers_settings_screen_empty_off),
-                modifier = Modifier.fillMaxWidth()
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.servers_settings_screen_header_name),
+                    value = edgeName,
+                    onValueChange = { onEdgeNameChange(it.trim()); onClearSaveFeedback() },
+                    placeholder = stringResource(R.string.agclio_server_subpage_header_hint),
+                    imeAction = ImeAction.Next
+                )
+                DsPasswordFormFieldRow(
+                    label = stringResource(R.string.servers_settings_screen_header_value_secret),
+                    value = edgeValue,
+                    onValueChange = { onEdgeValueChange(it.trim()); onClearSaveFeedback() },
+                    showDescription = stringResource(R.string.agclio_server_subpage_show_key),
+                    hideDescription = stringResource(R.string.agclio_server_subpage_hide_key),
+                    supportingText = stringResource(R.string.servers_settings_screen_empty_off),
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+            }
         }
         DsHairlineDivider()
         DsSettingsRow(

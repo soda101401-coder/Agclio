@@ -56,12 +56,13 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
@@ -435,14 +436,17 @@ private fun TokenLogin() {
             )
         }) {
             Hint(stringResource(R.string.git_hub_screen_classic_tokens_need_the_repo_and_read))
-            DsPasswordField(
-                value = token,
-                onValueChange = { token = it.trim() },
-                label = stringResource(R.string.git_hub_screen_token),
-                showDescription = stringResource(R.string.settings_form_show_token),
-                hideDescription = stringResource(R.string.settings_form_hide_token),
-                modifier = Modifier.fillMaxWidth()
-            )
+            DsFormGroup {
+                DsPasswordFormFieldRow(
+                    label = stringResource(R.string.git_hub_screen_token),
+                    value = token,
+                    onValueChange = { token = it.trim() },
+                    showDescription = stringResource(R.string.settings_form_show_token),
+                    hideDescription = stringResource(R.string.settings_form_hide_token),
+                    showDivider = false,
+                    imeAction = ImeAction.Done
+                )
+            }
             DsButton(
                 text = stringResource(R.string.git_hub_screen_create_a_token_on_github),
                 onClick = { openUrl(context, GitHubManager.TOKEN_URL) },
@@ -600,16 +604,23 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
                 )
             }
         ) {
-            DsTextField(
-                value = name, onValueChange = { name = it },
-                label = "user.name", placeholder = stringResource(R.string.settings_form_git_name),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-            )
-            DsTextField(
-                value = email, onValueChange = { email = it.trim() },
-                label = "user.email", placeholder = "you@example.com",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done)
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = "user.name",
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = stringResource(R.string.settings_form_git_name),
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = "user.email",
+                    value = email,
+                    onValueChange = { email = it.trim() },
+                    placeholder = "you@example.com",
+                    showDivider = false,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done)
+                )
+            }
             if (account != null && account.email == null) {
                 Hint(stringResource(R.string.git_hub_screen_your_github_email_is_private_keeps_it, account.noreplyEmail.toString()))
             }
