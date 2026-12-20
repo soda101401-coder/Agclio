@@ -20,7 +20,8 @@ internal fun Modifier.dsDrawFrostedBackdrop(
 ): Modifier {
     val layeredColorSupported = isRuntimeShaderSupported()
     val veilAlpha = if (layeredColorSupported) {
-        tintColor.alpha * if (isDark) 0.55f else 0.45f
+        // Tone down busy backgrounds while preserving the user's transparency range.
+        tintColor.alpha * if (isDark) 0.63f else 0.53f
     } else {
         tintColor.alpha
     }
