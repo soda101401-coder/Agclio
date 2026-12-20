@@ -198,8 +198,17 @@ internal fun SharedTools.selectImpl(context: Context, tool: SharedTool, version:
     val app = context.applicationContext
     startJob(tool) {
         componentCommand(app, tool.id, version?.let { "--select=$it" } ?: "--deactivate")
-        val imported = if (version != null) runCatching { autoImportToCurrentEnvironment(app, tool) }.getOrNull() else null
-        SharedToolState(message = imported.orEmpty())
+        if (version == null) return@startJob SharedToolState()
+        try {
+            SharedToolState(message = autoImportToCurrentEnvironment(app, tool).orEmpty())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            SharedToolState(failed = true, message = app.getString(
+                ai.antigem.core.platform.R.string.shared_tool_selected_import_failed, version,
+                failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName
+            ))
+        }
     }
 }
 
