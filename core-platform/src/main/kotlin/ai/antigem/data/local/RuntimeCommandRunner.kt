@@ -103,15 +103,17 @@ internal suspend fun collectRuntimeCommand(
             }
             received += count
             require(maxOutputBytes == null || received <= maxOutputBytes) { "Command output exceeded capture limit" }
+            var lineStart = 0
             for (index in 0 until count) {
                 val byte = buffer[index].toInt()
-                when (byte) {
-                    '\n'.code -> if (trimOutput || !previousCr) emit()
-                    '\r'.code -> if (trimOutput) line.write(byte) else emit()
-                    else -> line.write(byte)
+                if (byte == '\n'.code || (!trimOutput && byte == '\r'.code)) {
+                    if (index > lineStart) line.write(buffer, lineStart, index - lineStart)
+                    if (byte != '\n'.code || trimOutput || !previousCr) emit()
+                    lineStart = index + 1
                 }
                 previousCr = byte == '\r'.code
             }
+            if (lineStart < count) line.write(buffer, lineStart, count - lineStart)
             if (replyClosed) return interrupted()
         }
         if (line.size() > 0) emit()
