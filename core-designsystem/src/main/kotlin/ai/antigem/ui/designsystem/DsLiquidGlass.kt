@@ -65,6 +65,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
+import kotlin.math.tanh
 
 private const val LUMINANCE_SAMPLE_SIZE = 5
 private const val LUMINANCE_SAMPLE_INTERVAL_MS = 2_500L
@@ -150,6 +151,11 @@ class DsGlassInteraction(
     var touchPosition by mutableStateOf(Offset.Zero)
         private set
 
+    private var startPosition by mutableStateOf(Offset.Zero)
+
+    val dragOffset: Offset
+        get() = touchPosition - startPosition
+
     suspend fun detectPress(
         pointer: PointerInputScope,
         ignoreConsumed: Boolean = false,
@@ -159,16 +165,24 @@ class DsGlassInteraction(
                 dsInspectDragGestures(
                     ignoreConsumed = ignoreConsumed,
                     onDragStart = { down ->
+                        startPosition = down.position
                         touchPosition = down.position
                         animationScope.launch { pressAnimation.animateTo(1f, pressSpec) }
                     },
-                    onDragEnd = { animationScope.launch { pressAnimation.animateTo(0f, pressSpec) } },
-                    onDragCancel = { animationScope.launch { pressAnimation.animateTo(0f, pressSpec) } },
+                    onDragEnd = {
+                        startPosition = touchPosition
+                        animationScope.launch { pressAnimation.animateTo(0f, pressSpec) }
+                    },
+                    onDragCancel = {
+                        startPosition = touchPosition
+                        animationScope.launch { pressAnimation.animateTo(0f, pressSpec) }
+                    },
                 ) { change, _ ->
                     touchPosition = change.position
                 }
             }
         } finally {
+            startPosition = touchPosition
             animationScope.launch { pressAnimation.animateTo(0f, pressSpec) }
         }
     }
@@ -373,29 +387,47 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                         )
                     }
                     // Standard mode keeps blur and lens geometry invariant across press animations
-                    // so the GPU doesn't rebuild the RenderEffect/AGSL chain every frame; Plus mode
-                    // restores dynamic press blur and lens refraction for full liquid-glass depth.
+                    // so the GPU doesn't rebuild the RenderEffect/AGSL chain every frame.
+                    // Plus mode clears frost into a crystal-clear convex lens droplet on press with
+                    // spherical depth bend and rim chromatic dispersion, then returns to 0 dispersion at rest.
+                    val restBlurPx = (
+                        if (l > 0f) {
+                            lerp(8f.dp.toPx(), 16f.dp.toPx(), l)
+                        } else {
+                            lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
+                        }
+                    ) * blurScale
                     val blurRadiusPx = (
-                        (
-                            if (l > 0f) {
-                                lerp(8f.dp.toPx(), 16f.dp.toPx(), l)
-                            } else {
-                                lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
-                            }
-                        ) * blurScale + 2f.dp.toPx() * press
+                        if (plusMode && press > 0.001f) {
+                            val crystalBlurPx = (restBlurPx * 0.14f).coerceAtMost(1.5f.dp.toPx())
+                            lerp(restBlurPx, crystalBlurPx, press)
+                        } else {
+                            restBlurPx
+                        }
                     ).coerceAtLeast(0.5f)
                     blur(blurRadiusPx)
-                    // Keep refractionHeight <= minDimension / 4 so opposite edges never meet at the
-                    // medial axis and skip lens refraction when the surface shrinks below 4px.
+                    // Keep refractionHeight bounded below the medial axis and skip lens refraction
+                    // when the surface shrinks below 4px.
                     if (size.minDimension >= 4f) {
-                        val maxLens = (size.minDimension / 2f).coerceAtLeast(1f)
-                        val resolvedLensHeight = (
-                            lensHeight?.toPx() ?: (size.minDimension / 4f + 2f.dp.toPx() * press)
-                        ).coerceIn(1f, maxLens)
-                        val resolvedLensAmount = (
-                            lensAmount?.toPx() ?: (size.minDimension / 2f)
-                        ).coerceAtLeast(1f)
+                        val maxLens = (size.minDimension * 0.44f).coerceAtLeast(1f)
+                        val restLensHeight = (lensHeight?.toPx() ?: (size.minDimension / 4f))
+                            .coerceIn(1f, maxLens)
+                        val restLensAmount = (lensAmount?.toPx() ?: (size.minDimension / 2f))
+                            .coerceAtLeast(1f)
                         val activeOptics = plusMode && press > 0.01f
+                        val resolvedLensHeight = if (activeOptics) {
+                            val dropletHeight = (size.minDimension * 0.34f).coerceIn(restLensHeight, maxLens)
+                            lerp(restLensHeight, dropletHeight, press)
+                        } else {
+                            restLensHeight
+                        }
+                        val resolvedLensAmount = if (activeOptics) {
+                            val dropletAmount = (size.minDimension * 0.62f)
+                                .coerceIn(restLensAmount, 26f.dp.toPx().coerceAtLeast(restLensAmount))
+                            lerp(restLensAmount, dropletAmount, press)
+                        } else {
+                            restLensAmount
+                        }
                         lens(
                             refractionHeight = resolvedLensHeight,
                             refractionAmount = resolvedLensAmount,
@@ -419,18 +451,37 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     val veilColor = if (isDark) Color.Black else Color(0xFFF5F6F8)
                     val effectiveMin = if (isDark || plusMode) minScrim else maxOf(minScrim, 0.22f)
                     val effectiveMax = if (isDark || plusMode) maxScrim else maxOf(maxScrim, 0.56f)
-                    drawRect(veilColor.copy(alpha = lerp(effectiveMin, effectiveMax, lumNorm)))
+                    val restVeilAlpha = lerp(effectiveMin, effectiveMax, lumNorm)
                     val press = activeInteraction?.pressProgress ?: 0f
+                    val veilAlpha = if (plusMode && press > 0f) {
+                        restVeilAlpha * (1f - 0.85f * press)
+                    } else {
+                        restVeilAlpha
+                    }
+                    drawRect(veilColor.copy(alpha = veilAlpha))
                     if (press > 0f) {
+                        if (plusMode) {
+                            drawRect(Color.Black.copy(alpha = 0.03f * press))
+                            drawRect(
+                                color = Color.White.copy(alpha = (if (isDark) 0.08f else 0.12f) * press),
+                                blendMode = BlendMode.Plus,
+                            )
+                        }
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = (if (isDark) 0.20f else 0.42f) * press),
+                                    Color.White.copy(
+                                        alpha = (if (plusMode) {
+                                            if (isDark) 0.16f else 0.36f
+                                        } else {
+                                            if (isDark) 0.20f else 0.42f
+                                        }) * press,
+                                    ),
                                     Color.Transparent,
                                 ),
                                 center = activeInteraction?.touchPosition
                                     ?: Offset(size.width / 2f, size.height / 2f),
-                                radius = (size.minDimension * 1.25f).coerceAtLeast(1f),
+                                radius = (size.minDimension * if (plusMode) 1.5f else 1.25f).coerceAtLeast(1f),
                             ),
                             blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
                         )
@@ -439,9 +490,19 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             },
             layerBlock = if (activeInteraction != null) {
                 {
-                    val scale = lerp(1f, pressedScale, activeInteraction.pressProgress)
-                    scaleX = scale
-                    scaleY = scale
+                    val p = activeInteraction.pressProgress
+                    val targetScale = if (plusMode) maxOf(pressedScale, 1.07f) else pressedScale
+                    val baseScale = lerp(1f, targetScale, p)
+                    if (plusMode && p > 0.001f && size.width > 0f && size.height > 0f) {
+                        val drag = activeInteraction.dragOffset
+                        val stretchX = (0.025f * tanh((abs(drag.x) / size.width.coerceAtLeast(1f)) * 2.2f)) * p
+                        val stretchY = (0.025f * tanh((abs(drag.y) / size.height.coerceAtLeast(1f)) * 2.2f)) * p
+                        scaleX = baseScale + stretchX - stretchY * 0.45f
+                        scaleY = baseScale + stretchY - stretchX * 0.45f
+                    } else {
+                        scaleX = baseScale
+                        scaleY = baseScale
+                    }
                 }
             } else {
                 null
