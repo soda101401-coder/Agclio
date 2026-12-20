@@ -133,6 +133,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         busyServer = name
                         backend.upsertMcpServer(name, config)
                             .onSuccess {
+                                probeResults = probeResults - name
                                 feedback = resources.getString(R.string.agclio_dsh_mcp_saved_named, name) to true
                                 reload()
                             }
@@ -365,6 +366,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                     busyServer = target
                     backend.removeMcpServer(target)
                         .onSuccess {
+                            probeResults = probeResults - target
                             feedback = resources.getString(R.string.agclio_dsh_mcp_removed_named, target) to true
                             reload()
                         }
