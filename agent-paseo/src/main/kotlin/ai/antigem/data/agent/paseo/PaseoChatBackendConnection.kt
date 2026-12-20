@@ -4,6 +4,7 @@ import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.paseo.PaseoChatBackend.*
 import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
 
 internal fun PaseoChatBackend.updateLocalService(runtimeId: String, transform: (PaseoLocalServiceStatus) -> PaseoLocalServiceStatus) {
     _localService.update { states ->
@@ -441,6 +443,7 @@ internal suspend fun PaseoChatBackend.syncAgents(reconnect: Boolean = false, sta
         if (!_connectionConfig.value.sameConnectionAs(config)) return@withLock
         workspaceMutex.withLock { loadWorkspaces() }
         val serverId = client.serverId
+        val directorySocket = client.captureConnectedSocket() ?: error("Paseo WebSocket 不可用")
         val entries = linkedMapOf<String, Conversation>()
         var cursor: String? = null
         var hasMore = true
@@ -449,9 +452,14 @@ internal suspend fun PaseoChatBackend.syncAgents(reconnect: Boolean = false, sta
             if (++pageCount > 100) error("Paseo Agent 目录超过 20,000 条，已停止同步以避免卡住")
             val page = JSONObject().put("limit", 200)
             cursor?.let { page.put("cursor", it) }
-            val response = client.request("fetch_agents_request", JSONObject().put("includeBackground", true)
-                .put("filter", JSONObject().put("includeArchived", true)).put("page", page))
-            if (!client.connected || client.serverId != serverId || !_connectionConfig.value.sameConnectionAs(config)) return@withLock
+            val previousPhases = turnPhases.value
+            val response = client.request(
+                "fetch_agents_request", JSONObject().put("includeBackground", true)
+                    .put("filter", JSONObject().put("includeArchived", true)).put("page", page),
+                expectedSocket = directorySocket,
+            )
+            if (!client.ownsSocket(directorySocket) || client.serverId != serverId ||
+                !_connectionConfig.value.sameConnectionAs(config)) return@withLock
             val payload = response.optJSONObject("payload") ?: response
             check(payload.isNull("error")) { payload.optString("error") }
             val pageEntries = payload.optJSONArray("entries") ?: JSONArray()
@@ -464,6 +472,25 @@ internal suspend fun PaseoChatBackend.syncAgents(reconnect: Boolean = false, sta
                     agent.optString("archivedAt").isNotBlank())
                 if (conversation.id.isNotBlank()) {
                     entries[conversation.id] = conversation
+                    val previous = previousPhases[conversation.id]
+                    if (previous?.phase == AgentRunPhase.RECONNECTING && agent.opt("status") is String) {
+                        val turn = agent.optJSONObject("activeTurn")
+                        val startedAtMs = (turn?.opt("startedAt") as? String)?.let {
+                            runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
+                        }
+                        val recovered = previous.afterPaseoReconnect(
+                            paseoReportedRunPhase(conversation.runStatus, conversation.isRunning),
+                            turn?.opt("turnId") as? String,
+                            startedAtMs,
+                        )
+                        // A directory snapshot must not replace a newer live event.
+                        turnPhases.update { current ->
+                            if (current[conversation.id] !== previous || !client.ownsSocket(directorySocket) ||
+                                !_connectionConfig.value.sameConnectionAs(config) ||
+                                _conversations.value.any { it.id == conversation.id && it.updatedAt > conversation.updatedAt }
+                            ) current else current + (conversation.id to recovered)
+                        }
+                    }
                     observeSessionControls(agent)
                     updateUsage(conversation.id, agent.optJSONObject("lastUsage"))
                 }

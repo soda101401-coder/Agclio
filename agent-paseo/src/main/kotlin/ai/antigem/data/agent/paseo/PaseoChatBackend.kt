@@ -116,12 +116,7 @@ class PaseoChatBackend(
         }
         conversations.associate { conversation ->
             val turn = phases[conversation.id]
-            val turnPhase = turn?.phase?.takeUnless { it == AgentRunPhase.IDLE } ?: when (conversation.runStatus) {
-                "initializing" -> AgentRunPhase.WAITING_MODEL
-                "error" -> AgentRunPhase.FAILED
-                "closed" -> AgentRunPhase.INTERRUPTED
-                else -> if (conversation.isRunning) AgentRunPhase.GENERATING else AgentRunPhase.IDLE
-            }
+            val turnPhase = turn?.phase?.takeUnless { it == AgentRunPhase.IDLE } ?: paseoReportedRunPhase(conversation.runStatus, conversation.isRunning)
             val phase = paseoVisibleRunPhase(turnPhase, connected, firstPendingByAgent[conversation.id])
             conversation.id to AgentRunSnapshot(
                 conversationId = conversation.id,
