@@ -492,6 +492,7 @@ internal fun AgyChatBackend.forkConversationImpl(id: String, forkAtStepIndex: In
     backendScope.launch(pinned) {
         _isLoadingConversation.value = true
         _conversationError.value = null
+        var handedOffLoading = false
         try {
             val hubUrl = AuthPreferences.currentHubUrl
             val resolvedStepIndex = resolveForkStepIndex(id, forkAtStepIndex, hubUrl)
@@ -508,6 +509,7 @@ internal fun AgyChatBackend.forkConversationImpl(id: String, forkAtStepIndex: In
                         check(rememberCascadeOwner(newCascadeId, pinned.runtimeId)) { "无法确认分叉会话所属环境。" }
                     chatModels[id]?.takeIf { it.isNotBlank() }?.let { rememberChatModel(newCascadeId, it) }
                     selectConversation(newCascadeId)
+                    handedOffLoading = true
                 }
             } else {
                 _conversationError.value = "分叉失败：${res.exceptionOrNull()?.message}"
@@ -516,7 +518,8 @@ internal fun AgyChatBackend.forkConversationImpl(id: String, forkAtStepIndex: In
             android.util.Log.e("ChatViewModel", "Fork failed: ${e.message}")
             _conversationError.value = "分叉出错：${e.message}"
         } finally {
-            _isLoadingConversation.value = false
+            // The new conversation owns loading until its history arrives.
+            if (!handedOffLoading) _isLoadingConversation.value = false
         }
     }
 }
