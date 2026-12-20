@@ -96,7 +96,7 @@ internal fun OpenCodeTranscript.toChatMessagesImpl(conversationId: String): List
 private fun OpenCodeTranscript.assistantMessage(conversationId: String, steps: List<Msg>, trailing: Boolean): ChatMessage {
     val content = mutableListOf<String>()
     val thoughts = mutableListOf<String>()
-    val tools = mutableListOf<ToolCall>()
+    val tools = LinkedHashMap<String, ToolCall>()
     val blocks = mutableListOf<StructuredBlock>()
     var inputSum = 0
     var outputSum = 0
@@ -178,8 +178,7 @@ private fun OpenCodeTranscript.assistantMessage(conversationId: String, steps: L
                     val form = if (p.toolStatus != "RUNNING") null
                         else pendingForms.values.firstOrNull { it.toolCallId != null && "tool:${it.toolCallId}" == p.key }
                     val call = form?.let { formCall(it) } ?: toolCall(p)
-                    if (tools.none { it.id == call.id }) {
-                        tools.add(call)
+                    if (tools.putIfAbsent(call.id, call) == null) {
                         content.add("<!-- tool_call:${call.id} -->")
                         blocks.add(structuredBlockForTool(step, p, call, form, seq++))
                     }
@@ -224,8 +223,7 @@ private fun OpenCodeTranscript.assistantMessage(conversationId: String, steps: L
     if (trailingForms.isNotEmpty()) {
         for (f in trailingForms) {
             val call = formCall(f) ?: continue
-            if (tools.any { it.id == call.id }) continue
-            tools.add(call)
+            if (tools.putIfAbsent(call.id, call) != null) continue
             content.add("<!-- tool_call:${call.id} -->")
             blocks.add(
                 StructuredBlock.InteractionRequest(
@@ -269,7 +267,7 @@ private fun OpenCodeTranscript.assistantMessage(conversationId: String, steps: L
         role = MessageRole.ASSISTANT,
         content = content.joinToString("\n\n").trim(),
         thoughtText = thoughts.joinToString("\n\n").trim().takeIf { it.isNotBlank() },
-        toolCalls = tools,
+        toolCalls = tools.values.toList(),
         isStreaming = active,
         tokenUsage = turnUsageStats?.toLegacyTokenUsage(),
         createdAt = started,
