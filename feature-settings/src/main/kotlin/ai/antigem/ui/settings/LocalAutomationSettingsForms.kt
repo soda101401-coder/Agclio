@@ -8,6 +8,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsNumberPicker
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -25,11 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardType
 
 @Composable
@@ -43,8 +46,7 @@ internal fun LocalAutomationCreateCard(
     var engine by remember { mutableStateOf(AutomationEngine.CODEX) }
     var scheduleType by remember { mutableStateOf(AutomationScheduleType.INTERVAL) }
     var intervalText by remember { mutableStateOf("60") }
-    var dailyHourText by remember { mutableStateOf("09") }
-    var dailyMinuteText by remember { mutableStateOf("00") }
+    val dailyTime = remember { DailyAutomationTime() }
     var workingDir by remember { mutableStateOf("") }
 
     LaunchedEffect(expanded) {
@@ -54,8 +56,8 @@ internal fun LocalAutomationCreateCard(
             engine = AutomationEngine.CODEX
             scheduleType = AutomationScheduleType.INTERVAL
             intervalText = "60"
-            dailyHourText = "09"
-            dailyMinuteText = "00"
+            dailyTime.hour = 9
+            dailyTime.minute = 0
             workingDir = ""
         }
     }
@@ -73,7 +75,7 @@ internal fun LocalAutomationCreateCard(
 
     val validMinutes = (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
     val canCreate = prompt.isNotBlank() && when (scheduleType) {
-        AutomationScheduleType.DAILY -> (dailyHourText.toIntOrNull() ?: -1) in 0..23 && (dailyMinuteText.toIntOrNull() ?: -1) in 0..59
+        AutomationScheduleType.DAILY -> dailyTime.isReady
         else -> validMinutes
     }
 
@@ -119,27 +121,7 @@ internal fun LocalAutomationCreateCard(
             label = "local_automation_schedule_kind"
         ) { selectedType ->
             if (selectedType == AutomationScheduleType.DAILY) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    DsTextField(
-                        value = dailyHourText,
-                        onValueChange = { dailyHourText = it.filter(Char::isDigit).take(2) },
-                        label = stringResource(R.string.local_automations_field_hour),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    DsTextField(
-                        value = dailyMinuteText,
-                        onValueChange = { dailyMinuteText = it.filter(Char::isDigit).take(2) },
-                        label = stringResource(R.string.local_automations_field_minute),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                AutomationDailyTimeWheels(dailyTime)
             } else {
                 AutomationMinutesField(
                     value = intervalText,
@@ -161,9 +143,10 @@ internal fun LocalAutomationCreateCard(
             primaryEnabled = canCreate,
             onSecondary = onDismiss,
             onPrimary = {
+                if (scheduleType == AutomationScheduleType.DAILY && !dailyTime.isReady) return@DsActionPair
                 val intervalMins = intervalText.toIntOrNull()?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
-                val hour = dailyHourText.toIntOrNull()?.coerceIn(0, 23) ?: 9
-                val minute = dailyMinuteText.toIntOrNull()?.coerceIn(0, 59) ?: 0
+                val hour = dailyTime.hour.coerceIn(0, 23)
+                val minute = dailyTime.minute.coerceIn(0, 59)
                 val onceAt = if (scheduleType == AutomationScheduleType.ONCE) {
                     System.currentTimeMillis() + intervalMins * 60_000L
                 } else {
@@ -200,8 +183,7 @@ internal fun LocalAutomationEditorDialog(
     var engine by remember { mutableStateOf(initial?.engine ?: AutomationEngine.CODEX) }
     var scheduleType by remember { mutableStateOf(initial?.scheduleType ?: AutomationScheduleType.INTERVAL) }
     var intervalText by remember { mutableStateOf(if (rescheduleTask != null) "" else (initial?.intervalMinutes ?: 60).toString()) }
-    var dailyHourText by remember { mutableStateOf((initial?.dailyHour ?: 9).toString().padStart(2, '0')) }
-    var dailyMinuteText by remember { mutableStateOf((initial?.dailyMinute ?: 0).toString().padStart(2, '0')) }
+    val dailyTime = remember { DailyAutomationTime(initial?.dailyHour ?: 9, initial?.dailyMinute ?: 0) }
     var workingDir by remember { mutableStateOf(initial?.workingDir ?: "") }
     var requireWifi by remember { mutableStateOf(initial?.requireWifi ?: false) }
     var requireCharging by remember { mutableStateOf(initial?.requireCharging ?: false) }
@@ -209,7 +191,7 @@ internal fun LocalAutomationEditorDialog(
 
     val validMinutes = (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
     val canSave = if (rescheduleTask != null) validMinutes else prompt.isNotBlank() && when (scheduleType) {
-        AutomationScheduleType.DAILY -> (dailyHourText.toIntOrNull() ?: -1) in 0..23 && (dailyMinuteText.toIntOrNull() ?: -1) in 0..59
+        AutomationScheduleType.DAILY -> dailyTime.isReady
         else -> validMinutes
     }
 
@@ -236,9 +218,10 @@ internal fun LocalAutomationEditorDialog(
                 ) onSave(rescheduleTask.rescheduleOnce(now, minutes))
                 return@DsConfirmDialog
             }
+            if (scheduleType == AutomationScheduleType.DAILY && !dailyTime.isReady) return@DsConfirmDialog
             val intervalMins = intervalText.toIntOrNull()?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
-            val hour = dailyHourText.toIntOrNull()?.coerceIn(0, 23) ?: 9
-            val minute = dailyMinuteText.toIntOrNull()?.coerceIn(0, 59) ?: 0
+            val hour = dailyTime.hour.coerceIn(0, 23)
+            val minute = dailyTime.minute.coerceIn(0, 59)
             val onceAt = if (scheduleType == AutomationScheduleType.ONCE) {
                 val now = System.currentTimeMillis()
                 if (initial != null && initial.scheduleType == scheduleType &&
@@ -323,27 +306,7 @@ internal fun LocalAutomationEditorDialog(
             )
 
             if (scheduleType == AutomationScheduleType.DAILY) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    DsTextField(
-                        value = dailyHourText,
-                        onValueChange = { dailyHourText = it.filter(Char::isDigit).take(2) },
-                        label = stringResource(R.string.local_automations_field_hour),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    DsTextField(
-                        value = dailyMinuteText,
-                        onValueChange = { dailyMinuteText = it.filter(Char::isDigit).take(2) },
-                        label = stringResource(R.string.local_automations_field_minute),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                AutomationDailyTimeWheels(dailyTime)
             } else {
                 AutomationMinutesField(intervalText, { intervalText = it }, once = scheduleType == AutomationScheduleType.ONCE)
             }
@@ -368,6 +331,47 @@ internal fun LocalAutomationEditorDialog(
                 title = stringResource(R.string.local_automations_opt_quiet),
                 subtitle = stringResource(R.string.local_automations_opt_quiet_desc),
                 trailing = { DsSwitch(checked = notifyOnlyOnIssue, onCheckedChange = { notifyOnlyOnIssue = it }) }
+            )
+        }
+    }
+}
+
+private class DailyAutomationTime(hour: Int = 9, minute: Int = 0) {
+    var hour by mutableIntStateOf(hour)
+    var minute by mutableIntStateOf(minute)
+    var hourScrolling by mutableStateOf(false)
+    var minuteScrolling by mutableStateOf(false)
+    val isReady: Boolean get() = !hourScrolling && !minuteScrolling && hour in 0..23 && minute in 0..59
+}
+
+@Composable
+private fun AutomationDailyTimeWheels(time: DailyAutomationTime) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    ) {
+        Column(Modifier.weight(1f)) {
+            val label = stringResource(R.string.local_automations_field_hour)
+            Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium)
+            DsNumberPicker(
+                value = time.hour,
+                range = 0..23,
+                label = label,
+                onValueChange = { time.hour = it },
+                onScrollingChange = { time.hourScrolling = it },
+                formatValue = { it.toString().padStart(2, '0') },
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            val label = stringResource(R.string.local_automations_field_minute)
+            Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium)
+            DsNumberPicker(
+                value = time.minute,
+                range = 0..59,
+                label = label,
+                onValueChange = { time.minute = it },
+                onScrollingChange = { time.minuteScrolling = it },
+                formatValue = { it.toString().padStart(2, '0') },
             )
         }
     }

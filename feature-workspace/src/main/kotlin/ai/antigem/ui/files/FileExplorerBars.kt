@@ -97,6 +97,7 @@ private fun FileExplorerPathTitleCapsule(
     onOpenPlaces: () -> Unit,
     modifier: Modifier = Modifier,
     fillMaxWidth: Boolean = false,
+    keepDialogSubtitle: Boolean = false,
 ) {
     val reduced = AgclioDesign.reducedMotion
     val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
@@ -108,6 +109,8 @@ private fun FileExplorerPathTitleCapsule(
         label = "file_explorer_path_chevron"
     )
     val triggerDescription = stringResource(R.string.explorer_components_places)
+    val togglePathMenu = { onExpandedChange(!expanded) }
+    val touchTarget = AgclioDesign.sizes.touchTarget
     Box(
         modifier = modifier,
         contentAlignment = if (fillMaxWidth) Alignment.CenterStart else Alignment.Center
@@ -121,56 +124,100 @@ private fun FileExplorerPathTitleCapsule(
                 .heightIn(min = 40.dp)
                 .dsCollapseRebound(expanded = expanded)
         ) {
-            Box(
-                modifier = Modifier
-                    .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = { onExpandedChange(!expanded) }
-                    )
-                    .semantics {
-                        heading()
-                        contentDescription = "$folderName, $triggerDescription"
+            BoxWithConstraints {
+                val showBreadcrumbs = crumbs.size > 1 && maxWidth >= touchTarget * 2
+                if (showBreadcrumbs) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FileExplorerBreadcrumbs(
+                                crumbs = crumbs,
+                                currentPath = currentPath,
+                                onSelectPath = { target ->
+                                    onExpandedChange(false)
+                                    onSelectPath(target)
+                                },
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(touchTarget)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button, onClick = togglePathMenu)
+                                    .semantics { contentDescription = triggerDescription },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Down,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = chevronRotation },
+                                )
+                            }
+                        }
+                        if (keepDialogSubtitle && !subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
-                contentAlignment = if (fillMaxWidth) Alignment.CenterStart else Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = if (fillMaxWidth) Alignment.Start else Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = togglePathMenu
+                            )
+                            .semantics {
+                                heading()
+                                contentDescription = "$folderName, $triggerDescription"
+                            }
+                            .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
+                        contentAlignment = if (fillMaxWidth) Alignment.CenterStart else Alignment.Center
                     ) {
-                        Text(
-                            text = folderName,
-                            style = AgclioDesign.typography.pageTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(
-                            imageVector = DsRoundedIcons.Down,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .graphicsLayer { rotationZ = chevronRotation }
-                        )
-                    }
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(
+                            horizontalAlignment = if (fillMaxWidth) Alignment.Start else Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = folderName,
+                                    style = AgclioDesign.typography.pageTitle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = DsRoundedIcons.Down,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .graphicsLayer { rotationZ = chevronRotation }
+                                )
+                            }
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -531,6 +578,7 @@ internal fun FileExplorerTopBar(
                                 onOpenPlaces = openPlaces,
                                 modifier = Modifier.weight(1f),
                                 fillMaxWidth = true,
+                                keepDialogSubtitle = !title.isNullOrBlank(),
                             )
                             DsTopBarActionCapsule(
                                 actions = listOf(
