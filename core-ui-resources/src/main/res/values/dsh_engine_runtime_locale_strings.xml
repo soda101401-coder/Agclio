@@ -62,4 +62,6 @@
     <string name="dsh_install_package_version">Package version: %1$s</string>
     <string name="dsh_installed_version_unverified">Installed version not verified</string>
     <string name="dsh_installed_version">Installed version: %1$s</string>
+    <string name="agclio_dsh_settings_write_unconfirmed">The DSH settings change could not be confirmed. Refresh settings before retrying.</string>
+    <string name="agclio_dsh_settings_readback_unconfirmed">DSH acknowledged the settings change, but the effective value is unknown. Refresh settings.</string>
 </resources>

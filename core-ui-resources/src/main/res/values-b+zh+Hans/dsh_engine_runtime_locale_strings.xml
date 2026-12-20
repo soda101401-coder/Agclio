@@ -62,4 +62,6 @@
     <string name="dsh_install_package_version">软件包版本：%1$s</string>
     <string name="dsh_installed_version_unverified">已安装版本未核实</string>
     <string name="dsh_installed_version">已安装版本：%1$s</string>
+    <string name="agclio_dsh_settings_write_unconfirmed">DSH 配置修改结果未确认。请先刷新设置，再决定是否重试。</string>
+    <string name="agclio_dsh_settings_readback_unconfirmed">DSH 已应答配置修改，但尚未确认生效值。请刷新设置。</string>
 </resources>

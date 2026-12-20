@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshAccountNotification
@@ -26,6 +27,7 @@ import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import kotlinx.serialization.json.JsonElement
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -105,13 +107,30 @@ internal suspend fun DshBackendService.mutateSettingsImpl(
     ns: String,
     ops: List<DshSettingsOp>,
     expectedRevision: Int? = null
-): Result<DshSettingsNamespace> = withRpc { client ->
-    val result = client.mutateSettings(ns = ns, ops = ops, expectedRevision = expectedRevision)
-    (result as? JsonObject)?.takeIf { it["value"] is JsonObject }
+): Result<DshSettingsNamespace> = withRpc(replaySafe = false) { client ->
+    val result = try {
+        client.mutateSettings(ns = ns, ops = ops, expectedRevision = expectedRevision)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        if (!isRecoverableLocalTransportFailure(failure)) throw failure
+        throw IllegalStateException(context.getString(R.string.agclio_dsh_settings_write_unconfirmed), failure)
+    }
+    val receipt = (result as? JsonObject)?.takeIf { it["value"] is JsonObject }
         ?.let(DshExtensionsProtocol::decodeSettingsNamespace)
         ?.takeIf { it.ns == ns && it.revision != null }
-        ?: client.describeSettings().firstOrNull { it.ns == ns }
-        ?: error("DSH 未返回已更新的设置命名空间。")
+    if (receipt != null) return@withRpc receipt
+
+    // An older daemon may acknowledge the write without returning its effective settings.
+    val readbackMessage = context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)
+    val confirmed = try {
+        client.describeSettings().firstOrNull { it.ns == ns }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        throw IllegalStateException(readbackMessage, failure)
+    }
+    confirmed ?: error(readbackMessage)
 }
 
 internal suspend fun DshBackendService.listProvidersImpl(): Result<List<DshProviderInfo>> = withRpc { it.listProviders() }
