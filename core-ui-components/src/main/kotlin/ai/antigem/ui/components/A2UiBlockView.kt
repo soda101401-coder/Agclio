@@ -151,15 +151,23 @@ fun A2UiBlockView(
     val firstRegularIdx = cardGroups.indexOfFirst { it.singleOrNull() !is A2UiNode.Table }
     val lastRegularIdx = cardGroups.indexOfLast { it.singleOrNull() !is A2UiNode.Table }
 
+    val chatStyle = LocalChatVisualStyle.current.tokens()
     val renderGroup: @Composable (Int, List<A2UiNode>, Modifier) -> Unit = { groupIdx, groupBlocks, cardMod ->
         val standaloneTable = if (!(devDebugEnabled && showRaw)) {
             groupBlocks.singleOrNull() as? A2UiNode.Table
         } else null
-        A2UiAppCard(cardMod) {
-            A2UiCardEnter {
-                if (standaloneTable != null) {
-                    A2UiTableView(node = standaloneTable, fullBleedCard = true)
-                } else {
+        if (standaloneTable != null && chatStyle?.bareTable == true) {
+            Box(modifier = cardMod.padding(vertical = AgclioDesign.spacing.sm)) {
+                A2UiCardEnter {
+                    A2UiTableView(node = standaloneTable, fullBleedCard = false)
+                }
+            }
+        } else {
+            A2UiAppCard(cardMod) {
+                A2UiCardEnter {
+                    if (standaloneTable != null) {
+                        A2UiTableView(node = standaloneTable, fullBleedCard = true)
+                    } else {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -261,6 +269,7 @@ fun A2UiBlockView(
                 }
             }
         }
+    }
     }
 
     if (cardGroups.size <= 1) {

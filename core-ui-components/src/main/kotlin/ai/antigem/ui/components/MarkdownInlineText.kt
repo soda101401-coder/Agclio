@@ -317,14 +317,18 @@ fun FormattedInlineText(
     text: String,
     modifier: Modifier = Modifier,
     style: TextStyle = TextStyle(
-        fontSize = 15.5.sp,
-        lineHeight = LocalChatVisualStyle.current.tokens()?.lineHeight ?: 24.sp,
+        fontSize = LocalChatVisualStyle.current.tokens()?.bodySize ?: 15.5.sp,
+        lineHeight = LocalChatVisualStyle.current.tokens()?.lineHeight ?: 25.sp,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Center,
             trim = LineHeightStyle.Trim.None
         ),
-        color = MaterialTheme.colorScheme.onSurface
+        color = if (LocalChatContentMuted.current) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
     ),
     isStrikethrough: Boolean = false
 ) {
@@ -463,19 +467,19 @@ internal fun isDirectoryReference(path: String): Boolean {
 }
 
 private fun estimateFilePillWidthSp(label: String, hasIcon: Boolean = true, density: Density? = null): Float {
-    val chromeDp = (if (hasIcon) 19.5f else 0f) + 19f // icon 14.5dp + gap 5dp + hPadding 17dp + border/safety 2dp
+    val chromeDp = (if (hasIcon) 17f else 0f) + 16f // icon 13dp + gap 4dp + hPadding 14dp + border/safety 2dp
     val paint = filePillMeasurePaint.get()!!
     if (density != null) {
-        paint.textSize = with(density) { 12.8.sp.toPx() }
+        paint.textSize = with(density) { 12.2.sp.toPx() }
         val measuredPx = try { paint.measureText(label) } catch (_: Throwable) { 0f }
-        val textPx = if (measuredPx > 0f || label.isEmpty()) measuredPx else with(density) { (label.sumOf { if (it.code < 128) 7.7 else 12.8 }.toFloat()).sp.toPx() }
+        val textPx = if (measuredPx > 0f || label.isEmpty()) measuredPx else with(density) { (label.sumOf { if (it.code < 128) 7.3 else 12.2 }.toFloat()).sp.toPx() }
         val totalPx = textPx + with(density) { chromeDp.dp.toPx() }
-        return with(density) { totalPx.coerceIn(36.dp.toPx(), 248.dp.toPx()).toSp().value }
+        return with(density) { totalPx.coerceIn(32.dp.toPx(), 236.dp.toPx()).toSp().value }
     }
-    paint.textSize = 12.8f
+    paint.textSize = 12.2f
     val measuredSp = try { paint.measureText(label) } catch (_: Throwable) { 0f }
-    val textSp = if (measuredSp > 0f || label.isEmpty()) measuredSp else label.sumOf { if (it.code < 128) 7.7 else 12.8 }.toFloat()
-    return (textSp + chromeDp).coerceIn(36f, 248f)
+    val textSp = if (measuredSp > 0f || label.isEmpty()) measuredSp else label.sumOf { if (it.code < 128) 7.3 else 12.2 }.toFloat()
+    return (textSp + chromeDp).coerceIn(32f, 236f)
 }
 
 internal fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
@@ -544,15 +548,15 @@ private fun appendReferencePill(
     inlineContentMap[pillId] = InlineTextContent(
         placeholder = Placeholder(
             width = widthSp.sp,
-            height = 24.sp,
+            height = 21.sp,
             placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
         )
     ) {
         val localHandler = LocalFileLinkHandler.current
         val scheme = MaterialTheme.colorScheme
         val pillShape = RoundedCornerShape(50)
-        val bg = scheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.052f)
-        val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
+        val bg = scheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.055f)
+        val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.40f)
         val fg = if (muted) scheme.onSurface.copy(alpha = 0.72f) else scheme.onSurface
         val baseIconTint = fileTypeIconColor(targetPath, isDir, isDark, scheme.onSurfaceVariant)
         val iconTint = if (muted) baseIconTint.copy(alpha = 0.65f) else baseIconTint
@@ -575,23 +579,23 @@ private fun appendReferencePill(
                         if (contextual != null && directoryHint != null) contextual(targetPath, directoryHint)
                         else handler.onOpenFile(targetPath)
                     }
-                    .padding(horizontal = 8.5.dp, vertical = 2.5.dp),
+                    .padding(horizontal = 7.dp, vertical = 1.5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (!isCommit) Icon(
                     imageVector = if (isDir) PhosphorDuotoneIcons.Folder else PhosphorDuotoneIcons.FileText,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(14.5.dp)
+                    modifier = Modifier.size(13.dp)
                 )
                 Text(
                     text = trimmed,
                     color = fg,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 12.8.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 12.2.sp,
+                    lineHeight = 15.sp,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -843,8 +847,9 @@ internal fun buildRichAnnotatedString(
             builder.pop()
         } else if (GIT_HASH.matches(fullMatch)) {
             if (!hasCommitHandler) {
-                builder.pushStyle(SpanStyle(color = palette.technical(muted), fontFamily = FontFamily.Monospace))
-                builder.append(fullMatch)
+                val neutralChipBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.88.em, background = neutralChipBg))
+                builder.append("\u2009$fullMatch\u2009")
                 builder.pop()
             } else {
                 appendReferencePill(builder, fullMatch, fullMatch, isDark, muted, openCommit = fileLinkHandler?.onOpenCommit,
@@ -920,15 +925,15 @@ internal fun buildRichAnnotatedString(
                 builder.append(codeContent)
                 builder.pop()
             } else {
+                val neutralChipBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
                 builder.pushStyle(
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.technical(muted),
-                        fontSize = 0.92.em
+                        background = neutralChipBg,
+                        fontSize = 0.88.em
                     )
                 )
-                builder.append(codeContent)
+                builder.append("\u2009$codeContent\u2009")
                 builder.pop()
             }
         } else if ((fullMatch.startsWith("$") && fullMatch.endsWith("$") && fullMatch.length > 2) || (fullMatch.startsWith("\\(") && fullMatch.endsWith("\\)"))) {

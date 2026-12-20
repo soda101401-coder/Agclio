@@ -195,11 +195,13 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
         }
     }
 
-    val palette = chartPalette()
+    val chatStyle = LocalChatVisualStyle.current.tokens()
     val horizontalPadDp = if (fullBleedCard) 16.dp else 4.dp
     val colGapDp = 14.dp
     val headerVertPad = if (fullBleedCard) 12.dp else 9.dp
     val rowVertPad = if (fullBleedCard) 13.dp else 11.dp
+    val headerFillAlpha = chatStyle?.tableHeaderFill ?: if (fullBleedCard) 0.32f else 0f
+    val stripeAlpha = chatStyle?.tableStripe ?: 0f
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val outerWidthDp = maxWidth.value
@@ -239,7 +241,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
             if (node.columns.isNotEmpty()) {
                 Row(
                     modifier = rowWidthMod
-                        .background(scheme.surfaceVariant.copy(alpha = 0.42f))
+                        .background(if (headerFillAlpha > 0f) scheme.surfaceVariant.copy(alpha = headerFillAlpha) else Color.Transparent)
                         .padding(horizontal = horizontalPadDp, vertical = headerVertPad),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(colGapDp)
@@ -296,12 +298,11 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
                         color = scheme.outlineVariant.copy(alpha = 0.28f)
                     )
                 }
-                val rowBg = if (rIdx % 2 == 1) {
-                    scheme.surfaceVariant.copy(alpha = 0.22f)
+                val rowBg = if (stripeAlpha > 0f && rIdx % 2 == 1) {
+                    scheme.surfaceVariant.copy(alpha = stripeAlpha)
                 } else {
                     Color.Transparent
                 }
-                val dotColor = palette[rIdx % palette.size].copy(alpha = 0.88f)
                 Row(
                     modifier = rowWidthMod
                         .background(rowBg)
@@ -320,7 +321,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
                                 cell = cell,
                                 firstCol = c == 0,
                                 rightAligned = right,
-                                accentDotColor = if (c == 0 && !right) dotColor else null
+                                accentDotColor = null
                             )
                         }
                     }

@@ -194,19 +194,23 @@ fun MarkdownBlockView(
         }
         is MarkdownBlock.Header -> {
             val (fontSize, topPad, bottomPad) = when (block.level) {
-                1 -> Triple(20.sp, 10.dp, 5.dp)
-                2 -> Triple(17.5.sp, 9.dp, 4.dp)
-                3 -> Triple(15.5.sp, 8.dp, 4.dp)
-                4 -> Triple(14.sp, 7.dp, 3.dp)
-                5 -> Triple(13.sp, 6.dp, 2.dp)
-                else -> Triple(12.5.sp, 5.dp, 2.dp)
+                1 -> Triple(22.sp, 16.dp, 6.dp)
+                2 -> Triple(19.sp, 14.dp, 5.dp)
+                3 -> Triple(17.sp, 11.dp, 4.dp)
+                4 -> Triple(15.5.sp, 8.dp, 3.dp)
+                5 -> Triple(14.5.sp, 6.dp, 2.dp)
+                else -> Triple(13.5.sp, 5.dp, 2.dp)
             }
+            val scaledSize = fontSize * (chatStyle?.headingScale ?: 1f)
             val headerTextStyle = TextStyle(
-                fontSize = fontSize * (chatStyle?.headingScale ?: 1f),
-                fontWeight = FontWeight.Bold,
-                color = if (block.level <= 3) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                fontSize = scaledSize,
+                lineHeight = scaledSize * 1.34f,
+                letterSpacing = if (block.level <= 2) (-0.2).sp else 0.sp,
+                fontWeight = if (block.level <= 2) FontWeight.Bold else FontWeight.SemiBold,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                color = if (block.level <= 4) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            val headerTop = (topPad + (chatStyle?.headingGap ?: 0.dp)).coerceAtLeast(2.dp)
+            val headerTop = (topPad + (chatStyle?.headingGap ?: 0.dp)).coerceAtLeast(4.dp)
             Column(modifier = modifier.fillMaxWidth().padding(top = headerTop, bottom = bottomPad)) {
                 if (chatStyle?.headingAccentBar == true && block.level <= 3) {
                     Row(modifier = Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
@@ -231,19 +235,22 @@ fun MarkdownBlockView(
             }
         }
         is MarkdownBlock.Bullet -> {
+            val bodySize = chatStyle?.bodySize ?: 15.5.sp
+            val bodyLineHeight = chatStyle?.lineHeight ?: 25.sp
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-                    .padding(start = (chatStyle?.listIndent ?: 14.dp) * block.indent.toFloat()),
+                    .padding(vertical = chatStyle?.listItemSpacing ?: 3.5.dp)
+                    .padding(start = (chatStyle?.listIndent ?: 16.dp) * block.indent.toFloat()),
                 verticalAlignment = Alignment.Top
             ) {
                 Text(
-                    text = if (block.indent == 0) "• " else "◦ ",
-                    fontWeight = FontWeight.Bold,
+                    text = if (block.indent == 0) "•" else "◦",
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 15.sp,
-                    lineHeight = chatStyle?.lineHeight ?: 24.sp,
+                    fontSize = bodySize,
+                    lineHeight = bodyLineHeight,
+                    modifier = Modifier.widthIn(min = chatStyle?.listMarkerWidth ?: 20.dp),
                     style = TextStyle(
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                         lineHeightStyle = LineHeightStyle(
@@ -259,19 +266,22 @@ fun MarkdownBlockView(
             }
         }
         is MarkdownBlock.Numbered -> {
+            val bodySize = chatStyle?.bodySize ?: 15.5.sp
+            val bodyLineHeight = chatStyle?.lineHeight ?: 25.sp
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp, horizontal = 2.dp)
-                    .padding(start = (chatStyle?.listIndent ?: 14.dp) * block.indent.toFloat()),
+                    .padding(vertical = chatStyle?.listItemSpacing ?: 3.5.dp)
+                    .padding(start = (chatStyle?.listIndent ?: 16.dp) * block.indent.toFloat()),
                 verticalAlignment = Alignment.Top
             ) {
                 Text(
                     text = "${block.number} ",
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 15.sp,
-                    lineHeight = chatStyle?.lineHeight ?: 24.sp,
+                    fontSize = bodySize,
+                    lineHeight = bodyLineHeight,
+                    modifier = Modifier.widthIn(min = chatStyle?.listMarkerWidth ?: 22.dp),
                     style = TextStyle(
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                         lineHeightStyle = LineHeightStyle(
@@ -325,12 +335,14 @@ fun MarkdownBlockView(
                     quoteCopied = false
                 }
             }
+            val quoteFill = chatStyle?.quoteFill ?: 0f
+            val isBareQuote = quoteFill <= 0.001f
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(vertical = 5.dp),
-                shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = chatStyle?.quoteFill ?: 0.4f)
+                    .padding(vertical = 6.dp),
+                shape = if (isBareQuote) RoundedCornerShape(0.dp) else RoundedCornerShape(AgclioDesign.radii.sm),
+                color = if (isBareQuote) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = quoteFill)
             ) {
                 Row(
                     modifier = Modifier.height(IntrinsicSize.Min),
@@ -341,38 +353,49 @@ fun MarkdownBlockView(
                             .fillMaxHeight()
                             .width(chatStyle?.quoteBarWidth ?: AgclioDesign.borders.strong)
                             .background(
-                                if (chatStyle == ChatStyle.ENGINEERING) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                                else MaterialTheme.colorScheme.outline
+                                when (chatStyle) {
+                                    ChatStyle.ENGINEERING -> MaterialTheme.colorScheme.primary.copy(alpha = 0.70f)
+                                    ChatStyle.STANDARD -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                    else -> MaterialTheme.colorScheme.outlineVariant
+                                },
+                                RoundedCornerShape(2.dp)
                             )
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    FormattedInlineText(
-                        text = block.text,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 7.dp, horizontal = 4.dp)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 4.dp, end = 4.dp)
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                copyReadingMarkdownToClipboard(quoteContext, block.text, label = "Quote")
-                                quoteCopied = true
-                                AppToastHelper.showToast(
-                                    quoteContext.getString(R.string.code_block_copied),
-                                    ChatToastType.SUCCESS
+                    Spacer(modifier = Modifier.width(12.dp))
+                    CompositionLocalProvider(LocalChatContentMuted provides true) {
+                        FormattedInlineText(
+                            text = block.text,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(
+                                    vertical = if (isBareQuote) 2.dp else 8.dp,
+                                    horizontal = if (isBareQuote) 0.dp else 4.dp
                                 )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (quoteCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
-                            contentDescription = stringResource(R.string.copy_text),
-                            tint = if (quoteCopied) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
-                            modifier = Modifier.size(14.dp)
                         )
+                    }
+                    if (chatStyle?.showQuoteCopyButton == true) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 4.dp, end = 4.dp)
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    copyReadingMarkdownToClipboard(quoteContext, block.text, label = "Quote")
+                                    quoteCopied = true
+                                    AppToastHelper.showToast(
+                                        quoteContext.getString(R.string.code_block_copied),
+                                        ChatToastType.SUCCESS
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (quoteCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
+                                contentDescription = stringResource(R.string.copy_text),
+                                tint = if (quoteCopied) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }
