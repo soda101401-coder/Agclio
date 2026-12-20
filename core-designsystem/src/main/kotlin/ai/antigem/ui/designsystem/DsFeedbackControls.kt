@@ -715,7 +715,16 @@ fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
-        DsActivityIndicator()
+        DsBlockScanIndicator(
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            blockCount = 4,
+            blockWidth = 4.dp,
+            blockHeight = 9.dp,
+            blockSpacing = 2.5.dp,
+            lift = 1.5.dp,
+            cornerRadius = 1.5.dp,
+            delayMillis = AppMotion.Durations.ACTIVITY_DELAY,
+        )
         Text(label, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

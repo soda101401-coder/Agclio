@@ -18,7 +18,8 @@ import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsTopBarActions
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsLoadingState
+import ai.antigem.ui.designsystem.DsRefreshStatusBanner
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -169,8 +170,13 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
         )
         DsGroupedCard {
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
+            DsRefreshStatusBanner(
+                visible = loading && servers.isNotEmpty(),
+                label = stringResource(R.string.codex_mcp_page_loading),
+                modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.xs),
+            )
             when {
-                servers.isEmpty() && loading -> DsLoadingRow(label = stringResource(R.string.codex_mcp_page_loading), modifier = Modifier.padding(SettingsDesign.PageGutter))
+                servers.isEmpty() && loading -> DsLoadingState(label = stringResource(R.string.codex_mcp_page_loading))
                 servers.isEmpty() && error == null -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.codex_mcp_page_empty))
             }
             servers.forEachIndexed { i, srv ->

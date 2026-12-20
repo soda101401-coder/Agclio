@@ -35,7 +35,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsKeyValueItem
-import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsLoadingState
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
@@ -776,7 +776,7 @@ internal fun UnifiedExtensionsPlaza(
                         DsButton(stringResource(R.string.ext_plaza_retry), { scope.launch { loadRegistry(true) } }, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
                     }
                     if (registryLoading && registryEntries.isEmpty()) {
-                        DsLoadingRow(stringResource(R.string.ext_plaza_filter_registry))
+                        DsLoadingState(label = stringResource(R.string.ext_plaza_filter_registry))
                     } else if (registryEntries.isEmpty()) {
                         if (registryLoadedOnce && registryError == null && registryNextCursor == null) {
                             DsEmptyState(DsRoundedIcons.Mcp, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
@@ -853,7 +853,7 @@ internal fun UnifiedExtensionsPlaza(
                         DsButton(stringResource(R.string.ext_plaza_retry), { scope.launch { loadModelScope() } }, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
                     }
                     if (modelScopeLoading && modelScopeEntries.isEmpty()) {
-                        DsLoadingRow(stringResource(R.string.ext_plaza_filter_modelscope))
+                        DsLoadingState(label = stringResource(R.string.ext_plaza_filter_modelscope))
                     } else if (modelScopeEntries.isEmpty() && !modelScopeLoading) {
                         DsEmptyState(DsRoundedIcons.Mcp, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
                     } else {

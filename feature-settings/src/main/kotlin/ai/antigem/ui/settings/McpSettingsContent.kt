@@ -26,6 +26,8 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsKeyValueCard
 import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsLoadingState
+import ai.antigem.ui.designsystem.DsRefreshStatusBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -164,9 +166,7 @@ internal fun McpSubScreen(
                         containerColor = cardBg,
                         contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
                     ) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm), contentAlignment = Alignment.Center) {
-                            DsLoadingRow(stringResource(R.string.settings_dialog_loading_mcp_servers))
-                        }
+                        DsLoadingState(label = stringResource(R.string.settings_dialog_loading_mcp_servers))
                     }
                 } else if (!errorMessage.isNullOrBlank()) {
                     DsHintBanner(
@@ -196,6 +196,10 @@ internal fun McpSubScreen(
                     }
                 }
             } else {
+                DsRefreshStatusBanner(
+                    visible = isRefreshing,
+                    label = stringResource(R.string.settings_dialog_loading_mcp_servers),
+                )
                 // Slim server list rows: <= 2 lines (name + 1-line transport/status) + 1 right control (Switch).
                 // Raw command/URL, errors, OAuth panel, tools, and edit/delete actions live in the detail sheet.
                 DsSettingsGroup(mcpServers.size, containerColor = cardBg) { index ->

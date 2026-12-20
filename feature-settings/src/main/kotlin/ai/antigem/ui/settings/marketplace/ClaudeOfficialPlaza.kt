@@ -18,7 +18,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsKeyValueItem
-import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsLoadingState
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -54,7 +54,7 @@ internal fun ClaudeOfficialPlaza(
     LaunchedEffect(attempt) { entries = ClaudePlazaDirectory.load().getOrDefault(emptyList()) }
     val catalog = entries
     if (catalog == null) {
-        DsLoadingRow(stringResource(R.string.ext_plaza_claude_library))
+        DsLoadingState(label = stringResource(R.string.ext_plaza_claude_library))
         return
     }
     if (catalog.isEmpty()) {

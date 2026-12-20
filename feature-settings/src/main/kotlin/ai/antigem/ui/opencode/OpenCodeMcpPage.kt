@@ -14,6 +14,8 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsLoadingState
+import ai.antigem.ui.designsystem.DsRefreshStatusBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -266,8 +268,13 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     )
     DsGroupedCard {
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
+        DsRefreshStatusBanner(
+            visible = loading && servers.isNotEmpty(),
+            label = "正在同步 MCP 服务器…",
+            modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.xs),
+        )
         when {
-            servers.isEmpty() && loading -> DsLoadingRow(label = "正在加载 MCP 服务器…", modifier = Modifier.padding(SettingsDesign.PageGutter))
+            servers.isEmpty() && loading -> DsLoadingState(label = "正在加载 MCP 服务器…")
             servers.isEmpty() && error == null -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = "暂无 MCP 服务器")
         }
         servers.forEachIndexed { i, srv ->
