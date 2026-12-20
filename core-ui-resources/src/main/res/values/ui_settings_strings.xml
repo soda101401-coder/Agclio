@@ -281,6 +281,8 @@
     <string name="agclio_ui_backup_archive_read_failed">Could not read the selected backup. Choose the file again.</string>
     <string name="settings_dialog_choose_file">"Choose File"</string>
     <string name="settings_dialog_archive_password_if_encrypted">"Archive Password (if encrypted)"</string>
+    <string name="settings_projects_overwrite_warning_title">Overwrite existing project files?</string>
+    <string name="settings_projects_overwrite_warning_body">You chose Overwrite. Restoring will replace matching files in the target folder. This cannot be undone.</string>
     <string name="settings_dialog_start_restore">"Start restore"</string>
     <string name="settings_dialog_select_projects">"Selected projects (%1$s/%2$s)"</string>
     <string name="settings_dialog_deselect_all">"Deselect All"</string>

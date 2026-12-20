@@ -701,8 +701,8 @@ internal fun ProjectsBackupRestorePage(
                         )
                         if (confirmOverwrite) {
                             DsConfirmDialog(
-                                title = "覆盖现有项目文件？",
-                                message = "当前冲突策略为「覆盖」，恢复过程将直接替换目标目录中的同名文件且无法撤销。",
+                                title = stringResource(R.string.settings_projects_overwrite_warning_title),
+                                message = stringResource(R.string.settings_projects_overwrite_warning_body),
                                 confirmLabel = stringResource(R.string.settings_dialog_start_restore),
                                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                                 destructive = true,
