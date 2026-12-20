@@ -192,6 +192,10 @@
     <string name="local_terminal_dialog_minimize_restore">"最小化/恢复"</string>
     <string name="local_terminal_dialog_maximize">"最大化"</string>
     <string name="local_terminal_dialog_switch_tab">"切换标签页"</string>
+    <string name="local_terminal_dialog_more_environments">更多终端环境</string>
+    <string name="local_terminal_dialog_fewer_environments">收起更多终端环境</string>
+    <string name="local_terminal_dialog_persistent_environment">%1$s · %2$s · 后台持久</string>
+    <string name="local_terminal_dialog_legacy_environment">%1$s · %2$s (旧环境)</string>
     <string name="local_terminal_dialog_long_press_to_force_bash_shell">"长按强制 Bash shell"</string>
     <string name="local_terminal_dialog_close_tab">"关闭标签页？"</string>
     <string name="local_terminal_dialog_are_you_sure_you_want_to_close">"你确定要关闭“%1$s”吗？\n在此会话中运行的任何进程都将被终止。"</string>

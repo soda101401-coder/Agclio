@@ -223,7 +223,7 @@ fun BackgroundTaskStatusCard(
         )
         if (count > 1) {
             Text(
-                text = "$count 项",
+                text = stringResource(R.string.agent_live_update_chip_count, count),
                 style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

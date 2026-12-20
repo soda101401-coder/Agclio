@@ -192,6 +192,10 @@
     <string name="local_terminal_dialog_minimize_restore">"Minimize / Restore"</string>
     <string name="local_terminal_dialog_maximize">"Maximize"</string>
     <string name="local_terminal_dialog_switch_tab">"Switch Tab"</string>
+    <string name="local_terminal_dialog_more_environments">More terminal environments</string>
+    <string name="local_terminal_dialog_fewer_environments">Show fewer terminal environments</string>
+    <string name="local_terminal_dialog_persistent_environment">%1$s · %2$s · Persistent</string>
+    <string name="local_terminal_dialog_legacy_environment">%1$s · %2$s (Legacy environment)</string>
     <string name="local_terminal_dialog_long_press_to_force_bash_shell">"Long-press to force Bash shell"</string>
     <string name="local_terminal_dialog_close_tab">"Close Tab?"</string>
     <string name="local_terminal_dialog_are_you_sure_you_want_to_close">"Are you sure you want to close \"%1$s\"?\nAny process running in this session will be terminated."</string>

@@ -408,7 +408,12 @@ internal fun LocalTerminalFloatingTabPill(
                     val hasExtraOptions = hasIndependent || hasAndroidShell || (hasIndependent && hasTermux) || legacy.isNotEmpty()
                     if (hasExtraOptions) {
                         DsActionItem(
-                            text = { Text(if (showAdvancedTerminals) "收起更多终端环境" else "更多终端环境") },
+                            text = {
+                                Text(stringResource(
+                                    if (showAdvancedTerminals) R.string.local_terminal_dialog_fewer_environments
+                                    else R.string.local_terminal_dialog_more_environments
+                                ))
+                            },
                             onClick = { showAdvancedTerminals = !showAdvancedTerminals }
                         )
                         if (showAdvancedTerminals) {
@@ -447,7 +452,11 @@ internal fun LocalTerminalFloatingTabPill(
                                     )
                                     if (AndroidHostRuntime.rustAvailable(context)) {
                                         DsActionItem(
-                                            text = { Text("${distro.title} · $executorName · 后台持久") },
+                                            text = {
+                                                Text(stringResource(
+                                                    R.string.local_terminal_dialog_persistent_environment, distro.title, executorName
+                                                ))
+                                            },
                                             onClick = {
                                                 isTabsMenuExpanded = false
                                                 LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)
@@ -460,7 +469,11 @@ internal fun LocalTerminalFloatingTabPill(
                                 legacy.forEach { distro ->
                                     LinuxExecutor.entries.filter { LinuxTerminalRuntime.isLegacyExecutorAvailable(context, it) }.forEach { executor ->
                                         DsActionItem(
-                                            text = { Text("${distro.title} · ${executor.title} (旧环境)") },
+                                            text = {
+                                                Text(stringResource(
+                                                    R.string.local_terminal_dialog_legacy_environment, distro.title, executor.title
+                                                ))
+                                            },
                                             onClick = {
                                                 isTabsMenuExpanded = false
                                                 LocalTerminalManager.openLinuxTerminal(context, distro, executor)

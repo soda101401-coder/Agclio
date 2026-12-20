@@ -33,14 +33,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -346,8 +348,10 @@ fun SettingsDialog(
                 DsPageFrame(
                     overlayHeader = !hasOwnHeader,
                     containerColor = canvasBg,
-                    // All settings pages draw through the gesture area; each scroll container owns the safe bottom inset.
-                    insets = WindowInsets.statusBars.union(WindowInsets.imeAnimationTarget),
+                    // Protect the top and sides; scroll containers still own the bottom navigation inset.
+                    insets = WindowInsets.safeDrawing
+                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                        .union(WindowInsets.imeAnimationTarget),
                     header = if (!hasOwnHeader) {
                         {
                             SettingsTopBar(
