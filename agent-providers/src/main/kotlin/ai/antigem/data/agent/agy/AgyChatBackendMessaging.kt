@@ -462,11 +462,14 @@ internal fun AgyChatBackend.updateSupplementDelivery(key: QueueKey, delivery: ai
 internal fun AgyChatBackend.reconcileSupplements(conversationId: String, native: List<ChatMessage>) {
     if (pendingSupplements.value.isEmpty()) return
     val origin = conversationQueueOrigin(conversationId)
-    val receipts = native.asSequence()
-        .filter { it.conversationId == conversationId && it.role == MessageRole.USER }
-        .mapNotNull { it.checkpointKey }.toHashSet()
-    if (receipts.isEmpty()) return
+    val receipts by lazy(LazyThreadSafetyMode.NONE) {
+        native.asSequence()
+            .filter { it.conversationId == conversationId && it.role == MessageRole.USER }
+            .mapNotNull { it.checkpointKey }.toHashSet()
+    }
     pendingSupplements.update { drafts ->
+        if (drafts.keys.none { it.conversation == conversationId && it.origin == origin } ||
+            receipts.isEmpty()) return@update drafts
         drafts.filterNot { (key, draft) ->
             key.conversation == conversationId && key.origin == origin && draft.checkpointKey in receipts
         }
