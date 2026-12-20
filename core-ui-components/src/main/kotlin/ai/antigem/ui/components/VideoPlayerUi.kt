@@ -72,6 +72,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -770,11 +775,32 @@ private fun ControlIcon(
 private fun SeekBar(c: VideoPlayerController, onScrub: (Float?) -> Unit, modifier: Modifier) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val duration = c.durationMs
-    val played = drag ?: if (duration > 0) (c.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val position = if (duration > 0) (c.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val played = drag ?: position
     val accent = MaterialTheme.colorScheme.primary
+    val seekLabel = stringResource(R.string.video_player_ui_seek_position)
     Box(
         modifier
             .height(28.dp)
+            .semantics {
+                if (duration > 0 && c.phase == VideoPlayerController.Phase.READY) {
+                    contentDescription = seekLabel
+                    progressBarRangeInfo = ProgressBarRangeInfo(position, 0f..1f)
+                    if (c.currentItemSeekable) {
+                        setProgress { fraction ->
+                            val currentDuration = c.durationMs
+                            if (currentDuration <= 0 || !fraction.isFinite() ||
+                                c.phase != VideoPlayerController.Phase.READY || !c.canSeekCurrentItem()
+                            ) return@setProgress false
+                            val target = (fraction.coerceIn(0f, 1f) * currentDuration).toInt()
+                            if (target == c.positionMs) return@setProgress false
+                            c.seekTo(target)
+                            onScrub(null)
+                            true
+                        }
+                    }
+                }
+            }
             .pointerInput(duration) {
                 if (duration <= 0) return@pointerInput
                 awaitEachGesture {

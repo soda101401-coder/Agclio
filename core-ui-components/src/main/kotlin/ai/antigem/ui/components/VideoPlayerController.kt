@@ -91,6 +91,7 @@ class VideoPlayerController(context: Context, val source: String) {
     var hasFrame by mutableStateOf(false); private set
     var completed by mutableStateOf(false); private set
     var durationMs by mutableIntStateOf(0); private set
+    internal var currentItemSeekable by mutableStateOf(false); private set
     var positionMs by mutableIntStateOf(0); private set
     var bufferedFraction by mutableFloatStateOf(0f); private set
     var videoWidth by mutableIntStateOf(0); private set
@@ -192,6 +193,13 @@ class VideoPlayerController(context: Context, val source: String) {
             startPolling()
         } catch (_: Exception) {
         }
+    }
+
+    internal fun canSeekCurrentItem(): Boolean {
+        val current = player ?: return false
+        return current.isCommandAvailable(Player.COMMAND_GET_CURRENT_MEDIA_ITEM) &&
+            current.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) &&
+            current.isCurrentMediaItemSeekable
     }
 
     /** Seeks to the target position in milliseconds. */
@@ -308,6 +316,19 @@ class VideoPlayerController(context: Context, val source: String) {
                 AgclioMedia3.buildMediaSource(appContext, source)
             }
             exo.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (player === this@VideoPlayerController.player &&
+                        events.containsAny(
+                            Player.EVENT_TIMELINE_CHANGED,
+                            Player.EVENT_MEDIA_ITEM_TRANSITION,
+                            Player.EVENT_AVAILABLE_COMMANDS_CHANGED,
+                            Player.EVENT_PLAYBACK_STATE_CHANGED
+                        )
+                    ) {
+                        currentItemSeekable = canSeekCurrentItem()
+                    }
+                }
+
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (player !== exo) return
                     when (playbackState) {
@@ -460,6 +481,7 @@ class VideoPlayerController(context: Context, val source: String) {
     private fun releasePlayer() {
         val p = player ?: return
         player = null
+        currentItemSeekable = false
         pollJob?.cancel()
         try {
             p.setVideoSurface(null)
