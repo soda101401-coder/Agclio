@@ -270,7 +270,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
     }
 
     val detailTask = detailTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
-    if (detailTask != null) {
+    if (detailTask != null && confirmDelete == null) {
         LocalAutomationTaskDetailSheet(
             task = detailTask,
             isRunning = runningTaskId == detailTask.id,
@@ -287,10 +287,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
                 detailTaskId = null
                 openEditor(detailTask, reschedule = true)
             },
-            onDelete = {
-                detailTaskId = null
-                confirmDelete = detailTask
-            }
+            onDelete = { confirmDelete = detailTask }
         )
     }
 
@@ -314,6 +311,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
             dismissLabel = stringResource(R.string.local_automations_cancel),
             destructive = true,
             onConfirm = {
+                if (detailTaskId == target.id) detailTaskId = null
                 LocalAutomationScheduler.deleteTask(context, target.id)
                 confirmDelete = null
             },
