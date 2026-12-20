@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ai.antigem.ui.designsystem.DsKeyValueCard
 
 private enum class DnsAction { AUTO, ANDROID, TAKEOVER, RESTORE }
 
@@ -81,7 +82,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             LinuxNetworkStatus.BLOCKED -> R.string.linux_dns_blocked
         })
         val transportLabel = net.transports.joinToString(", ") { it.name }.ifBlank { "—" }
-        SettingsKeyValueCard(
+        DsKeyValueCard(
             rows = listOf(
                 SettingsKeyValueItem(selected.title, "$networkLabel · $transportLabel"),
                 SettingsKeyValueItem("DNS", "${s.mode.name} · ${s.configuration.name}", monospace = true),
@@ -229,7 +230,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             title = "${selected.title} · $backend · ${value.configuration.name}",
             footer = stringResource(R.string.linux_dns_probe_boundary)
         ) {
-            SettingsKeyValueCard(
+            DsKeyValueCard(
                 rows = checks.map { (name, observation) ->
                     val detail = observation.detail.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                     val status = stringResource(when (observation.status) {

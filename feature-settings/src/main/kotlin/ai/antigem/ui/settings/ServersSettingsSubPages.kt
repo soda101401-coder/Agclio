@@ -154,7 +154,7 @@ internal enum class RuntimePage(@StringRes val titleRes: Int, val icon: androidx
 
 @Composable
 internal fun RuntimeFormCard(content: @Composable () -> Unit) {
-    SettingsGroupCard {
+    DsGroupedCard {
         Column(
             Modifier.padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)

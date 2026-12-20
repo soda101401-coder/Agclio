@@ -11,7 +11,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
-import ai.antigem.ui.settings.AgentModeSetting
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.designsystem.DsConfirmDialog

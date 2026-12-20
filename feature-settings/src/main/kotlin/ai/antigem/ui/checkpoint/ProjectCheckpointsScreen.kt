@@ -7,9 +7,6 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.GroupedSettingsSurface
-import ai.antigem.ui.settings.SettingsGroupCard
-import ai.antigem.ui.settings.SettingsDetailRow
-import ai.antigem.ui.settings.SettingsRadioGroup
 import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.SettingsSectionTitle
 import ai.antigem.ui.settings.SettingsTopBar
@@ -76,6 +73,9 @@ import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -237,21 +237,26 @@ private fun ProjectCheckpointsScopedScreen(
                         Triple(CheckpointSettings.MODE_SELECTED, stringResource(R.string.workspace_checkpoint_selected), stringResource(R.string.workspace_checkpoint_selected_summary)),
                         Triple(CheckpointSettings.MODE_ALL, stringResource(R.string.workspace_checkpoint_all), stringResource(R.string.workspace_checkpoint_all_summary))
                     )
-                    if (s != null) SettingsRadioGroup(
-                        options = policies,
-                        selected = policies.firstOrNull { it.first == mode } ?: policies.first(),
-                        title = { it.second },
-                        description = { it.third },
-                        icon = {
-                            when (it.first) {
-                                CheckpointSettings.MODE_OFF -> DsRoundedIcons.Power
-                                CheckpointSettings.MODE_SELECTED -> DsRoundedIcons.Plan
-                                else -> DsRoundedIcons.BackupRestore
-                            }
-                        },
-                        enabled = s != null
-                    ) { (value) ->
-                        if (value != mode) scope.launch { ProjectCheckpoints.updateSettings(mode = value, storage = storage).onFailure(::toastError) }
+                    if (s != null) {
+                        val currentPolicy = policies.firstOrNull { it.first == mode } ?: policies.first()
+                        DsSettingsGroup(policies.size) { index ->
+                            val option = policies[index]
+                            DsChoiceRow(
+                                title = option.second,
+                                subtitle = option.third,
+                                icon = when (option.first) {
+                                    CheckpointSettings.MODE_OFF -> DsRoundedIcons.Power
+                                    CheckpointSettings.MODE_SELECTED -> DsRoundedIcons.Plan
+                                    else -> DsRoundedIcons.BackupRestore
+                                },
+                                selected = option == currentPolicy,
+                                onClick = {
+                                    if (option.first != mode) scope.launch {
+                                        ProjectCheckpoints.updateSettings(mode = option.first, storage = storage).onFailure(::toastError)
+                                    }
+                                }
+                            )
+                        }
                     }
                     SettingsSectionFooter(
                         stringResource(R.string.project_checkpoints_screen_checkpoints_work_in_git_projects_only_a)
@@ -300,7 +305,7 @@ private fun ProjectCheckpointsScopedScreen(
                         ?: if (s.maxProjectMb <= 0) "不限制" else "${s.maxProjectMb} MB"
                     val maxFileLabel = fileLimitOptions.firstOrNull { it.value == s.maxFileMb }?.label
                         ?: "${s.maxFileMb} MB"
-                    SettingsGroupCard {
+                    DsGroupedCard {
                         Column(Modifier.padding(vertical = 2.dp)) {
                             DsOptionRow(
                                 title = stringResource(R.string.settings_checkpoint_duration),
@@ -318,7 +323,7 @@ private fun ProjectCheckpointsScopedScreen(
                         }
                     }
                     SectionLabel(stringResource(R.string.settings_checkpoint_storage))
-                    SettingsGroupCard {
+                    DsGroupedCard {
                         Column(Modifier.padding(vertical = 2.dp)) {
                             DsOptionRow(
                                 title = "每个项目占用空间",
@@ -342,9 +347,10 @@ private fun ProjectCheckpointsScopedScreen(
                 if (!managing) {
                     Spacer(Modifier.height(SettingsDesign.GroupSpacing))
                     GroupedSettingsSurface(1) {
-                        SettingsDetailRow(
-                            stringResource(R.string.settings_checkpoint_manage),
-                            icon = DsRoundedIcons.Folder, onClick = { managing = true }
+                        DsSettingsRow(
+                            title = stringResource(R.string.settings_checkpoint_manage),
+                            icon = DsRoundedIcons.Folder,
+                            onClick = { managing = true }
                         )
                     }
                 }

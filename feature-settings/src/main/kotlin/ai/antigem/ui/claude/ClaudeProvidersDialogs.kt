@@ -31,7 +31,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSpacedColumn
-import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -68,6 +67,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsInsetBlock
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -321,7 +321,7 @@ internal fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
             }
             if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), style = AgclioDesign.typography.rowSubtitle, color = QuotaAmber)
             Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), style = AgclioDesign.typography.rowSubtitle, color = muted)
-            SettingsInsetBlock(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+            DsInsetBlock(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
                     Text(raw.body.ifBlank { stringResource(R.string.agclio_claude_provider_raw_empty) } + if (raw.truncated) "\n$truncated" else "", style = AgclioDesign.typography.codeInline)
                 }

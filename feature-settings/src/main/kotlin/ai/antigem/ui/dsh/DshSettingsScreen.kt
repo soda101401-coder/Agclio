@@ -5,9 +5,7 @@ import ai.antigem.ui.designsystem.DsSettingsSubPage
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
-import ai.antigem.ui.settings.SettingsFormDialog
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.core.resources.R
@@ -82,6 +80,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
+import ai.antigem.ui.settings.SettingsSheet
 
 /** The pages of Settings → DeepSeek DSH (each opens from the DSH row list). */
 enum class DshSettingsPage(@StringRes val titleRes: Int) {
@@ -545,17 +547,20 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
             subtitle = stringResource(if (connected) R.string.agent_secondary_dsh_key_optional else R.string.agent_secondary_dsh_key_connect),
             icon = DsRoundedIcons.Key
         ) {
-            DsPasswordField(
-                value = apiKeyInput,
-                onValueChange = {
-                    apiKeyInput = it
-                    apiKeyFeedback = null
-                },
-                label = "DEEPSEEK_API_KEY",
-                enabled = !apiKeyBusy,
-                showDescription = stringResource(R.string.memory_manage_api_key_show),
-                hideDescription = stringResource(R.string.memory_manage_api_key_hide)
-            )
+            DsFormGroup {
+                DsPasswordFormFieldRow(
+                    label = "DEEPSEEK_API_KEY",
+                    value = apiKeyInput,
+                    onValueChange = {
+                        apiKeyInput = it
+                        apiKeyFeedback = null
+                    },
+                    enabled = !apiKeyBusy,
+                    showDescription = stringResource(R.string.memory_manage_api_key_show),
+                    hideDescription = stringResource(R.string.memory_manage_api_key_hide),
+                    showDivider = false
+                )
+            }
             Spacer(Modifier.height(12.dp))
             DsActionPair(
                 secondaryLabel = stringResource(R.string.agclio_dsh_native_clear),
@@ -936,7 +941,7 @@ private fun DshServerPage(backend: DshChatBackend) {
                 }
             )
         }
-        if (showRemoteForm) SettingsFormDialog(
+        if (showRemoteForm) SettingsSheet(
             title = stringResource(R.string.settings_form_dsh_remote),
             onDismiss = { showRemoteForm = false },
             footer = {
@@ -955,22 +960,25 @@ private fun DshServerPage(backend: DshChatBackend) {
                 )
             }
         ) {
-            DsPasswordField(
-                value = remoteUrlInput,
-                onValueChange = { remoteUrlInput = it },
-                label = stringResource(R.string.settings_form_dsh_url),
-                showDescription = stringResource(R.string.settings_form_show_address),
-                hideDescription = stringResource(R.string.settings_form_hide_address),
-                supportingText = stringResource(R.string.settings_form_dsh_url_hint),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
-            )
-            DsTextField(
-                value = remoteHostInput,
-                onValueChange = { remoteHostInput = it },
-                label = stringResource(R.string.settings_form_dsh_host_optional),
-                supportingText = stringResource(R.string.settings_form_dsh_host_hint),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done)
-            )
+            DsFormGroup {
+                DsPasswordFormFieldRow(
+                    label = stringResource(R.string.settings_form_dsh_url),
+                    value = remoteUrlInput,
+                    onValueChange = { remoteUrlInput = it },
+                    showDescription = stringResource(R.string.settings_form_show_address),
+                    hideDescription = stringResource(R.string.settings_form_hide_address),
+                    supportingText = stringResource(R.string.settings_form_dsh_url_hint),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.settings_form_dsh_host_optional),
+                    value = remoteHostInput,
+                    onValueChange = { remoteHostInput = it },
+                    supportingText = stringResource(R.string.settings_form_dsh_host_hint),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    showDivider = false
+                )
+            }
         }
 
         // 4. Recent Logs (collapsed by default to keep the settings page scannable)

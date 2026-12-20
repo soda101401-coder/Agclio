@@ -47,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 
 /**
  * Unified Plaza list row template:
@@ -190,18 +192,17 @@ internal fun UnifiedMcpPresetRow(
                         tone = DsStatusTone.NEUTRAL
                     )
                 }
-                DsSettingsGroup(1) {
-                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                        DsTextField(
-                            value = apiKey,
-                            onValueChange = { apiKey = it },
-                            label = stringResource(R.string.ext_plaza_api_key_label),
-                            placeholder = preset.keyPlaceholder,
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !busy
-                        )
-                    }
+                DsFormGroup {
+                    DsPasswordFormFieldRow(
+                        label = stringResource(R.string.ext_plaza_api_key_label),
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        placeholder = preset.keyPlaceholder,
+                        showDescription = stringResource(R.string.memory_manage_api_key_show),
+                        hideDescription = stringResource(R.string.memory_manage_api_key_hide),
+                        enabled = !busy,
+                        showDivider = false
+                    )
                 }
                 PlazaDrawerActions(busy, apiKey.isNotBlank(), onCloseDrawer) {
                     onConfirmKeyInstall(apiKey.trim())

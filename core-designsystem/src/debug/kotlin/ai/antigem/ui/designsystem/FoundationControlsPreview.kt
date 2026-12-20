@@ -89,13 +89,18 @@ private fun FoundationControlsPreview() {
                 DsPrimaryPillButton("记忆预览", onClick = { dialog = "reader" })
             }
             when (dialog) {
-                "reader" -> DsContentSheet(
-                    title = "记忆预览", closeLabel = "关闭", onDismiss = { dialog = null }
+                "reader" -> DsBottomSheet(
+                    onDismiss = { dialog = null },
+                    skipPartiallyExpanded = true,
+                    containerColor = dsGroupedCanvasColor()
                 ) {
-                    Text("常驻 0 条 · 索引 1 条", style = AgclioDesign.typography.rowSubtitle)
-                    DsGroupedCard(containerColor = dsGroupedCanvasColor()) {
-                        Text("global/preferences.md", Modifier.padding(AgclioDesign.spacing.md),
-                            style = AgclioDesign.typography.codeBlock)
+                    DsSheetHeader(title = "记忆预览")
+                    DsSheetScrollColumn {
+                        Text("常驻 0 条 · 索引 1 条", style = AgclioDesign.typography.rowSubtitle)
+                        DsGroupedCard(containerColor = dsGroupedCanvasColor()) {
+                            Text("global/preferences.md", Modifier.padding(AgclioDesign.spacing.md),
+                                style = AgclioDesign.typography.codeBlock)
+                        }
                     }
                 }
                 "rename" -> DsConfirmDialog(

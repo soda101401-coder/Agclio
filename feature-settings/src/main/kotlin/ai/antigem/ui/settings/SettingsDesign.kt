@@ -119,6 +119,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSpacedColumn
+import androidx.compose.runtime.derivedStateOf
 
 object SettingsDesign {
     val PageGutter: Dp @Composable get() = AgclioDesign.spacing.screenHorizontal
@@ -275,13 +276,14 @@ fun SettingsSubPage(
         systemBarSurfaceColor = background
     ) {
         val scrollState = rememberScrollState()
+        val scrolled by remember { derivedStateOf { scrollState.value > 0 } }
         DsPageFrame(
             containerColor = background,
             insets = WindowInsets.safeDrawing,
             // 顶栏叠加在内容之上：滚动时内容从顶栏下方淡出，而不是被硬边切断。
             overlayHeader = true,
             header = {
-                SettingsTopBar(title, onBack, titleLeading = titleLeading) {
+                SettingsTopBar(title, onBack, scrolled = scrolled, titleLeading = titleLeading) {
                     actions?.invoke(this)
                     if (onSave != null) DsButton(
                         text = stringResource(R.string.claude_providers_page_save),
@@ -392,71 +394,6 @@ internal fun SettingsSection(
 }
 
 @Composable
-internal fun SettingsDetailRow(
-    title: String,
-    value: String? = null,
-    description: String? = null,
-    icon: ImageVector? = null,
-    @Suppress("UNUSED_PARAMETER") valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    onClick: (() -> Unit)? = null,
-    @Suppress("UNUSED_PARAMETER") foreground: Color = MaterialTheme.colorScheme.onSurface,
-    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    showChevron: Boolean = false,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    DsSettingsRow(
-        title = title,
-        subtitle = description,
-        leading = if (icon != null) {
-            { Icon(icon, contentDescription = null, modifier = Modifier.size(if (DsRoundedIcons.contains(icon)) DsRoundedIcons.settingsSize else 22.dp), tint = iconTint) }
-        } else null,
-        trailingText = value,
-        trailing = trailing,
-        showChevron = trailing == null && onClick != null && showChevron,
-        onClick = onClick
-    )
-}
-
-@Composable
-internal fun <T> SettingsRadioGroup(
-    options: List<T>,
-    selected: T,
-    title: (T) -> String,
-    description: (T) -> String,
-    icon: (T) -> ImageVector,
-    enabled: Boolean = true,
-    onSelect: (T) -> Unit
-) {
-    DsGroupedCard {
-        Column(
-            Modifier.selectableGroup().padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
-        ) {
-            options.forEach { option ->
-                val checked = option == selected
-                Box(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                        .background(if (checked) dsSoftSelectedFill() else Color.Transparent)
-                        .selectable(checked, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(option) })
-                ) {
-                    SettingsDetailRow(
-                        title = title(option),
-                        description = description(option),
-                        icon = icon(option),
-                        trailing = {
-                            Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {
-                                if (checked) DsSelectionCheck(enabled)
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun SettingsContentCard(
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCardColor(),
@@ -471,30 +408,7 @@ internal fun SettingsContentCard(
     )
 }
 
-/** Flat surface for a settings group whose content owns its padding and layout. */
-@Composable
-internal fun SettingsGroupCard(
-    color: Color = dsGroupedCardColor(),
-    content: @Composable ColumnScope.() -> Unit
-) {
-    DsGroupedCard(containerColor = color, content = content)
-}
-
 internal typealias SettingsKeyValueItem = DsKeyValueItem
-
-@Composable
-internal fun SettingsKeyValueCard(
-    rows: List<SettingsKeyValueItem>,
-    modifier: Modifier = Modifier,
-    color: Color = dsGroupedCardColor()
-) = DsKeyValueCard(rows = rows, modifier = modifier, containerColor = color)
-
-@Composable
-internal fun SettingsInsetBlock(
-    modifier: Modifier = Modifier,
-    radius: Dp = AgclioDesign.radii.sm,
-    content: @Composable BoxScope.() -> Unit
-) = DsInsetBlock(modifier = modifier, radius = radius, content = content)
 
 /** Consistent brand and state for CLI account, engine and installation pages. */
 @Composable
@@ -650,21 +564,6 @@ internal fun <T> SettingsPickerSubPage(
     }
 }
 
-@Composable
-internal fun SettingsFormDialog(
-    title: String,
-    onDismiss: () -> Unit,
-    footer: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    SettingsSheet(
-        title = title,
-        onDismiss = onDismiss,
-        footer = footer,
-        content = content
-    )
-}
-
 /** Secondary details and short forms stay off the main action path. */
 @Composable
 internal fun AgentSettingsDetails(
@@ -683,7 +582,7 @@ internal fun AgentSettingsDetails(
     } else {
         row()
     }
-    if (open) SettingsFormDialog(title = title, onDismiss = { open = false }, content = content)
+    if (open) SettingsSheet(title = title, onDismiss = { open = false }, content = content)
 }
 
 /** Common agent controls. Backends retain ownership of install, update and restart. */
@@ -733,23 +632,6 @@ internal fun AgentCliPath(
         androidx.compose.foundation.text.selection.SelectionContainer {
             Text(path, style = AgclioDesign.typography.codeInline,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(AgclioDesign.spacing.md))
-        }
-    }
-}
-
-@Composable
-internal fun <T> AgentModeSetting(options: List<T>, selected: T, label: @Composable (T) -> String,
-    description: @Composable (T) -> String, onSelect: (T) -> Unit) {
-    SettingsContentCard {
-        SettingsSegments(options.map { it to label(it) }, selected, onSelect)
-        DsMorphingContent(
-            targetState = selected,
-            modifier = Modifier.fillMaxWidth(),
-            direction = { from, to -> options.indexOf(to).compareTo(options.indexOf(from)) },
-            label = "agent_mode_description"
-        ) { current ->
-            Text(description(current), style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

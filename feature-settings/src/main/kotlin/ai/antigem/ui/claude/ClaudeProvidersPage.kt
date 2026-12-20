@@ -35,7 +35,6 @@ import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.SettingsContentCard
-import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.animation.animateContentSize
@@ -71,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsInsetBlock
 
 private const val OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
@@ -567,7 +567,7 @@ private fun ProviderRow(
                         color = muted
                     )
                 } else {
-                    SettingsInsetBlock(Modifier.fillMaxWidth()) {
+                    DsInsetBlock(Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -634,7 +634,7 @@ private fun ProviderRow(
 @Composable
 internal fun TestResultView(r: ClaudeProviderTestResult) {
     val color = if (r.ok) QuotaGreen else QuotaRed
-    SettingsInsetBlock {
+    DsInsetBlock {
         Row(verticalAlignment = Alignment.Top) {
             Icon(if (r.ok) DsRoundedIcons.Success else DsRoundedIcons.Error, null, tint = color, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))

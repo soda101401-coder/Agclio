@@ -52,6 +52,7 @@ import java.util.Date
 import java.util.Locale
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsGroupedCard
 
 /** Longer than this, a saved chat is shown read-only (a text field that big is too slow to edit). */
 private const val HISTORY_EDIT_LIMIT = 300_000
@@ -452,7 +453,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
                 tooLarge -> {
                     Text(stringResource(R.string.agent_history_screen_too_large_to_edit_here), style = AgclioDesign.typography.rowSubtitle, color = muted)
                     Spacer(Modifier.height(6.dp))
-                    SettingsGroupCard {
+                    DsGroupedCard {
                         Box(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(AgclioDesign.spacing.md)) {
                             Text(original, style = AgclioDesign.typography.codeBlock)
                         }

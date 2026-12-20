@@ -68,6 +68,7 @@ import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsInsetBlock
 
 /**
  * Settings → GitHub: installs the GitHub CLI, signs in with it, makes git use that login, and lists the account's
@@ -255,8 +256,8 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
     GroupedSettingsSurface(count = if (account != null) 2 else 1, color = cardBg) { index ->
         if (index == 1 && account != null) {
             val context = LocalContext.current
-            SettingsDetailRow(
-                stringResource(R.string.git_hub_screen_open_profile),
+            DsSettingsRow(
+                title = stringResource(R.string.git_hub_screen_open_profile),
                 icon = DsRoundedIcons.External,
                 onClick = { openUrl(context, account.htmlUrl) }
             )
@@ -390,7 +391,7 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
             Login.Starting -> Busy(stringResource(R.string.git_hub_screen_browser_login_requesting_code)) { GitHubManager.cancelLogin() }
             is Login.WaitingForBrowser -> {
                 Text(stringResource(R.string.git_hub_screen_your_one_time_code), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SettingsInsetBlock {
+                DsInsetBlock {
                     Text(
                         login.code, fontFamily = FontFamily.Monospace, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                         letterSpacing = 4.sp, color = MaterialTheme.colorScheme.onSurface,
@@ -426,7 +427,7 @@ private fun TokenLogin() {
     DsSettingsRow(title = title, icon = DsRoundedIcons.Key, showChevron = true, onClick = { open = true })
     if (open) {
         var token by remember { mutableStateOf("") }
-        SettingsFormDialog(title = title, onDismiss = { open = false }, footer = {
+        SettingsSheet(title = title, onDismiss = { open = false }, footer = {
             DsButton(
                 text = stringResource(R.string.git_hub_screen_sign_in_with_token),
                 onClick = { GitHubManager.loginWithToken(token); token = ""; open = false },
@@ -485,7 +486,7 @@ private fun AccountCard(state: GitHubManager.State, cardBg: Color) {
             )
             GroupedSettingsSurface(details.size, cardBg) { index ->
                 val (title, value) = details[index]
-                SettingsDetailRow(title, value)
+                DsSettingsRow(title = title, trailingText = value)
             }
         }
     }
@@ -503,8 +504,7 @@ private fun AccountCard(state: GitHubManager.State, cardBg: Color) {
         )
         GroupedSettingsSurface(details.size, cardBg) { index ->
             val (title, value) = details[index]
-            SettingsDetailRow(title, value, valueColor = if (index == 0 && state.gitCredentialHelper)
-                QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+            DsSettingsRow(title = title, trailingText = value)
         }
     }
 }
@@ -521,7 +521,7 @@ private fun GitHubAdvanced(state: GitHubManager.State, cardBg: Color) {
     state.account?.bio?.takeIf { it.isNotBlank() }?.let { Hint(it) }
     if (details.isNotEmpty()) GroupedSettingsSurface(details.size, cardBg) { index ->
         val (title, value) = details[index]
-        SettingsDetailRow(title, value)
+        DsSettingsRow(title = title, trailingText = value)
     }
     GitSetupCard(state, cardBg)
     state.busy?.let { Busy(it, onCancel = null) }
@@ -592,7 +592,7 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
         var name by remember(state.gitUserName, account) { mutableStateOf(state.gitUserName ?: account?.name ?: account?.login.orEmpty()) }
         var email by remember(state.gitUserEmail, account) { mutableStateOf(state.gitUserEmail ?: account?.email ?: account?.noreplyEmail.orEmpty()) }
         val changed = name.trim() != state.gitUserName.orEmpty() || email.trim() != state.gitUserEmail.orEmpty()
-        SettingsFormDialog(
+        SettingsSheet(
             title = stringResource(R.string.git_hub_screen_commit_identity),
             onDismiss = { showIdentity = false },
             footer = {

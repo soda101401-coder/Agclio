@@ -34,7 +34,6 @@ import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgyPluginLogo
 import ai.antigem.ui.settings.CatalogLogoResolver
 import ai.antigem.ui.settings.SettingsContentCard
-import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.animation.animateContentSize
@@ -71,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
+import ai.antigem.ui.designsystem.DsInsetBlock
 
 private fun activeProjectPath(): String? =
     ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }
@@ -295,7 +295,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {
                             if (serverTarget.isNotBlank()) {
-                                SettingsInsetBlock(Modifier.fillMaxWidth()) {
+                                DsInsetBlock(Modifier.fillMaxWidth()) {
                                     Text(
                                         text = if (transport == "stdio") "> $serverTarget" else stringResource(R.string.claude_settings_screen_url, serverTarget),
                                         style = AgclioDesign.typography.codeInline,
@@ -334,7 +334,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     srv.tools.forEach { tool ->
-                                        SettingsInsetBlock(radius = AgclioDesign.radii.xs) {
+                                        DsInsetBlock(radius = AgclioDesign.radii.xs) {
                                             Text(
                                                 text = tool.name,
                                                 style = AgclioDesign.typography.codeInline,
@@ -486,7 +486,7 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
                                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                             ) {
-                                SettingsInsetBlock(Modifier.fillMaxWidth()) {
+                                DsInsetBlock(Modifier.fillMaxWidth()) {
                                     Text(
                                         text = f.content,
                                         style = AgclioDesign.typography.codeBlock,

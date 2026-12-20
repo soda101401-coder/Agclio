@@ -187,13 +187,17 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         }
     }
 
-    var addExpanded by remember(agent) { mutableStateOf(false) }
+    var addSheetOpen by remember(agent) { mutableStateOf(false) }
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
     if (showAdd && showInstalled) DsSettingsGroup(1) {
-        DsSettingsRow(title = "从 GitHub 添加技能", icon = DsRoundedIcons.Add,
-            showChevron = true, onClick = { addExpanded = !addExpanded })
+        DsSettingsRow(
+            title = "从 GitHub 添加技能",
+            icon = DsRoundedIcons.Add,
+            showChevron = true,
+            onClick = { addSheetOpen = true }
+        )
     }
-    DsExpandableContent(expanded = showAdd && (!showInstalled || addExpanded)) {
+    val addSkillBody: @Composable () -> Unit = {
     SettingsContentCard {
         PanelHint("输入仓库地址，选择包含 SKILL.md 的技能。")
         Spacer(Modifier.height(AgclioDesign.spacing.sm))
@@ -312,7 +316,17 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             }
         }
     }
-
+    }
+    if (showAdd && !showInstalled) {
+        addSkillBody()
+    }
+    if (showAdd && showInstalled && addSheetOpen) {
+        SettingsSheet(
+            title = "从 GitHub 添加技能",
+            onDismiss = { if (!installing) addSheetOpen = false }
+        ) {
+            addSkillBody()
+        }
     }
 
     // ---- the skills folder

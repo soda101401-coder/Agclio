@@ -86,11 +86,10 @@ internal fun TerminalSettingsScreen(
             DsSectionHeader(title = stringResource(R.string.agclio_terminal_session_section))
             DsSettingsGroup(1) {
                 if (remoteMode) {
-                    SettingsDetailRow(
+                    DsSettingsRow(
                         title = stringResource(R.string.agclio_terminal_connection_mode),
-                        value = "SSH",
-                        description = stringResource(R.string.agclio_terminal_remote_inherited),
-                        showChevron = false
+                        trailingText = "SSH",
+                        subtitle = stringResource(R.string.agclio_terminal_remote_inherited)
                     )
                 } else {
                     DsOptionRow(
@@ -117,9 +116,9 @@ internal fun TerminalSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 DsGroupedCard {
-                    SettingsDetailRow(
+                    DsSettingsRow(
                         title = stringResource(R.string.agclio_terminal_ssh_configuration),
-                        value = "${config.user}@${config.host}:${config.port}",
+                        trailingText = "${config.user}@${config.host}:${config.port}",
                         icon = DsRoundedIcons.Server,
                         onClick = onOpenSshConfig
                     )

@@ -7,7 +7,6 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
-import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.settings.SettingsSubPage
 import ai.antigem.ui.settings.SettingsTopBarActions

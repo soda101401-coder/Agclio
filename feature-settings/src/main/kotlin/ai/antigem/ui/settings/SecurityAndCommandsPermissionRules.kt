@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsInsetBlock
 
 internal data class PermissionGrantRule(
     val action: String,
@@ -396,7 +397,7 @@ private fun AddPermissionRuleExpandCard(
 
         // Preview
         if (patternText.isNotBlank()) {
-            SettingsInsetBlock(Modifier.fillMaxWidth()) {
+            DsInsetBlock(Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.settings_dialog_rule, selectedAction, patternText.trim(), selectedDecision),
                     style = AgclioDesign.typography.codeInline,

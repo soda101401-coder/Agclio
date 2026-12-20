@@ -29,7 +29,6 @@ import ai.antigem.domain.model.TurnUsageStats
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -45,6 +44,9 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import java.text.NumberFormat
 import java.util.Locale
 import ai.antigem.ui.designsystem.DsSpacedColumn
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 
 // Pick one source for counters, timing and payload. A supplement is not a turn boundary.
 internal fun latestTelemetryReply(conversationId: String?, messages: List<ChatMessage>): ChatMessage? {
@@ -278,11 +280,14 @@ fun ChatTelemetryContent(
                     Text(summary, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            DsDisclosureHeader(
-                title = if (detailsExpanded) "收起详情" else "查看详情",
-                expanded = detailsExpanded,
-                onToggle = { detailsExpanded = !detailsExpanded }
-            )
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = if (detailsExpanded) "收起详情" else "查看详情",
+                    subtitle = if (detailsExpanded) "上下文、模型与压缩明细" else "展开上下文、模型与压缩明细",
+                    expanded = detailsExpanded,
+                    onClick = { detailsExpanded = !detailsExpanded }
+                )
+            }
         }
         DsExpandableContent(expanded = isReplyFocus || detailsExpanded) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
@@ -526,22 +531,13 @@ private fun SessionCumulativeBody(
 
             val totalRecords = modelRecords.size + compactionRecords.size
             if (totalRecords > 0) {
-                var recordsExpanded by remember(conversation?.id, totalRecords) { mutableStateOf(false) }
+                DsSectionHeader(title = "模型与压缩记录 · $totalRecords 条")
                 DsGroupedCard {
-                    Column(Modifier.padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.xs)) {
-                        DsDisclosureHeader(
-                            title = "模型与压缩记录",
-                            summary = "$totalRecords 条",
-                            expanded = recordsExpanded,
-                            onToggle = { recordsExpanded = !recordsExpanded },
-                            compact = true
-                        )
-                        DsExpandableContent(expanded = recordsExpanded) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)
-                            ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
+                    ) {
                                 if (modelRecords.isNotEmpty()) {
                                     DsHairlineDivider(modifier = Modifier.padding(bottom = AgclioDesign.spacing.xs))
                                     modelRecords.forEach { rec ->
@@ -568,8 +564,6 @@ private fun SessionCumulativeBody(
                                         )
                                     }
                                 }
-                            }
-                        }
                     }
                 }
             }

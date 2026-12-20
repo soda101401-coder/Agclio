@@ -94,49 +94,6 @@ private fun Color.hasChroma(): Boolean {
     return (maxC - minC) > 0.06f
 }
 
-/** Semantic tinted fill for active/selected list rows (distinct from neutral press state). */
-@Composable
-fun dsSemanticSelectedFill(): Color {
-    val isDark = isAppInDarkTheme()
-    if (ThemeManager.colorStyle == ThemeColorStyle.MONOCHROME) return dsSoftSelectedFill()
-    val scheme = MaterialTheme.colorScheme
-    if (scheme.primary.hasChroma()) {
-        return if (scheme.primaryContainer.hasChroma()) {
-            scheme.primaryContainer
-        } else {
-            lerp(dsGroupedCardColor(), scheme.primary, if (isDark) 0.22f else 0.11f)
-        }
-    }
-    return dsSoftSelectedFill()
-}
-
-/** Semantic accent color for the 3dp left indicator bar on selected rows. */
-@Composable
-fun dsSemanticSelectedIndicatorColor(): Color {
-    val scheme = MaterialTheme.colorScheme
-    if (ThemeManager.colorStyle == ThemeColorStyle.MONOCHROME) return scheme.onSurface
-    if (scheme.primary.hasChroma()) return scheme.primary
-    return scheme.onSurface
-}
-
-/** Semantic high-contrast title color paired with [dsSemanticSelectedFill]. */
-@Composable
-fun dsSemanticSelectedTitleColor(): Color {
-    val isDark = isAppInDarkTheme()
-    val scheme = MaterialTheme.colorScheme
-    if (ThemeManager.colorStyle == ThemeColorStyle.MONOCHROME) return scheme.onSurface
-    if (scheme.primary.hasChroma()) {
-        return if (scheme.onPrimaryContainer.hasChroma()) {
-            scheme.onPrimaryContainer
-        } else if (isDark) {
-            lerp(scheme.primary, Color.White, 0.58f)
-        } else {
-            lerp(scheme.primary, Color.Black, 0.42f)
-        }
-    }
-    return scheme.onSurface
-}
-
 /** M02: shared selected-surface transition; caller owns its unselected surface. */
 @Composable
 fun dsAnimatedSelectionFill(

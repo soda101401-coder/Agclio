@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.delay
+import ai.antigem.ui.designsystem.DsInsetBlock
 
 internal val Amber: Color get() = AppColors.warning
 
@@ -587,7 +588,7 @@ internal fun Hint(text: String) =
     Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-internal fun Mono(text: String) = SettingsInsetBlock(Modifier.fillMaxWidth()) {
+internal fun Mono(text: String) = DsInsetBlock(Modifier.fillMaxWidth()) {
     Text(text, style = AgclioDesign.typography.codeInline, modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.sm))
 }
 

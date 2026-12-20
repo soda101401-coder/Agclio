@@ -28,7 +28,6 @@ import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.SettingsContentCard
-import ai.antigem.ui.settings.SettingsKeyValueCard
 import ai.antigem.ui.settings.SettingsKeyValueItem
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSubPage
@@ -57,6 +56,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import ai.antigem.ui.designsystem.DsKeyValueCard
 
 internal const val NS_PI_AI = "llm-pi-ai"
 internal const val PROTOCOL_OPENAI_CHAT = "openai-completions"
@@ -320,7 +320,7 @@ internal fun EditProviderSubPage(
                     add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_namespace), row.entry.settingsNs, monospace = true))
                 }
             }
-            SettingsKeyValueCard(rows = infoRows)
+            DsKeyValueCard(rows = infoRows)
         }
 
         val canClearKey = row.credential?.configured == true && row.credential.writable

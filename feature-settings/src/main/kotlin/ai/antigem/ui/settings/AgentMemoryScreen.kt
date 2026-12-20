@@ -10,7 +10,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsContentSheet
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -44,6 +43,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
 /**
  * Settings → Chat → Agent memory & history: read/manage preserved historical memories and saved chats
@@ -343,11 +346,13 @@ private fun AgentMemoryScopedScreen(
     if (showPreview) {
         val ctx = previewContext
         val error = previewError
-        DsContentSheet(
-            title = stringResource(R.string.agent_memory_screen_preview_title),
-            closeLabel = stringResource(R.string.accounts_ui_close),
-            onDismiss = { showPreview = false }
+        DsBottomSheet(
+            onDismiss = { showPreview = false },
+            skipPartiallyExpanded = true,
+            containerColor = dsGroupedCanvasColor()
         ) {
+            DsSheetHeader(title = stringResource(R.string.agent_memory_screen_preview_title))
+            DsSheetScrollColumn {
             Text(
                 stringResource(R.string.agent_memory_screen_preview_scope),
                 style = AgclioDesign.typography.rowSubtitle,
@@ -397,6 +402,7 @@ private fun AgentMemoryScopedScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

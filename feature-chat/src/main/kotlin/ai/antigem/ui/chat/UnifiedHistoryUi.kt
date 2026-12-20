@@ -14,7 +14,6 @@ import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsContentSheet
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsObjectRow
@@ -60,6 +59,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
 internal fun unifiedEngineDisplayName(raw: String): String {
     val key = raw.trim().lowercase()
@@ -197,11 +199,13 @@ internal fun UnifiedThreadReferenceDialog(
         loading = false
     }
 
-    DsContentSheet(
-        title = stringResource(R.string.thread_history_reference_title),
-        closeLabel = stringResource(R.string.accounts_ui_close),
+    DsBottomSheet(
         onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        containerColor = dsGroupedCanvasColor(),
     ) {
+        DsSheetHeader(title = stringResource(R.string.thread_history_reference_title))
+        DsSheetScrollColumn {
         DsSearchField(
             value = query,
             onValueChange = { query = it },
@@ -218,7 +222,7 @@ internal fun UnifiedThreadReferenceDialog(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            // DsContentSheet already hosts a verticalScroll container; nesting weight(1f) + verticalScroll collapses to 0px.
+            // DsSheetScrollColumn already hosts a verticalScroll container; nesting weight(1f) + verticalScroll collapses to 0px.
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
@@ -256,6 +260,7 @@ internal fun UnifiedThreadReferenceDialog(
                     }
                 }
             }
+        }
         }
     }
 }

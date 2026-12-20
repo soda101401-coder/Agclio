@@ -209,7 +209,7 @@ internal fun CliIssueSummary(summary: String, detail: String?) {
         text = summary, tone = DsStatusTone.DANGER,
         actionLabel = title.takeIf { hasDetail }, onAction = { open = true }
     )
-    if (open && hasDetail) SettingsFormDialog(title = title, onDismiss = { open = false }) {
+    if (open && hasDetail) SettingsSheet(title = title, onDismiss = { open = false }) {
         DsTextLogPanel(text = detail.orEmpty())
     }
 }

@@ -154,69 +154,6 @@ fun DsModalDialog(
     }
 }
 
-/** Expanded reader sheet for long supplementary content. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DsContentSheet(
-    title: String,
-    closeLabel: String,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true,
-        containerColor = dsGroupedCanvasColor()
-    ) {
-        DsContentPanel(title, closeLabel, onDismiss, modifier = Modifier.fillMaxHeight(0.82f), content = content)
-    }
-}
-
-@Composable
-private fun DsContentPanel(
-    title: String,
-    closeLabel: String,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            DsCircleIconButton(
-                icon = DsRoundedIcons.Close,
-                contentDescription = closeLabel,
-                onClick = onDismiss,
-                size = 44.dp,
-                iconSize = AgclioDesign.iconSizes.sm,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                shadowElevation = 0.dp,
-                border = null
-            )
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-            content = content
-        )
-    }
-}
-
 /** Standard confirmation and compact form dialog. The caller owns business state and callbacks. */
 @Composable
 fun DsConfirmDialog(

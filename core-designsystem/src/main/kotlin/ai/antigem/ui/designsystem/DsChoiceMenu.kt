@@ -34,7 +34,7 @@ data class DsChoiceMenuOption(
  * loading / failure / empty states, so screens stop hand-rolling a content dialog or a full sheet
  * for a handful of words. Options with non-empty [DsChoiceMenuOption.children] drill into an
  * in-place submenu inside the same glass popup container. Long or searchable lists belong to
- * [DsContentSheet] instead.
+ * [DsBottomSheet] instead.
  */
 @Composable
 fun DsAnchoredChoiceMenu(

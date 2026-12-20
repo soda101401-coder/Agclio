@@ -249,7 +249,7 @@ private fun CascadePluginCard(
     val remoteTemplate = plugin.remote?.template
     val hasCommandOrRemote = (localPlugin != null && localPlugin.commands.isNotEmpty()) || remoteTemplate != null
     if (hasCommandOrRemote || plugin.readme.isNotBlank()) {
-        SettingsGroupCard {
+        DsGroupedCard {
             if (hasCommandOrRemote) {
                 Column(Modifier.padding(AgclioDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     if (localPlugin != null && localPlugin.commands.isNotEmpty()) {
