@@ -831,6 +831,9 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                         )
                     }
                 }
+                statusError?.takeIf {
+                    !initialReadPending && (summaryText != null || (summaryError != null && summaryError != it))
+                }?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
                 shareNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
             }
         }
