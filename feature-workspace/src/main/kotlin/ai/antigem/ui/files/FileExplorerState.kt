@@ -743,11 +743,21 @@ internal class FileExplorerState(
     fun shareEntries(items: List<ExplorerEntry>) {
         val files = items.filter { !it.isDir }
         if (files.isEmpty()) { snack(context.getString(R.string.workspace_file_folder_share)); return }
+        val local = side == ExplorerSide.PHONE
         scope.launch {
             busy = context.getString(R.string.workspace_file_preparing_share)
-            val uris = files.mapNotNull { f -> FileOpener.uriFor(context, f.path, f.size, local = side == ExplorerSide.PHONE).getOrNull()?.let { it to f.name } }
-            busy = null
-            if (uris.isEmpty()) snack(context.getString(R.string.workspace_file_share_prepare_failed)) else FileOpener.share(context, uris)?.let(::snack)
+            val uris = try {
+                files.map { f ->
+                    val uri = FileOpener.uriFor(context, f.path, f.size, local = local).getOrElse {
+                        snack(context.getString(R.string.workspace_file_could_not_share, f.name))
+                        return@launch
+                    }
+                    uri to f.name
+                }
+            } finally {
+                busy = null
+            }
+            FileOpener.share(context, uris)?.let(::snack)
         }
     }
 
