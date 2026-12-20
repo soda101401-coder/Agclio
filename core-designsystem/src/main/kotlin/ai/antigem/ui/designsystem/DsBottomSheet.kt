@@ -28,7 +28,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -91,7 +90,6 @@ fun DsBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     skipPartiallyExpanded: Boolean = true,
-    sheetState: SheetState? = null,
     sheetMaxWidth: Dp = 640.dp,
     containerColor: Color = dsSheetContainerColor(),
     contentColor: Color = contentColorFor(containerColor),
@@ -104,7 +102,7 @@ fun DsBottomSheet(
 ) {
     val currentDismissible by rememberUpdatedState(dismissible)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val resolvedSheetState = sheetState ?: rememberModalBottomSheetState(
+    val resolvedSheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = skipPartiallyExpanded,
         confirmValueChange = { value -> currentDismissible || value != SheetValue.Hidden }
     )
