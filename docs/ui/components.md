@@ -73,12 +73,13 @@
 - **禁止给少量信息硬撑半屏**：`DsBottomSheet` 默认 `skipPartiallyExpanded = true`、`imePadding = true`、主题调和底色 `dsSheetContainerColor()`，高度必须贴合内容；长列表可用 `Modifier.dsSheetHeightCap(fraction)` 限高而不拉长短内容。
 - 普通纵向正文用 `DsSheetScrollColumn` + `DsSheetHeader`，仅在仍有隐藏内容的一侧复用 `dsEdgeMaterial`，关闭模糊时保留渐隐；手柄与固定操作区在滚动区外。分段切换的摘要与明细共用 `DsSegmentedContent`。浮层显隐与父容器布局解耦时用 `DsOverlayVisibility`。
 - `DsSectionHeader` / `DsSheetHeader` 的标题文本标注读屏标题语义；副标题与独立操作保持原焦点。
+- **可上拉展开的底部详情**：新建像 Token 统计详情这样先短览、再上拉看更多的面板，统一用 [`DsSnapBottomSheet`](../../core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsSnapBottomSheet.kt)。内容够长时先以留边浮卡打开，上拉后过渡到贴边展开档；短内容按自身高度展示。业务页传入内容和关闭回调，档位、留边与动画手感由公共组件统一管理。
 
 | 容器形态 | 适用条件（锚点 × 信息层级） | 公共入口与典型场景 |
 | --- | --- | --- |
 | **页面内联卡片 / 区块** | **信息极少且常驻相关**，可直接放在页面合理位置 | `DsGroupedCard` / `DsSectionFooter` / `DsHintBanner`：状态摘要、内嵌多 Agent 卡、行内提示 |
 | **锚定浮层卡片** | **有明确触发按钮锚点** + 轻层级（少量短动作、快捷切换、手势菜单或二级子菜单） | `DsAnchoredPopup` / `DsButtonAnchoredPopup`（配 `dsReportButtonAnchor`）/ `DsAnchoredChoiceMenu` / `DsFloatingPopover` / `DsNestedPopupContent`：行尾 `⋮` 菜单、输入区快捷面板、`/` 斜杠命令 |
-| **底部自适应短 Sheet** | **无就地锚点**，信息量中等、需完整折行并附 2~3 个操作，高度贴合内容 | `DsBottomSheet(skipPartiallyExpanded = true)`：当前目标、用量详情、文件详情、思考强度、项目上下文、预设选择 |
+| **底部自适应短 Sheet** | **无就地锚点**，信息量中等、需完整折行并附 2~3 个操作，高度贴合内容 | `DsBottomSheet(skipPartiallyExpanded = true)`：当前目标、文件详情、思考强度、项目上下文、预设选择 |
 | **底部半屏 / 大屏 Sheet** | **信息层级重**，确实需要搜索、长列表滚动、多分区或独立浏览任务 | `DsBottomSheet` / `DsContentSheet`：引用历史对话、轨迹账本、会话统计、后台终端列表、变更审阅 |
 | **居中确认弹窗** | **强打断的不可逆确认**，需要用户明确点「取消 / 确认」 | `DsConfirmDialog`（底层模态壳为 `DsModalDialog`）：删除对话、卸载组件、终止终端、清空数据 |
 
