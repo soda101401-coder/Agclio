@@ -6,7 +6,10 @@ import ai.antigem.data.files.ImageShrinker
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsTopBar
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -256,53 +259,80 @@ private fun ScreenshotAnnotationDialog(
         }
         loading = false
     }
-    DsModalDialog(onDismissRequest = { if (!saving) onDismiss() }, modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(stringResource(R.string.screenshot_annotation_title), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(when {
-                loading -> R.string.screenshot_annotation_loading
-                source == null -> R.string.screenshot_annotation_preview_failed
-                saveFailed -> R.string.screenshot_annotation_save_failed
-                !allowsMarkup -> R.string.screenshot_annotation_unsupported
-                else -> R.string.screenshot_annotation_hint
-            }), style = MaterialTheme.typography.bodyMedium)
-            source?.let { bitmap ->
-                ScreenshotCanvas(bitmap, boxes, allowsMarkup && !saving) { box ->
-                    if (boxes.size < MAX_SCREENSHOT_BOXES) boxes = boxes + box
+    DsFullScreenDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        dismissOnBackPress = !saving,
+    ) {
+        // ui-native: 交互式截图标注画布
+        DsPageFrame(
+            overlayHeader = false,
+            header = {
+                DsTopBar(
+                    title = stringResource(R.string.screenshot_annotation_title),
+                    navigationIcon = DsRoundedIcons.Close,
+                    navigationDescription = stringResource(R.string.accounts_ui_cancel),
+                    onNavigateBack = { if (!saving) onDismiss() },
+                )
+            },
+            footer = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DsButton(stringResource(R.string.screenshot_annotation_undo),
+                            onClick = { boxes = boxes.dropLast(1) }, enabled = boxes.isNotEmpty() && !saving,
+                            modifier = Modifier.weight(1f), kind = DsButtonKind.SECONDARY)
+                        DsButton(stringResource(R.string.accounts_ui_cancel), onDismiss,
+                            enabled = !saving, modifier = Modifier.weight(1f), kind = DsButtonKind.SECONDARY)
+                    }
+                    if (boxes.isEmpty()) {
+                        DsButton(stringResource(R.string.screenshot_annotation_original), onAddOriginal,
+                            enabled = !loading && !saving, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        DsButton(stringResource(R.string.screenshot_annotation_add), modifier = Modifier.fillMaxWidth(),
+                            loading = saving, enabled = allowsMarkup, onClick = {
+                                val bitmap = source ?: return@DsButton
+                                val marks = boxes
+                                saving = true
+                                saveFailed = false
+                                scope.launch {
+                                    try {
+                                        onSave(bitmap, marks)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        saveFailed = true
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
+                            })
+                    }
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsButton(stringResource(R.string.screenshot_annotation_undo),
-                    onClick = { boxes = boxes.dropLast(1) }, enabled = boxes.isNotEmpty() && !saving,
-                    modifier = Modifier.weight(1f), kind = DsButtonKind.SECONDARY)
-                DsButton(stringResource(R.string.accounts_ui_cancel), onDismiss,
-                    enabled = !saving, modifier = Modifier.weight(1f), kind = DsButtonKind.SECONDARY)
-            }
-            if (boxes.isEmpty()) {
-                DsButton(stringResource(R.string.screenshot_annotation_original), onAddOriginal,
-                    enabled = !loading && !saving, modifier = Modifier.fillMaxWidth())
-            } else {
-                DsButton(stringResource(R.string.screenshot_annotation_add), modifier = Modifier.fillMaxWidth(),
-                    loading = saving, enabled = allowsMarkup, onClick = {
-                        val bitmap = source ?: return@DsButton
-                        val marks = boxes
-                        saving = true
-                        saveFailed = false
-                        scope.launch {
-                            try {
-                                onSave(bitmap, marks)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                saveFailed = true
-                            } finally {
-                                saving = false
-                            }
-                        }
-                    })
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(when {
+                    loading -> R.string.screenshot_annotation_loading
+                    source == null -> R.string.screenshot_annotation_preview_failed
+                    saveFailed -> R.string.screenshot_annotation_save_failed
+                    !allowsMarkup -> R.string.screenshot_annotation_unsupported
+                    else -> R.string.screenshot_annotation_hint
+                }), style = MaterialTheme.typography.bodyMedium)
+                source?.let { bitmap ->
+                    ScreenshotCanvas(bitmap, boxes, allowsMarkup && !saving) { box ->
+                        if (boxes.size < MAX_SCREENSHOT_BOXES) boxes = boxes + box
+                    }
+                }
             }
         }
     }

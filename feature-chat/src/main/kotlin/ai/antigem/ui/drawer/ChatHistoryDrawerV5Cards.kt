@@ -349,10 +349,7 @@ internal fun ChatHistoryV5WorkspaceSection(
                 }
             }
         }
-        DsExpandableContent(
-            expanded = !sectionCollapsible || sectionExpanded,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        if (!sectionCollapsible || sectionExpanded) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

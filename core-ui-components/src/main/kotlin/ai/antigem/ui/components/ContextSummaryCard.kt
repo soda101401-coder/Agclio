@@ -4,21 +4,20 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -169,41 +168,31 @@ fun EditSummaryDialog(
 ) {
     var editedText by remember { mutableStateOf(initialText) }
 
-    DsModalDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier
-            .fillMaxWidth(0.95f)
-            .fillMaxHeight(0.75f)
-            .padding(AgclioDesign.spacing.lg)
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        imePadding = true
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(AgclioDesign.spacing.lg)
+                .fillMaxWidth()
+                .dsSheetHeightCap(0.85f)
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = DsRoundedIcons.Edit,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                )
-                Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
-                Text(
-                    text = stringResource(R.string.context_summary_card_edit_context_memory),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
-            Text(
-                text = stringResource(R.string.context_summary_card_modify_or_add_custom_notes_to_this),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            DsSheetHeader(
+                title = stringResource(R.string.context_summary_card_edit_context_memory),
+                subtitle = stringResource(R.string.context_summary_card_modify_or_add_custom_notes_to_this),
+                leading = {
+                    Icon(
+                        imageVector = DsRoundedIcons.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                    )
+                }
             )
-
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
             DsTextField(
                 value = editedText,
@@ -213,10 +202,8 @@ fun EditSummaryDialog(
                 maxLines = 20,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .weight(1f, fill = false)
             )
-
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
             DsActionPair(
                 secondaryLabel = stringResource(R.string.accounts_ui_cancel),

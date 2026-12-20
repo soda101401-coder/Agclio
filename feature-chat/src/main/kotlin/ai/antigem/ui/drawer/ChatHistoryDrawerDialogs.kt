@@ -3,16 +3,18 @@ package ai.antigem.ui.drawer
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.LocalPageFooterHeight
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,13 +23,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,7 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun ChatHistoryDrawerDialogs(
@@ -303,186 +303,150 @@ fun SearchChatsDialog(
         }
     }
 
-    DsModalDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .imePadding()
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.82f),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp)
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = stringResource(R.string.chat_history_drawer_search_conversations),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.chat_history_drawer_total_chats_indexed, conversations.size.toString()),
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
-
-                    DsIconButton(
-                        icon = DsRoundedIcons.Close,
-                        label = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        modifier = Modifier.size(32.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        iconSize = 18.dp
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
+        DsPageFrame(
+            overlayHeader = true,
+            header = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DsTopBar(
+                        title = stringResource(R.string.chat_history_drawer_search_conversations),
+                        navigationIcon = DsRoundedIcons.Close,
+                        navigationDescription = stringResource(R.string.accounts_ui_close),
+                        onNavigateBack = onDismiss,
+                        applyEdgeMaterial = false
                     )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Search input bar
-                DsSearchField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = stringResource(R.string.chat_history_drawer_search_by_title_topic_or_model),
-                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Filter chips (Time & Workspace)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Time filters
-                    listOf("All", "Today", "Past 7d", "Past 30d").forEach { timeLabel ->
-                        val isSelected = selectedTimeFilter == timeLabel
-                        HistorySearchFilterSurface(selected = isSelected, onClick = { selectedTimeFilter = timeLabel }) {
-                            Text(
-                                text = stringResource(when (timeLabel) {
-                                    "Today" -> R.string.main_ui_today
-                                    "Past 7d" -> R.string.main_ui_past_7d
-                                    "Past 30d" -> R.string.main_ui_past_30d
-                                    else -> R.string.skills_and_plugins_sub_screen_all
-                                }),
-                                fontSize = 11.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(
-                                    alpha = 0.8f
-                                ),
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-
-                    if (workspaces.size > 1) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Box(
-                            modifier = Modifier.size(width = 1.dp, height = 16.dp)
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.chat_history_drawer_total_chats_indexed, conversations.size.toString()),
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                        workspaces.forEach { wsName ->
-                            val isSelected = selectedWorkspaceFilter == wsName
-                            HistorySearchFilterSurface(selected = isSelected, onClick = { selectedWorkspaceFilter = wsName }) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (wsName != "All") {
-                                        Icon(
-                                            imageVector = DsRoundedIcons.Folder,
-                                            contentDescription = null,
-                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(
-                                                alpha = 0.6f
-                                            ),
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
+                        // Search input bar
+                        DsSearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = stringResource(R.string.chat_history_drawer_search_by_title_topic_or_model),
+                            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Filter chips (Time & Workspace)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Time filters
+                            listOf("All", "Today", "Past 7d", "Past 30d").forEach { timeLabel ->
+                                val isSelected = selectedTimeFilter == timeLabel
+                                HistorySearchFilterSurface(selected = isSelected, onClick = { selectedTimeFilter = timeLabel }) {
                                     Text(
-                                        text = if (wsName == "All") stringResource(R.string.skills_and_plugins_sub_screen_all) else wsName,
+                                        text = stringResource(when (timeLabel) {
+                                            "Today" -> R.string.main_ui_today
+                                            "Past 7d" -> R.string.main_ui_past_7d
+                                            "Past 30d" -> R.string.main_ui_past_30d
+                                            else -> R.string.skills_and_plugins_sub_screen_all
+                                        }),
                                         fontSize = 11.5.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(
                                             alpha = 0.8f
-                                        )
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                     )
                                 }
                             }
+
+                            if (workspaces.size > 1) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier.size(width = 1.dp, height = 16.dp)
+                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+
+                                workspaces.forEach { wsName ->
+                                    val isSelected = selectedWorkspaceFilter == wsName
+                                    HistorySearchFilterSurface(selected = isSelected, onClick = { selectedWorkspaceFilter = wsName }) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (wsName != "All") {
+                                                Icon(
+                                                    imageVector = DsRoundedIcons.Folder,
+                                                    contentDescription = null,
+                                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(
+                                                        alpha = 0.6f
+                                                    ),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = if (wsName == "All") stringResource(R.string.skills_and_plugins_sub_screen_all) else wsName,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(
+                                                    alpha = 0.8f
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    }
-                }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                // Results count
-                Text(
-                    text = stringResource(R.string.chat_history_drawer_match, results.size.toString(), (if (results.size != 1) "es" else "").toString()),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Results list
-                if (results.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        DsEmptyState(
-                            icon = DsIconKind.Chat.vector,
-                            title = stringResource(R.string.chat_history_drawer_no_conversations_found),
-                            subtitle = if (query.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_match_try_different_keywords_or, query.toString()) else stringResource(R.string.chat_history_drawer_no_chats_in_this_category)
+                        // Results count
+                        Text(
+                            text = stringResource(R.string.chat_history_drawer_match, results.size.toString(), (if (results.size != 1) "es" else "").toString()),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                }
+            }
+        ) {
+            val headerHeight = LocalPageHeaderHeight.current
+            val footerHeight = LocalPageFooterHeight.current
+            // Results list
+            if (results.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = headerHeight, bottom = footerHeight, start = 16.dp, end = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    DsEmptyState(
+                        icon = DsIconKind.Chat.vector,
+                        title = stringResource(R.string.chat_history_drawer_no_conversations_found),
+                        subtitle = if (query.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_match_try_different_keywords_or, query.toString()) else stringResource(R.string.chat_history_drawer_no_chats_in_this_category)
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = headerHeight + 6.dp,
+                        bottom = footerHeight + 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                         items(results, key = { it.id }) { conv ->
                             val isSelected = conv.id == currentConversationId
                             Surface(
@@ -615,4 +579,3 @@ fun SearchChatsDialog(
             }
         }
     }
-}

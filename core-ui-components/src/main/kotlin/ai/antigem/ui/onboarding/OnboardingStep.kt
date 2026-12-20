@@ -34,8 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 
 /**
  * One full-screen step of the first-launch setup (agents, then the terminal icon): a progress bar with "Step x of y",
@@ -57,14 +56,10 @@ fun OnboardingStepScreen(
     onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    DsModalDialog(
+    DsFullScreenDialog(
         onDismissRequest = { onBack?.invoke() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnBackPress = onBack != null,
-            dismissOnClickOutside = false
-        )
+        systemBarSurfaceColor = MaterialTheme.colorScheme.background,
+        dismissOnBackPress = onBack != null
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(

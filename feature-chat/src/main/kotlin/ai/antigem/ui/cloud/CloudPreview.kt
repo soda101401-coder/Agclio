@@ -3,16 +3,19 @@ package ai.antigem.ui.cloud
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyCloud
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
@@ -27,10 +30,8 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -207,28 +208,32 @@ fun CloudPreviewChooser(
     val ports = remember(suggestedPorts) { (suggestedPorts + DEFAULT_PORTS).distinct().take(8) }
     var portText by remember { mutableStateOf(ports.first().toString()) }
     val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
-    DsConfirmDialog(
-        title = stringResource(R.string.cloud_preview_preview_the_cloud_vm),
-        confirmLabel = stringResource(R.string.cloud_preview_open_in_app),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = port != null,
-        onConfirm = { port?.let(onOpenInApp) },
-        onDismiss = onDismiss
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        imePadding = true
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
+            DsSheetHeader(
+                title = stringResource(R.string.cloud_preview_preview_the_cloud_vm),
+                subtitle = if (suggestedPorts.isNotEmpty()) {
+                    stringResource(R.string.cloud_preview_ports_from_the_agent_s_commands_are)
+                } else {
+                    stringResource(R.string.cloud_preview_pick_the_port_your_server_listens_on)
+                }
+            )
             if (!conversationId.isNullOrBlank()) {
                 CloudPausedSurfaceBanner(
                     conversationId = conversationId,
-                    surface = CloudPreviewSurface.WEB_PREVIEW,
-                    modifier = Modifier.padding(bottom = 10.dp)
+                    surface = CloudPreviewSurface.WEB_PREVIEW
                 )
             }
-            Text(
-                if (suggestedPorts.isNotEmpty()) stringResource(R.string.cloud_preview_ports_from_the_agent_s_commands_are)
-                else stringResource(R.string.cloud_preview_pick_the_port_your_server_listens_on),
-                fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-            )
-            Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(ports) { p ->
                     DsPresetChip(
@@ -238,7 +243,6 @@ fun CloudPreviewChooser(
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
             DsTextField(
                 value = portText,
                 onValueChange = { v -> portText = v.filter { it.isDigit() }.take(5) },
@@ -246,12 +250,10 @@ fun CloudPreviewChooser(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(6.dp))
             Text(
                 stringResource(R.string.cloud_preview_in_the_browser_it_opens_as_http),
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
             )
-            Spacer(Modifier.height(8.dp))
             DsButton(
                 text = stringResource(R.string.cloud_preview_open_in_browser),
                 onClick = { port?.let(onOpenInBrowser) },
@@ -259,6 +261,13 @@ fun CloudPreviewChooser(
                 enabled = port != null,
                 leadingIcon = DsRoundedIcons.External,
                 modifier = Modifier.fillMaxWidth()
+            )
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.cloud_preview_open_in_app),
+                onSecondary = onDismiss,
+                onPrimary = { port?.let(onOpenInApp) },
+                primaryEnabled = port != null
             )
         }
     }

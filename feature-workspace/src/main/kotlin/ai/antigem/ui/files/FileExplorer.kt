@@ -6,7 +6,7 @@ import ai.antigem.data.files.*
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
-import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.animatedProgress
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
 /** Files picked with Copy / Cut, shared by every explorer (copy in the Files screen, paste in a picker). */
@@ -401,11 +400,10 @@ fun FileExplorerDialog(
     onConfirmFolderAt: ((String, ExplorerSide) -> Unit)? = null,
     allowHomeDestination: Boolean = false
 ) {
-    DsModalDialog(
+    DsFullScreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        systemBarSurfaceColor = MaterialTheme.colorScheme.background
     ) {
-        ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             FileExplorer(
                 stateKey = stateKey,

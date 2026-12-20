@@ -36,14 +36,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.ide.IdeExecutionRequest
 import ai.antigem.ui.ide.IdeExecutionRunnerSheet
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsMorphingContent
 
 /**
  * Runs a chat bash command in a fresh interactive terminal over the chat. The user first sees (and can edit) the command;
@@ -54,40 +52,38 @@ fun ChatCommandRunDialog(command: String, onDismiss: () -> Unit) {
     var request by remember { mutableStateOf<IdeExecutionRequest?>(null) }
     val running = request
 
-    DsModalDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = running == null,
-            usePlatformDefaultWidth = false
-        )
-    ) {
-        DsMorphingContent(
-            targetState = running != null,
-            direction = { from, to -> if (to && !from) 1 else -1 },
-            contentAlignment = Alignment.Center,
-            label = "chat_command_run_dialog"
-        ) { isRunning ->
-            val activeRequest = running
-            if (isRunning && activeRequest != null) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ai.antigem.theme.AppColors.current.editorBg,
-                    border = BorderStroke(1.dp, ai.antigem.theme.AppColors.current.editorBorder),
+    if (running != null) {
+        ai.antigem.theme.DarkWorkspaceTheme {
+            DsFullScreenDialog(
+                onDismissRequest = onDismiss,
+                systemBarSurfaceColor = AppColors.current.editorBg
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.97f)
-                        .fillMaxHeight(0.92f)
-                        .clip(RoundedCornerShape(16.dp))
+                        .fillMaxSize()
+                        .background(AppColors.current.editorBg)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
                 ) {
-                    IdeExecutionRunnerSheet(request = activeRequest, onClose = onDismiss)
+                    IdeExecutionRunnerSheet(request = running, onClose = onDismiss)
                 }
-            } else {
-                CommandConfirmCard(
-                    initial = command,
-                    onCancel = onDismiss,
-                    onRun = { cmd -> request = IdeExecutionRequest(profileName = "Chat command", command = cmd) }
-                )
             }
+        }
+    } else {
+        DsModalDialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(
+                dismissOnBackPress = true,
+                dismissOnClickOutside = true,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            CommandConfirmCard(
+                initial = command,
+                onCancel = onDismiss,
+                onRun = { cmd -> request = IdeExecutionRequest(profileName = "Chat command", command = cmd) }
+            )
         }
     }
 }

@@ -13,7 +13,9 @@ import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSectionFooter
+import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -478,93 +480,101 @@ private fun CloudProjectEditor(
             .onFailure { loadError = "此资源来源未获确认。可在官方云端页面连接账户或选择资源后刷新。" }
     }
 
-    DsConfirmDialog(
+    val canSave = !saving && (!askName || name.isNotBlank()) && AgyCloud.resourceOrigin() == origin
+    SettingsSheet(
         title = title,
-        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else confirm,
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = !saving && (!askName || name.isNotBlank()) && AgyCloud.resourceOrigin() == origin,
         onDismiss = { if (!saving) onDismiss() },
-        onConfirm = {
-            saving = true
-            saveError = null
-            scope.launch {
-                try {
-                    onSave(name, picked.values.toList()).onFailure {
-                        saveError = "无法确认项目保存，请刷新项目后核对。"
+        scrollContent = false,
+        footer = {
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else confirm,
+                onSecondary = { if (!saving) onDismiss() },
+                onPrimary = {
+                    if (!canSave) return@DsActionPair
+                    saving = true
+                    saveError = null
+                    scope.launch {
+                        try {
+                            onSave(name, picked.values.toList()).onFailure {
+                                saveError = "无法确认项目保存，请刷新项目后核对。"
+                            }
+                        } finally { saving = false }
                     }
-                } finally { saving = false }
-            }
+                },
+                primaryEnabled = canSave,
+                secondaryEnabled = !saving,
+                primaryLoading = saving
+            )
         }
     ) {
-        Column {
-            if (askName) {
-                DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 my-project", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                Spacer(Modifier.height(12.dp))
-            }
-            Text("已选择 "+picked.size+" 项资源 · 可跨资源来源选择", style = AgclioDesign.typography.rowTitle)
-            if (picked.isNotEmpty()) {
-                LazyColumn(Modifier.heightIn(max = 132.dp)) {
-                    items(picked.values.toList(), key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
-                        val k = AgyCloud.resourceKey(r)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            DsCheckbox(checked = true, onCheckedChange = { if (!saving) picked = picked - k })
-                            Text(r.display_name.ifBlank { r.resource_id }+" · "+r.type, modifier = Modifier.weight(1f), style = AgclioDesign.typography.rowSubtitle)
-                        }
-                    }
-                }
-            }
-            Box(Modifier.fillMaxWidth()) {
-                DsSettingsRow(title = provider?.name ?: "资源来源", showChevron = true, onClick = { if (!saving) menu = true })
-                DsAnchoredChoiceMenu(
-                    expanded = menu,
-                    options = providers.orEmpty().map { p -> DsChoiceMenuOption(id = p.name, label = p.name) },
-                    selectedId = provider?.name,
-                    onSelect = { name ->
-                        providers?.firstOrNull { p -> p.name == name }?.let {
-                            provider = it
-                            search = ""
-                        }
-                    },
-                    onDismissRequest = { menu = false },
-                )
-            }
-            if (providerError != null || loadError != null) {
-                DsHintBanner(text = providerError ?: loadError.orEmpty(), tone = DsStatusTone.WARNING)
-                DsButton(text = "打开官方云端页面", kind = DsButtonKind.SECONDARY, onClick = { uri.openUri(AgyCloud.WEB_URL) })
-            } else if (providers == null || provider != null && available == null) {
-                DsLoadingRow(label = "读取原生资源…")
-            } else if (providers?.isEmpty() == true) {
-                Text("Hub 未返回资源提供方。")
-            }
-            DsSearchField(
-                value = search,
-                onValueChange = { search = it },
-                placeholder = "搜索当前资源",
-                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                modifier = Modifier.fillMaxWidth()
-            )
-            val shown = available.orEmpty().filter { search.isBlank() ||
-                it.display_name.contains(search, true) || it.resource_id.contains(search, true) }
-            if (available != null && shown.isEmpty()) Text("未返回匹配资源。", style = AgclioDesign.typography.rowSubtitle)
-            LazyColumn(Modifier.heightIn(max = 230.dp)) {
-                items(shown, key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
-                    val k = AgyCloud.resourceKey(r)
-                    val checked = k in picked
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm)).clickable(enabled = !saving) {
-                        picked = if (checked) picked - k else picked + (k to r)
-                    }, verticalAlignment = Alignment.CenterVertically) {
-                        DsCheckbox(checked = checked, onCheckedChange = { on ->
-                            if (!saving) picked = if (on) picked + (k to r) else picked - k
-                        })
-                        Column(Modifier.weight(1f)) {
-                            Text(r.display_name.ifBlank { r.resource_id }, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(r.type + if (r.is_private) " · 私有" else "", style = AgclioDesign.typography.rowSubtitle, color = subtle())
-                        }
-                    }
-                }
-            }
-            saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        if (askName) {
+            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 my-project", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            Spacer(Modifier.height(12.dp))
         }
+        Text("已选择 "+picked.size+" 项资源 · 可跨资源来源选择", style = AgclioDesign.typography.rowTitle)
+        if (picked.isNotEmpty()) {
+            LazyColumn(Modifier.heightIn(max = 132.dp)) {
+                items(picked.values.toList(), key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
+                    val k = AgyCloud.resourceKey(r)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DsCheckbox(checked = true, onCheckedChange = { if (!saving) picked = picked - k })
+                        Text(r.display_name.ifBlank { r.resource_id }+" · "+r.type, modifier = Modifier.weight(1f), style = AgclioDesign.typography.rowSubtitle)
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth()) {
+            DsSettingsRow(title = provider?.name ?: "资源来源", showChevron = true, onClick = { if (!saving) menu = true })
+            DsAnchoredChoiceMenu(
+                expanded = menu,
+                options = providers.orEmpty().map { p -> DsChoiceMenuOption(id = p.name, label = p.name) },
+                selectedId = provider?.name,
+                onSelect = { name ->
+                    providers?.firstOrNull { p -> p.name == name }?.let {
+                        provider = it
+                        search = ""
+                    }
+                },
+                onDismissRequest = { menu = false },
+            )
+        }
+        if (providerError != null || loadError != null) {
+            DsHintBanner(text = providerError ?: loadError.orEmpty(), tone = DsStatusTone.WARNING)
+            DsButton(text = "打开官方云端页面", kind = DsButtonKind.SECONDARY, onClick = { uri.openUri(AgyCloud.WEB_URL) })
+        } else if (providers == null || provider != null && available == null) {
+            DsLoadingRow(label = "读取原生资源…")
+        } else if (providers?.isEmpty() == true) {
+            Text("Hub 未返回资源提供方。")
+        }
+        DsSearchField(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = "搜索当前资源",
+            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+            modifier = Modifier.fillMaxWidth()
+        )
+        val shown = available.orEmpty().filter { search.isBlank() ||
+            it.display_name.contains(search, true) || it.resource_id.contains(search, true) }
+        if (available != null && shown.isEmpty()) Text("未返回匹配资源。", style = AgclioDesign.typography.rowSubtitle)
+        LazyColumn(Modifier.heightIn(max = 230.dp)) {
+            items(shown, key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
+                val k = AgyCloud.resourceKey(r)
+                val checked = k in picked
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm)).clickable(enabled = !saving) {
+                    picked = if (checked) picked - k else picked + (k to r)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    DsCheckbox(checked = checked, onCheckedChange = { on ->
+                        if (!saving) picked = if (on) picked + (k to r) else picked - k
+                    })
+                    Column(Modifier.weight(1f)) {
+                        Text(r.display_name.ifBlank { r.resource_id }, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(r.type + if (r.is_private) " · 私有" else "", style = AgclioDesign.typography.rowSubtitle, color = subtle())
+                    }
+                }
+            }
+        }
+        saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     }
 }
 

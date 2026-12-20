@@ -6,6 +6,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.settings.AgentWebConsoleHeader
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -52,8 +53,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 internal fun dshConsoleProfileSupported(): Boolean =
     runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
@@ -88,13 +87,8 @@ internal fun DshWebConsoleDialog(
         if (view == null) attempt++ else view.loadUrl(initialUrl)
     }
 
-    Dialog(
+    DsFullScreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-        ),
     ) {
         BackHandler(enabled = canGoBack) { webViewRef?.goBack() }
         Column(

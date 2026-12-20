@@ -59,6 +59,7 @@ import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -399,6 +400,7 @@ internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: ()
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewProjectDialog(
     locationHint: String? = null,
@@ -411,28 +413,36 @@ internal fun NewProjectDialog(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val templates = listOf("python" to "Python", "node" to "Node.js", "web" to "Web", "kotlin" to "Kotlin", "cpp" to "C++", "blank" to stringResource(R.string.agclio_file_ui_blank_project))
-    DsConfirmDialog(
-        title = stringResource(R.string.explorer_dialogs_new_project),
-        confirmLabel = if (busy) stringResource(R.string.explorer_dialogs_creating) else stringResource(R.string.explorer_dialogs_create_open),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = name.isNotBlank() && !busy && !name.contains('/'),
-        onConfirm = { busy = true; scope.launch { error = onCreate(name.trim(), template); busy = false } },
-        onDismiss = onDismiss
-    ) {
-        DsTextField(
-            value = name,
-            onValueChange = { name = it; error = null },
-            label = stringResource(R.string.agy_cloud_ui_project_name),
-            singleLine = true,
-            isError = error != null,
-            supportingText = error ?: locationHint,
-            modifier = Modifier.fillMaxWidth()
-        )
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            templates.forEach { (k, label) ->
-                DsPresetChip(label = label, selected = template == k, onClick = { template = k })
+    DsBottomSheet(onDismiss = { if (!busy) onDismiss() }, skipPartiallyExpanded = true, imePadding = true, dismissible = !busy) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xl).padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            DsSheetHeader(title = stringResource(R.string.explorer_dialogs_new_project))
+            Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                DsTextField(
+                    value = name,
+                    onValueChange = { name = it; error = null },
+                    label = stringResource(R.string.agy_cloud_ui_project_name),
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error ?: locationHint,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    templates.forEach { (k, label) ->
+                        DsPresetChip(label = label, selected = template == k, onClick = { template = k })
+                    }
+                }
             }
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = if (busy) stringResource(R.string.explorer_dialogs_creating) else stringResource(R.string.explorer_dialogs_create_open),
+                onSecondary = { if (!busy) onDismiss() },
+                onPrimary = { busy = true; scope.launch { error = onCreate(name.trim(), template); busy = false } },
+                secondaryEnabled = !busy, primaryEnabled = name.isNotBlank() && !busy && !name.contains('/'), primaryLoading = busy
+            )
         }
     }
 }
