@@ -21,7 +21,7 @@
 | **L0 行内** | 开关、2–4 项固定单选、状态/告警条件揭示、单层轻折叠（≤5 行只读预览或 1–3 个关联条件字段） | 行内控件 / `DsAdaptiveSlidingSelector` / `DsExpandableContent`（**仅限 1 层**） | 禁止嵌套折叠（折叠套折叠）、折叠内放多字段表单或滚动列表、伪折叠（展开仅 1 行操作/短说明必须拍平） |
 | **L1 锚点浮层** | ≥5 项或动态单选、明确按钮锚点的次级操作菜单、轻量级联子菜单 | `DsAnchoredPopup` / `DsButtonAnchoredPopup` / `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu` / `DsNestedPopupContent` | 禁止放文本输入框或复杂表单状态；2–4 项固定单选禁止用 `DsAnchoredChoiceRow` |
 | **L2 居中弹窗** | 破坏性确认、纯告知决策、或 **≤1 个输入字段**的轻输入（如重命名、单 URL、单密码） | `DsConfirmDialog`（已统一接入 iOS 27 物理动效） | 严禁塞入 **≥2 个输入字段**或混合多种表单控件（输入+复选/选择器）；禁止充当信息/详情/列表展示页 |
-| **L3 表单/详情半屏卡** | **≥2 个字段**表单、无锚点上下文详情、筛选/对象选择面板 | 标准底部 Sheet（新建/重构优先 `DsSnapBottomSheet`，存量 `DsBottomSheet` / `SettingsSheet` 逐步收口，不再新增 `SettingsFormDialog` 命名混淆包装） | 禁止为 1 句话说明或 2 项轻操作开整张 Sheet；禁止在 Sheet 内放多余的「关闭」按钮 |
+| **L3 表单/详情半屏卡** | **≥2 个字段**表单、无锚点上下文详情、筛选/对象选择面板 | 标准底部 Sheet（`DsBottomSheet` / `SettingsSheet` 共用 `DsSnapBottomSheet`，不再新增 `SettingsFormDialog` 命名混淆包装） | 禁止为 1 句话说明或 2 项轻操作开整张 Sheet；禁止在 Sheet 内放多余的「关闭」按钮 |
 | **L4 半屏卡续接** | 在半屏卡内继续钻取子步骤，或从详情卡发起独立编辑任务 | **同任务钻取**：同一张卡内用 `DsMorphingContent` 原地翻页（高度自适应、把手不动）；**独立新模态任务**（如详情卡点编辑进表单卡）：最多叠加第 2 张 Sheet（深度上限 2 层，须显式标注 `// ui-native:`） | 严禁在原生 Material3 `DsBottomSheet` 内无序套娃叠 3+ 张 Sheet |
 | **L5 二级全屏页** | 独立长列表、多分组设置、完整搜索过滤、大文件 Diff/代码/JSON 全屏编辑、实时 PTY 终端 | `SettingsSubPage` / `DsSettingsSubPage` 或 `DsFullScreenDialog` | 禁止把 `DsModalDialog` 硬撑到 80%+ 屏幕当作搜索页或编辑器 |
 

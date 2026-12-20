@@ -71,11 +71,11 @@
 
 - **能就地放进页面合理位置，就不单独弹窗**：信息量极少且与当前视图直接相关的内容，优先内联展示在页面或所属区块中，不为 1 句话说明或 2 项操作硬套半屏或独立弹窗。
 - **0–1 字段 vs ≥2 字段红线**：`DsConfirmDialog` 仅承接确认、警示或 **≤1 个输入字段**的轻输入；只要涉及 **≥2 个字段**或混合表单控件，一律进底部 Sheet，禁止往确认框里塞表单。
-- **禁止给少量信息硬撑半屏**：`DsBottomSheet` 默认 `skipPartiallyExpanded = true`、`imePadding = true`、主题调和底色 `dsSheetContainerColor()`，高度必须贴合内容；长列表可用 `Modifier.dsSheetHeightCap(fraction)` 限高而不拉长短内容。新建/重构 Sheet 优先统一到 `DsSnapBottomSheet`（逐步收口 `DsBottomSheet` / `SettingsSheet` / `DsContentSheet`，不再新增命名混淆的 `SettingsFormDialog`）。
+- **禁止给少量信息硬撑半屏**：`DsBottomSheet` 默认开启键盘避让并使用主题底色 `dsSheetContainerColor()`；停驻高度由公共组件按内容决定，高度必须贴合内容；长列表可用 `Modifier.dsSheetHeightCap(fraction)` 限高而不拉长短内容。`DsBottomSheet` / `SettingsSheet` / `DsContentSheet` 共用 `DsSnapBottomSheet` 动画；内容需要主动触发动画关闭时使用 `DsSnapBottomSheet` 的关闭回调。不再新增 `SettingsFormDialog`。
 - **Sheet 内部翻页 vs 叠第二张卡**：同一任务的步骤钻取在卡内使用 `DsMorphingContent` 平滑切换（不叠卡）；仅当从详情卡发起独立模态编辑任务时，允许最多叠加第 2 张 Sheet（深度上限 2 层），严禁 Material3 无序套娃叠 3+ 张 Sheet。
 - 普通纵向正文用 `DsSheetScrollColumn` + `DsSheetHeader`，仅在仍有隐藏内容的一侧复用 `dsEdgeMaterial`，关闭模糊时保留渐隐；手柄与固定操作区在滚动区外。分段切换的摘要与明细共用 `DsSegmentedContent`。浮层显隐与父容器布局解耦时用 `DsOverlayVisibility`。
 - `DsSectionHeader` / `DsSheetHeader` 的标题文本标注读屏标题语义；副标题与独立操作保持原焦点。
-- **可上拉展开的底部详情**：新建像 Token 统计详情这样先短览、再上拉看更多的面板，统一用 [`DsSnapBottomSheet`](../../core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsSnapBottomSheet.kt)。内容够长时先以留边浮卡打开，上拉后过渡到贴边展开档；短内容按自身高度展示。业务页传入内容和关闭回调，档位、留边与动画手感由公共组件统一管理。
+- **可上拉展开的底部详情**：像 Token 统计详情这样先短览、再上拉看更多的面板，由公共入口统一接入 [`DsSnapBottomSheet`](../../core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsSnapBottomSheet.kt)。内容够长时先以留边浮卡打开，上拉后过渡到贴边展开档；短内容按自身高度展示。业务页传入内容和关闭回调，档位、留边与动画手感由公共组件统一管理。
 
 | 层级与容器形态 | 触发硬门槛 | 公共入口与典型场景 |
 | --- | --- | --- |

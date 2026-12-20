@@ -105,7 +105,7 @@ private val DefaultDsSheetStack = DsSheetStackController()
 internal val LocalDsSheetStack = staticCompositionLocalOf { DefaultDsSheetStack }
 
 /**
- * Opt-in floating-to-edge snap sheet. Existing callers keep [DsBottomSheet].
+ * Standard floating-to-edge snap sheet shared by [DsBottomSheet].
  * A content action closes through [content]'s dismiss callback so exit owns unmounting.
  */
 @OptIn(ExperimentalMaterial3Api::class)
