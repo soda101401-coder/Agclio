@@ -113,8 +113,9 @@ object AppStorageCleaner {
         val legacyChrootBytes = safeDirSize(File(filesDir, "chroot"))
         val linuxRuntimesBytes = linuxRuntimeRootBytes + legacyUsrBytes + homeBytes + legacyChrootBytes
 
-        val sharedComponentsBytes = safeDirSize(File(filesDir, "components")) +
-            safeDirSize(File(filesDir, "agy-hub-preview")) +
+        val sharedComponentBytes = safeDirSize(File(filesDir, "components"))
+        val agyHubPreviewBytes = safeDirSize(File(filesDir, "agy-hub-preview"))
+        val sharedComponentsBytes = sharedComponentBytes + agyHubPreviewBytes +
             safeDirSize(File(filesDir, "render-bundle")) +
             safeDirSize(File(filesDir, "${AgentPersistentStorage.HOST_DIR_NAME}/${AgentPersistentStorage.ACP_TOOLS_DIR_NAME}"))
 
@@ -129,7 +130,7 @@ object AppStorageCleaner {
             installStagingBytes = installStagingBytes,
         )
 
-        val redundantTools = scanRedundantTools(context, legacyUsrBytes, legacyChrootBytes)
+        val redundantTools = scanRedundantTools(context, legacyUsrBytes, legacyChrootBytes, agyHubPreviewBytes)
         val history = inspectAgentHistories(context, now)
 
         return FullStorageReport(
@@ -319,6 +320,7 @@ object AppStorageCleaner {
         context: Context,
         legacyUsrBytes: Long,
         legacyChrootBytes: Long,
+        agyHubPreviewBytes: Long,
     ): List<RedundantToolItem> {
         val found = mutableListOf<RedundantToolItem>()
         val filesDir = context.filesDir ?: return emptyList()
@@ -360,12 +362,13 @@ object AppStorageCleaner {
 
         // 2. Installed CLI binaries/packages belonging to currently DISABLED Agents
         data class DisabledAgentSpec(val kind: AgentKind, val label: String, val componentKeys: List<String>, val extraDirs: List<File> = emptyList())
+        val agyHubPreview = File(filesDir, "agy-hub-preview")
         val specs = listOf(
             DisabledAgentSpec(AgentKind.CLAUDE, "Claude Code", listOf("claude")),
             DisabledAgentSpec(AgentKind.CODEX, "Codex", listOf("codex")),
             DisabledAgentSpec(AgentKind.OPENCODE, "OpenCode", listOf("opencode")),
             DisabledAgentSpec(AgentKind.DSH, "DeepSeek Harness", listOf("dsh")),
-            DisabledAgentSpec(AgentKind.AGY, "Antigravity (AGY)", listOf("agy"), listOf(File(filesDir, "agy-hub-preview"))),
+            DisabledAgentSpec(AgentKind.AGY, "Antigravity (AGY)", listOf("agy"), listOf(agyHubPreview)),
         )
         val nativePackages by lazy {
             val root = File(componentsRoot, "native-packages")
@@ -388,7 +391,7 @@ object AppStorageCleaner {
             spec.extraDirs.filter { it.exists() }.forEach { matchedDirs += it }
 
             val distinctDirs = matchedDirs.distinctBy { it.absolutePath }
-            val totalSz = distinctDirs.sumOf { safeDirSize(it) }
+            val totalSz = distinctDirs.sumOf { if (it == agyHubPreview) agyHubPreviewBytes else safeDirSize(it) }
             if (totalSz > 0L) {
                 found += RedundantToolItem(
                     id = "disabled-agent:${spec.kind.name}",
