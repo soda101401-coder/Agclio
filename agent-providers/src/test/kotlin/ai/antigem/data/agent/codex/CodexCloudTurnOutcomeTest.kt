@@ -8,6 +8,7 @@ import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class CodexCloudTurnOutcomeTest {
@@ -40,6 +41,24 @@ class CodexCloudTurnOutcomeTest {
         assertEquals(false, text.isIntermediate)
         assertEquals("stream closed", (fencedBlocks[1] as StructuredBlock.ErrorDetail).userMessage)
         assertNull(reply.withCloudFailure("older-reply", "stream closed"))
+    }
+
+    @Test fun completedFileDiffDoesNotHideReplyOrToolReceipt() {
+        val tool = ToolCall(id = "command", command = "pwd", output = "/work", status = "SUCCESS")
+        val diff = StructuredBlock.FileDiff(id = "diff", entries = listOf(FileDiffEntry(path = "a.kt")))
+        val reply = ChatMessage(
+            id = "reply", conversationId = "cloud", role = MessageRole.ASSISTANT,
+            content = "Updated a.kt", toolCalls = listOf(tool), structuredBlocks = listOf(diff),
+        )
+        val completed = reply.withCloudReceipts(AgentRunPhase.COMPLETED)
+        assertEquals(listOf(0, 1, 2), completed.structuredBlocks.map { it.sequence })
+        assertEquals(tool, (completed.structuredBlocks[0] as StructuredBlock.ToolExecution).toolCall)
+        assertEquals(diff.copy(sequence = 1), completed.structuredBlocks[1])
+        assertEquals(StructuredBlock.Text("codex_cloud_text_reply", sequence = 2, markdown = reply.content), completed.structuredBlocks[2])
+        assertSame(reply, reply.withCloudReceipts(AgentRunPhase.CANCELED))
+        assertSame(reply, reply.withCloudReceipts(AgentRunPhase.IDLE))
+        val noFiles = reply.copy(structuredBlocks = emptyList())
+        assertSame(noFiles, noFiles.withCloudReceipts(AgentRunPhase.COMPLETED))
     }
 
     @Test fun commandEventsPreserveNativeDisposition() {

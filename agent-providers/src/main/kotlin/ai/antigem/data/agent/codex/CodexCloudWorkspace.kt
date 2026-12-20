@@ -246,7 +246,7 @@ object CodexCloudWorkspace {
                     modelId = modelId.ifBlank { null },
                     createdAt = now + 1,
                     sequence = baseHistory.size,
-                ).let { if (errors.isEmpty()) it else it.withCloudErrorReceipts(errors) }
+                ).withCloudReceipts(phase, errors)
                 val full = baseHistory + msg
                 cloudMessages[convId] = full
                 if (backend.store.currentConversation.value?.id == convId) {
@@ -400,13 +400,16 @@ object CodexCloudWorkspace {
 internal fun ChatMessage.withCloudFailure(expectedId: String, message: String): ChatMessage? {
     if (id != expectedId) return null
     val previousErrors = structuredBlocks.filterIsInstance<StructuredBlock.ErrorDetail>().map { it.userMessage }
-    return copy(isStreaming = false).withCloudErrorReceipts((previousErrors + message).distinct())
+    return copy(isStreaming = false).withCloudReceipts(AgentRunPhase.FAILED, (previousErrors + message).distinct())
 }
 
 // The chat feed renders a structured reply instead of its legacy fields. Carry
 // those fields across once, with errors outside the reply's Markdown parser.
-private fun ChatMessage.withCloudErrorReceipts(errors: Iterable<String>): ChatMessage = copy(
-    structuredBlocks = buildList {
+internal fun ChatMessage.withCloudReceipts(phase: AgentRunPhase, errors: Collection<String> = emptyList()): ChatMessage {
+    if (errors.isEmpty() && (phase != AgentRunPhase.COMPLETED || structuredBlocks.none { it is StructuredBlock.FileDiff })) {
+        return this
+    }
+    val blocks = buildList {
         thoughtText?.takeIf { it.isNotBlank() }?.let {
             add(StructuredBlock.Thinking("codex_cloud_thought_$id", sequence = size, text = it))
         }
@@ -435,4 +438,5 @@ private fun ChatMessage.withCloudErrorReceipts(errors: Iterable<String>): ChatMe
             ))
         }
     }
-)
+    return copy(structuredBlocks = blocks)
+}
