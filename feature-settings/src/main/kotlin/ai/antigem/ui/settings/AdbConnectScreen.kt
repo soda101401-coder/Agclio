@@ -39,6 +39,7 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -57,6 +58,12 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.delay
 
 internal val Amber: Color get() = AppColors.warning
+
+private enum class AdbConnectPage(@StringRes val titleRes: Int) {
+    TOOLS(R.string.adb_connect_screen_tools),
+    WIRELESS(R.string.adb_connect_screen_wireless),
+    PAIRING(R.string.adb_connect_screen_device_pairing),
+}
 
 @Composable
 fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
@@ -84,7 +91,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     val installed = state.adbInstalled == true
     val connected = state.connectedDevice
     val wirelessReady = devOptionsOn && wirelessOn
-    var page by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableStateOf<AdbConnectPage?>(null) }
     val auth = remember(context) { AuthPreferences.getInstance(context) }
     val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
     var showConnectCard by remember(remoteMode) { mutableStateOf(false) }
@@ -109,12 +116,32 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
         }
 
         DevToolMenu(listOf(
-            DevToolEntry("ADB 工具", DsRoundedIcons.Terminal,
-                if (installed) "已安装" else if (state.adbBroken != null) "需修复" else "未安装", installed) { page = "ADB 工具" },
-            DevToolEntry("无线调试", DsRoundedIcons.Network,
-                when { wirelessOn -> "已开启"; devOptionsOn -> "开发者选项已开 · 待开启无线调试"; else -> "未开启" },
-                wirelessOn) { page = "无线调试" },
-            DevToolEntry("设备配对", DsRoundedIcons.Link, if (state.pairedOnce) "已配对" else "未配对", state.pairedOnce) { page = "设备配对" }
+            DevToolEntry(
+                stringResource(AdbConnectPage.TOOLS.titleRes),
+                DsRoundedIcons.Terminal,
+                stringResource(when {
+                    installed -> R.string.agclio_shared_tool_ui_installed
+                    state.adbBroken != null -> R.string.adb_connect_screen_needs_repair
+                    else -> R.string.android_dev_screen_not_installed
+                }),
+                installed,
+            ) { page = AdbConnectPage.TOOLS },
+            DevToolEntry(
+                stringResource(AdbConnectPage.WIRELESS.titleRes),
+                DsRoundedIcons.Network,
+                stringResource(when {
+                    wirelessOn -> R.string.adb_connect_screen_wireless_on
+                    devOptionsOn -> R.string.adb_connect_screen_wireless_waiting
+                    else -> R.string.adb_connect_screen_wireless_off
+                }),
+                wirelessOn,
+            ) { page = AdbConnectPage.WIRELESS },
+            DevToolEntry(
+                stringResource(AdbConnectPage.PAIRING.titleRes),
+                DsRoundedIcons.Link,
+                stringResource(if (state.pairedOnce) R.string.adb_connect_screen_paired else R.string.adb_connect_screen_unpaired),
+                state.pairedOnce,
+            ) { page = AdbConnectPage.PAIRING },
         ), cardBg)
 
         // Connection actions stay focused on active status; manual IP/port inputs expand from the section '+' button.
@@ -200,9 +227,9 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
 
     }
     page?.let { selected ->
-        SettingsSubPage(title = selected, onBack = { page = null }) {
+        SettingsSubPage(title = stringResource(selected.titleRes), onBack = { page = null }) {
             when (selected) {
-                "ADB 工具" -> {
+                AdbConnectPage.TOOLS -> {
         // Step 1: adb in the terminal
         StepCard(
             stringResource(R.string.adb_connect_screen_install_adb),
@@ -254,7 +281,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
 
 
                 }
-                "无线调试" -> {
+                AdbConnectPage.WIRELESS -> {
         // Step 2: Wireless debugging
         StepCard(stringResource(R.string.adb_connect_screen_turn_on_wireless_debugging), if (wirelessReady) "已开启" else null, cardBg) {
             if (!AdbConnectManager.isWirelessDebuggingSupported()) {
@@ -280,7 +307,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
 
 
                 }
-                "设备配对" -> {
+                AdbConnectPage.PAIRING -> {
         // Step 3: one-time pairing through the notification
         StepCard(stringResource(R.string.adb_connect_screen_pair_this_device), if (state.pairedOnce) stringResource(R.string.adb_connect_screen_paired) else stringResource(R.string.adb_connect_screen_once), cardBg, badgeColor = if (state.pairedOnce) QuotaGreen else Amber) {
             PairingSteps()

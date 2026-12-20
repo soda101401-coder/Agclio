@@ -2,6 +2,14 @@
 <resources>
     <string name="settings_section_paseo_title">Paseo</string>
     <string name="settings_section_paseo_subtitle">Hosts, startup, capabilities, workspaces, models and teams</string>
+    <string name="adb_connect_screen_tools">ADB tools</string>
+    <string name="adb_connect_screen_wireless">Wireless debugging</string>
+    <string name="adb_connect_screen_device_pairing">Device pairing</string>
+    <string name="adb_connect_screen_needs_repair">Needs repair</string>
+    <string name="adb_connect_screen_wireless_on">On</string>
+    <string name="adb_connect_screen_wireless_waiting">Dev options on</string>
+    <string name="adb_connect_screen_wireless_off">Off</string>
+    <string name="adb_connect_screen_unpaired">Not paired</string>
     <string name="adb_connect_screen_install_adb">"Install ADB"</string>
     <string name="adb_connect_screen_broken">"Broken"</string>
     <string name="adb_connect_screen_checking_the_terminal_for_adb">"Checking the terminal for adb…"</string>

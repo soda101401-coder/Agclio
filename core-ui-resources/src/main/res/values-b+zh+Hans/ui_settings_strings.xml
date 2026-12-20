@@ -2,6 +2,14 @@
 <resources>
     <string name="settings_section_paseo_title">Paseo</string>
     <string name="settings_section_paseo_subtitle">Host、启动、能力、工作区、模型和团队</string>
+    <string name="adb_connect_screen_tools">ADB 工具</string>
+    <string name="adb_connect_screen_wireless">无线调试</string>
+    <string name="adb_connect_screen_device_pairing">设备配对</string>
+    <string name="adb_connect_screen_needs_repair">需修复</string>
+    <string name="adb_connect_screen_wireless_on">已开启</string>
+    <string name="adb_connect_screen_wireless_waiting">开发者选项已开</string>
+    <string name="adb_connect_screen_wireless_off">未开启</string>
+    <string name="adb_connect_screen_unpaired">未配对</string>
     <string name="adb_connect_screen_install_adb">"安装 ADB"</string>
     <string name="adb_connect_screen_broken">"异常"</string>
     <string name="adb_connect_screen_checking_the_terminal_for_adb">"检查终端是否有 adb …"</string>
