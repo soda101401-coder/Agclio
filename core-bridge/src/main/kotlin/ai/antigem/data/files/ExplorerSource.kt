@@ -307,7 +307,7 @@ object PhoneSource : ExplorerSource {
     override suspend fun compress(sources: List<String>, target: String): FsResult = withContext(Dispatchers.IO) {
         var staged: File? = null
         try {
-            val requested = resolve(target)
+            val requested = resolve(if (target.endsWith(".zip", ignoreCase = true)) target else "$target.zip")
             requirePhonePath(requested)
             val directory = (requested.parentFile ?: File(home)).canonicalFile
             require(directory.isDirectory && sources.isNotEmpty()) { "无效压缩目标或源文件" }
