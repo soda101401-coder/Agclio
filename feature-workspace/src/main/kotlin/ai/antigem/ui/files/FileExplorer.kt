@@ -219,8 +219,11 @@ private fun FileExplorerBody(
         }
     }
 
-    val shown = remember(state.entries, state.settings, state.pickingFolder) {
-        arrange(state.entries, if (state.pickingFolder) state.settings.copy(foldersFirst = true) else state.settings)
+    val listingSettings = state.settings
+    val foldersFirst = state.pickingFolder || listingSettings.foldersFirst
+    // Grid and thumbnails affect how rows render, not their order or visibility.
+    val shown = remember(state.entries, listingSettings.sortBy, listingSettings.descending, foldersFirst, listingSettings.showHidden) {
+        arrange(state.entries, listingSettings.copy(foldersFirst = foldersFirst))
     }
     val visible: List<ExplorerEntry> = remember(state.searching, state.deep, state.deepResults, state.query, shown) {
         when {
