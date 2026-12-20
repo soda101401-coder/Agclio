@@ -3,6 +3,7 @@ package ai.antigem.theme
 import ai.antigem.ui.designsystem.DsElasticPressPhysics
 import ai.antigem.ui.designsystem.DsPopupSlideController
 import ai.antigem.ui.designsystem.DsPopupSlideItem
+import ai.antigem.ui.designsystem.resolveHeldImeBottomPx
 import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.geometry.Offset
@@ -15,6 +16,59 @@ import org.junit.Test
 import kotlin.math.hypot
 
 class Ios27MotionTest {
+    @Test
+    fun pagePushEasingStartsFastAndLandsCleanlyWithoutOvershoot() {
+        val easing = Ios27Motion.PagePushEasing
+        assertEquals(0f, easing.transform(0f), 0.0001f)
+        assertEquals(1f, easing.transform(1f), 0.0001f)
+        var prev = 0f
+        for (i in 1..40) {
+            val v = easing.transform(i / 40f)
+            assertTrue("PagePushEasing must be monotonic (prev=$prev, cur=$v at step $i)", v >= prev)
+            assertTrue("PagePushEasing must not exceed 1.0 (got $v)", v <= 1f)
+            prev = v
+        }
+        assertTrue("PagePushEasing should cover > 40% in the first 25% of duration", easing.transform(0.25f) > 0.40f)
+    }
+
+    @Test
+    fun bannerDropSpringHasGentleOvershootAndRubberBandIsBounded() {
+        val drop = TargetBasedAnimation(
+            animationSpec = Ios27Motion.bannerDropSpring(reducedMotion = false),
+            typeConverter = Float.VectorConverter,
+            initialValue = -100f,
+            targetValue = 0f,
+        )
+        var maxVal = -100f
+        for (step in 1..40) {
+            val v = drop.getValueFromNanos(drop.durationNanos * step / 40)
+            if (v > maxVal) maxVal = v
+        }
+        assertTrue("Banner drop spring should gently overshoot 0 (got $maxVal)", maxVal > 0.2f && maxVal < 8f)
+
+        val reduced = TargetBasedAnimation(
+            animationSpec = Ios27Motion.bannerDropSpring<Float>(reducedMotion = true),
+            typeConverter = Float.VectorConverter,
+            initialValue = -100f,
+            targetValue = 0f,
+        )
+        assertEquals(0L, reduced.durationNanos)
+
+        val r1 = Ios27Motion.rubberBand(overshoot = 20f, limit = 40f)
+        val r2 = Ios27Motion.rubberBand(overshoot = 5000f, limit = 40f)
+        assertTrue(r1 > 0f && r1 < r2 && r2 < 40f)
+        assertEquals(-r1, Ios27Motion.rubberBand(overshoot = -20f, limit = 40f), 0.0001f)
+    }
+
+    @Test
+    fun keyboardInsetHoldFreezesOnlyWhenInactiveAndWithoutFocus() {
+        assertNull(resolveHeldImeBottomPx(liveBottomPx = 300, previousHeldPx = null, lastShownPx = 0, isActive = true, hasFocusInside = false))
+        assertEquals(0, resolveHeldImeBottomPx(liveBottomPx = 300, previousHeldPx = null, lastShownPx = 0, isActive = false, hasFocusInside = false))
+        assertEquals(0, resolveHeldImeBottomPx(liveBottomPx = 600, previousHeldPx = 0, lastShownPx = 0, isActive = false, hasFocusInside = false))
+        assertNull(resolveHeldImeBottomPx(liveBottomPx = 300, previousHeldPx = 0, lastShownPx = 0, isActive = false, hasFocusInside = true))
+        assertNull(resolveHeldImeBottomPx(liveBottomPx = 0, previousHeldPx = 0, lastShownPx = 0, isActive = true, hasFocusInside = false))
+    }
+
     @Test
     fun alertSpringIsCriticallyDampedAndRespectsReducedMotion() {
         val enter = TargetBasedAnimation(

@@ -1,17 +1,42 @@
 package ai.antigem.theme
 
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sign
+import kotlin.math.sqrt
 
 /**
  * Calibrated iOS 27 (`prism_ui` / Xcode 27) physical motion constants shared across
- * anchored popups, confirm dialogs, and elastic-press surfaces.
+ * page transitions, notification banners, anchored popups, confirm dialogs, and elastic-press surfaces.
  */
 object Ios27Motion {
+    // Page Push / Pop (prism_ui/lib/page_transition.dart)
+    // Critically damped (zeta = 1.0) 300ms spring launched at 9x distance per second.
+    const val PagePushSeconds = 0.30f
+    const val PagePushLaunchSpeed = 9.0f
+    val PagePushEasing: Easing = criticallyDampedSpringEasing(
+        seconds = PagePushSeconds,
+        launchSpeed = PagePushLaunchSpeed,
+    )
+
+    // Notification Banner (prism_ui/lib/banner.dart)
+    // mass = 1, stiffness = 256, damping = 27.2 => zeta = 27.2 / (2 * sqrt(256)) = 0.85.
+    const val BannerDropStiffness = 256f
+    const val BannerDropDamping = 27.2f
+    val BannerDropDampingRatio: Float = BannerDropDamping / (2f * sqrt(BannerDropStiffness))
+    const val BannerExitDurationMs = 170
+    val BannerPullExtent = 40.dp
+    const val BannerPullCoefficient = 0.55f
+    const val BannerDismissVelocityDpPerSec = 700f
+
     // Alert / DsConfirmDialog (prism_ui/lib/dialog.dart)
     // Critically damped (zeta = 1.0, mass = 1, k = 522.35 -> damping = 45.71, perceptual 275ms).
     const val AlertStiffness = 522.35f
@@ -39,6 +64,48 @@ object Ios27Motion {
     const val ElasticPressInDampingRatio = 0.82f
     const val ElasticPressReleaseStiffness = 420f
     const val ElasticPressReleaseDampingRatio = 0.72f
+
+    /**
+     * Analytical critically damped spring sampled over [seconds] with initial velocity [launchSpeed]
+     * (in normalized distance units per second). Linearly removes any tiny residual at t = [seconds]
+     * so Compose seekable transitions land cleanly on 1.0.
+     */
+    fun criticallyDampedSpringEasing(
+        seconds: Float = PagePushSeconds,
+        launchSpeed: Float = PagePushLaunchSpeed,
+    ): Easing {
+        val duration = seconds.coerceAtLeast(0.01f)
+        val omega = (2.0 * PI) / duration.toDouble()
+        val v0 = launchSpeed.toDouble()
+        fun raw(t: Double): Double = 1.0 - exp(-omega * t) * (1.0 + (omega - v0) * t)
+        val residual = 1.0 - raw(duration.toDouble())
+        return Easing { fraction ->
+            val u = fraction.coerceIn(0f, 1f).toDouble()
+            when {
+                u <= 0.0 -> 0f
+                u >= 1.0 -> 1f
+                else -> (raw(u * duration.toDouble()) + residual * u).toFloat().coerceIn(0f, 1f)
+            }
+        }
+    }
+
+    /** UIKit-style rubber-band resistance: limit * (1 - 1 / (|overshoot| * coeff / limit + 1)) * sign. */
+    fun rubberBand(
+        overshoot: Float,
+        limit: Float,
+        coefficient: Float = BannerPullCoefficient,
+    ): Float {
+        if (overshoot == 0f || limit <= 0f || coefficient <= 0f) return 0f
+        val pull = 1f - 1f / (abs(overshoot) * coefficient / limit + 1f)
+        return limit * pull * sign(overshoot)
+    }
+
+    fun <T> bannerDropSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = BannerDropDampingRatio,
+            stiffness = BannerDropStiffness,
+        )
 
     fun alertSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
         if (reducedMotion) snap()
