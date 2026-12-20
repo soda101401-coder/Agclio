@@ -16,7 +16,10 @@ import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.BrandMarks
 import ai.antigem.ui.components.ProviderBrandLogo
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsSectionHeader
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.key
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material3.Icon
@@ -54,20 +57,134 @@ import androidx.compose.ui.unit.dp
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
+
+internal enum class TokenStatsMetric { TOKENS, COST }
+
+internal const val TOKEN_STATS_TOP_LIMIT = 5
+
+@Composable
+internal fun TokenRankedSummaryCard(
+    title: String,
+    footerLabel: String,
+    rows: List<TokenBreakdownRow>,
+    groupBy: TokenGroupBy,
+    metric: TokenStatsMetric,
+    cardBg: Color,
+    insetBg: Color,
+    dividerColor: Color,
+    fallbackBarColor: Color,
+    displayCurrency: CostDisplayCurrency,
+    usdToCnyRate: Double,
+    onRowClick: (TokenBreakdownRow) -> Unit,
+    onOpenAll: () -> Unit,
+) {
+    if (rows.isEmpty()) return
+    val visibleRows = remember(rows) { rows.take(TOKEN_STATS_TOP_LIMIT) }
+    val maxVal = remember(rows, metric) {
+        when (metric) {
+            TokenStatsMetric.TOKENS -> rows.maxOf { it.totalTokens }.coerceAtLeast(1L).toDouble()
+            TokenStatsMetric.COST -> rows.maxOf { it.costUsd }.coerceAtLeast(1e-9)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSectionHeader(title = title)
+
+        DsCard(
+            containerColor = cardBg,
+            cornerRadius = AgclioDesign.radii.cardGroup,
+            contentPadding = PaddingValues(6.dp),
+        ) {
+            visibleRows.forEachIndexed { idx, row ->
+                key(row.id) {
+                    val rawVal = if (metric == TokenStatsMetric.COST) row.costUsd else row.totalTokens.toDouble()
+                    val fraction = (rawVal / maxVal).toFloat().coerceIn(0.05f, 1f)
+                    TokenBreakdownItemRow(
+                        row = row,
+                        groupBy = groupBy,
+                        fraction = fraction,
+                        fallbackBarColor = fallbackBarColor,
+                        insetBg = insetBg,
+                        displayCurrency = displayCurrency,
+                        usdToCnyRate = usdToCnyRate,
+                        metric = metric,
+                        onClick = { onRowClick(row) },
+                    )
+                    if (idx < visibleRows.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AgclioDesign.spacing.cardPadding)
+                                .height(AgclioDesign.borders.hairline)
+                                .background(dividerColor)
+                        )
+                    }
+                }
+            }
+
+            // Card footer: "全部模型  N >" / "全部引擎  N >"
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.cardPadding)
+                    .height(AgclioDesign.borders.hairline)
+                    .background(dividerColor)
+            )
+            val footerInteraction = remember { MutableInteractionSource() }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScaleFeedback(footerInteraction)
+                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
+                    .clickable(
+                        interactionSource = footerInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onOpenAll,
+                    )
+                    .padding(horizontal = AgclioDesign.spacing.cardPadding, vertical = 13.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = footerLabel,
+                    style = AgclioDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${rows.size}",
+                        style = AgclioDesign.typography.rowTitle.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        imageVector = DsRoundedIcons.Right,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun TokenBreakdownItemRow(
     row: TokenBreakdownRow,
     groupBy: TokenGroupBy,
     fraction: Float,
-    expanded: Boolean,
     fallbackBarColor: Color,
-    successColor: Color,
     insetBg: Color,
     displayCurrency: CostDisplayCurrency = CostDisplayCurrency.USD,
     usdToCnyRate: Double = FxRateSnapshot.DEFAULT_USD_TO_CNY,
-    onToggle: () -> Unit,
+    metric: TokenStatsMetric = TokenStatsMetric.TOKENS,
+    onClick: () -> Unit,
 ) {
     val barColor = resolveBrandBarColor(
         row = row,
@@ -92,7 +209,7 @@ internal fun TokenBreakdownItemRow(
                     interactionSource = interaction,
                     indication = null,
                     role = Role.Button,
-                    onClick = onToggle,
+                    onClick = onClick,
                 )
                 .padding(horizontal = AgclioDesign.spacing.cardPadding, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -123,8 +240,13 @@ internal fun TokenBreakdownItemRow(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(AgclioDesign.spacing.sm))
+                    val primaryValue = if (metric == TokenStatsMetric.COST) {
+                        TokenUsageStatsStore.formatCost(row.costUsd, displayCurrency, usdToCnyRate) ?: "—"
+                    } else {
+                        TokenUsageStatsStore.formatCompactTokensString(row.totalTokens)
+                    }
                     Text(
-                        text = TokenUsageStatsStore.formatCompactTokensString(row.totalTokens),
+                        text = primaryValue,
                         style = AgclioDesign.typography.rowTitle.copy(
                             fontFeatureSettings = "tnum",
                         ),
@@ -151,99 +273,6 @@ internal fun TokenBreakdownItemRow(
             }
         }
 
-        DsExpandableContent(expanded = expanded) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = AgclioDesign.spacing.cardPadding,
-                        end = AgclioDesign.spacing.cardPadding,
-                        bottom = 14.dp,
-                    )
-            ) {
-            TokenStatsInset(
-                shape = RoundedCornerShape(AgclioDesign.radii.md),
-                color = insetBg,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(AgclioDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    ) {
-                        DetailCell(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.token_stats_detail_input),
-                            value = TokenUsageStatsStore.formatCompactTokensString(row.allInputTokens),
-                        )
-                        DetailCell(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.token_stats_detail_output),
-                            value = TokenUsageStatsStore.formatCompactTokensString(row.outputTokens),
-                        )
-                        DetailCell(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.token_stats_detail_reasoning),
-                            value = TokenUsageStatsStore.formatCompactTokensString(row.reasoningTokens),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    ) {
-                        DetailCell(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.token_stats_detail_cache),
-                            value = "${(row.cacheHitRatio * 100f).roundToInt()}%",
-                            valueColor = if (row.cacheReadTokens > 0L) successColor else MaterialTheme.colorScheme.onSurface,
-                        )
-                        DetailCell(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.token_stats_detail_requests),
-                            value = "${row.requestCount}",
-                        )
-                        DetailCell(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.token_stats_detail_cost),
-                            value = TokenUsageStatsStore.formatCost(row.costUsd, displayCurrency, usdToCnyRate) ?: "—",
-                        )
-                    }
-                }
-            }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DetailCell(
-    modifier: Modifier = Modifier,
-    label: String,
-    value: String,
-    valueColor: Color = MaterialTheme.colorScheme.onSurface,
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = value,
-            style = AgclioDesign.typography.rowSubtitle.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-            ),
-            color = valueColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -252,7 +281,7 @@ private fun DetailCell(
  * with [BrandLogoTone.BrandColor] (never overriding colorful brand artwork with tint, per docs/ui/icons.md).
  */
 @Composable
-private fun BreakdownBrandMark(
+internal fun BreakdownBrandMark(
     row: TokenBreakdownRow,
     groupBy: TokenGroupBy,
 ) {
@@ -295,7 +324,7 @@ private fun BreakdownBrandMark(
     }
 }
 
-private fun resolveBrandBarColor(
+internal fun resolveBrandBarColor(
     row: TokenBreakdownRow,
     groupBy: TokenGroupBy,
     monochromeForeground: Color,

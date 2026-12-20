@@ -235,4 +235,16 @@ class PublicModelPricingCatalogTest {
         assertEquals("¥0.0073", TokenUsageStatsStore.formatCost(0.001, CostDisplayCurrency.CNY, 7.25))
         assertNull(TokenUsageStatsStore.formatCost(0.0, CostDisplayCurrency.CNY, 7.25))
     }
+
+    @Test
+    fun resolvesClaudeVersionFirstDisplayNamesAndNonThinkingSuffix() {
+        val rates = ModelTokenRates(inputPerMillion = 15.0, outputPerMillion = 75.0)
+        val snap = ModelPricingSnapshot(
+            scopedRates = mapOf("anthropic/claude-opus-4-6" to rates, "anthropic/claude-sonnet-4-5" to rates),
+            bareRates = mapOf("claude-opus-4-6" to rates, "claude-sonnet-4-5" to rates),
+        )
+        assertNotNull(snap.resolve("agy", "Claude 4.6 Opus (Thinking)"))
+        assertNotNull(snap.resolve("agy", "Claude 4.5 Sonnet (Non-Thinking)"))
+        assertNotNull(snap.resolve("agy", "Claude Opus 4.6 (Preview)"))
+    }
 }

@@ -221,9 +221,27 @@ internal class TokenUsageLedgerState(private val checkpointSalt: String) {
         val remReqs = max(0, summary.totalRequests - recReqs)
         val remCost = max(0.0, (summary.totalCostUsd ?: 0.0) - recCost)
 
+        // Fold blank/unknown records into the session's sole known model when unambiguous.
+        val knownModels = aggregated.keys.filter { !it.equals("unknown", ignoreCase = true) }
+        if (knownModels.size == 1 && aggregated.containsKey("unknown")) {
+            val sole = knownModels.single()
+            val unk = aggregated.remove("unknown")!!
+            val prev = aggregated[sole]!!
+            aggregated[sole] = UsageCheckpoint(
+                inputTokens = prev.inputTokens + unk.inputTokens,
+                outputTokens = prev.outputTokens + unk.outputTokens,
+                reasoningTokens = prev.reasoningTokens + unk.reasoningTokens,
+                cacheReadTokens = prev.cacheReadTokens + unk.cacheReadTokens,
+                cacheWriteTokens = prev.cacheWriteTokens + unk.cacheWriteTokens,
+                requestCount = prev.requestCount + unk.requestCount,
+                costUsd = prev.costUsd + unk.costUsd,
+            )
+        }
+
         if (remInput + remOutput + remReasoning + remCacheRead + remCacheWrite > 0L || remCost > 1e-6) {
-            val prev = aggregated["unknown"]
-            aggregated["unknown"] = UsageCheckpoint(
+            val remainderTarget = knownModels.lastOrNull() ?: "unknown"
+            val prev = aggregated[remainderTarget]
+            aggregated[remainderTarget] = UsageCheckpoint(
                 inputTokens = (prev?.inputTokens ?: 0L) + remInput,
                 outputTokens = (prev?.outputTokens ?: 0L) + remOutput,
                 reasoningTokens = (prev?.reasoningTokens ?: 0L) + remReasoning,

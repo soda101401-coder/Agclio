@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.preferences.CostDisplayCurrency
 import ai.antigem.data.preferences.TokenPeriodSlice
 import ai.antigem.data.preferences.TokenStatsPeriod
 import ai.antigem.data.preferences.TokenUsageStatsStore
@@ -312,6 +313,156 @@ internal fun TokenBarChart(
         }
 
         // X-axis labels
+        val axisLabels = axisLabelsFor(slice)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            axisLabels.forEach { lbl ->
+                Text(
+                    text = lbl,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                )
+            }
+        }
+    }
+}
+
+
+@Composable
+internal fun CostBarChart(
+    slice: TokenPeriodSlice,
+    selectedSlot: Int?,
+    displayCurrency: CostDisplayCurrency,
+    usdToCnyRate: Double,
+    barColor: Color,
+    dimBarColor: Color,
+    emptyBarColor: Color,
+    insetBg: Color,
+    borderColor: Color,
+    onSelectSlot: (Int) -> Unit,
+    onClearSelection: () -> Unit,
+) {
+    val peak = remember(slice.slots) {
+        slice.slots.maxOfOrNull { it.costUsd } ?: 0.0
+    }
+    val hasSelection = selectedSlot != null
+
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = TokenUsageStatsStore.formatCost(peak, displayCurrency, usdToCnyRate) ?: "${displayCurrency.symbol}0.00",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+            )
+
+            if (selectedSlot != null && selectedSlot in slice.slots.indices) {
+                val slotCost = slice.slots[selectedSlot].costUsd
+                val formattedSlot = TokenUsageStatsStore.formatCost(slotCost, displayCurrency, usdToCnyRate) ?: "${displayCurrency.symbol}0.00"
+                TokenStatsInset(
+                    shape = CircleShape,
+                    color = insetBg,
+                    border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onClearSelection),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(barColor)
+                        )
+                        Text(
+                            text = "${slotLabel(slice, selectedSlot)} · $formattedSlot ×",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(AgclioDesign.borders.hairline)
+                .background(borderColor.copy(alpha = 0.7f))
+        )
+
+        val barGap = when (slice.period) {
+            TokenStatsPeriod.WEEK -> 10.dp
+            TokenStatsPeriod.DAY -> 3.dp
+            TokenStatsPeriod.MONTH -> 2.dp
+        }
+        val maxBarWidth = when (slice.period) {
+            TokenStatsPeriod.WEEK -> 22.dp
+            TokenStatsPeriod.DAY -> 11.dp
+            TokenStatsPeriod.MONTH -> 8.dp
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(142.dp)
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(barGap),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            slice.slots.forEachIndexed { index, slot ->
+                val isEmpty = slot.costUsd <= 0.0
+                val targetFraction = if (!isEmpty && peak > 0.0) {
+                    (slot.costUsd / peak).toFloat().coerceIn(0.05f, 1f)
+                } else {
+                    0.025f
+                }
+                val animatedFraction by animateFloatAsState(
+                    targetValue = targetFraction,
+                    animationSpec = AppMotion.standardTween(AppMotion.Durations.TOKEN_STATS_BAR, AgclioDesign.reducedMotion),
+                    label = "costBarHeight_$index",
+                )
+                val resolvedColor = when {
+                    isEmpty -> emptyBarColor.copy(alpha = 0.55f)
+                    hasSelection && selectedSlot != index -> dimBarColor
+                    else -> barColor
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            enabled = !isEmpty,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelectSlot(index) },
+                        ),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = maxBarWidth)
+                            .fillMaxWidth()
+                            .fillMaxHeight(animatedFraction)
+                            .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
+                            .background(resolvedColor)
+                    )
+                }
+            }
+        }
+
         val axisLabels = axisLabelsFor(slice)
         Row(
             modifier = Modifier.fillMaxWidth(),

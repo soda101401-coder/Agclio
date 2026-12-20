@@ -175,4 +175,28 @@ class TokenUsageStatsStoreTest {
         assertEquals("452" to "K", TokenUsageStatsStore.formatCompactTokens(452_000L))
         assertEquals("840" to "tok", TokenUsageStatsStore.formatCompactTokens(840L))
     }
+
+    @Test
+    fun attributesUnattributedRemainderToKnownModelInsteadOfUnknown() {
+        val state = TokenUsageLedgerState("salt")
+        val t0 = 1_797_400_000_000L
+        val summary = SessionUsageSummary(
+            conversationId = "c-rem",
+            totalInputTokens = 1_500L,
+            totalOutputTokens = 500L,
+            totalRequests = 1,
+            source = MetricSource.EXACT,
+            modelRecords = listOf(
+                ModelUsageRecord(modelId = "claude-opus-4-6", inputTokens = 1_000, outputTokens = 300, requestCount = 1),
+                ModelUsageRecord(modelId = "unknown", inputTokens = 200, outputTokens = 100, requestCount = 0),
+            ),
+            updatedAtMs = t0 + 1_000L,
+        )
+        assertTrue(state.record("claude", "acct", summary, t0, t0 - 1_000L, nowMs = t0 + 2_000L))
+        val buckets = state.snapshotBuckets()
+        assertEquals(1, buckets.size)
+        assertEquals("claude-opus-4-6", buckets.single().modelId)
+        assertEquals(1_500L, buckets.single().inputTokens)
+        assertEquals(500L, buckets.single().outputTokens)
+    }
 }

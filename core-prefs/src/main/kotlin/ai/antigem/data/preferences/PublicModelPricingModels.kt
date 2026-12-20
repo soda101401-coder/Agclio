@@ -160,9 +160,11 @@ data class ModelPricingSnapshot(
 
     companion object {
         private val EFFORT_PAREN_REGEX = Regex(
-            """\s*\((?:minimal|low|medium|high|max|xhigh|thinking|reasoning|fast|default|auto|standard|extended)\)\s*$""",
+            """\s*\((?:minimal|low|medium|high|max|xhigh|thinking|non-thinking|reasoning|fast|default|auto|standard|extended|preview)\)\s*$""",
             RegexOption.IGNORE_CASE,
         )
+        private val CLAUDE_VER_FIRST_REGEX = Regex("""^claude-(\d+(?:[.-]\d+)?)-(opus|sonnet|haiku)(.*)$""")
+        private val CLAUDE_TIER_FIRST_REGEX = Regex("""^claude-(opus|sonnet|haiku)-(\d+(?:[.-]\d+)?)(.*)$""")
         private val TRAILING_TAG_PATTERNS = listOf(
             Regex("""-(?:20\d{2}-\d{2}-\d{2})$"""),
             Regex("""-(?:20\d{6})$"""),
@@ -273,12 +275,20 @@ data class ModelPricingSnapshot(
         }
 
         private fun buildVersionVariants(norm: String): List<String> {
-            val out = LinkedHashSet<String>(3)
-            out.add(norm)
-            val dotToDash = DIGIT_DOT_DIGIT.replace(norm, "$1-$2")
-            out.add(dotToDash)
-            val dashToDot = DIGIT_DASH_DIGIT.replace(norm, "$1.$2")
-            out.add(dashToDot)
+            val seeds = LinkedHashSet<String>(2)
+            seeds.add(norm)
+            CLAUDE_VER_FIRST_REGEX.matchEntire(norm)?.let { m ->
+                seeds.add("claude-${m.groupValues[2]}-${m.groupValues[1]}${m.groupValues[3]}")
+            }
+            CLAUDE_TIER_FIRST_REGEX.matchEntire(norm)?.let { m ->
+                seeds.add("claude-${m.groupValues[2]}-${m.groupValues[1]}${m.groupValues[3]}")
+            }
+            val out = LinkedHashSet<String>(6)
+            for (seed in seeds) {
+                out.add(seed)
+                out.add(DIGIT_DOT_DIGIT.replace(seed, "$1-$2"))
+                out.add(DIGIT_DASH_DIGIT.replace(seed, "$1.$2"))
+            }
             return out.toList()
         }
 

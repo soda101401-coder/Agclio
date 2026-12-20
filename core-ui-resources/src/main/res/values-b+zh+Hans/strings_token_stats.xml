@@ -42,4 +42,27 @@
     <string name="token_stats_record_summary">默认关闭。不上传，不读消息正文；只记录已识别的当前会话用量，不补录旧历史。关闭后停止记录，可另行清空。</string>
     <string name="token_stats_currency_title">显示币种</string>
     <string name="token_stats_currency_subtitle">每日自动同步汇率 · 1 USD ≈ ¥%1$.2f</string>
+    <string name="token_stats_cost_section_title">估算费用</string>
+    <string name="token_stats_cost_fx_rate">1 USD ≈ ¥%1$.2f</string>
+    <string name="token_stats_cost_billed_reqs">%1$d 次请求 · %2$s</string>
+    <string name="token_stats_cost_avg_title">单次请求均价</string>
+    <string name="token_stats_cost_avg_hint">按当前周期均值</string>
+    <string name="token_stats_cost_top_share_title">最高模型占比</string>
+    <string name="token_stats_cost_top_share_none">暂无计费模型</string>
+    <string name="token_stats_cost_model_title">模型花费</string>
+    <string name="token_stats_cost_engine_title">引擎花费</string>
+    <string name="token_stats_all_models">全部模型</string>
+    <string name="token_stats_all_engines">全部引擎</string>
+    <string name="token_stats_all_models_cost">全部模型花费</string>
+    <string name="token_stats_all_engines_cost">全部引擎花费</string>
+    <string name="token_stats_metric_tokens">Token</string>
+    <string name="token_stats_metric_cost">费用</string>
+    <string name="token_stats_cost_empty_title">该时段暂无费用记录</string>
+    <string name="token_stats_cost_empty_subtitle">估算花费基于引擎上报费用与公开模型定价表自动计算。</string>
+    <string name="token_stats_clear_row_subtitle">清除日/周/月统计数据，不影响聊天记录</string>
+    <string name="token_stats_detail_tap_hint">点击任意行查看详情面板</string>
+    <string name="token_stats_sheet_model_title">模型详情</string>
+    <string name="token_stats_sheet_engine_title">引擎详情</string>
+    <string name="token_stats_sheet_share_pct">占 %1$d%%</string>
+    <string name="token_stats_sheet_close">关闭</string>
 </resources>

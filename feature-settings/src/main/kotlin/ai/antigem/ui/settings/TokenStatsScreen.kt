@@ -1,8 +1,8 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.preferences.CostDisplayCurrency
 import ai.antigem.data.preferences.PublicModelPricingCatalog
+import ai.antigem.data.preferences.TokenBreakdownRow
 import ai.antigem.data.preferences.TokenSlotSummary
 import ai.antigem.data.preferences.TokenStatsPeriod
 import ai.antigem.data.preferences.TokenUsageStatsStore
@@ -14,7 +14,6 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -23,13 +22,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTopBarActionCapsule
-import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,25 +31,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -69,12 +55,24 @@ import kotlin.math.roundToInt
 
 internal enum class TokenGroupBy { MODEL, ENGINE }
 
+private data class TokenDetailTarget(
+    val row: TokenBreakdownRow,
+    val groupBy: TokenGroupBy,
+    val metric: TokenStatsMetric,
+)
+
 /** Agclio BuiltInThemes.blueAccent used exclusively for statistical data bars & billed-input indicator. */
 private val DataBlueDark = Color(0xFF6485FF)
 private val DataBlueLight = Color(0xFF4166E8)
 
 @Composable
-internal fun TokenStatsScreen() {
+internal fun TokenStatsScreen(
+    period: TokenStatsPeriod,
+    offset: Int,
+    onPeriodChange: (TokenStatsPeriod) -> Unit,
+    onOffsetChange: (Int) -> Unit,
+    onOpenFullList: (TokenGroupBy, TokenStatsMetric) -> Unit,
+) {
     val context = LocalContext.current
     remember(context) {
         TokenUsageStatsStore.init(context)
@@ -96,11 +94,9 @@ internal fun TokenStatsScreen() {
     val insetBg = MaterialTheme.colorScheme.surfaceVariant
     val borderColor = MaterialTheme.colorScheme.outlineVariant
 
-    var period by rememberSaveable { mutableStateOf(TokenStatsPeriod.DAY) }
-    var offset by rememberSaveable { mutableIntStateOf(0) }
-    var groupBy by rememberSaveable { mutableStateOf(TokenGroupBy.MODEL) }
-    var selectedSlot by remember { mutableStateOf<Int?>(null) }
-    var expandedRowId by remember { mutableStateOf<String?>(null) }
+    var selectedTokenSlot by remember(period, offset) { mutableStateOf<Int?>(null) }
+    var selectedCostSlot by remember(period, offset) { mutableStateOf<Int?>(null) }
+    var detailTarget by remember { mutableStateOf<TokenDetailTarget?>(null) }
     var showClearDialog by remember { mutableStateOf(false) }
 
     val today = remember { LocalDate.now() }
@@ -114,19 +110,25 @@ internal fun TokenStatsScreen() {
         )
     }
 
-    val clearActionLabel = stringResource(R.string.token_stats_clear_action)
-    if (ledger.buckets.isNotEmpty()) {
-        SettingsTopBarActions {
-            DsTopBarActionCapsule(
-                actions = listOf(
-                    DsTopBarCapsuleAction(
-                        icon = DsRoundedIcons.Delete,
-                        contentDescription = clearActionLabel,
-                        onClick = { showClearDialog = true },
-                    )
-                )
-            )
-        }
+    detailTarget?.let { target ->
+        TokenBreakdownDetailSheet(
+            row = target.row,
+            groupBy = target.groupBy,
+            metric = target.metric,
+            period = period,
+            offset = offset,
+            allBuckets = ledger.buckets,
+            pricing = pricing,
+            parentSlice = slice,
+            displayCurrency = displayCurrency,
+            usdToCnyRate = fxRate.usdToCny,
+            accentColor = if (target.metric == TokenStatsMetric.COST) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                dataPrimary
+            },
+            onDismiss = { detailTarget = null },
+        )
     }
 
     if (showClearDialog) {
@@ -138,19 +140,20 @@ internal fun TokenStatsScreen() {
             destructive = true,
             onConfirm = {
                 showClearDialog = false
-                selectedSlot = null
-                expandedRowId = null
+                selectedTokenSlot = null
+                selectedCostSlot = null
+                detailTarget = null
                 TokenUsageStatsStore.clearAll()
             },
             onDismiss = { showClearDialog = false },
         )
     }
 
-    val activeSlotIndex = selectedSlot?.takeIf { idx ->
+    val activeTokenSlot = selectedTokenSlot?.takeIf { idx ->
         idx in slice.slots.indices && slice.slots[idx].totalTokens > 0L
     }
-    val activeSummary: TokenSlotSummary = if (activeSlotIndex != null) {
-        slice.slots[activeSlotIndex]
+    val activeSummary: TokenSlotSummary = if (activeTokenSlot != null) {
+        slice.slots[activeTokenSlot]
     } else {
         slice.totals
     }
@@ -162,16 +165,16 @@ internal fun TokenStatsScreen() {
     )
 
     DsSettingsSubPage {
-        // 1. Day / Week / Month monochrome sliding capsule
+        // 1. Single clean Day / Week / Month sliding capsule
         DsSlidingSelector(
             options = periodOptions,
             selected = period,
             onSelect = { next ->
                 if (next != period) {
-                    period = next
-                    offset = 0
-                    selectedSlot = null
-                    expandedRowId = null
+                    onPeriodChange(next)
+                    onOffsetChange(0)
+                    selectedTokenSlot = null
+                    selectedCostSlot = null
                 }
             },
             modifier = Modifier.fillMaxWidth(),
@@ -180,13 +183,12 @@ internal fun TokenStatsScreen() {
             size = DsSlidingSelectorSize.Standard,
         )
 
-        // 2. Main Statistics Card
+        // 2. Main Token Statistics Card
         DsCard(
             containerColor = cardBg,
             cornerRadius = AgclioDesign.radii.sheet,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
         ) {
-            // Card Header: Period title + subtitle + < > stepper
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -218,15 +220,15 @@ internal fun TokenStatsScreen() {
                     insetBg = insetBg,
                     borderColor = borderColor,
                     onPrev = {
-                        offset += 1
-                        selectedSlot = null
-                        expandedRowId = null
+                        onOffsetChange(offset + 1)
+                        selectedTokenSlot = null
+                        selectedCostSlot = null
                     },
                     onNext = {
                         if (offset > 0) {
-                            offset -= 1
-                            selectedSlot = null
-                            expandedRowId = null
+                            onOffsetChange(offset - 1)
+                            selectedTokenSlot = null
+                            selectedCostSlot = null
                         }
                     },
                 )
@@ -271,7 +273,7 @@ internal fun TokenStatsScreen() {
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -284,8 +286,14 @@ internal fun TokenStatsScreen() {
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Text(
+                            text = stringResource(R.string.token_stats_requests_only, activeSummary.requestCount),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-
                 }
 
                 Spacer(Modifier.width(12.dp))
@@ -299,73 +307,19 @@ internal fun TokenStatsScreen() {
 
             Spacer(Modifier.height(10.dp))
 
-            // Standalone full-width cost & requests capsule (tap toggles USD/CNY)
-            val formattedHeroCost = remember(activeSummary.costUsd, displayCurrency, fxRate.usdToCny) {
-                TokenUsageStatsStore.formatCost(
-                    costUsd = activeSummary.costUsd,
-                    currency = displayCurrency,
-                    usdToCnyRate = fxRate.usdToCny,
-                )
-            }
-            val badgeText = if (formattedHeroCost != null) {
-                stringResource(
-                    R.string.token_stats_cost_and_requests,
-                    formattedHeroCost,
-                    activeSummary.requestCount,
-                )
-            } else {
-                stringResource(R.string.token_stats_requests_only, activeSummary.requestCount)
-            }
-            val costCapsuleInteraction = remember { MutableInteractionSource() }
-            TokenStatsInset(
-                shape = CircleShape,
-                color = insetBg,
-                border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = formattedHeroCost != null,
-                        interactionSource = costCapsuleInteraction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = {
-                            val next = if (displayCurrency == CostDisplayCurrency.USD) {
-                                CostDisplayCurrency.CNY
-                            } else {
-                                CostDisplayCurrency.USD
-                            }
-                            PublicModelPricingCatalog.setDisplayCurrency(next)
-                        },
-                    ),
-            ) {
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            // Vertical Bar Chart
+            // Vertical Token Bar Chart
             TokenBarChart(
                 slice = slice,
-                selectedSlot = activeSlotIndex,
+                selectedSlot = activeTokenSlot,
                 barColor = dataPrimary,
                 dimBarColor = dataPrimary.copy(alpha = if (isDark) 0.24f else 0.22f),
                 emptyBarColor = insetBg,
                 insetBg = insetBg,
                 borderColor = borderColor,
                 onSelectSlot = { idx ->
-                    selectedSlot = if (selectedSlot == idx) null else idx
+                    selectedTokenSlot = if (selectedTokenSlot == idx) null else idx
                 },
-                onClearSelection = { selectedSlot = null },
+                onClearSelection = { selectedTokenSlot = null },
             )
 
             Spacer(Modifier.height(4.dp))
@@ -401,108 +355,97 @@ internal fun TokenStatsScreen() {
             }
         }
 
-        // 3. Ranked Breakdown Section (Header + Model/Engine Toggle + Card)
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(
-                title = stringResource(
-                    if (groupBy == TokenGroupBy.MODEL) R.string.token_stats_group_model
-                    else R.string.token_stats_group_engine
-                ),
-                trailingAction = {
-                    DsSlidingSelector(
-                        options = listOf(
-                            DsSegmentOption(TokenGroupBy.MODEL, stringResource(R.string.token_stats_group_by_model)),
-                            DsSegmentOption(TokenGroupBy.ENGINE, stringResource(R.string.token_stats_group_by_engine)),
-                        ),
-                        selected = groupBy,
-                        onSelect = { next ->
-                            if (next != groupBy) {
-                                groupBy = next
-                                expandedRowId = null
-                            }
-                        },
-                        style = DsSlidingSelectorStyle.Soft,
-                        size = DsSlidingSelectorSize.Compact,
-                        containerColor = cardBg,
-                        border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
+        // 3. Ranked Token Breakdown Cards (Model Top 5 + Engine Top 5)
+        if (slice.modelRows.isEmpty() && slice.engineRows.isEmpty()) {
+            DsCard(
+                containerColor = cardBg,
+                cornerRadius = AgclioDesign.radii.cardGroup,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
+            ) {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Usage,
+                    title = stringResource(R.string.token_stats_empty_title),
+                    subtitle = stringResource(R.string.token_stats_empty_subtitle),
+                    kind = DsEmptyStateKind.INLINE,
+                )
+            }
+        } else {
+            TokenRankedSummaryCard(
+                title = stringResource(R.string.token_stats_group_model),
+                footerLabel = stringResource(R.string.token_stats_all_models),
+                rows = slice.modelRows,
+                groupBy = TokenGroupBy.MODEL,
+                metric = TokenStatsMetric.TOKENS,
+                cardBg = cardBg,
+                insetBg = insetBg,
+                dividerColor = borderColor.copy(alpha = 0.6f),
+                fallbackBarColor = dataPrimary,
+                displayCurrency = displayCurrency,
+                usdToCnyRate = fxRate.usdToCny,
+                onRowClick = { row ->
+                    detailTarget = TokenDetailTarget(row, TokenGroupBy.MODEL, TokenStatsMetric.TOKENS)
+                },
+                onOpenAll = { onOpenFullList(TokenGroupBy.MODEL, TokenStatsMetric.TOKENS) },
+            )
+
+            TokenRankedSummaryCard(
+                title = stringResource(R.string.token_stats_group_engine),
+                footerLabel = stringResource(R.string.token_stats_all_engines),
+                rows = slice.engineRows,
+                groupBy = TokenGroupBy.ENGINE,
+                metric = TokenStatsMetric.TOKENS,
+                cardBg = cardBg,
+                insetBg = insetBg,
+                dividerColor = borderColor.copy(alpha = 0.6f),
+                fallbackBarColor = dataPrimary,
+                displayCurrency = displayCurrency,
+                usdToCnyRate = fxRate.usdToCny,
+                onRowClick = { row ->
+                    detailTarget = TokenDetailTarget(row, TokenGroupBy.ENGINE, TokenStatsMetric.TOKENS)
+                },
+                onOpenAll = { onOpenFullList(TokenGroupBy.ENGINE, TokenStatsMetric.TOKENS) },
+            )
+        }
+
+        // 4. Standalone Vertical Cost Section (Overview + Model Spend + Engine Spend)
+        TokenStatsCostSection(
+            slice = slice,
+            selectedCostSlot = selectedCostSlot,
+            displayCurrency = displayCurrency,
+            usdToCnyRate = fxRate.usdToCny,
+            cardBg = cardBg,
+            insetBg = insetBg,
+            borderColor = borderColor,
+            onSelectCostSlot = { idx ->
+                selectedCostSlot = if (selectedCostSlot == idx) null else idx
+            },
+            onClearCostSlot = { selectedCostSlot = null },
+            onRowClick = { row, groupBy ->
+                detailTarget = TokenDetailTarget(row, groupBy, TokenStatsMetric.COST)
+            },
+            onOpenFullList = { groupBy -> onOpenFullList(groupBy, TokenStatsMetric.COST) },
+        )
+
+        // 5. Bottom Settings Group: Local Recording + Destructive Clear
+        val hasRecords = ledger.buckets.isNotEmpty()
+        DsSettingsGroup(count = if (hasRecords) 2 else 1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(R.string.token_stats_record_title),
+                subtitle = stringResource(R.string.token_stats_record_summary),
+                trailing = {
+                    DsSwitch(
+                        checked = collectionStart != null,
+                        onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
                     )
                 },
             )
-
-            // 4. Ranked Breakdown Card or Empty State
-            val rows = if (groupBy == TokenGroupBy.MODEL) slice.modelRows else slice.engineRows
-            if (rows.isEmpty()) {
-                DsCard(
-                    containerColor = cardBg,
-                    cornerRadius = AgclioDesign.radii.cardGroup,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-                ) {
-                    DsEmptyState(
-                        icon = DsRoundedIcons.Usage,
-                        title = stringResource(R.string.token_stats_empty_title),
-                        subtitle = stringResource(R.string.token_stats_empty_subtitle),
-                        kind = DsEmptyStateKind.INLINE,
-                    )
-                }
-            } else {
-                val maxRowTokens = remember(rows) { rows.maxOf { it.totalTokens }.coerceAtLeast(1L) }
-                DsCard(
-                    containerColor = cardBg,
-                    cornerRadius = AgclioDesign.radii.cardGroup,
-                    contentPadding = PaddingValues(6.dp),
-                ) {
-                    rows.forEach { row ->
-                        key(row.id) {
-                            TokenBreakdownItemRow(
-                                row = row,
-                                groupBy = groupBy,
-                                fraction = (row.totalTokens.toFloat() / maxRowTokens.toFloat()).coerceIn(0.06f, 1f),
-                                expanded = expandedRowId == row.id,
-                                fallbackBarColor = dataPrimary,
-                                successColor = dataSuccess,
-                                insetBg = insetBg,
-                                displayCurrency = displayCurrency,
-                                usdToCnyRate = fxRate.usdToCny,
-                                onToggle = {
-                                    expandedRowId = if (expandedRowId == row.id) null else row.id
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Local-only recording & display currency preferences
-        DsSettingsGroup(count = 2, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(
-                    title = stringResource(R.string.token_stats_record_title),
-                    subtitle = stringResource(R.string.token_stats_record_summary),
-                    trailing = {
-                        DsSwitch(
-                            checked = collectionStart != null,
-                            onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
-                        )
-                    },
-                )
-                else -> DsSettingsRow(
-                    title = stringResource(R.string.token_stats_currency_title),
-                    subtitle = stringResource(R.string.token_stats_currency_subtitle, fxRate.usdToCny),
-                    trailing = {
-                        DsSlidingSelector(
-                            options = listOf(
-                                DsSegmentOption(CostDisplayCurrency.USD, CostDisplayCurrency.USD.symbol),
-                                DsSegmentOption(CostDisplayCurrency.CNY, CostDisplayCurrency.CNY.symbol),
-                            ),
-                            selected = displayCurrency,
-                            onSelect = PublicModelPricingCatalog::setDisplayCurrency,
-                            style = DsSlidingSelectorStyle.Soft,
-                            size = DsSlidingSelectorSize.Compact,
-                            containerColor = insetBg,
-                            border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
-                        )
-                    },
+            if (hasRecords) {
+                DsSettingsRow(
+                    title = stringResource(R.string.token_stats_clear_action),
+                    subtitle = stringResource(R.string.token_stats_clear_row_subtitle),
+                    destructive = true,
+                    showChevron = true,
+                    onClick = { showClearDialog = true },
                 )
             }
         }

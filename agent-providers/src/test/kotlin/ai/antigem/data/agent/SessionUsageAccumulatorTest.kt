@@ -50,4 +50,17 @@ class SessionUsageAccumulatorTest {
         assertEquals(0.75, result.modelRecords.single().costUsd!!, 0.0)
         assertNull(SessionUsageAccumulator().summary("empty", emptyList()).totalCostUsd)
     }
+
+    @Test
+    fun preferLargerTotalsWithFallbackModelDistributesRemainderAcrossMultiModelSession() {
+        val usage = SessionUsageAccumulator(5)
+        usage.add("gpt-5.2-codex", 100, 50, 0, 0, 0, 1, 10, null, 5)
+        usage.add("gpt-5.3-codex", 200, 80, 0, 0, 0, 1, 10, null, 6)
+        usage.preferLargerTotals(500, 200, 0, 0, 0, fallbackModelId = "gpt-5.3-codex")
+        val summary = usage.summary("chat", emptyList())
+        assertEquals(500L, summary.totalInputTokens)
+        assertEquals(500, summary.modelRecords.sumOf { it.inputTokens })
+        assertEquals(200, summary.modelRecords.sumOf { it.outputTokens })
+        assertEquals(400, summary.modelRecords.first { it.modelId == "gpt-5.3-codex" }.inputTokens)
+    }
 }

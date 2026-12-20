@@ -495,12 +495,13 @@ internal fun OpenCodeTranscript.buildContextWindowStateImpl(
 internal fun OpenCodeTranscript.buildSessionUsageSummaryImpl(conversationId: String): SessionUsageSummary {
     cachedUsageSummary?.takeIf { it.conversationId == conversationId }?.let { return it }
     val usage = SessionUsageAccumulator()
+    val fallbackModel = messages.values.lastOrNull { !it.model.isNullOrBlank() }?.model ?: "unknown"
     for (m in messages.values) {
         if (m.role != "assistant") continue
         val stepHasTokens = m.inputTokens > 0L || m.outputTokens > 0L || m.reasoningTokens > 0L || m.cacheRead > 0L || m.cacheWrite > 0L
         if (!stepHasTokens && m.cost <= 0.0) continue
         usage.add(
-            m.model ?: "unknown", m.inputTokens, m.outputTokens, m.reasoningTokens, m.cacheRead, m.cacheWrite,
+            m.model?.takeIf { it.isNotBlank() } ?: fallbackModel, m.inputTokens, m.outputTokens, m.reasoningTokens, m.cacheRead, m.cacheWrite,
             if (stepHasTokens) 1 else 0, m.completed?.takeIf { it > m.created }?.let { it - m.created } ?: 0L,
             m.cost.takeIf { it > 0.0 }, m.completed ?: m.created, modelCostUsd = m.cost,
         )

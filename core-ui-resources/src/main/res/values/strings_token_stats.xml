@@ -42,4 +42,27 @@
     <string name="token_stats_record_summary">Off by default. Nothing is uploaded, and no message content is read. Records identified active sessions without importing old history. Disable to stop recording, or clear stored totals separately.</string>
     <string name="token_stats_currency_title">Display currency</string>
     <string name="token_stats_currency_subtitle">Daily FX sync · 1 USD ≈ ¥%1$.2f</string>
+    <string name="token_stats_cost_section_title">Estimated cost</string>
+    <string name="token_stats_cost_fx_rate">1 USD ≈ ¥%1$.2f</string>
+    <string name="token_stats_cost_billed_reqs">%1$d reqs · %2$s</string>
+    <string name="token_stats_cost_avg_title">Avg / request</string>
+    <string name="token_stats_cost_avg_hint">Across current period</string>
+    <string name="token_stats_cost_top_share_title">Top model share</string>
+    <string name="token_stats_cost_top_share_none">No priced models yet</string>
+    <string name="token_stats_cost_model_title">Model spend</string>
+    <string name="token_stats_cost_engine_title">Engine spend</string>
+    <string name="token_stats_all_models">All models</string>
+    <string name="token_stats_all_engines">All engines</string>
+    <string name="token_stats_all_models_cost">All model spend</string>
+    <string name="token_stats_all_engines_cost">All engine spend</string>
+    <string name="token_stats_metric_tokens">Tokens</string>
+    <string name="token_stats_metric_cost">Cost</string>
+    <string name="token_stats_cost_empty_title">No estimated cost in this period</string>
+    <string name="token_stats_cost_empty_subtitle">Estimated spend is calculated from reported costs and the public pricing catalog.</string>
+    <string name="token_stats_clear_row_subtitle">Clear daily/weekly/monthly usage data; chat history is unaffected</string>
+    <string name="token_stats_detail_tap_hint">Tap any row for details</string>
+    <string name="token_stats_sheet_model_title">Model details</string>
+    <string name="token_stats_sheet_engine_title">Engine details</string>
+    <string name="token_stats_sheet_share_pct">%1$d%% share</string>
+    <string name="token_stats_sheet_close">Close</string>
 </resources>

@@ -90,6 +90,7 @@ enum class SettingsSection(
     BACKUPS("Backups & Restore", "Backup rootfs environment and AGY chat histories", R.string.settings_section_backups_title, R.string.settings_section_backups_subtitle),
     DATA_PROTECTION("Data Loss Protection", "Uninstall shield & App Info clear data protection", R.string.settings_section_data_protection_title, R.string.settings_section_data_protection_subtitle),
     TOKEN_STATS("Token statistics", "Daily, weekly and monthly token usage across models and engines", R.string.settings_section_token_stats_title, R.string.settings_section_token_stats_subtitle),
+    TOKEN_STATS_DETAIL("All models", "Full ranked token and cost breakdown", R.string.token_stats_all_models, R.string.settings_section_token_stats_subtitle),
     STORAGE_MANAGEMENT("Space manager", "Storage breakdown, one-click cache cleanup, redundant tools & history", R.string.settings_dialog_open_space_manager_preview, R.string.manage_space_activity_total_app_footprint),
     PROJECT_CHECKPOINTS("Project checkpoints", "Go back to before any chat message: files restored with a preview", R.string.settings_section_project_checkpoints_title, R.string.settings_section_project_checkpoints_subtitle),
     COMMANDS("Commands & Permissions", "Auto-run policy, sandbox mode, and tool approvals", R.string.settings_section_commands_title, R.string.settings_section_commands_subtitle),
@@ -132,6 +133,7 @@ enum class SettingsSection(
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
         DSH_PAGE -> DSH
+        TOKEN_STATS_DETAIL -> TOKEN_STATS
         else -> MAIN
     }
 }
@@ -210,6 +212,10 @@ fun SettingsDialog(
     var codexPage by rememberSaveable { mutableStateOf(initialCodexPage ?: ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT) }
     var codexPluginEntry by remember { mutableStateOf<ai.antigem.ui.codex.CodexPluginEntry?>(null) }
     var dshPage by rememberSaveable { mutableStateOf(initialDshPage ?: ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT) }
+    var tokenStatsPeriod by rememberSaveable { mutableStateOf(ai.antigem.data.preferences.TokenStatsPeriod.DAY) }
+    var tokenStatsOffset by rememberSaveable { mutableStateOf(0) }
+    var tokenStatsDetailGroup by rememberSaveable { mutableStateOf(TokenGroupBy.MODEL) }
+    var tokenStatsDetailMetric by rememberSaveable { mutableStateOf(TokenStatsMetric.TOKENS) }
     val entryKey = listOf(entrySection.name, initialClaudePage?.name, initialOpenCodePage?.name, initialCodexPage?.name, initialDshPage?.name)
         .joinToString(separator = "|") { it.orEmpty() }
     var appliedEntry by rememberSaveable { mutableStateOf(entryKey) }
@@ -308,6 +314,18 @@ fun SettingsDialog(
                     isOpenCodePage -> stringResource(openCodePage.titleRes)
                     isCodexPage -> stringResource(codexPage.titleRes)
                     isDshPage -> stringResource(dshPage.titleRes)
+                    section == SettingsSection.TOKEN_STATS_DETAIL -> stringResource(
+                        when {
+                            tokenStatsDetailMetric == TokenStatsMetric.COST && tokenStatsDetailGroup == TokenGroupBy.MODEL ->
+                                R.string.token_stats_all_models_cost
+                            tokenStatsDetailMetric == TokenStatsMetric.COST ->
+                                R.string.token_stats_all_engines_cost
+                            tokenStatsDetailGroup == TokenGroupBy.MODEL ->
+                                R.string.token_stats_all_models
+                            else ->
+                                R.string.token_stats_all_engines
+                        }
+                    )
                     else -> stringResource(section.titleRes)
                 }
                 val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
@@ -776,7 +794,24 @@ fun SettingsDialog(
                             codex = codex.takeIf { ai.antigem.domain.model.AgentKind.CODEX in enabledAgents }
                         )
 
-                        SettingsSection.TOKEN_STATS -> TokenStatsScreen()
+                        SettingsSection.TOKEN_STATS -> TokenStatsScreen(
+                            period = tokenStatsPeriod,
+                            offset = tokenStatsOffset,
+                            onPeriodChange = { tokenStatsPeriod = it },
+                            onOffsetChange = { tokenStatsOffset = it },
+                            onOpenFullList = { group, metric ->
+                                tokenStatsDetailGroup = group
+                                tokenStatsDetailMetric = metric
+                                openShortcut(section, SettingsSection.TOKEN_STATS_DETAIL)
+                            },
+                        )
+
+                        SettingsSection.TOKEN_STATS_DETAIL -> TokenStatsFullListScreen(
+                            period = tokenStatsPeriod,
+                            offset = tokenStatsOffset,
+                            groupBy = tokenStatsDetailGroup,
+                            initialMetric = tokenStatsDetailMetric,
+                        )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
                     }

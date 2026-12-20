@@ -65,16 +65,26 @@ internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
         this.cacheRead = cacheRead
         this.cacheWrite = cacheWrite
         val targetModel = fallbackModelId?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        if (byModel.isEmpty() || (byModel.size == 1 && byModel.containsKey(targetModel))) {
+        val sumInput = byModel.values.sumOf { it.inputTokens.toLong() }
+        val sumOutput = byModel.values.sumOf { it.outputTokens.toLong() }
+        val sumReasoning = byModel.values.sumOf { it.reasoningTokens.toLong() }
+        val sumCacheRead = byModel.values.sumOf { it.cacheReadTokens.toLong() }
+        val sumCacheWrite = byModel.values.sumOf { it.cacheWriteTokens.toLong() }
+        val deltaInput = (input - sumInput).coerceAtLeast(0L)
+        val deltaOutput = (output - sumOutput).coerceAtLeast(0L)
+        val deltaReasoning = (reasoning - sumReasoning).coerceAtLeast(0L)
+        val deltaCacheRead = (cacheRead - sumCacheRead).coerceAtLeast(0L)
+        val deltaCacheWrite = (cacheWrite - sumCacheWrite).coerceAtLeast(0L)
+        if (deltaInput + deltaOutput + deltaReasoning + deltaCacheRead + deltaCacheWrite > 0L) {
             val prev = byModel[targetModel]
             byModel[targetModel] = ModelUsageRecord(
                 modelId = targetModel,
                 requestCount = prev?.requestCount ?: requests.coerceAtLeast(1),
-                inputTokens = maxOf(prev?.inputTokens?.toLong() ?: 0L, input).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                outputTokens = maxOf(prev?.outputTokens?.toLong() ?: 0L, output).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                reasoningTokens = maxOf(prev?.reasoningTokens?.toLong() ?: 0L, reasoning).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                cacheReadTokens = maxOf(prev?.cacheReadTokens?.toLong() ?: 0L, cacheRead).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                cacheWriteTokens = maxOf(prev?.cacheWriteTokens?.toLong() ?: 0L, cacheWrite).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                inputTokens = ((prev?.inputTokens?.toLong() ?: 0L) + deltaInput).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                outputTokens = ((prev?.outputTokens?.toLong() ?: 0L) + deltaOutput).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                reasoningTokens = ((prev?.reasoningTokens?.toLong() ?: 0L) + deltaReasoning).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                cacheReadTokens = ((prev?.cacheReadTokens?.toLong() ?: 0L) + deltaCacheRead).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                cacheWriteTokens = ((prev?.cacheWriteTokens?.toLong() ?: 0L) + deltaCacheWrite).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 costUsd = prev?.costUsd,
             )
         }
