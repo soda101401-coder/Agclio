@@ -369,7 +369,13 @@ fun ChatScreen(
         viewModel = viewModel,
     )
     val teamDotState by teamDotController.uiState.collectAsStateWithLifecycle()
-    var pendingDotCallId by remember { mutableStateOf<String?>(null) }
+    val dotVoiceBridge = remember(teamDotController) {
+        DotVoiceBridge(
+            canSend = teamDotController::canDispatchVoiceTurn,
+            dispatchTurn = teamDotController::dispatchVoiceTurn,
+            interruptTurn = teamDotController::interruptVoiceTurn,
+        )
+    }
     val voice = key(viewModel, currentConv?.agent ?: newChatAgent) {
         rememberChatVoiceBinding(
             viewModel, currentConv?.id, draftState,
@@ -379,14 +385,8 @@ fun ChatScreen(
             running = isActivelyRunning,
             onSubmitted = scrollState.onUserSentMessage,
             onCascadedCallEnded = teamDotController::recordCallSummary,
-            onVoiceUserTranscript = teamDotController::recordVoiceUserTurn,
+            dotVoiceBridge = dotVoiceBridge,
         )
-    }
-    LaunchedEffect(pendingDotCallId, currentConv?.id) {
-        if (pendingDotCallId != null && currentConv?.id == pendingDotCallId) {
-            pendingDotCallId = null
-            voice.startCascadedSession?.invoke()
-        }
     }
     BackHandler(
         enabled = isVisible && teamDotPagerState.currentPage == 1 &&
@@ -741,7 +741,11 @@ fun ChatScreen(
                             controller = teamDotController,
                             onBackToChat = { scope.launch { teamDotPagerState.animateScrollToPage(0) } },
                             onStartVoiceCall = if (voice.voiceEnabled && voice.session.phase == VoiceSessionPhase.IDLE) {
-                                { pendingDotCallId = teamDotController.prepareVoiceCall() }
+                                {
+                                    if (teamDotController.prepareVoiceCall() != null) {
+                                        voice.startCascadedSession?.invoke()
+                                    }
+                                }
                             } else null,
                         )
                     }
