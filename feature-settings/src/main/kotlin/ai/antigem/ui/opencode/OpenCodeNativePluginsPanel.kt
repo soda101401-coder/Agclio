@@ -172,7 +172,14 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
             inventory?.directory?.takeIf { it.isNotBlank() }?.let { dir ->
                 Text(dir, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            failure?.let {
+                DsHintBanner(
+                    text = it,
+                    tone = DsStatusTone.DANGER,
+                    actionLabel = if (busy) null else resources.getString(R.string.ext_plaza_retry),
+                    onAction = { pageOperation.launch(scope) { reload() } },
+                )
+            }
             if (busy) DsLoadingRow(label = resources.getString(R.string.agclio_opencode_native_plugin_loading))
             val items = inventory?.entries
             if (!busy && items?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Extensions,
