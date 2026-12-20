@@ -106,7 +106,6 @@ internal data class TeamDotUiState(
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
     val maxRelayRounds: Int = 3,
     val groupRunning: Boolean = false,
-    val threads: List<TeamDotThreadMeta> = emptyList(),
     val coordinatorAgent: AgentKind = AgentKind.AGY,
     val coordinatorModelId: String = "",
     val coordinatorDisplayName: String = "Dot",

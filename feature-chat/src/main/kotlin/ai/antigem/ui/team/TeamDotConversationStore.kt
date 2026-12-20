@@ -32,7 +32,7 @@ internal data class TeamDotThreadMeta(
  *   automatically filters out Dot/Voice backend sessions from the left-side dev history drawer.
  * - Migrates legacy `team_dot_history.json` into the default thread on first load.
  */
-internal class TeamDotConversationStore private constructor(appContext: Context) {
+internal class TeamDotConversationStore private constructor(private val appContext: Context) {
     private val baseDir = File(appContext.filesDir, "team_dot")
     private val threadsDir = File(baseDir, "threads")
     private val indexFile = File(baseDir, "threads_index.json")
@@ -56,53 +56,33 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
         loadIndexAndActiveLocked()
     }
 
-    fun createThread(mode: TeamDotMode = TeamDotMode.COORDINATOR): TeamDotThreadMeta = synchronized(lock) {
+    /** Returns the single persistent stream for [mode], creating it if missing. */
+    fun ensureModeStream(mode: TeamDotMode = TeamDotMode.COORDINATOR): TeamDotThreadMeta = synchronized(lock) {
+        val canonicalId = canonicalStreamId(mode)
+        _threads.value.firstOrNull { it.id == canonicalId }?.let { return@synchronized it }
         val now = System.currentTimeMillis()
         val meta = TeamDotThreadMeta(
-            id = "dot-thread-${UUID.randomUUID()}",
+            id = canonicalId,
             title = DEFAULT_THREAD_TITLE,
             mode = mode,
             createdAtMs = now,
             updatedAtMs = now,
         )
-        _threads.update { listOf(meta) + it }
-        _activeThreadId.value = meta.id
-        _activeMessages.value = emptyList()
+        _threads.update { it + meta }
         saveIndexLocked()
         saveMessagesLocked(meta.id, emptyList())
         meta
     }
 
-    fun switchThread(threadId: String): Boolean = synchronized(lock) {
-        if (_threads.value.none { it.id == threadId }) return false
-        if (_activeThreadId.value == threadId) return true
-        _activeThreadId.value = threadId
-        _activeMessages.value = loadMessagesLocked(threadId)
-        saveIndexLocked()
-        true
-    }
-
-    fun deleteThread(threadId: String) = synchronized(lock) {
-        _threads.value.firstOrNull { it.id == threadId }?.let { removed ->
-            retiredHiddenIds.addAll(removed.boundBackendConversationIds)
-        }
-        val remaining = _threads.value.filterNot { it.id == threadId }
-        threadFile(threadId).delete()
-        if (remaining.isEmpty()) {
-            _threads.value = emptyList()
-            createThread()
-            recomputeHiddenIdsLocked()
-            saveIndexLocked()
-        } else {
-            _threads.value = remaining
-            if (_activeThreadId.value == threadId) {
-                val next = remaining.first()
-                _activeThreadId.value = next.id
-                _activeMessages.value = loadMessagesLocked(next.id)
-            }
-            recomputeHiddenIdsLocked()
+    /** Switches the active single continuous stream to [mode] (Solo or Group). */
+    fun switchToMode(mode: TeamDotMode): TeamDotThreadMeta = synchronized(lock) {
+        val meta = ensureModeStream(mode)
+        if (_activeThreadId.value != meta.id) {
+            _activeThreadId.value = meta.id
+            _activeMessages.value = loadMessagesLocked(meta.id)
             saveIndexLocked()
         }
+        meta
     }
 
     /** Inserts a topic divider while keeping the earlier conversation visible. */
@@ -243,6 +223,7 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
             }
         }
         _hiddenBackendConversationIds.update { it + backendConversationId }
+        ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(backendConversationId)
         saveIndexLocked()
     }
 
@@ -268,26 +249,18 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
         _threads.update { list ->
             list.map { meta ->
                 if (meta.id != threadId) meta
-                else {
-                    val nextTitle = if (meta.title == DEFAULT_THREAD_TITLE && item is TeamDotThreadItem.UserBubble && preview.isNotBlank()) {
-                        preview.take(20)
-                    } else {
-                        meta.title
-                    }
-                    meta.copy(
-                        title = nextTitle,
-                        updatedAtMs = now,
-                        lastPreview = preview.ifBlank { meta.lastPreview },
-                    )
-                }
-            }.sortedByDescending { it.updatedAtMs }
+                else meta.copy(
+                    updatedAtMs = now,
+                    lastPreview = preview.ifBlank { meta.lastPreview },
+                )
+            }
         }
     }
 
     private fun ensureActiveThreadIdLocked(): String {
         val current = _activeThreadId.value
         if (current.isNotBlank() && _threads.value.any { it.id == current }) return current
-        return createThread().id
+        return switchToMode(TeamDotMode.COORDINATOR).id
     }
 
     private fun loadIndexAndActiveLocked() = synchronized(lock) {
@@ -335,46 +308,105 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
             }
         }
 
+        val activeMode = loadedThreads.firstOrNull { it.id == savedActiveId }?.mode
+            ?: TeamDotMode.COORDINATOR
+        val now = System.currentTimeMillis()
         if (loadedThreads.isEmpty()) {
-            val now = System.currentTimeMillis()
-            val defaultId = "dot-thread-default"
-            val legacyItems = readLegacyMessagesLocked()
-            val preview = legacyItems.lastOrNull()?.let {
-                when (it) {
-                    is TeamDotThreadItem.UserBubble -> it.text
-                    is TeamDotThreadItem.DotBubble -> it.text
-                    is TeamDotThreadItem.TopicDivider -> ""
-                }
-            }.orEmpty().replace('\n', ' ').trim().take(60)
-            val meta = TeamDotThreadMeta(
-                id = defaultId,
+            val legacyItems = readLegacyMessagesLocked().takeLast(MAX_PERSISTED_MESSAGES)
+            val soloMeta = TeamDotThreadMeta(
+                id = SOLO_STREAM_ID,
                 title = DEFAULT_THREAD_TITLE,
+                mode = TeamDotMode.COORDINATOR,
                 createdAtMs = now,
                 updatedAtMs = now,
-                lastPreview = preview,
+                lastPreview = previewOf(legacyItems.lastOrNull()),
             )
-            _threads.value = listOf(meta)
-            _activeThreadId.value = defaultId
+            val groupMeta = TeamDotThreadMeta(
+                id = GROUP_STREAM_ID,
+                title = DEFAULT_THREAD_TITLE,
+                mode = TeamDotMode.GROUP_CHAT,
+                createdAtMs = now,
+                updatedAtMs = now,
+            )
+            _threads.value = listOf(soloMeta, groupMeta)
+            _activeThreadId.value = SOLO_STREAM_ID
             _activeMessages.value = legacyItems
             recomputeHiddenIdsLocked()
             saveIndexLocked()
             if (legacyItems.isNotEmpty()) {
-                saveMessagesLocked(defaultId, legacyItems)
+                saveMessagesLocked(SOLO_STREAM_ID, legacyItems)
             }
         } else {
-            _threads.value = loadedThreads
-            val targetId = savedActiveId.takeIf { id -> loadedThreads.any { it.id == id } }
-                ?: loadedThreads.first().id
-            _activeThreadId.value = targetId
-            _activeMessages.value = loadMessagesLocked(targetId)
-            recomputeHiddenIdsLocked()
+            val needsCollapse = loadedThreads.size != 2 ||
+                loadedThreads.none { it.id == SOLO_STREAM_ID } ||
+                loadedThreads.none { it.id == GROUP_STREAM_ID }
+            if (needsCollapse) {
+                val mergedStreams = ArrayList<TeamDotThreadMeta>(2)
+                val obsoleteFiles = ArrayList<File>()
+                val mergedMessagesByStream = HashMap<String, List<TeamDotThreadItem>>(2)
+                for (mode in listOf(TeamDotMode.COORDINATOR, TeamDotMode.GROUP_CHAT)) {
+                    val canonicalId = canonicalStreamId(mode)
+                    val group = loadedThreads.filter { it.mode == mode }
+                    if (group.isEmpty()) {
+                        mergedStreams += TeamDotThreadMeta(
+                            id = canonicalId,
+                            title = DEFAULT_THREAD_TITLE,
+                            mode = mode,
+                            createdAtMs = now,
+                            updatedAtMs = now,
+                        )
+                        mergedMessagesByStream[canonicalId] = emptyList()
+                    } else {
+                        val allMsgs = group.flatMap { loadMessagesLocked(it.id) }
+                            .distinctBy { it.id }
+                            .sortedBy { it.timestampMs }
+                            .takeLast(MAX_PERSISTED_MESSAGES)
+                        val bound = LinkedHashSet<String>()
+                        group.forEach { bound.addAll(it.boundBackendConversationIds) }
+                        mergedStreams += TeamDotThreadMeta(
+                            id = canonicalId,
+                            title = DEFAULT_THREAD_TITLE,
+                            mode = mode,
+                            createdAtMs = group.minOf { it.createdAtMs },
+                            updatedAtMs = group.maxOf { it.updatedAtMs },
+                            lastPreview = previewOf(allMsgs.lastOrNull()),
+                            boundBackendConversationIds = bound,
+                        )
+                        mergedMessagesByStream[canonicalId] = allMsgs
+                        group.filter { it.id != canonicalId }.forEach { obsoleteFiles += threadFile(it.id) }
+                    }
+                }
+                val targetId = canonicalStreamId(activeMode)
+                _threads.value = mergedStreams
+                _activeThreadId.value = targetId
+                _activeMessages.value = mergedMessagesByStream[targetId].orEmpty()
+                recomputeHiddenIdsLocked()
+                mergedMessagesByStream.forEach { (sid, msgs) -> saveMessagesLocked(sid, msgs) }
+                saveIndexLocked()
+                obsoleteFiles.forEach { runCatching { it.delete() } }
+            } else {
+                _threads.value = loadedThreads
+                val targetId = canonicalStreamId(activeMode)
+                _activeThreadId.value = targetId
+                _activeMessages.value = loadMessagesLocked(targetId)
+                recomputeHiddenIdsLocked()
+            }
         }
     }
+
+    private fun previewOf(item: TeamDotThreadItem?): String = when (item) {
+        is TeamDotThreadItem.UserBubble -> item.text
+        is TeamDotThreadItem.DotBubble -> item.text
+        is TeamDotThreadItem.TopicDivider, null -> ""
+    }.replace('\n', ' ').trim().take(60)
 
     private fun recomputeHiddenIdsLocked() {
         val all = LinkedHashSet<String>(retiredHiddenIds)
         _threads.value.forEach { all.addAll(it.boundBackendConversationIds) }
         _hiddenBackendConversationIds.value = all
+        if (all.isNotEmpty()) {
+            ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(appContext).registerAll(all)
+        }
     }
 
     private fun threadFile(threadId: String): File = File(threadsDir, "$threadId.json")
@@ -550,7 +582,14 @@ internal class TeamDotConversationStore private constructor(appContext: Context)
 
     companion object {
         private const val DEFAULT_THREAD_TITLE = "Dot"
-        private const val MAX_PERSISTED_MESSAGES = 200
+        private const val SOLO_STREAM_ID = "dot-stream-solo"
+        private const val GROUP_STREAM_ID = "dot-stream-group"
+        private const val MAX_PERSISTED_MESSAGES = 500
+
+        private fun canonicalStreamId(mode: TeamDotMode): String = when (mode) {
+            TeamDotMode.COORDINATOR -> SOLO_STREAM_ID
+            TeamDotMode.GROUP_CHAT -> GROUP_STREAM_ID
+        }
 
         @Volatile
         private var instance: TeamDotConversationStore? = null

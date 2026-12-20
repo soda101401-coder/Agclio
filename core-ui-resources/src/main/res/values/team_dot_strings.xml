@@ -68,8 +68,6 @@
     <string name="team_dot_voice_fast_section">Voice call model</string>
     <string name="team_dot_voice_fast_subtitle">Prefers a lightweight model from the current agent for calls</string>
     <string name="team_dot_voice_fast_badge">Fast</string>
-    <string name="team_dot_threads_section">Dot conversations</string>
-    <string name="team_dot_new_thread">New Dot chat</string>
     <string name="team_dot_mode_section">Mode</string>
     <string name="team_dot_mode_coordinator">Solo</string>
     <string name="team_dot_mode_group">Group Chat</string>
@@ -128,4 +126,11 @@
     <string name="team_dot_hub_model_row">Model</string>
     <string name="team_dot_hub_members_count">%1$d members selected</string>
     <string name="team_dot_hub_back_cd">Back to Dot settings</string>
+    <string name="team_dot_clear_history">Clear chat history</string>
+    <string name="team_dot_clear_history_subtitle">Delete all messages in this chat and reset context</string>
+    <string name="team_dot_clear_history_confirm_title">Clear chat history?</string>
+    <string name="team_dot_clear_history_confirm_message">This permanently deletes all messages in the current Dot chat and resets the model context. Dot memories will be kept.</string>
+    <string name="team_dot_clear_history_confirm_action">Clear</string>
+    <string name="team_dot_clear_history_cancel">Cancel</string>
+    <string name="team_dot_remote_unsupported">Dot runs in an isolated local session and is unavailable on remote endpoints. Switch to a local engine to chat with Dot.</string>
 </resources>

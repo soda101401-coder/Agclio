@@ -68,8 +68,6 @@
     <string name="team_dot_voice_fast_section">语音通话模型</string>
     <string name="team_dot_voice_fast_subtitle">通话优先使用当前智能体提供的轻量模型</string>
     <string name="team_dot_voice_fast_badge">快速</string>
-    <string name="team_dot_threads_section">Dot 独立会话</string>
-    <string name="team_dot_new_thread">新建 Dot 对话</string>
     <string name="team_dot_mode_section">对话模式</string>
     <string name="team_dot_mode_coordinator">单聊</string>
     <string name="team_dot_mode_group">群聊</string>
@@ -128,4 +126,11 @@
     <string name="team_dot_hub_model_row">当前模型</string>
     <string name="team_dot_hub_members_count">已选 %1$d 位成员</string>
     <string name="team_dot_hub_back_cd">返回 Dot 设置</string>
+    <string name="team_dot_clear_history">清空聊天记录</string>
+    <string name="team_dot_clear_history_subtitle">删除当前对话的全部消息并重置上下文</string>
+    <string name="team_dot_clear_history_confirm_title">清空聊天记录？</string>
+    <string name="team_dot_clear_history_confirm_message">这将永久删除当前 Dot 对话的全部消息并重置模型上下文，Dot 独立记忆会保留。</string>
+    <string name="team_dot_clear_history_confirm_action">清空</string>
+    <string name="team_dot_clear_history_cancel">取消</string>
+    <string name="team_dot_remote_unsupported">Dot 仅在独立本地会话中运行，当前远程端点模式下不会借用工作区对话，请切换本地引擎后使用。</string>
 </resources>

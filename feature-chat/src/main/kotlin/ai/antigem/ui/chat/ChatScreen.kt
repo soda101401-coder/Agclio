@@ -366,9 +366,6 @@ fun ChatScreen(
     val teamDotPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val teamDotController = ai.antigem.ui.team.rememberTeamDotController(
         viewModel = viewModel,
-        conversationId = currentConv?.id,
-        messages = messages,
-        isRunning = isActivelyRunning,
     )
     val teamDotState by teamDotController.uiState.collectAsStateWithLifecycle()
     var pendingDotCallId by remember { mutableStateOf<String?>(null) }

@@ -158,6 +158,7 @@ class DotGroupRuntime internal constructor(
                 if (existing != null) {
                     session = existing
                     sessionId = session.child.id
+                    DotIsolatedSessionRegistry.get(app).register(session.child.id)
                     promptSize = roomPrompt.length
                     onSession(session.child.id)
                     // Delivery and observation are separate provider operations. Once delivery is
@@ -188,6 +189,7 @@ class DotGroupRuntime internal constructor(
                         ),
                     )
                     sessionId = child.id
+                    DotIsolatedSessionRegistry.get(app).register(child.id)
                     session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat)
                     slot.session = session
                     if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(child.id)

@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsChoiceRow
@@ -95,6 +96,7 @@ internal fun TeamDotHubSheet(
 ) {
     var activeTab by remember { mutableStateOf(DotHubTab.CHAT) }
     var activePage by remember { mutableStateOf(DotHubPage.MAIN) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
 
     val backgroundCount = state.waitingApprovalNodes.size +
         state.activeNodes.size +
@@ -195,6 +197,7 @@ internal fun TeamDotHubSheet(
                                         onStartNewTopic()
                                         onDismiss()
                                     },
+                                    onClearHistory = { showClearHistoryConfirm = true },
                                     onOpenBackground = { activePage = DotHubPage.BACKGROUND },
                                 )
 
@@ -238,6 +241,21 @@ internal fun TeamDotHubSheet(
             Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
         }
     }
+    if (showClearHistoryConfirm) {
+        DsConfirmDialog(
+            title = stringResource(R.string.team_dot_clear_history_confirm_title),
+            message = stringResource(R.string.team_dot_clear_history_confirm_message),
+            confirmLabel = stringResource(R.string.team_dot_clear_history_confirm_action),
+            dismissLabel = stringResource(R.string.team_dot_clear_history_cancel),
+            destructive = true,
+            onConfirm = {
+                showClearHistoryConfirm = false
+                onResetRoot()
+                onDismiss()
+            },
+            onDismiss = { showClearHistoryConfirm = false },
+        )
+    }
 }
 
 @Composable
@@ -251,6 +269,7 @@ private fun DotHubChatTab(
     onSetMaxRelayRounds: (Int) -> Unit,
     onSetWorkProfile: (DotWorkProfile) -> Unit,
     onStartNewTopic: () -> Unit,
+    onClearHistory: () -> Unit,
     onOpenBackground: () -> Unit,
 ) {
     TeamDotModeSelector(state.mode, onSetMode)
@@ -343,16 +362,23 @@ private fun DotHubChatTab(
     )
 
     val showBackgroundRow = backgroundCount > 0
-    DsSettingsGroup(count = if (showBackgroundRow) 2 else 1) { index ->
-        if (index == 0) {
-            DsSettingsRow(
+    DsSettingsGroup(count = if (showBackgroundRow) 3 else 2) { index ->
+        when (index) {
+            0 -> DsSettingsRow(
                 title = stringResource(R.string.team_dot_new_topic),
                 subtitle = stringResource(R.string.team_dot_new_topic_subtitle),
                 icon = DsRoundedIcons.Refresh,
                 onClick = onStartNewTopic,
             )
-        } else {
-            DsSettingsRow(
+            1 -> DsSettingsRow(
+                title = stringResource(R.string.team_dot_clear_history),
+                subtitle = stringResource(R.string.team_dot_clear_history_subtitle),
+                icon = DsRoundedIcons.Delete,
+                destructive = true,
+                enabled = state.timeline.isNotEmpty(),
+                onClick = onClearHistory,
+            )
+            else -> DsSettingsRow(
                 title = stringResource(R.string.team_dot_activity_title),
                 subtitle = stringResource(R.string.team_dot_activity_subtitle),
                 icon = DsRoundedIcons.History,
