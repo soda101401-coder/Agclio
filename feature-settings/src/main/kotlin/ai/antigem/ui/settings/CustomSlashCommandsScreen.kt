@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 
 @Composable
 fun CustomSlashCommandsScreen() {
@@ -143,26 +145,24 @@ private fun CustomSlashCommandCreateCard(
         title = stringResource(R.string.custom_slash_commands_screen_new_slash_command),
         label = "custom_slash_command_create_card"
     ) {
-        DsTextField(
-            value = name,
-            onValueChange = {
-                name = it.removePrefix("/").trim()
-                error = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.browser_screen_name),
-            leadingIcon = { Text("/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-            singleLine = true,
-            placeholder = stringResource(R.string.custom_slash_commands_screen_name_example)
-        )
-        DsTextField(
-            value = description,
-            onValueChange = { description = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
-            singleLine = true,
-            placeholder = stringResource(R.string.custom_slash_commands_screen_description_hint)
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.browser_screen_name),
+                value = name,
+                onValueChange = {
+                    name = it.removePrefix("/").trim()
+                    error = null
+                },
+                placeholder = "/" + stringResource(R.string.custom_slash_commands_screen_name_example)
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
+                value = description,
+                onValueChange = { description = it },
+                placeholder = stringResource(R.string.custom_slash_commands_screen_description_hint),
+                showDivider = false
+            )
+        }
         DsTextField(
             value = expansion,
             onValueChange = {
@@ -176,28 +176,27 @@ private fun CustomSlashCommandCreateCard(
             minLines = 3,
             maxLines = 8
         )
-        DsTextField(
-            value = pluginId,
-            onValueChange = {
-                pluginId = it
-                error = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.custom_slash_commands_screen_optional_plugin_id),
-            placeholder = "plugin-name@marketplace",
-            singleLine = true
-        )
-        DsTextField(
-            value = skill,
-            onValueChange = {
-                skill = it
-                error = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.custom_slash_commands_screen_optional_skill_reference),
-            placeholder = "/path/to/SKILL.md",
-            singleLine = true
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.custom_slash_commands_screen_optional_plugin_id),
+                value = pluginId,
+                onValueChange = {
+                    pluginId = it
+                    error = null
+                },
+                placeholder = "plugin-name@marketplace"
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.custom_slash_commands_screen_optional_skill_reference),
+                value = skill,
+                onValueChange = {
+                    skill = it
+                    error = null
+                },
+                placeholder = "/path/to/SKILL.md",
+                showDivider = false
+            )
+        }
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         DsActionPair(
             secondaryLabel = stringResource(R.string.accounts_ui_cancel),
@@ -235,25 +234,21 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
                 .onSuccess { onDismiss() }.onFailure { error = it.message }
         }
     ) {
-        DsTextField(
-            value = name,
-            onValueChange = { name = it.removePrefix("/").trim() },
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.browser_screen_name),
-            leadingIcon = { Text("/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-            singleLine = true,
-            placeholder = stringResource(R.string.custom_slash_commands_screen_name_example),
-            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-        )
-        DsTextField(
-            value = description,
-            onValueChange = { description = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
-            singleLine = true,
-            placeholder = stringResource(R.string.custom_slash_commands_screen_description_hint),
-            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.browser_screen_name),
+                value = name,
+                onValueChange = { name = it.removePrefix("/").trim() },
+                placeholder = "/" + stringResource(R.string.custom_slash_commands_screen_name_example)
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
+                value = description,
+                onValueChange = { description = it },
+                placeholder = stringResource(R.string.custom_slash_commands_screen_description_hint),
+                showDivider = false
+            )
+        }
         val fieldColors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         DsTextField(
             value = expansion,
@@ -266,18 +261,21 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             maxLines = 10,
             colors = fieldColors
         )
-        DsTextField(
-            value = pluginId, onValueChange = { pluginId = it },
-            modifier = Modifier.fillMaxWidth(), label = stringResource(R.string.custom_slash_commands_screen_optional_plugin_id),
-            placeholder = "plugin-name@marketplace", singleLine = true,
-            colors = fieldColors
-        )
-        DsTextField(
-            value = skill, onValueChange = { skill = it },
-            modifier = Modifier.fillMaxWidth(), label = stringResource(R.string.custom_slash_commands_screen_optional_skill_reference),
-            placeholder = "/path/to/SKILL.md", singleLine = true,
-            colors = fieldColors
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.custom_slash_commands_screen_optional_plugin_id),
+                value = pluginId,
+                onValueChange = { pluginId = it },
+                placeholder = "plugin-name@marketplace"
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.custom_slash_commands_screen_optional_skill_reference),
+                value = skill,
+                onValueChange = { skill = it },
+                placeholder = "/path/to/SKILL.md",
+                showDivider = false
+            )
+        }
         SettingsSectionFooter(stringResource(R.string.custom_slash_commands_screen_binding_help))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (initial != null) {

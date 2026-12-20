@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 
 internal fun buildRemoteCommitWebUrl(remoteUrl: String, hash: String): String? {
     val trimmed = remoteUrl.trim().removeSuffix("/").removeSuffix(".git")
@@ -320,9 +322,9 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             )
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.xs))
                                     .background(AppColors.current.dangerContainer)
-                                    .border(AgclioDesign.borders.hairline, AppColors.current.danger.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                                    .border(AgclioDesign.borders.hairline, AppColors.current.danger.copy(alpha = 0.25f), RoundedCornerShape(AgclioDesign.radii.xs))
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
@@ -384,16 +386,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                             ) {
                         error?.let { errText ->
-                            Text(
-                                text = errText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppColors.current.danger,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                                    .background(AppColors.current.dangerContainer)
-                                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
-                            )
+                            DsHintBanner(text = errText, tone = DsStatusTone.DANGER)
                         }
 
                         // Commit Summary Card

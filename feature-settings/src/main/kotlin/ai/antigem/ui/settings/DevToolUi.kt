@@ -4,6 +4,8 @@ import ai.antigem.ui.designsystem.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 
 internal data class DevToolEntry(
     val title: String, val icon: ImageVector, val status: String? = null,
@@ -30,7 +32,13 @@ internal fun DevToolMenu(entries: List<DevToolEntry>, cardBg: Color) {
 internal fun DevToolLog(lines: List<String>) {
     if (lines.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
-    DsDisclosureHeader(title = "任务日志", summary = lines.size.toString(), expanded = expanded,
-        onToggle = { expanded = !expanded }, compact = true)
+    DsSettingsGroup(1) {
+        DsSettingsRow(
+            title = "任务日志",
+            trailingText = lines.size.toString(),
+            expanded = expanded,
+            onClick = { expanded = !expanded }
+        )
+    }
     DsExpandableContent(expanded = expanded) { LogBox(lines) }
 }

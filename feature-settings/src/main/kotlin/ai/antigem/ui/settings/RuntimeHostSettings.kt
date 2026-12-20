@@ -272,12 +272,13 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     }
     val hasHostDiagnostics = (status != null && connected) || visibleLocal.isNotEmpty() || nativeDiagnosticIds.isNotEmpty()
     if (hasHostDiagnostics) {
-        DsDisclosureHeader(
-            title = stringResource(R.string.linux_settings_diagnostics),
-            expanded = diagnosticsExpanded,
-            onToggle = { diagnosticsExpanded = !diagnosticsExpanded },
-            compact = true
-        )
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.linux_settings_diagnostics),
+                expanded = diagnosticsExpanded,
+                onClick = { diagnosticsExpanded = !diagnosticsExpanded }
+            )
+        }
         DsExpandableContent(expanded = diagnosticsExpanded) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 if (status != null && connected) {

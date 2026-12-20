@@ -797,16 +797,24 @@ fun DsDisclosureHeader(
     val colors = MaterialTheme.colorScheme
     val secondaryColor = contentColor ?: colors.onSurfaceVariant
     val rotation = AppMotion.disclosureRotation(expanded)
+    val effectiveMinHeight = if (compact) minHeight else maxOf(minHeight, AgclioDesign.sizes.settingsRowMinHeight)
+    val horizontalPad = if (compact) AgclioDesign.spacing.sm else AgclioDesign.spacing.lg
+    val rowInteraction = remember { MutableInteractionSource() }
     Row(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (compact) AgclioDesign.radii.sm else AgclioDesign.radii.md))
+            .dsRowPressHighlight(rowInteraction)
             .clickable(
+                interactionSource = rowInteraction,
+                indication = null,
                 onClickLabel = stringResource(
                     if (expanded) R.string.notice_collapse_details else R.string.notice_expand_details
                 ),
                 onClick = onToggle
             )
-            .heightIn(min = minHeight)
-            .padding(horizontal = AgclioDesign.spacing.sm),
+            .heightIn(min = effectiveMinHeight)
+            .padding(horizontal = horizontalPad),
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {

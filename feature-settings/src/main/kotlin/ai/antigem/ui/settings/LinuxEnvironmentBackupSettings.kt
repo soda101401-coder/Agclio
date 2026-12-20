@@ -26,7 +26,6 @@ import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -132,12 +131,13 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     }
     selected?.let { item ->
         var detailsExpanded by rememberSaveable(item.id) { mutableStateOf(false) }
-        DsDisclosureHeader(
-            title = stringResource(R.string.linux_settings_diagnostics),
-            expanded = detailsExpanded,
-            onToggle = { detailsExpanded = !detailsExpanded },
-            compact = true
-        )
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.linux_settings_diagnostics),
+                expanded = detailsExpanded,
+                onClick = { detailsExpanded = !detailsExpanded }
+            )
+        }
         DsExpandableContent(expanded = detailsExpanded) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 Text(stringResource(R.string.linux_backup_details,

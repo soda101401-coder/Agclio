@@ -9,7 +9,6 @@ import ai.antigem.data.local.RuntimeToolCompatibility
 import ai.antigem.data.local.RuntimeToolReport
 import ai.antigem.data.local.ToolProbeState
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -42,11 +41,13 @@ internal fun IndependentLinuxDiagnostics(
     var expanded by remember(selected) { mutableStateOf(false) }
     var running by remember(selected) { mutableStateOf<LinuxExecPolicy?>(null) }
     var result by remember(selected) { mutableStateOf<Pair<LinuxExecPolicy, RuntimeToolReport>?>(null) }
-    DsDisclosureHeader(
-        title = stringResource(R.string.linux_settings_diagnostics),
-        expanded = expanded,
-        onToggle = { expanded = !expanded }
-    )
+    DsSettingsGroup(1) {
+        DsSettingsRow(
+            title = stringResource(R.string.linux_settings_diagnostics),
+            expanded = expanded,
+            onClick = { expanded = !expanded }
+        )
+    }
     DsExpandableContent(expanded = expanded) {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             val style = AgclioDesign.typography.rowSubtitle

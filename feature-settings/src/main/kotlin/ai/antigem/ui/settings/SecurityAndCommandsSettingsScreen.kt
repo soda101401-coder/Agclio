@@ -18,7 +18,6 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -235,10 +234,10 @@ internal fun DataProtectionSubScreen(
             }
         }
         if (!isAdminActive) DsGroupedCard(containerColor = cardBg) {
-            DsDisclosureHeader(
+            DsSettingsRow(
                 title = stringResource(R.string.agclio_protection_help),
                 expanded = showHelp,
-                onToggle = { showHelp = !showHelp }
+                onClick = { showHelp = !showHelp }
             )
             DsExpandableContent(expanded = showHelp) {
                 Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
@@ -247,10 +246,10 @@ internal fun DataProtectionSubScreen(
             }
         }
         DsGroupedCard(containerColor = cardBg) {
-            DsDisclosureHeader(
+            DsSettingsRow(
                 title = guideTitle,
                 expanded = showGuide,
-                onToggle = { showGuide = !showGuide }
+                onClick = { showGuide = !showGuide }
             )
             DsExpandableContent(expanded = showGuide) {
                 Column(
