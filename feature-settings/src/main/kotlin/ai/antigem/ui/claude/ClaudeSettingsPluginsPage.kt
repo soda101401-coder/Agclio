@@ -139,7 +139,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
             textStyle = AgclioDesign.typography.rowSubtitle
         )
         val d = data
-        if (d == null) {
+        if (d == null || pluginsError != null) {
             Box(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (pluginsError != null) {
                     DsHintBanner(text = pluginsError.orEmpty(), tone = DsStatusTone.DANGER)
@@ -147,8 +147,8 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                     DsLoadingRow(stringResource(R.string.claude_settings_screen_loading_plugins_the_catalog_can_take_a))
                 }
             }
-            return@Column
         }
+        if (d == null) return@Column
         val installedIds = remember(d) { d.plugins.installed.map { it.key }.toSet() }
         // every marketplace's plugins (ids are name@marketplace), the installed ones included
         val byMarket = remember(d) {
