@@ -40,11 +40,14 @@ internal suspend fun collectRuntimeCommand(
     suspend fun emit(respond: Boolean = true) {
         val text = line.toString(Charsets.UTF_8.name()).removeSuffix("\r")
         line.reset()
-        if (outputTailChars != 0) {
+        if (outputTailChars == null) {
             output.appendLine(text)
-            if (outputTailChars != null && output.length > outputTailChars) {
-                output.delete(0, output.length - outputTailChars)
-            }
+        } else if (outputTailChars > 0) {
+            // Keep only the suffix that fits, without copying a whole long line into output.
+            val retained = minOf(text.length, outputTailChars - 1)
+            val drop = output.length - (outputTailChars - retained - 1)
+            if (drop > 0) output.delete(0, drop)
+            output.append(text, text.length - retained, text.length).append('\n')
         }
         onLine(text)
         if (!respond || replyClosed) return
