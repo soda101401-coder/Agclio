@@ -7,7 +7,8 @@
     <string name="agclio_dsh_mcp_memory_description">接入本地共享记忆库（~/.agclio/memory），与其他智能体互通偏好与项目约定。</string>
     <string name="agclio_dsh_mcp_memory_connecting">接入中…</string>
     <string name="agclio_dsh_mcp_memory_attach">一键接入</string>
-    <string name="agclio_dsh_mcp_memory_connected">已接入并启用 Agclio 共享记忆 MCP</string>
+    <string name="agclio_dsh_mcp_memory_saved">共享记忆 MCP 配置已保存，连接状态以服务器列表为准。</string>
+    <string name="agclio_dsh_mcp_memory_unchanged">共享记忆 MCP 配置未更改。</string>
     <string name="agclio_dsh_mcp_memory_failed">接入记忆 MCP 失败</string>
     <string name="agclio_dsh_mcp_empty">暂无 MCP 服务器</string>
     <string name="agclio_dsh_mcp_empty_help">支持热添加 stdio 或 streamable-http 服务器，也可在「设置 › 扩展 › 共享 MCP」一键同步到 DSH。</string>

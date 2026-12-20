@@ -272,7 +272,7 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
             _toasts.tryEmit("无法连接原生命令服务：" + failure.message)
             if (store.currentConversation.value?.id == conv.id) {
                 if (replayAttachments == null) store.attachments.value = atts
-                _isStreaming.value = false
+                _isStreaming.value = transcript.isTurnActive && attachedId == conv.id
                 _conversationError.value = failure.message
             }
             return@launch
@@ -290,7 +290,7 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
             _toasts.tryEmit(failure.message ?: "原生命令不可用")
             if (store.currentConversation.value?.id == conv.id) {
                 if (replayAttachments == null) store.attachments.value = atts
-                _isStreaming.value = false
+                _isStreaming.value = transcript.isTurnActive && attachedId == conv.id
                 _conversationError.value = failure.message
             }
             return@launch

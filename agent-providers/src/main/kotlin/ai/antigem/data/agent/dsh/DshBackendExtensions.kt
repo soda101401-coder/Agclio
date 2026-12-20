@@ -525,8 +525,12 @@ internal suspend fun DshBackendService.deleteScheduleImpl(id: String, expectedUp
 }
 
 internal suspend fun DshBackendService.runScheduleNowImpl(id: String): Result<Unit> = withRpc { client ->
-    client.runScheduleNow(id)
+    val receipt = client.runScheduleNow(id) as? JsonObject
     refreshSchedules()
+    // Native pending and not-found results are returned in a successful RPC envelope.
+    check(receipt != null && receipt.str("id") == id && "code" !in receipt) {
+        context.getString(R.string.agclio_dsh_schedule_trigger_failed)
+    }
 }
 
 internal suspend fun DshBackendService.deleteInactiveSchedulesImpl(): Result<Int> = withRpc { client ->

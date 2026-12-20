@@ -452,9 +452,8 @@ internal suspend fun DshRpcClient.deleteScheduleImpl(id: String, expectedUpdated
     )
 }
 
-internal suspend fun DshRpcClient.runScheduleNowImpl(id: String) {
+internal suspend fun DshRpcClient.runScheduleNowImpl(id: String): JsonElement =
     call("schedule/run", requestArgs { put("id", JsonPrimitive(id)) })
-}
 
 internal suspend fun DshRpcClient.deleteInactiveSchedulesImpl(): Int {
     return DshExtensionsProtocol.decodeScheduleCleanupCount(call("schedule/deleteInactive"))

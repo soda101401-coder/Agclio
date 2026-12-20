@@ -68,7 +68,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
     var configured by remember { mutableStateOf<Map<String, JsonObject>>(emptyMap()) }
     var loading by remember { mutableStateOf(false) }
     var busyServer by remember { mutableStateOf<String?>(null) }
-    var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var feedback by remember { mutableStateOf<Pair<String, Boolean?>?>(null) }
     var probeResults by remember { mutableStateOf<Map<String, DshMcpProbeResult>>(emptyMap()) }
     var showAddCard by remember { mutableStateOf(false) }
     var editServer by remember { mutableStateOf<Pair<String, JsonObject>?>(null) }
@@ -166,8 +166,12 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
         feedback?.let { (msg, ok) ->
             DsHintBanner(
                 text = msg,
-                icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
-                tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
+                icon = if (ok == true) DsRoundedIcons.Success else DsRoundedIcons.Warning,
+                tone = when (ok) {
+                    true -> DsStatusTone.SUCCESS
+                    false -> DsStatusTone.DANGER
+                    null -> DsStatusTone.WARNING
+                },
                 actionLabel = resources.getString(R.string.agclio_dsh_mcp_close),
                 onAction = { feedback = null }
             )
@@ -207,8 +211,10 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                             scope.launch {
                                 busyServer = "agclio-memory"
                                 backend.ensureMemoryMcpAttached(force = true)
-                                    .onSuccess {
-                                        feedback = resources.getString(R.string.agclio_dsh_mcp_memory_connected) to true
+                                    .onSuccess { changed ->
+                                        val message = if (changed) R.string.agclio_dsh_mcp_memory_saved
+                                            else R.string.agclio_dsh_mcp_memory_unchanged
+                                        feedback = resources.getString(message) to (if (changed) true else null)
                                         reload()
                                     }
                                     .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_memory_failed)) to false }

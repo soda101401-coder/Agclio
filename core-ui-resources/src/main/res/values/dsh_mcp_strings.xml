@@ -7,7 +7,8 @@
     <string name="agclio_dsh_mcp_memory_description">Connect the local shared memory store (~/.agclio/memory) to share preferences and project rules with other agents.</string>
     <string name="agclio_dsh_mcp_memory_connecting">Connecting…</string>
     <string name="agclio_dsh_mcp_memory_attach">Connect memory</string>
-    <string name="agclio_dsh_mcp_memory_connected">Agclio shared memory MCP is connected and enabled</string>
+    <string name="agclio_dsh_mcp_memory_saved">Shared memory MCP configuration saved. See the server list for connection status.</string>
+    <string name="agclio_dsh_mcp_memory_unchanged">Shared memory MCP configuration was not changed.</string>
     <string name="agclio_dsh_mcp_memory_failed">Could not connect memory MCP</string>
     <string name="agclio_dsh_mcp_empty">No MCP servers</string>
     <string name="agclio_dsh_mcp_empty_help">Add a stdio or streamable HTTP server without restarting, or sync it to DSH under Settings › Extensions › Shared MCP.</string>
