@@ -1,0 +1,87 @@
+/* Dot experiment based on compose-miuix-ui/miuix @ 3564634.
+   Colors.kt, TopAppBar.kt, Card.kt, SmallTitle.kt, TextField.kt, Switch.kt,
+   ArrowPreference.kt and BottomSheetContentLayout.kt inform these HTML styles. */
+
+#preview-style {
+  height: 43px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+#preview-style button {
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+#preview-style button[aria-pressed=true] { background: var(--selected); color: var(--ink); }
+#app { height: calc(100dvh - 43px); }
+
+:root[data-preview=miuix] {
+  --bg: #f7f7f7;
+  --ink: #000;
+  --muted: #666;
+  --sheet: #f7f7f7;
+  --card: #fff;
+  --control: #fff;
+  --field: #f0f0f0;
+  --user: #eaf2ff;
+  --on-user: #112c55;
+  --selected: #eaf2ff;
+  --accent: #3482ff;
+  --on-accent: #080f19;
+  --danger: #b92c1e;
+  --info: #eaf2ff;
+  --line: #e0e0e0;
+  --scrim: rgb(0 0 0 / .3);
+  --press: #e8e8e8;
+  --shadow: 0 3px 12px rgb(0 0 0 / .1);
+}
+:root[data-preview=miuix][data-theme=dark] {
+  --bg: #000;
+  --ink: #f2f2f2;
+  --muted: #b7b7b7;
+  --sheet: #000;
+  --card: #242424;
+  --control: #242424;
+  --field: #292929;
+  --user: #2b3b54;
+  --on-user: #f2f2f2;
+  --selected: #2b3b54;
+  --accent: #277af7;
+  --on-accent: #080f19;
+  --danger: #ff847b;
+  --info: #2b3b54;
+  --line: #393939;
+  --scrim: rgb(0 0 0 / .6);
+  --press: #343434;
+  --shadow: 0 3px 12px rgb(0 0 0 / .45);
+}
+
+/* Apply Miuix's compact bar to chat and the more spacious title scale to panels. */
+[data-preview=miuix] .top { min-height: 50px; padding-inline: 16px; }
+[data-preview=miuix] :is(.top,.profile-top,.sheet-header) .circle,
+[data-preview=miuix] .title-pill { border-color: transparent; background: transparent; }
+[data-preview=miuix] .title-pill { font-size: 17px; font-weight: 650; }
+[data-preview=miuix] .sheet { border-radius: 28px 28px 0 0; }
+[data-preview=miuix] .sheet-header { padding-inline: 16px; min-height: 52px; }
+[data-preview=miuix] .sheet-header h1 { font-size: 24px; line-height: 29px; }
+[data-preview=miuix] .sheet-header p { font-size: 14px; }
+
+/* Preserve Dot's flat group-info list and apply the preference hierarchy to it. */
+[data-preview=miuix] :is(.group,.field input,.field textarea,.search input) { border-radius: 16px; }
+[data-preview=miuix] .section { margin: 10px 0 4px; padding: 8px 12px; font-size: 14px; }
+[data-preview=miuix] .row { padding-inline: 16px; }
+[data-preview=miuix] .row-text { font-size: 17px; }
+[data-preview=miuix] .row-text small { margin-top: 2px; font-size: 14px; }
+[data-preview=miuix] .row .trailing { font-size: 13px; }
+[data-preview=miuix] .switch { width: 49px; height: 28px; padding-inline: 4px; }
+[data-preview=miuix] .switch.on::before { transform: translateX(21px); }
+[data-preview=miuix] .segment { min-height: 38px; border-radius: 12px; }
+[data-preview=miuix] .segment .thumb { border-radius: 9px; box-shadow: none; }
+[data-preview=miuix] .bubble { border-radius: 16px; border: 0; }
+[data-preview=miuix] .mine .bubble { border-end-end-radius: 6px; }
+[data-preview=miuix] .composer { border-radius: 24px; box-shadow: none; }
