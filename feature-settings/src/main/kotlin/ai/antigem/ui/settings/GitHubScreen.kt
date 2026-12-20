@@ -106,7 +106,7 @@ fun GitHubScreen(
     DsPageFrame(
         overlayHeader = true,
         containerColor = dsGroupedCanvasColor(),
-        insets = WindowInsets.statusBars,
+        insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         header = {
             SettingsTopBar(
                 "GitHub",
