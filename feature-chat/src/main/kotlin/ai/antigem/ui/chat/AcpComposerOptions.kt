@@ -250,9 +250,9 @@ private fun AcpSessionSettingsGroup(group: ComposerOptionGroup, enabled: Boolean
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         DsAdaptiveSlidingSelector(
-                            options = group.options.map { DsSegmentOption(value = it.id, label = it.label, enabled = enabled) },
-                            selected = current?.id ?: group.options.first().id,
-                            onSelect = selectOption,
+                            options = group.options.map { DsSegmentOption<String?>(value = it.id, label = it.label, enabled = enabled) },
+                            selected = current?.id,
+                            onSelect = { value -> value?.let(selectOption) },
                             enabled = enabled,
                             style = DsSlidingSelectorStyle.HighContrast,
                             modifier = Modifier.fillMaxWidth()
