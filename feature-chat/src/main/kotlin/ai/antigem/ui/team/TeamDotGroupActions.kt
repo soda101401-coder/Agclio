@@ -196,7 +196,7 @@ internal class TeamDotGroupActions(
 
         val enabled = viewModel.enabledAgents.value
         val candidate = cfg.groupMembers.firstOrNull {
-            !it.mentionOnly && (enabled.isEmpty() || it.agentKind in enabled) && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
+            !it.isLurker && (enabled.isEmpty() || it.agentKind in enabled) && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
         } ?: cfg.groupMembers.firstOrNull {
             (enabled.isEmpty() || it.agentKind in enabled) && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
         } ?: return

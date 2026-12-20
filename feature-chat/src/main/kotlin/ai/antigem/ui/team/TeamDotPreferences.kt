@@ -427,8 +427,14 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                                 mentionHandle = m.optString("mentionHandle").ifBlank { agent.name.lowercase() },
                                 roleTitle = m.optString("roleTitle", "").take(MAX_MEMBER_ROLE_TITLE_CHARS),
                                 persona = m.optString("persona", "").take(MAX_MEMBER_PERSONA_CHARS),
-                                mentionOnly = m.optBoolean("mentionOnly", false),
+                                mentionOnly = m.optString("activityLevel", "").let { raw ->
+                                    if (raw.isNotBlank()) raw == MemberActivityLevel.LURKER.name
+                                    else m.optBoolean("mentionOnly", false)
+                                },
                                 avatarEmoji = m.optString("avatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
+                                activityLevel = m.optString("activityLevel", "").let { raw ->
+                                    runCatching { MemberActivityLevel.valueOf(raw) }.getOrNull()
+                                } ?: if (m.optBoolean("mentionOnly", false)) MemberActivityLevel.LURKER else MemberActivityLevel.MODERATE,
                             ),
                         )
                     }
@@ -500,7 +506,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                             put("mentionHandle", m.mentionHandle)
                             if (m.roleTitle.isNotBlank()) put("roleTitle", m.roleTitle.take(MAX_MEMBER_ROLE_TITLE_CHARS))
                             if (m.persona.isNotBlank()) put("persona", m.persona.take(MAX_MEMBER_PERSONA_CHARS))
-                            if (m.mentionOnly) put("mentionOnly", true)
+                            if (m.isLurker) put("mentionOnly", true)
+                            put("activityLevel", if (m.isLurker) MemberActivityLevel.LURKER.name else m.activityLevel.name)
                             if (m.avatarEmoji.isNotBlank()) put("avatarEmoji", m.avatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
                         },
                     )

@@ -108,8 +108,16 @@ internal fun buildDotGroupSystemHeader(
     }
     appendLine()
     appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
-    if (policy == GroupRoutingPolicy.AUTO_RELAY) {
-        appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
+    when (policy) {
+        GroupRoutingPolicy.AUTO_RELAY -> {
+            appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
+        }
+        GroupRoutingPolicy.AUTONOMOUS -> {
+            appendLine("Group collaboration rules (human-like IM):")
+            appendLine("- Never duplicate work another member already claimed or answered. If you have nothing genuinely new to add, reply with ONLY [PASS].")
+            appendLine("- To reply directly to a specific earlier message from the transcript ([#m1], [#m2], ...), start your message with [reply:#mX] on the very first token.")
+        }
+        else -> Unit
     }
 }
 

@@ -1121,6 +1121,9 @@ private fun TeamDotLeftBubble(
                         }
                     }
                 }
+                item.replyTo?.let { quote ->
+                    TeamDotQuotedReplyChip(replyTo = quote)
+                }
                 if (item.isCallSummary) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -205,6 +206,7 @@ internal fun TeamDotGroupInfoSheet(
             DsSectionHeader(title = stringResource(R.string.team_dot_group_routing_section))
             DsAdaptiveSlidingSelector(
                 options = listOf(
+                    DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
                     DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
                     DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
                     DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
@@ -251,14 +253,15 @@ internal fun TeamDotGroupInfoSheet(
             member = editingMember,
             canRemove = state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS,
             onDismiss = { editingMemberId = null },
-            onSave = { name, role, persona, avatar, mentionOnly ->
+            onSave = { name, role, persona, avatar, activityLevel ->
                 onUpdateMember(editingMember.memberId) { prev ->
                     prev.copy(
                         displayName = name,
                         roleTitle = role,
                         persona = persona,
                         avatarEmoji = avatar,
-                        mentionOnly = mentionOnly,
+                        mentionOnly = activityLevel == MemberActivityLevel.LURKER,
+                        activityLevel = activityLevel,
                     )
                 }
             },
@@ -467,7 +470,7 @@ private fun TeamDotMemberAvatarGrid(
                                                     modifier = Modifier.size(12.dp),
 )
                                             }
-                                        } else if (m.mentionOnly) {
+                                        } else if (m.isLurker) {
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)

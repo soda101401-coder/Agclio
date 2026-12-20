@@ -273,4 +273,10 @@
     <string name="team_dot_notice_summary_pinned">Discussion summary pinned to group</string>
     <string name="team_dot_group_open_dot_settings">Dot settings &amp; providers</string>
     <string name="team_dot_group_open_dot_settings_subtitle">Model providers, memory, built-in prompt, and preferences</string>
+    <string name="team_dot_routing_autonomous">Autonomous</string>
+    <string name="team_dot_member_activity_title">Participation style</string>
+    <string name="team_dot_member_activity_subtitle">Controls how often this member speaks or chimes in without being @mentioned.</string>
+    <string name="team_dot_activity_lurker">Lurker</string>
+    <string name="team_dot_activity_moderate">Balanced</string>
+    <string name="team_dot_activity_chatty">Active</string>
 </resources>

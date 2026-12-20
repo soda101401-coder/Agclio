@@ -8,7 +8,9 @@ import androidx.compose.runtime.Immutable
 
 internal enum class TeamDotMode { COORDINATOR, GROUP_CHAT }
 
-internal enum class GroupRoutingPolicy { MENTION_ONLY, AUTO_RELAY, ROUND_ROBIN }
+internal enum class GroupRoutingPolicy { MENTION_ONLY, AUTO_RELAY, ROUND_ROBIN, AUTONOMOUS }
+
+internal enum class MemberActivityLevel { LURKER, MODERATE, CHATTY }
 
 internal enum class GroupBubbleStatus { QUEUED, STREAMING, COMPLETED, ABORTED, FAILED }
 
@@ -38,7 +40,11 @@ internal data class GroupMemberConfig(
     val persona: String = "",
     val mentionOnly: Boolean = false,
     val avatarEmoji: String = "",
-)
+    val activityLevel: MemberActivityLevel = if (mentionOnly) MemberActivityLevel.LURKER else MemberActivityLevel.MODERATE,
+) {
+    val isLurker: Boolean
+        get() = mentionOnly || activityLevel == MemberActivityLevel.LURKER
+}
 
 internal val GroupMemberConfig.baseModelKey: String
     get() = memberId.substringBefore('#')
@@ -136,6 +142,7 @@ internal sealed interface TeamDotThreadItem {
         val groupStatus: GroupBubbleStatus = GroupBubbleStatus.COMPLETED,
         val errorReason: String? = null,
         val failed: Boolean = false,
+        val replyTo: TeamDotReplyRef? = null,
         val stableKey: String = id,
     ) : TeamDotThreadItem
 

@@ -14,7 +14,8 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,14 +47,16 @@ internal fun TeamDotMemberProfileSheet(
     member: GroupMemberConfig,
     canRemove: Boolean,
     onDismiss: () -> Unit,
-    onSave: (displayName: String, roleTitle: String, persona: String, avatarEmoji: String, mentionOnly: Boolean) -> Unit,
+    onSave: (displayName: String, roleTitle: String, persona: String, avatarEmoji: String, activityLevel: MemberActivityLevel) -> Unit,
     onRemove: () -> Unit,
 ) {
     var displayName by remember(member.memberId) { mutableStateOf(member.displayName) }
     var roleTitle by remember(member.memberId) { mutableStateOf(member.roleTitle) }
     var avatarEmoji by remember(member.memberId) { mutableStateOf(member.avatarEmoji) }
     var persona by remember(member.memberId) { mutableStateOf(member.persona) }
-    var mentionOnly by remember(member.memberId) { mutableStateOf(member.mentionOnly) }
+    var activityLevel by remember(member.memberId) {
+        mutableStateOf(if (member.isLurker) MemberActivityLevel.LURKER else member.activityLevel)
+    }
 
     val presetRoles = listOf(
         stringResource(R.string.team_dot_role_preset_architect),
@@ -132,26 +135,23 @@ internal fun TeamDotMemberProfileSheet(
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
             )
-            DsSettingsGroup(count = 1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.team_dot_member_mention_only_title),
-                    subtitle = stringResource(R.string.team_dot_member_mention_only_subtitle),
-                    icon = DsRoundedIcons.NotificationsOff,
-                    trailing = {
-                        DsSwitch(
-                            checked = mentionOnly,
-                            onCheckedChange = { mentionOnly = it },
-                        )
-                    },
-                    onClick = { mentionOnly = !mentionOnly },
-                )
-            }
+            DsSectionHeader(title = stringResource(R.string.team_dot_member_activity_title))
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(MemberActivityLevel.LURKER, stringResource(R.string.team_dot_activity_lurker)),
+                    DsSegmentOption(MemberActivityLevel.MODERATE, stringResource(R.string.team_dot_activity_moderate)),
+                    DsSegmentOption(MemberActivityLevel.CHATTY, stringResource(R.string.team_dot_activity_chatty)),
+                ),
+                selected = activityLevel,
+                onSelect = { activityLevel = it },
+            )
+            DsSectionFooter(text = stringResource(R.string.team_dot_member_activity_subtitle))
             DsActionPair(
                 secondaryLabel = stringResource(R.string.team_dot_clear_history_cancel),
                 primaryLabel = stringResource(R.string.team_dot_action_save),
                 onSecondary = onDismiss,
                 onPrimary = {
-                    onSave(displayName, roleTitle, persona, avatarEmoji, mentionOnly)
+                    onSave(displayName, roleTitle, persona, avatarEmoji, activityLevel)
                     onDismiss()
                 },
             )

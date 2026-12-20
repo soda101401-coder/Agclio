@@ -273,4 +273,10 @@
     <string name="team_dot_notice_summary_pinned">群聊总结已生成并置顶</string>
     <string name="team_dot_group_open_dot_settings">Dot 全局设置与模型</string>
     <string name="team_dot_group_open_dot_settings_subtitle">模型提供方、记忆、内置提示词与高级偏好</string>
+    <string name="team_dot_routing_autonomous">自主协作</string>
+    <string name="team_dot_member_activity_title">群内发言活跃度</string>
+    <string name="team_dot_member_activity_subtitle">控制未被 @ 提及时的主动发言与插嘴频率。</string>
+    <string name="team_dot_activity_lurker">潜水</string>
+    <string name="team_dot_activity_moderate">适中</string>
+    <string name="team_dot_activity_chatty">爱插嘴</string>
 </resources>

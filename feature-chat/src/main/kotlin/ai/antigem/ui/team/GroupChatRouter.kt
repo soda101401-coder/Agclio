@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,7 +113,7 @@ internal class GroupChatRouter(
         val quotedMember = user.replyTo?.groupMemberId?.let { qid ->
             members.firstOrNull { it.memberId == qid }
         }
-        val activePool = members.filterNot { it.mentionOnly }.ifEmpty { members }
+        val activePool = members.filterNot { it.isLurker }.ifEmpty { members }
         val orderedActive = rotateAfter(activePool, lastSpeaker)
         val policy = config.groupRoutingPolicy
 
@@ -152,6 +153,80 @@ internal class GroupChatRouter(
                     speaker = parseMentions(reply.text, members).firstOrNull { it != speaker }
                         ?: rotateAfter(activePool, speaker.memberId).firstOrNull { it != speaker }
                         ?: return
+                }
+            }
+
+            GroupRoutingPolicy.AUTONOMOUS -> {
+                val intent = TeamDotGroupProtocol.classifyWaveIntent(user.text, attachments.isNotEmpty())
+                val isTaskWave = intent == GroupWaveIntent.TASK_OR_MONITOR
+                val explicitTargets = mentioned.ifEmpty { listOfNotNull(quotedMember) }
+                val candidates = explicitTargets.ifEmpty {
+                    listOfNotNull(TeamDotGroupProtocol.selectAutonomousOwner(user.text, members, lastSpeaker))
+                }
+                val primaryTargets = if (isTaskWave) candidates.take(1) else candidates
+                if (primaryTargets.isEmpty()) return
+
+                val spokeIds = mutableSetOf<String>()
+                var currentSpeaker: GroupMemberConfig? = null
+                var lastReply: Reply? = null
+                for (member in primaryTargets) {
+                    currentCoroutineContext().ensureActive()
+                    val r = runMember(
+                        roomId = roomId,
+                        user = user,
+                        member = member,
+                        members = members,
+                        config = config,
+                        policy = policy,
+                        attachments = attachments,
+                        allowSilentPass = !isTaskWave && explicitTargets.isEmpty(),
+                        isTaskOwner = isTaskWave,
+                    )
+                    spokeIds += member.memberId
+                    currentSpeaker = member
+                    if (r != null && !r.silent) lastReply = r
+                    if (hasInterjection(roomId)) return
+                }
+
+                // A task has one owner; only casual chat can invite more speakers.
+                if (isTaskWave) return
+                var hop = 0
+                while (hop < 2) {
+                    currentCoroutineContext().ensureActive()
+                    if (hasInterjection(roomId)) return
+                    val prev = lastReply ?: break
+                    if (prev.stop) break
+                    val nextPeer = parseMentions(prev.text, members)
+                        .firstOrNull { it.memberId != currentSpeaker?.memberId && it.memberId !in spokeIds }
+                        ?: TeamDotGroupProtocol.pickAutonomousFollowUp(
+                            hop = hop,
+                            members = members,
+                            alreadySpokeIds = spokeIds,
+                            lastSpeakerId = currentSpeaker?.memberId,
+                        )
+                        ?: break
+
+                    // Natural staggered pacing before a peer chimes in; yields immediately on interjection.
+                    delay(if (hop == 0) 950L else 1_250L)
+                    if (hasInterjection(roomId)) return
+
+                    val followReply = runMember(
+                        roomId = roomId,
+                        user = user,
+                        member = nextPeer,
+                        members = members,
+                        config = config,
+                        policy = policy,
+                        attachments = emptyList(),
+                        allowSilentPass = true,
+                        isTaskOwner = false,
+                    )
+                    spokeIds += nextPeer.memberId
+                    currentSpeaker = nextPeer
+                    if (followReply != null && !followReply.silent) {
+                        lastReply = followReply
+                    }
+                    hop++
                 }
             }
         }
@@ -208,12 +283,17 @@ internal class GroupChatRouter(
 
     fun dispose() = pause()
 
-    private data class Reply(val text: String, val stop: Boolean)
+    private data class Reply(
+        val text: String,
+        val stop: Boolean,
+        val silent: Boolean = false,
+    )
 
     private data class GroupContext(
         val initialPrompt: suspend () -> String,
         val roomPrompt: String,
         val reasoningEffort: String,
+        val transcriptRefs: Map<String, TeamDotReplyRef> = emptyMap(),
     )
 
     private fun buildGroupContext(
@@ -223,6 +303,8 @@ internal class GroupChatRouter(
         members: List<GroupMemberConfig>,
         config: TeamDotConfig,
         policy: GroupRoutingPolicy,
+        allowSilentPass: Boolean = false,
+        isTaskOwner: Boolean = false,
     ): GroupContext {
         val transcript = store.messagesOfThread(roomId)
         val topic = transcript.drop(transcript.indexOfLast { it is TeamDotThreadItem.TopicDivider } + 1)
@@ -254,18 +336,39 @@ internal class GroupChatRouter(
         val sharedContext = buildDotGroupSharedContextBlock(config)
         val ownerName = config.ownerNickname.trim().ifBlank { "User" }
 
+        val transcriptRefs = linkedMapOf<String, TeamDotReplyRef>()
+        val recentItems = context.takeLast(HISTORY_WINDOW)
         val roomPrompt = buildString {
             if (sharedContext.isNotEmpty()) {
                 appendLine(sharedContext)
                 appendLine()
             }
             appendLine("Recent group chat for context:")
-            appendTranscriptLines(context.takeLast(HISTORY_WINDOW), MAX_HISTORY_CHARS, ownerName)
+            appendTranscriptLines(
+                items = recentItems,
+                maxTotalChars = MAX_HISTORY_CHARS,
+                ownerName = ownerName,
+                includeIds = policy == GroupRoutingPolicy.AUTONOMOUS,
+                outRefs = transcriptRefs,
+            )
             appendLine()
             appendLine("$ownerName message for this turn:")
             appendLine(formatUserBubbleWithQuote(user))
-            append("Reply to this turn in a short chat bubble and build on any answers already given.")
-            if (policy == GroupRoutingPolicy.AUTO_RELAY) append(" End with [PASS] if no further peer reply is needed.")
+            when {
+                policy == GroupRoutingPolicy.AUTONOMOUS && isTaskOwner -> {
+                    append("You're the only member offered this task. If it fits your role, take ownership and handle it. If it does not, do not start work; reply with ONLY [PASS].")
+                }
+                policy == GroupRoutingPolicy.AUTONOMOUS && allowSilentPass -> {
+                    append("Only speak if you have something useful to add (optionally starting with [reply:#mX]); otherwise reply with ONLY [PASS].")
+                }
+                policy == GroupRoutingPolicy.AUTONOMOUS -> {
+                    append("Reply naturally in a concise chat bubble. Start with [reply:#mX] if replying to a specific earlier message.")
+                }
+                else -> {
+                    append("Reply to this turn in a short chat bubble and build on any answers already given.")
+                    if (policy == GroupRoutingPolicy.AUTO_RELAY) append(" End with [PASS] if no further peer reply is needed.")
+                }
+            }
         }
         return GroupContext(
             initialPrompt = {
@@ -293,6 +396,7 @@ internal class GroupChatRouter(
             },
             roomPrompt = roomPrompt,
             reasoningEffort = topicEffort,
+            transcriptRefs = transcriptRefs,
         )
     }
 
@@ -304,9 +408,20 @@ internal class GroupChatRouter(
         config: TeamDotConfig,
         policy: GroupRoutingPolicy,
         attachments: List<ChatAttachment> = emptyList(),
+        allowSilentPass: Boolean = false,
+        isTaskOwner: Boolean = false,
     ): Reply? {
         currentCoroutineContext().ensureActive()
-        val groupContext = buildGroupContext(roomId, user, member, members, config, policy)
+        val groupContext = buildGroupContext(
+            roomId = roomId,
+            user = user,
+            member = member,
+            members = members,
+            config = config,
+            policy = policy,
+            allowSilentPass = allowSilentPass,
+            isTaskOwner = isTaskOwner,
+        )
         val streamingBubble = TeamDotThreadItem.DotBubble(
             id = "group-${UUID.randomUUID()}",
             text = "",
@@ -316,16 +431,32 @@ internal class GroupChatRouter(
             senderName = member.displayName,
             groupStatus = GroupBubbleStatus.STREAMING,
         )
-        store.upsertMessage(roomId, streamingBubble, persist = true)
+        var bubbleInserted = false
+        if (!allowSilentPass) {
+            store.upsertMessage(roomId, streamingBubble, persist = true)
+            bubbleInserted = true
+        }
         var latestStreamText = ""
         var lastStreamEmitMs = 0L
-        fun finish(status: GroupBubbleStatus, text: String = "", reason: String? = null) {
-            store.updateGroupReply(roomId, streamingBubble.copy(
+        fun finish(
+            status: GroupBubbleStatus,
+            text: String = "",
+            reason: String? = null,
+            replyTo: TeamDotReplyRef? = null,
+        ) {
+            val finalBubble = streamingBubble.copy(
                 text = text,
                 groupStatus = status,
                 errorReason = reason?.trim()?.take(240),
                 failed = status == GroupBubbleStatus.FAILED,
-            ), persist = true)
+                replyTo = replyTo,
+            )
+            if (!bubbleInserted) {
+                store.upsertMessage(roomId, finalBubble, persist = true)
+                bubbleInserted = true
+            } else {
+                store.updateGroupReply(roomId, finalBubble, persist = true)
+            }
         }
         try {
             val result = try {
@@ -343,14 +474,23 @@ internal class GroupChatRouter(
                         attachments = attachments,
                         onSession = { store.bindBackendConversation(roomId, it) },
                         onText = { rawPartial ->
-                            val cleaned = stripSelfPrefix(rawPartial, member.displayName)
-                                .replace(stopMarker, "")
-                                .replace(partialStopTail, "")
-                                .trimEnd()
+                            val stripped = stripSelfPrefix(rawPartial, member.displayName)
+                            val cleaned = if (policy == GroupRoutingPolicy.AUTONOMOUS) {
+                                TeamDotGroupProtocol.sanitizeStreamingText(stripped)
+                            } else {
+                                stripped
+                                    .replace(stopMarker, "")
+                                    .replace(partialStopTail, "")
+                                    .trimEnd()
+                            }
                             if (cleaned.isNotBlank() && cleaned != latestStreamText) {
                                 latestStreamText = cleaned
                                 val now = System.currentTimeMillis()
-                                if (now - lastStreamEmitMs >= 80L) {
+                                if (!bubbleInserted) {
+                                    store.upsertMessage(roomId, streamingBubble.copy(text = cleaned), persist = false)
+                                    bubbleInserted = true
+                                    lastStreamEmitMs = now
+                                } else if (now - lastStreamEmitMs >= 80L) {
                                     lastStreamEmitMs = now
                                     store.updateGroupReply(roomId, streamingBubble.copy(text = cleaned), persist = false)
                                 }
@@ -372,6 +512,31 @@ internal class GroupChatRouter(
             when (result) {
                 is DotGroupTurnResult.Completed -> {
                     val cleaned = stripSelfPrefix(result.text, member.displayName)
+                    if (policy == GroupRoutingPolicy.AUTONOMOUS) {
+                        val parsed = TeamDotGroupProtocol.parseFinalReply(
+                            raw = cleaned,
+                            allowSilentPass = allowSilentPass,
+                            transcriptRefs = groupContext.transcriptRefs,
+                        )
+                        if (parsed.silent) {
+                            if (bubbleInserted) {
+                                store.removeMessage(roomId, streamingBubble.id, persist = true)
+                            }
+                            return Reply("", stop = false, silent = true)
+                        }
+                        if (parsed.visibleText.isBlank()) {
+                            if (bubbleInserted) {
+                                store.removeMessage(roomId, streamingBubble.id, persist = true)
+                            }
+                            return Reply("", stop = true, silent = true)
+                        }
+                        finish(
+                            status = GroupBubbleStatus.COMPLETED,
+                            text = parsed.visibleText,
+                            replyTo = parsed.replyTo,
+                        )
+                        return Reply(parsed.visibleText, stop = parsed.stopRelay, silent = false)
+                    }
                     val stop = stopMarker.containsMatchIn(cleaned)
                     val text = cleaned.replace(stopMarker, "").trim()
                     if (text.isBlank() && !stop) {
@@ -381,15 +546,30 @@ internal class GroupChatRouter(
                         return Reply(text, stop)
                     }
                 }
-                is DotGroupTurnResult.Aborted -> finish(
-                    GroupBubbleStatus.ABORTED,
-                    stripSelfPrefix(result.partialText, member.displayName).replace(stopMarker, "").trim(),
-                )
-                is DotGroupTurnResult.Failed -> finish(GroupBubbleStatus.FAILED, reason = result.reason)
+                is DotGroupTurnResult.Aborted -> {
+                    val text = stripSelfPrefix(result.partialText, member.displayName).replace(stopMarker, "").trim()
+                    if (text.isBlank() && allowSilentPass) {
+                        if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
+                    } else {
+                        finish(GroupBubbleStatus.ABORTED, text)
+                    }
+                }
+                is DotGroupTurnResult.Failed -> {
+                    if (allowSilentPass && !bubbleInserted) {
+                        return null
+                    }
+                    finish(GroupBubbleStatus.FAILED, reason = result.reason)
+                }
             }
             return null
         } catch (e: CancellationException) {
-            finish(GroupBubbleStatus.ABORTED, latestStreamText)
+            if (bubbleInserted) {
+                if (latestStreamText.isBlank() && allowSilentPass) {
+                    store.removeMessage(roomId, streamingBubble.id, persist = true)
+                } else {
+                    finish(GroupBubbleStatus.ABORTED, latestStreamText)
+                }
+            }
             throw e
         }
     }
@@ -407,26 +587,50 @@ internal class GroupChatRouter(
         items: List<TeamDotThreadItem>,
         maxTotalChars: Int,
         ownerName: String = "User",
+        includeIds: Boolean = false,
+        outRefs: MutableMap<String, TeamDotReplyRef>? = null,
     ) {
         var remaining = maxTotalChars
-        val lines = ArrayDeque<Pair<String, String>>()
+        val entries = ArrayDeque<Triple<TeamDotThreadItem, String, String>>()
         for (item in items.asReversed()) {
             val (sender, body) = when (item) {
                 is TeamDotThreadItem.UserBubble -> ownerName to clipPeerText(formatUserBubbleWithQuote(item))
-                is TeamDotThreadItem.DotBubble -> (item.senderName?.takeIf { it.isNotBlank() } ?: "Dot") to clipPeerText(item.text)
+                is TeamDotThreadItem.DotBubble -> (item.senderName?.takeIf { it.isNotBlank() } ?: "Dot") to clipPeerText(formatDotBubbleWithQuote(item))
                 is TeamDotThreadItem.TopicDivider -> continue
                 is TeamDotThreadItem.SystemNotice -> continue
             }
             if (body.isEmpty()) continue
-            val available = remaining - sender.length - 4
+            val available = remaining - sender.length - 12
             if (available <= 0) break
             val fitted = if (body.length > available) "…" + body.takeLast(available - 1) else body
-            lines.addFirst(sender to fitted)
-            remaining -= sender.length + fitted.length + 4
+            entries.addFirst(Triple(item, sender, fitted))
+            remaining -= sender.length + fitted.length + 12
         }
         var lastSender: String? = null
-        for ((sender, body) in lines) {
-            if (lastSender == sender) appendLine(body) else appendLine("[$sender] $body")
+        var seq = 1
+        for ((item, sender, body) in entries) {
+            if (includeIds) {
+                val shortId = "m${seq++}"
+                val rawSnippet = when (item) {
+                    is TeamDotThreadItem.UserBubble -> item.text
+                    is TeamDotThreadItem.DotBubble -> item.text
+                    else -> ""
+                }.replace(Regex("""\s+"""), " ").trim().take(72)
+                if (rawSnippet.isNotBlank() && outRefs != null) {
+                    val ref = TeamDotReplyRef(
+                        messageId = item.id,
+                        senderName = sender,
+                        snippet = rawSnippet,
+                        groupMemberId = (item as? TeamDotThreadItem.DotBubble)?.groupMemberId,
+                        senderAgent = (item as? TeamDotThreadItem.DotBubble)?.senderAgent,
+                    )
+                    outRefs[shortId] = ref
+                    outRefs["#$shortId"] = ref
+                }
+                appendLine("[#$shortId][$sender] $body")
+            } else {
+                if (lastSender == sender) appendLine(body) else appendLine("[$sender] $body")
+            }
             lastSender = sender
         }
     }
@@ -447,6 +651,11 @@ internal class GroupChatRouter(
         private fun formatUserBubbleWithQuote(user: TeamDotThreadItem.UserBubble): String {
             val quote = user.replyTo ?: return user.text
             return "[Replying to ${quote.senderName}: \"${quote.snippet}\"]\n${user.text}"
+        }
+
+        private fun formatDotBubbleWithQuote(dot: TeamDotThreadItem.DotBubble): String {
+            val quote = dot.replyTo ?: return dot.text
+            return "[Replying to ${quote.senderName}: \"${quote.snippet}\"]\n${dot.text}"
         }
 
         private fun parseMentions(text: String, members: List<GroupMemberConfig>): List<GroupMemberConfig> {

@@ -794,6 +794,7 @@ private fun DotSettingsPage(
             DsSectionHeader(title = stringResource(R.string.team_dot_group_routing_section))
             DsAdaptiveSlidingSelector(
                 options = listOf(
+                    DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
                     DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
                     DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
                     DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),

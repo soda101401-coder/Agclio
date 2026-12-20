@@ -503,6 +503,19 @@ internal class TeamDotConversationStore private constructor(private val appConte
                             groupStatus = settledStatus,
                             errorReason = obj.optString("errorReason").takeIf { it.isNotBlank() },
                             failed = failed || settledStatus == GroupBubbleStatus.FAILED,
+                            replyTo = obj.optJSONObject("replyTo")?.let { r ->
+                                val refId = r.optString("messageId", "").ifBlank { return@let null }
+                                val refSnippet = r.optString("snippet", "").ifBlank { return@let null }
+                                TeamDotReplyRef(
+                                    messageId = refId,
+                                    senderName = r.optString("senderName", "").ifBlank { "Dot" },
+                                    snippet = refSnippet,
+                                    groupMemberId = r.optString("groupMemberId").takeIf { it.isNotBlank() },
+                                    senderAgent = r.optString("senderAgent").takeIf { it.isNotBlank() }?.let {
+                                        runCatching { ai.antigem.domain.model.AgentKind.valueOf(it) }.getOrNull()
+                                    },
+                                )
+                            },
                         )
                     }
                     "topic_divider" -> out += TeamDotThreadItem.TopicDivider(
@@ -581,6 +594,15 @@ internal class TeamDotConversationStore private constructor(private val appConte
                         if (item.groupStatus != GroupBubbleStatus.COMPLETED) obj.put("groupStatus", item.groupStatus.name)
                         item.errorReason?.let { obj.put("errorReason", it) }
                         if (item.failed) obj.put("failed", true)
+                        item.replyTo?.let { r ->
+                            obj.put("replyTo", JSONObject().apply {
+                                put("messageId", r.messageId)
+                                put("senderName", r.senderName)
+                                put("snippet", r.snippet)
+                                r.groupMemberId?.let { put("groupMemberId", it) }
+                                r.senderAgent?.let { put("senderAgent", it.name) }
+                            })
+                        }
                     }
                     is TeamDotThreadItem.TopicDivider -> {
                         obj.put("type", "topic_divider")
