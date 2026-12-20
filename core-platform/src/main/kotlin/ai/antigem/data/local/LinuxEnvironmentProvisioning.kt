@@ -352,7 +352,7 @@ internal fun LinuxEnvironmentManager.openImageArchive(file: File): java.io.Input
         val magic = input.readNBytes(6)
         input.reset()
         return when {
-            magic.size >= 2 && magic[0] == 0x1f.toByte() && magic[1] == 0x8b.toByte() -> GZIPInputStream(input)
+            magic.size >= 2 && magic[0] == 0x1f.toByte() && magic[1] == 0x8b.toByte() -> GZIPInputStream(input, 64 * 1024)
             magic.contentEquals(byteArrayOf(0xfd.toByte(), 0x37, 0x7a, 0x58, 0x5a, 0x00)) -> XZInputStream(input, 128 * 1024)
             else -> input
         }
