@@ -12,9 +12,27 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.SelectTextSheet
+import ai.antigem.data.files.FileOpener
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.ui.components.FullScreenImageDialog
+import ai.antigem.ui.components.buildAgclioImageRequest
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ai.antigem.ui.components.copyPlainTextToClipboard
 import android.os.Build
-import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsTypingDotsIndicator
 import ai.antigem.ui.designsystem.dsSheetHeightCap
@@ -35,7 +53,6 @@ import ai.antigem.ui.designsystem.LocalPageFooterHeight
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsAgentStatusEnter
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsMessageSendEnter
 import ai.antigem.ui.designsystem.dsObjectItemMotion
@@ -59,7 +76,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -155,7 +171,120 @@ internal fun TeamDotScreen(
     var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
     var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
     var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
+    var showAttachPicker by remember { mutableStateOf(false) }
+    var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingSaveFile by remember { mutableStateOf<TeamDotOutputFile?>(null) }
     val listState = rememberLazyListState()
+    val uiScope = rememberCoroutineScope()
+    val runtimeHomePath = remember(context) {
+        runCatching { RuntimeEnvironments.current(context).homePath }.getOrNull()
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
+    ) { uris ->
+        if (uris.isNotEmpty()) controller.addAttachmentsFromUris(uris)
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) controller.addAttachmentsFromUris(uris)
+    }
+
+    val saveFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*"),
+    ) { destUri ->
+        val target = pendingSaveFile
+        pendingSaveFile = null
+        if (destUri == null || target == null) return@rememberLauncherForActivityResult
+        uiScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val localFile = FileOpener.materialize(context, target.path, target.sizeBytes).getOrThrow()
+                    context.contentResolver.openOutputStream(destUri)?.use { out ->
+                        localFile.inputStream().use { input -> input.copyTo(out) }
+                    } ?: error("OutputStream unavailable")
+                }
+            }
+            if (saved.isSuccess) {
+                AppToastHelper.showToast(
+                    context.getString(R.string.team_dot_file_saved, target.name),
+                    ChatToastType.SUCCESS,
+                )
+            } else {
+                AppToastHelper.showToast(
+                    context.getString(R.string.team_dot_file_save_failed),
+                    ChatToastType.ERROR,
+                )
+            }
+        }
+    }
+
+    val openUserAttachment: (TeamDotAttachment) -> Unit = { att ->
+        val target = att.localUri?.takeIf { it.isNotBlank() } ?: att.path
+        if (target.isNotBlank()) {
+            if (att.isImage) {
+                previewImage = target to att.name
+            } else if (target.startsWith("content://")) {
+                FileOpener.view(
+                    context = context,
+                    uri = Uri.parse(target),
+                    name = att.name,
+                    contentMime = att.mimeType,
+                )?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
+            } else {
+                uiScope.launch {
+                    val uriRes = FileOpener.uriFor(context, target, att.size)
+                    uriRes.onSuccess { uri ->
+                        FileOpener.view(context, uri, att.name, contentMime = att.mimeType)?.let {
+                            AppToastHelper.showToast(it, ChatToastType.ERROR)
+                        }
+                    }.onFailure {
+                        AppToastHelper.showToast(context.getString(R.string.team_dot_file_open_failed), ChatToastType.ERROR)
+                    }
+                }
+            }
+        }
+    }
+
+    val openOutputFile: (TeamDotOutputFile) -> Unit = { file ->
+        if (file.isImage) {
+            previewImage = file.path to file.name
+        } else {
+            uiScope.launch {
+                val uriRes = FileOpener.uriFor(context, file.path, file.sizeBytes)
+                uriRes.onSuccess { uri ->
+                    FileOpener.view(context, uri, file.name, contentMime = file.mimeType)?.let {
+                        AppToastHelper.showToast(it, ChatToastType.ERROR)
+                    }
+                }.onFailure {
+                    AppToastHelper.showToast(context.getString(R.string.team_dot_file_open_failed), ChatToastType.ERROR)
+                }
+            }
+        }
+    }
+
+    val saveOutputFile: (TeamDotOutputFile) -> Unit = { file ->
+        pendingSaveFile = file
+        runCatching { saveFileLauncher.launch(file.name) }.onFailure {
+            pendingSaveFile = null
+            AppToastHelper.showToast(context.getString(R.string.team_dot_file_save_failed), ChatToastType.ERROR)
+        }
+    }
+
+    val shareOutputFile: (TeamDotOutputFile) -> Unit = { file ->
+        uiScope.launch {
+            val uriRes = FileOpener.uriFor(context, file.path, file.sizeBytes)
+            uriRes.onSuccess { uri ->
+                FileOpener.share(context, listOf(uri to file.name))?.let {
+                    AppToastHelper.showToast(it, ChatToastType.ERROR)
+                }
+            }.onFailure {
+                AppToastHelper.showToast(context.getString(R.string.team_dot_file_open_failed), ChatToastType.ERROR)
+            }
+        }
+    }
 
     // Seed seen keys per thread so history never re-animates, while newly arriving messages animate in.
     val animatedIds = remember(state.activeThreadId) {
@@ -242,13 +371,18 @@ internal fun TeamDotScreen(
                 sendEnabled = sendEnabled,
                 inGroup = inGroup,
                 members = members,
+                pendingAttachments = state.pendingAttachments,
                 onOpenHub = {
                     hubInitialPage = DotHubPage.SETTINGS
                     showHubSheet = true
                 },
+                onPickAttachment = { showAttachPicker = true },
+                onRemovePendingAttachment = controller::removePendingAttachment,
                 onSend = {
                     val toSend = draft.trim()
-                    if (sendEnabled && toSend.isNotEmpty()) {
+                    val hasReadyAtt = state.pendingAttachments.any { !it.isUploading }
+                    val anyUploading = state.pendingAttachments.any { it.isUploading }
+                    if (sendEnabled && !anyUploading && (toSend.isNotEmpty() || hasReadyAtt)) {
                         val activeReply = replyTarget
                         draft = ""
                         replyTarget = null
@@ -326,6 +460,7 @@ internal fun TeamDotScreen(
                                     isUser = true,
                                 )
                             },
+                            onOpenAttachment = openUserAttachment,
                             modifier = itemModifier,
                         )
                         is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(
@@ -343,6 +478,10 @@ internal fun TeamDotScreen(
                                     senderAgent = item.senderAgent ?: state.coordinatorAgent,
                                 )
                             },
+                            runtimeHomePath = runtimeHomePath,
+                            onOpenOutputFile = openOutputFile,
+                            onSaveOutputFile = saveOutputFile,
+                            onShareOutputFile = shareOutputFile,
                             modifier = itemModifier,
                         )
                         is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
@@ -384,6 +523,62 @@ internal fun TeamDotScreen(
         SelectTextSheet(
             content = content,
             onDismiss = { selectTextContent = null },
+        )
+    }
+
+    if (showAttachPicker) {
+        DsBottomSheet(
+            onDismiss = { showAttachPicker = false },
+            skipPartiallyExpanded = true,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                    .padding(bottom = AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+            ) {
+                Text(
+                    text = stringResource(R.string.team_dot_attach_sheet_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                DsSettingsGroup(count = 2) { index ->
+                    if (index == 0) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.team_dot_attach_photo),
+                            subtitle = stringResource(R.string.team_dot_attach_photo_subtitle),
+                            icon = DsRoundedIcons.Image,
+                            onClick = {
+                                showAttachPicker = false
+                                runCatching {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            },
+                        )
+                    } else {
+                        DsSettingsRow(
+                            title = stringResource(R.string.team_dot_attach_file),
+                            subtitle = stringResource(R.string.team_dot_attach_file_subtitle),
+                            icon = DsRoundedIcons.File,
+                            onClick = {
+                                showAttachPicker = false
+                                runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    previewImage?.let { (imageUrl, title) ->
+        FullScreenImageDialog(
+            imageUrl = imageUrl,
+            title = title,
+            onDismiss = { previewImage = null },
         )
     }
 
@@ -611,6 +806,7 @@ private fun TeamDotUserBubble(
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
     onLongPress: (String) -> Unit,
+    onOpenAttachment: (TeamDotAttachment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDark = isAppInDarkTheme()
@@ -630,7 +826,15 @@ private fun TeamDotUserBubble(
                 onFinished = onEnterFinished,
             ),
         horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
     ) {
+        if (item.attachments.isNotEmpty()) {
+            TeamDotUserAttachmentStrip(
+                attachments = item.attachments,
+                onOpenAttachment = onOpenAttachment,
+            )
+        }
+        if (item.text.isNotBlank() || item.fromVoice) {
         Box(
             modifier = Modifier
                 .widthIn(max = 310.dp)
@@ -679,6 +883,7 @@ private fun TeamDotUserBubble(
                 )
             }
         }
+        }
     }
 }
 
@@ -690,6 +895,10 @@ private fun TeamDotLeftBubble(
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
     onLongPress: (String) -> Unit,
+    runtimeHomePath: String?,
+    onOpenOutputFile: (TeamDotOutputFile) -> Unit,
+    onSaveOutputFile: (TeamDotOutputFile) -> Unit,
+    onShareOutputFile: (TeamDotOutputFile) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -814,6 +1023,32 @@ private fun TeamDotLeftBubble(
                 }
             }
         }
+        val canScanOutputs = !isLiveStreaming && !isFailed && !isTypingOnly && !item.isCallSummary && displayText.isNotBlank()
+        var outputFiles by remember(item.stableKey, displayText, canScanOutputs) {
+            mutableStateOf<List<TeamDotOutputFile>>(emptyList())
+        }
+        LaunchedEffect(item.stableKey, displayText, canScanOutputs, runtimeHomePath) {
+            outputFiles = if (canScanOutputs) {
+                resolveDotOutputFiles(displayText, runtimeHomePath)
+            } else {
+                emptyList()
+            }
+        }
+        if (outputFiles.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                outputFiles.forEach { file ->
+                    TeamDotOutputFileRow(
+                        file = file,
+                        onOpen = { onOpenOutputFile(file) },
+                        onSave = { onSaveOutputFile(file) },
+                        onShare = { onShareOutputFile(file) },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -857,11 +1092,16 @@ private fun TeamDotComposerFooter(
     sendEnabled: Boolean,
     inGroup: Boolean,
     members: List<GroupMemberConfig>,
+    pendingAttachments: List<TeamDotAttachment>,
     onOpenHub: () -> Unit,
+    onPickAttachment: () -> Unit,
+    onRemovePendingAttachment: (String) -> Unit,
     onSend: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
 ) {
-    val canSend = draft.isNotBlank() && sendEnabled
+    val hasReadyAttachments = pendingAttachments.any { !it.isUploading }
+    val anyUploading = pendingAttachments.any { it.isUploading }
+    val canSend = (draft.isNotBlank() || hasReadyAttachments) && !anyUploading && sendEnabled
     val actionSlot = when {
         canSend -> ComposerActionSlot.SEND
         onStartVoiceCall != null -> ComposerActionSlot.VOICE
@@ -911,6 +1151,12 @@ private fun TeamDotComposerFooter(
                 )
             }
         }
+        DsExpandableContent(expanded = pendingAttachments.isNotEmpty()) {
+            TeamDotPendingAttachmentStrip(
+                attachments = pendingAttachments,
+                onRemove = onRemovePendingAttachment,
+            )
+        }
         DsSolidFloatingSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(AgclioDesign.radii.composer),
@@ -927,6 +1173,15 @@ private fun TeamDotComposerFooter(
                     icon = DsRoundedIcons.Add,
                     contentDescription = stringResource(R.string.team_dot_roster_cd),
                     onClick = onOpenHub,
+                    size = AgclioDesign.sizes.composerActionButton,
+                    iconSize = 18.dp,
+                    containerColor = Color.Transparent, // ui-native: clean inline composer icon
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Attachment,
+                    contentDescription = stringResource(R.string.team_dot_attach_cd),
+                    onClick = onPickAttachment,
                     size = AgclioDesign.sizes.composerActionButton,
                     iconSize = 18.dp,
                     containerColor = Color.Transparent, // ui-native: clean inline composer icon
@@ -1012,5 +1267,281 @@ private fun TeamDotComposerFooter(
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun TeamDotPendingAttachmentStrip(
+    attachments: List<TeamDotAttachment>,
+    onRemove: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        attachments.forEach { att ->
+            val shape = RoundedCornerShape(AgclioDesign.radii.md)
+            Row(
+                modifier = Modifier
+                    .clip(shape)
+                    .background(dsGroupedCardColor())
+                    .border(
+                        AgclioDesign.borders.hairline,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        shape,
+                    )
+                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                val imgSource = att.localUri?.takeIf { it.isNotBlank() } ?: att.path
+                if (att.isImage && imgSource.isNotBlank()) {
+                    AsyncImage(
+                        model = buildAgclioImageRequest(context, imgSource),
+                        contentDescription = att.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm)),
+                    )
+                } else {
+                    Icon(
+                        imageVector = DsRoundedIcons.File,
+                        contentDescription = null,
+                        modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(modifier = Modifier.widthIn(max = 140.dp)) {
+                    Text(
+                        text = att.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (att.isUploading) {
+                        Text(
+                            text = stringResource(R.string.team_dot_attach_uploading),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { onRemove(att.id) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Close,
+                        contentDescription = stringResource(R.string.team_dot_attach_remove_cd),
+                        modifier = Modifier.size(12.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamDotUserAttachmentStrip(
+    attachments: List<TeamDotAttachment>,
+    onOpenAttachment: (TeamDotAttachment) -> Unit,
+) {
+    val context = LocalContext.current
+    val images = attachments.filter { it.isImage }
+    val files = attachments.filterNot { it.isImage }
+    Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+    ) {
+        if (images.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 310.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                images.forEach { img ->
+                    val src = img.localUri?.takeIf { it.isNotBlank() } ?: img.path
+                    val imgShape = RoundedCornerShape(AgclioDesign.radii.lg)
+                    AsyncImage(
+                        model = buildAgclioImageRequest(context, src),
+                        contentDescription = img.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(if (images.size == 1) 180.dp else 116.dp)
+                            .height(120.dp)
+                            .clip(imgShape)
+                            .border(
+                                AgclioDesign.borders.hairline,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                imgShape,
+                            )
+                            .clickable { onOpenAttachment(img) },
+                    )
+                }
+            }
+        }
+        files.forEach { file ->
+            val shape = RoundedCornerShape(AgclioDesign.radii.md)
+            val sizeLabel = formatDotFileSize(file.size)
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 280.dp)
+                    .clip(shape)
+                    .background(dsGroupedCardColor())
+                    .border(
+                        AgclioDesign.borders.hairline,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        shape,
+                    )
+                    .clickable { onOpenAttachment(file) }
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.File,
+                        contentDescription = null,
+                        modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = file.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (sizeLabel.isNotBlank()) {
+                        Text(
+                            text = sizeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamDotOutputFileRow(
+    file: TeamDotOutputFile,
+    onOpen: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
+) {
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(AgclioDesign.radii.md)
+    val meta = buildList {
+        if (file.extension.isNotBlank()) add(file.extension.uppercase())
+        formatDotFileSize(file.sizeBytes).takeIf { it.isNotBlank() }?.let(::add)
+    }.joinToString(" · ")
+
+    Row(
+        modifier = Modifier
+            .widthIn(max = 310.dp)
+            .clip(shape)
+            .background(dsGroupedCardColor())
+            .border(
+                AgclioDesign.borders.hairline,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                shape,
+            )
+            .clickable(onClick = onOpen)
+            .padding(
+                start = AgclioDesign.spacing.md,
+                end = AgclioDesign.spacing.xs,
+                top = AgclioDesign.spacing.sm,
+                bottom = AgclioDesign.spacing.sm,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    ) {
+        if (file.isImage) {
+            AsyncImage(
+                model = buildAgclioImageRequest(context, file.path),
+                contentDescription = file.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.File,
+                    contentDescription = null,
+                    modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        DsCircleIconButton(
+            icon = DsRoundedIcons.Download,
+            contentDescription = stringResource(R.string.team_dot_file_save_cd),
+            onClick = onSave,
+            size = 32.dp,
+            iconSize = 16.dp,
+            containerColor = Color.Transparent, // ui-native: compact inline file action
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        DsCircleIconButton(
+            icon = DsRoundedIcons.Share,
+            contentDescription = stringResource(R.string.team_dot_file_share_cd),
+            onClick = onShare,
+            size = 32.dp,
+            iconSize = 16.dp,
+            containerColor = Color.Transparent, // ui-native: compact inline file action
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

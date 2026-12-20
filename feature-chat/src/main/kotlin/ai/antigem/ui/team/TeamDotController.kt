@@ -18,6 +18,20 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.chat.ChatViewModel
 import android.content.Context
+import ai.antigem.data.files.AttachedFiles
+import ai.antigem.data.files.FileExplorerApi
+import ai.antigem.data.files.ImageShrinker
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.webkit.MimeTypeMap
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +86,9 @@ internal class TeamDotController(
     private val coordinatorTyping = MutableStateFlow(false)
     private val coordinatorRunning = MutableStateFlow(false)
     private val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
+    private val pendingAttachments = MutableStateFlow<List<TeamDotAttachment>>(emptyList())
+    private val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
+    private val pendingUploadJobs = ConcurrentHashMap<String, Job>()
     private val seenWakeupMessageIds = object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 500
     }
@@ -177,6 +194,7 @@ internal class TeamDotController(
     }
 
     fun dispose() {
+        clearPendingAttachments(discardBlobs = true)
         cancelSoloTurn()
         group.dispose()
     }
@@ -243,9 +261,253 @@ internal class TeamDotController(
         )
     }
 
+    fun addAttachmentsFromUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (AuthPreferences.isRemoteEndpoint()) {
+            AppToastHelper.showToast(
+                appContext.getString(ai.antigem.core.resources.R.string.team_dot_remote_unsupported),
+                ChatToastType.WARNING,
+            )
+            return
+        }
+        val originThreadId = convStore.activeThreadId.value
+        uris.forEach { uri ->
+            val attId = "dot-att-${UUID.randomUUID()}"
+            val job = scope.launch {
+                try {
+                    val staged = withContext(Dispatchers.IO) { stageAttachmentFromUri(attId, uri) }
+                    if (staged == null) {
+                        AppToastHelper.showToast(
+                            appContext.getString(ai.antigem.core.resources.R.string.team_dot_attach_read_failed),
+                            ChatToastType.ERROR,
+                        )
+                        return@launch
+                    }
+                    if (convStore.activeThreadId.value != originThreadId) {
+                        withContext(Dispatchers.IO) { AttachedFiles.discardLocal(appContext, staged.payload) }
+                        return@launch
+                    }
+                    pendingPayloads[attId] = staged.payload
+                    pendingAttachments.update { list -> list.filterNot { it.id == attId } + staged.ui }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    pendingAttachments.update { list -> list.filterNot { it.id == attId } }
+                    pendingPayloads.remove(attId)
+                    AppToastHelper.showToast(
+                        e.message?.takeIf { it.isNotBlank() }
+                            ?: appContext.getString(ai.antigem.core.resources.R.string.team_dot_attach_read_failed),
+                        ChatToastType.ERROR,
+                    )
+                } finally {
+                    pendingUploadJobs.remove(attId)
+                }
+            }
+            pendingUploadJobs[attId] = job
+        }
+    }
+
+    fun removePendingAttachment(id: String) {
+        pendingUploadJobs.remove(id)?.cancel()
+        pendingAttachments.update { list -> list.filterNot { it.id == id } }
+        val payload = pendingPayloads.remove(id)
+        if (payload != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { AttachedFiles.discardLocal(appContext, payload) }
+            }
+        }
+    }
+
+    private fun clearPendingAttachments(discardBlobs: Boolean) {
+        pendingUploadJobs.values.forEach { it.cancel() }
+        pendingUploadJobs.clear()
+        val payloads = pendingPayloads.values.toList()
+        pendingPayloads.clear()
+        pendingAttachments.value = emptyList()
+        if (discardBlobs && payloads.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                payloads.forEach { runCatching { AttachedFiles.discardLocal(appContext, it) } }
+            }
+        }
+    }
+
+    private data class StagedDotAttachment(
+        val ui: TeamDotAttachment,
+        val payload: ChatAttachment,
+    )
+
+    private suspend fun stageAttachmentFromUri(attId: String, uri: Uri): StagedDotAttachment? {
+        val resolver = appContext.contentResolver
+        var fileName = "attachment_${System.currentTimeMillis()}"
+        var fileSize = -1L
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0) c.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { fileName = it }
+                    if (sizeIdx >= 0 && !c.isNull(sizeIdx)) fileSize = c.getLong(sizeIdx)
+                }
+            }
+        }
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        val mimeType = resolver.getType(uri)
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: AttachedFiles.mimeOf(fileName)
+
+        if (fileSize > MAX_ATTACHMENT_BYTES) {
+            throw java.io.IOException(appContext.getString(ai.antigem.core.resources.R.string.team_dot_attach_too_large))
+        }
+
+        if (mimeType.startsWith("image/")) {
+            val shrunk = ImageShrinker.fromUri(appContext, uri, mimeType, fileSize)
+            if (shrunk != null) {
+                val shrunkName = ImageShrinker.nameFor(fileName, shrunk)
+                val base = ChatAttachment(
+                    id = attId,
+                    name = shrunkName,
+                    path = "",
+                    isImage = true,
+                    localUri = uri.toString(),
+                    size = shrunk.bytes.size.toLong(),
+                    mimeType = shrunk.mimeType,
+                    base64 = Base64.encodeToString(shrunk.bytes, Base64.NO_WRAP),
+                )
+                val saved = resolver.openInputStream(uri)?.use { stream ->
+                    AttachedFiles.saveLocal(appContext, base, stream, originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
+                } ?: AttachedFiles.saveLocal(appContext, base, shrunk.bytes.inputStream(), originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
+                return StagedDotAttachment(
+                    ui = TeamDotAttachment(
+                        id = saved.id,
+                        name = saved.name,
+                        path = saved.path,
+                        isImage = true,
+                        localUri = saved.localUri,
+                        size = saved.size,
+                        mimeType = saved.mimeType,
+                        reference = saved.reference,
+                    ),
+                    payload = saved,
+                )
+            }
+        }
+
+        if (AttachedFiles.isInlineTextMime(mimeType) && (fileSize < 0L || fileSize <= AttachedFiles.INLINE_TEXT_BYTES)) {
+            val inlineBytes = resolver.openInputStream(uri)?.use { AttachedFiles.readInlineText(it) }
+            if (inlineBytes != null) {
+                val base = ChatAttachment(
+                    id = attId,
+                    name = fileName,
+                    path = "",
+                    isImage = false,
+                    localUri = uri.toString(),
+                    size = inlineBytes.size.toLong(),
+                    mimeType = mimeType,
+                    base64 = Base64.encodeToString(inlineBytes, Base64.NO_WRAP),
+                )
+                val saved = AttachedFiles.saveLocal(appContext, base, inlineBytes.inputStream(), originalName = fileName, maxBytes = MAX_ATTACHMENT_BYTES)
+                return StagedDotAttachment(
+                    ui = TeamDotAttachment(
+                        id = saved.id,
+                        name = saved.name,
+                        path = saved.path,
+                        isImage = false,
+                        localUri = saved.localUri,
+                        size = saved.size,
+                        mimeType = saved.mimeType,
+                        reference = false,
+                    ),
+                    payload = saved,
+                )
+            }
+        }
+
+        val placeholderUi = TeamDotAttachment(
+            id = attId,
+            name = fileName,
+            isImage = false,
+            localUri = uri.toString(),
+            size = fileSize.coerceAtLeast(0L),
+            mimeType = mimeType,
+            reference = true,
+            isUploading = true,
+            progress = 0f,
+        )
+        pendingAttachments.update { list -> list.filterNot { it.id == attId } + placeholderUi }
+
+        val localBase = ChatAttachment(
+            id = attId,
+            name = fileName,
+            path = "",
+            isImage = false,
+            localUri = uri.toString(),
+            size = fileSize.coerceAtLeast(0L),
+            mimeType = mimeType,
+            reference = true,
+        )
+        val savedLocal = resolver.openInputStream(uri)?.use { stream ->
+            AttachedFiles.saveLocal(appContext, localBase, stream, originalName = fileName, maxBytes = MAX_ATTACHMENT_BYTES)
+        } ?: return null
+
+        var uploadedPath = ""
+        val runtime = RuntimeEnvironments.current(appContext)
+        if (runtime.isInstalled) {
+            runCatching {
+                val scopeKey = RustPublicServices.editorConnectionScope()
+                val folder = AttachedFiles.newUploadFolder(
+                    UUID.randomUUID().toString().replace("-", "").take(16),
+                    runtime.id,
+                )
+                val safeName = fileName.map { c ->
+                    if (c == '/' || c == '\\' || c == '`' || c.isISOControl()) '_' else c
+                }.joinToString("").trim().take(80).let {
+                    if (it.isBlank() || it == "." || it == "..") "attachment" else it
+                }
+                val target = "$folder/$safeName"
+                val uploaded = FileExplorerApi.uploadScoped(
+                    input = {
+                        val localUri = savedLocal.localUri?.let(Uri::parse) ?: uri
+                        resolver.openInputStream(localUri) ?: throw java.io.IOException("Unable to read attachment")
+                    },
+                    length = savedLocal.size.takeIf { it > 0L } ?: -1L,
+                    targetPath = target,
+                    conflict = "rename",
+                    scope = scopeKey,
+                    marker = null,
+                ) { _ -> }
+                if (uploaded.isSuccess) {
+                    uploadedPath = uploaded.getOrNull()?.path?.takeIf { it.isNotBlank() } ?: target
+                }
+            }
+        }
+        val finalPayload = savedLocal.copy(
+            path = uploadedPath,
+            reference = uploadedPath.isNotBlank(),
+        )
+        return StagedDotAttachment(
+            ui = TeamDotAttachment(
+                id = finalPayload.id,
+                name = finalPayload.name,
+                path = finalPayload.path,
+                isImage = false,
+                localUri = finalPayload.localUri,
+                size = finalPayload.size,
+                mimeType = finalPayload.mimeType,
+                reference = finalPayload.reference,
+                isUploading = false,
+                progress = 1f,
+            ),
+            payload = finalPayload,
+        )
+    }
+
     fun sendMessage(rawText: String, fromVoice: Boolean = false, replyTo: TeamDotReplyRef? = null) {
         val text = rawText.trim()
-        if (text.isEmpty()) return
+        val currentPending = pendingAttachments.value
+        if (currentPending.any { it.isUploading }) return
+        if (text.isEmpty() && currentPending.isEmpty()) return
+        val snapshotUi = currentPending
+        val snapshotPayloads = snapshotUi.mapNotNull { pendingPayloads[it.id] }
         if (activeMode() == TeamDotMode.GROUP_CHAT) {
             val config = prefs.config.value
             val members = config.groupMembers.filter {
@@ -253,13 +515,22 @@ internal class TeamDotController(
             }
             if (members.size < 2) return
             val roomId = convStore.activeThreadId.value
+            clearPendingAttachments(discardBlobs = false)
+            if (snapshotPayloads.isNotEmpty()) {
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        AttachedFiles.rememberCopies(appContext, roomId, AttachedFiles.refsOf(snapshotPayloads), snapshotPayloads)
+                    }
+                }
+            }
             val user = TeamDotThreadItem.UserBubble(
                 id = "user-${UUID.randomUUID()}",
                 text = text,
                 timestampMs = System.currentTimeMillis(),
                 replyTo = replyTo,
+                attachments = snapshotUi,
             )
-            group.submit(roomId, user, config, members)
+            group.submit(roomId, user, config, members, snapshotPayloads)
             return
         }
         if (sending.value || coordinatorRunning.value) return
@@ -297,6 +568,14 @@ internal class TeamDotController(
         if (shouldRotate) {
             viewModel.teamRuntime.dotGroup.closeRoom(threadId)
         }
+        clearPendingAttachments(discardBlobs = false)
+        if (snapshotPayloads.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    AttachedFiles.rememberCopies(appContext, threadId, AttachedFiles.refsOf(snapshotPayloads), snapshotPayloads)
+                }
+            }
+        }
         sendIsolatedSoloTurn(
             threadId = threadId,
             activeCoordinator = activeCoordinator,
@@ -304,6 +583,8 @@ internal class TeamDotController(
             fromVoice = fromVoice,
             replyTo = replyTo,
             now = now,
+            uiAttachments = snapshotUi,
+            payloadAttachments = snapshotPayloads,
         )
     }
 
@@ -314,6 +595,8 @@ internal class TeamDotController(
         fromVoice: Boolean,
         replyTo: TeamDotReplyRef?,
         now: Long,
+        uiAttachments: List<TeamDotAttachment> = emptyList(),
+        payloadAttachments: List<ChatAttachment> = emptyList(),
     ) {
         coordinatorAgent.value = activeCoordinator
         coordinatorLastActiveByThread[threadId] = now
@@ -349,6 +632,7 @@ internal class TeamDotController(
                 timestampMs = now,
                 fromVoice = fromVoice,
                 replyTo = replyTo,
+                attachments = uiAttachments,
             )
         )
 
@@ -395,6 +679,7 @@ internal class TeamDotController(
                     roomPrompt = outboundPrompt,
                     reasoningEffort = resolvedEffort,
                     pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
+                    attachments = payloadAttachments,
                     onSession = { sessionId ->
                         ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)
                         convStore.bindBackendConversation(threadId, sessionId)
@@ -790,8 +1075,8 @@ internal class TeamDotController(
             ) { config, reasoning, (isSending, isTyping, isCoordRunning), canceling, _ ->
                 UiExtrasSlice(config, reasoning, isSending, isTyping, isCoordRunning, canceling)
             }
-            combine(controlFlow, convFlow, extrasFlow, group.running) { ctrl, conv, extras, groupRunning ->
-                projectUiState(ctrl, conv, extras, groupRunning)
+            combine(controlFlow, convFlow, extrasFlow, group.running, pendingAttachments) { ctrl, conv, extras, groupRunning, pending ->
+                projectUiState(ctrl, conv, extras, groupRunning, pending)
             }.collect { projected ->
                 _uiState.value = projected
             }
@@ -803,6 +1088,7 @@ internal class TeamDotController(
         conv: ConvSlice,
         extras: UiExtrasSlice,
         groupRunning: Boolean,
+        pending: List<TeamDotAttachment>,
     ): TeamDotUiState {
         val snap = ctrl.snapshot
         val runtimeAsNodes = ctrl.runtimeSessions.map { it.toControlNode() }
@@ -891,6 +1177,7 @@ internal class TeamDotController(
             ),
             roster = roster,
             timeline = timeline,
+            pendingAttachments = pending,
             activeNodes = activeNodes,
             waitingApprovalNodes = waitingApproval,
             completedNodes = completed,
@@ -975,6 +1262,7 @@ internal class TeamDotController(
     companion object {
         private const val COORDINATOR_IDLE_ROTATE_MS = 45L * 60L * 1_000L
         private const val COORDINATOR_MAX_TURNS = 24
+        private const val MAX_ATTACHMENT_BYTES = 50L * 1024L * 1024L
     }
 }
 

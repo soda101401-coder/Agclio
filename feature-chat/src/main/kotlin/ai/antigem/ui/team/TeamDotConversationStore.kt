@@ -448,12 +448,34 @@ internal class TeamDotConversationStore private constructor(private val appConte
                                 },
                             )
                         }
+                        val attArr = obj.optJSONArray("attachments")
+                        val attachments = if (attArr != null) {
+                            buildList(attArr.length()) {
+                                for (j in 0 until attArr.length()) {
+                                    val a = attArr.optJSONObject(j) ?: continue
+                                    val attId = a.optString("id", "").ifBlank { continue }
+                                    add(
+                                        TeamDotAttachment(
+                                            id = attId,
+                                            name = a.optString("name", "attachment"),
+                                            path = a.optString("path", ""),
+                                            isImage = a.optBoolean("isImage", false),
+                                            localUri = a.optString("localUri").takeIf { it.isNotBlank() },
+                                            size = a.optLong("size", 0L),
+                                            mimeType = a.optString("mimeType").takeIf { it.isNotBlank() },
+                                            reference = a.optBoolean("reference", false),
+                                        )
+                                    )
+                                }
+                            }
+                        } else emptyList()
                         out += TeamDotThreadItem.UserBubble(
                             id = id,
                             text = text,
                             timestampMs = ts,
                             fromVoice = obj.optBoolean("fromVoice", false),
                             replyTo = replyRef,
+                            attachments = attachments,
                         )
                     }
                     "dot" -> {
@@ -512,6 +534,22 @@ internal class TeamDotConversationStore private constructor(private val appConte
                                 put("snippet", r.snippet)
                                 r.groupMemberId?.let { put("groupMemberId", it) }
                                 r.senderAgent?.let { put("senderAgent", it.name) }
+                            })
+                        }
+                        if (item.attachments.isNotEmpty()) {
+                            obj.put("attachments", JSONArray().apply {
+                                item.attachments.forEach { a ->
+                                    put(JSONObject().apply {
+                                        put("id", a.id)
+                                        put("name", a.name)
+                                        if (a.path.isNotBlank()) put("path", a.path)
+                                        if (a.isImage) put("isImage", true)
+                                        a.localUri?.let { put("localUri", it) }
+                                        if (a.size > 0L) put("size", a.size)
+                                        a.mimeType?.let { put("mimeType", it) }
+                                        if (a.reference) put("reference", true)
+                                    })
+                                }
                             })
                         }
                     }

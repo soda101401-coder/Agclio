@@ -14,11 +14,14 @@ import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.protocol.dsh.DshHostEvent
 import ai.antigem.protocol.dsh.DshProtocol
+import ai.antigem.protocol.dsh.DshPromptImage
 import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -169,8 +172,22 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
             sessionCwd = cwd,
         )
 
+        private fun toDshImages(attachments: List<ChatAttachment>): List<DshPromptImage> =
+            attachments.mapNotNull { att ->
+                val b64 = att.base64?.takeIf { att.isImage && it.isNotBlank() } ?: return@mapNotNull null
+                val mime = att.mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg"
+                DshPromptImage(mediaType = mime, base64Data = b64, name = att.name)
+            }
+
         override suspend fun run(
             prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome = runWithAttachments(prompt, emptyList(), update, onText)
+
+        override suspend fun runWithAttachments(
+            prompt: String,
+            attachments: List<ChatAttachment>,
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
         ): NativeTeamOutcome {
@@ -179,16 +196,23 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                 return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             }
             return observeTurn(waitForStart = false, update = update, onText = onText) {
-                rpc.prompt(sessionId = childId, text = prompt, mode = "queue")
+                rpc.prompt(sessionId = childId, text = formatTeamPromptWithAttachments(prompt, attachments), mode = "queue", images = toDshImages(attachments))
                 update(TeamSessionStatus.RUNNING)
             }
         }
 
-        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean {
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
+            messageWithAttachments(text, emptyList(), mode)
+
+        override suspend fun messageWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            mode: TeamDeliveryMode,
+        ): Boolean {
             if (canceled || !binding.isLive()) return false
             val dshMode = if (mode == TeamDeliveryMode.STEER) "steer" else "queue"
             return runCatching {
-                rpc.prompt(sessionId = childId, text = text, mode = dshMode)
+                rpc.prompt(sessionId = childId, text = formatTeamPromptWithAttachments(text, attachments), mode = dshMode, images = toDshImages(attachments))
                 true
             }.onFailure {
                 if (it is CancellationException) throw it
@@ -216,10 +240,16 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         override suspend fun queueAndObserveTurn(
             text: String,
             onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? = queueAndObserveTurnWithAttachments(text, emptyList(), onText)
+
+        override suspend fun queueAndObserveTurnWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            onText: suspend (String) -> Unit,
         ): NativeTeamOutcome? {
             if (canceled || !binding.isLive()) return null
             return observeTurn(waitForStart = true, update = {}, onText = onText) {
-                rpc.prompt(sessionId = childId, text = text, mode = "queue")
+                rpc.prompt(sessionId = childId, text = formatTeamPromptWithAttachments(text, attachments), mode = "queue", images = toDshImages(attachments))
             }
         }
 

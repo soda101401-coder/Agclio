@@ -175,4 +175,19 @@
     <string name="team_dot_action_select_text">Select text</string>
     <string name="team_dot_replying_to">Replying to %1$s</string>
     <string name="team_dot_you">You</string>
+    <string name="team_dot_attach_cd">Add attachment</string>
+    <string name="team_dot_attach_sheet_title">Add attachment</string>
+    <string name="team_dot_attach_photo">Photos</string>
+    <string name="team_dot_attach_photo_subtitle">Send images for Dot or group members to view</string>
+    <string name="team_dot_attach_file">Files</string>
+    <string name="team_dot_attach_file_subtitle">Attach documents, code, or logs</string>
+    <string name="team_dot_attach_remove_cd">Remove attachment</string>
+    <string name="team_dot_attach_uploading">Preparing…</string>
+    <string name="team_dot_attach_read_failed">Could not read selected attachment</string>
+    <string name="team_dot_attach_too_large">Attachments must be 50 MB or smaller</string>
+    <string name="team_dot_file_open_failed">Could not open file</string>
+    <string name="team_dot_file_save_cd">Save to device</string>
+    <string name="team_dot_file_share_cd">Share file</string>
+    <string name="team_dot_file_saved">Saved %1$s</string>
+    <string name="team_dot_file_save_failed">Could not save file</string>
 </resources>

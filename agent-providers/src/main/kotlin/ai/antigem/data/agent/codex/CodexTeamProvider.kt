@@ -18,7 +18,9 @@ import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -182,8 +184,40 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         @Volatile private var lastEventSeq = -1L
         private val sendMutex = Mutex()
 
+        private fun buildCodexInput(text: String, attachments: List<ChatAttachment>): JsonArray {
+            val formatted = formatTeamPromptWithAttachments(text, attachments)
+            val items = ArrayList<kotlinx.serialization.json.JsonElement>(1 + attachments.size)
+            var base64Budget = 4 * 1024 * 1024
+            attachments.forEach { att ->
+                if (!att.isImage) return@forEach
+                val b64 = att.base64?.takeIf { it.isNotBlank() }
+                if (b64 != null && b64.length <= base64Budget) {
+                    base64Budget -= b64.length
+                    val mime = att.mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg"
+                    items.add(buildJsonObject {
+                        put("type", "image")
+                        put("url", "data:$mime;base64,$b64")
+                    })
+                } else if (att.path.startsWith("/")) {
+                    items.add(buildJsonObject {
+                        put("type", "localImage")
+                        put("path", att.path)
+                    })
+                }
+            }
+            items.add(textInput(formatted))
+            return JsonArray(items)
+        }
+
         override suspend fun run(
             prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome = runWithAttachments(prompt, emptyList(), update, onText)
+
+        override suspend fun runWithAttachments(
+            prompt: String,
+            attachments: List<ChatAttachment>,
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
         ): NativeTeamOutcome {
@@ -197,7 +231,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                     buildJsonObject {
                         put("threadId", id)
                         put("cwd", cwd)
-                        put("input", JsonArray(listOf(textInput(prompt))))
+                        put("input", buildCodexInput(prompt, attachments))
                         model?.let { put("model", it) }
                         reasoningEffort?.let { put("effort", it) }
                         put("summary", "detailed")
@@ -354,7 +388,14 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             }
         }
 
-        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean = sendMutex.withLock {
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
+            messageWithAttachments(text, emptyList(), mode)
+
+        override suspend fun messageWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            mode: TeamDeliveryMode,
+        ): Boolean = sendMutex.withLock {
             if (canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
                 return@withLock false
             }
@@ -364,7 +405,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 buildJsonObject {
                     put("threadId", id)
                     put("clientUserMessageId", "agclio-team-$receiptId")
-                    put("input", JsonArray(listOf(textInput(text))))
+                    put("input", buildCodexInput(text, attachments))
                 },
                 binding = codexBinding,
             )

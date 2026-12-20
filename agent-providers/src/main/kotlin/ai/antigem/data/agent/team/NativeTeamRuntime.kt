@@ -18,7 +18,9 @@ import ai.antigem.data.local.TeamControlNode
 import ai.antigem.data.local.localTeamEvents
 import ai.antigem.data.local.localTeamHosts
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.files.AttachedFiles
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -87,7 +89,53 @@ internal interface NativeTeamChild {
         }
     }
 
+    suspend fun runWithAttachments(
+        prompt: String,
+        attachments: List<ChatAttachment>,
+        update: suspend (TeamSessionStatus) -> Unit,
+        onText: suspend (String) -> Unit = {},
+    ): NativeTeamOutcome = run(formatTeamPromptWithAttachments(prompt, attachments), update, onText)
+
+    suspend fun messageWithAttachments(
+        text: String,
+        attachments: List<ChatAttachment>,
+        mode: TeamDeliveryMode,
+    ): Boolean = message(formatTeamPromptWithAttachments(text, attachments), mode)
+
+    suspend fun queueAndObserveTurnWithAttachments(
+        text: String,
+        attachments: List<ChatAttachment>,
+        onText: suspend (String) -> Unit,
+    ): NativeTeamOutcome? = coroutineScope {
+        val observer = async(start = CoroutineStart.UNDISPATCHED) {
+            awaitNextTurn(update = {}, onText = onText)
+        }
+        try {
+            if (!observer.isCompleted && messageWithAttachments(text, attachments, TeamDeliveryMode.QUEUE)) observer.await()
+            else null
+        } finally {
+            observer.cancel()
+        }
+    }
+
     suspend fun close() {}
+}
+
+internal fun formatTeamPromptWithAttachments(
+    prompt: String,
+    attachments: List<ChatAttachment>,
+): String {
+    if (attachments.isEmpty()) return prompt
+    val parts = ArrayList<String>(3)
+    if (prompt.isNotBlank()) parts.add(prompt)
+    val inlineBlocks = attachments.mapNotNull { att ->
+        val decoded = AttachedFiles.decodeInlineText(att) ?: return@mapNotNull null
+        "Attached file: ${att.name}\n```\n$decoded\n```"
+    }
+    if (inlineBlocks.isNotEmpty()) parts.add(inlineBlocks.joinToString("\n\n"))
+    val refs = AttachedFiles.refsOf(attachments)
+    if (refs.isNotEmpty()) parts.add(AttachedFiles.block(refs))
+    return if (parts.isEmpty()) prompt else parts.joinToString("\n\n")
 }
 
 internal data class NativeTeamOutcome(val status: TeamSessionStatus, val summary: String = "")

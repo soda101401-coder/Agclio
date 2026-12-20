@@ -175,4 +175,19 @@
     <string name="team_dot_action_select_text">选择文本</string>
     <string name="team_dot_replying_to">回复 %1$s</string>
     <string name="team_dot_you">我</string>
+    <string name="team_dot_attach_cd">添加附件</string>
+    <string name="team_dot_attach_sheet_title">添加附件</string>
+    <string name="team_dot_attach_photo">相册图片</string>
+    <string name="team_dot_attach_photo_subtitle">发送图片给 Dot 或群成员查看</string>
+    <string name="team_dot_attach_file">本地文件</string>
+    <string name="team_dot_attach_file_subtitle">选择文档、代码或日志一起发送</string>
+    <string name="team_dot_attach_remove_cd">移除附件</string>
+    <string name="team_dot_attach_uploading">准备中…</string>
+    <string name="team_dot_attach_read_failed">无法读取所选附件</string>
+    <string name="team_dot_attach_too_large">附件不能超过 50 MB</string>
+    <string name="team_dot_file_open_failed">无法打开文件</string>
+    <string name="team_dot_file_save_cd">保存到本地</string>
+    <string name="team_dot_file_share_cd">分享文件</string>
+    <string name="team_dot_file_saved">已保存 %1$s</string>
+    <string name="team_dot_file_save_failed">保存失败，请重试</string>
 </resources>

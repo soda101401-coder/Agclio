@@ -13,7 +13,9 @@ import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustClaudeRuntime
+import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -157,8 +159,31 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
         @Volatile private var canceled = false
         private val cleanedUp = AtomicBoolean(false)
 
+        private fun buildClaudeBlocks(text: String, attachments: List<ChatAttachment>): List<ClaudeContentBlock> {
+            val blocks = ArrayList<ClaudeContentBlock>(1 + attachments.size)
+            attachments.forEach { att ->
+                val b64 = att.base64?.takeIf { att.isImage && it.isNotBlank() } ?: return@forEach
+                val mime = att.mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg"
+                blocks.add(
+                    ClaudeContentBlock(
+                        type = "image",
+                        source = ClaudeBlockSource(type = "base64", media_type = mime, data = b64),
+                    )
+                )
+            }
+            blocks.add(ClaudeContentBlock(type = "text", text = formatTeamPromptWithAttachments(text, attachments)))
+            return blocks
+        }
+
         override suspend fun run(
             prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome = runWithAttachments(prompt, emptyList(), update, onText)
+
+        override suspend fun runWithAttachments(
+            prompt: String,
+            attachments: List<ChatAttachment>,
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
         ): NativeTeamOutcome {
@@ -192,7 +217,7 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             val frame = ClaudeJson.encodeToString(
                 ClaudeUserMessage(
                     uuid = UUID.randomUUID().toString(),
-                    message = ClaudeOutgoingMessage(listOf(ClaudeContentBlock(type = "text", text = prompt))),
+                    message = ClaudeOutgoingMessage(buildClaudeBlocks(prompt, attachments)),
                 )
             )
             if (!ws.send(frame)) {
@@ -384,13 +409,20 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             scope.cancel()
         }
 
-        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean {
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
+            messageWithAttachments(text, emptyList(), mode)
+
+        override suspend fun messageWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            mode: TeamDeliveryMode,
+        ): Boolean {
             if (canceled || !binding.isLive()) return false
             val ws = socket?.takeIf { it.isCurrent() } ?: return false
             val frame = ClaudeJson.encodeToString(
                 ClaudeUserMessage(
                     uuid = UUID.randomUUID().toString(),
-                    message = ClaudeOutgoingMessage(listOf(ClaudeContentBlock(type = "text", text = text))),
+                    message = ClaudeOutgoingMessage(buildClaudeBlocks(text, attachments)),
                 )
             )
             val sent = ws.send(frame)

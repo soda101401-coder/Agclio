@@ -14,7 +14,9 @@ import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.MessageRole
 import android.app.Application
 import kotlinx.coroutines.CancellationException
@@ -126,8 +128,33 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
         @Volatile
         private var mcpServerName: String? = null
 
+        private fun buildOpenCodePromptBody(msgId: String, text: String, attachments: List<ChatAttachment>) =
+            buildJsonObject {
+                put("id", msgId)
+                put("text", formatTeamPromptWithAttachments(text, attachments))
+                val imageFiles = attachments.mapNotNull { att ->
+                    val b64 = att.base64?.takeIf { att.isImage && it.isNotBlank() } ?: return@mapNotNull null
+                    val mime = att.mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg"
+                    buildJsonObject {
+                        put("uri", "data:$mime;base64,$b64")
+                        put("name", att.name)
+                        put("source", buildJsonObject { put("type", "inline") })
+                    }
+                }
+                if (imageFiles.isNotEmpty()) {
+                    put("files", kotlinx.serialization.json.JsonArray(imageFiles))
+                }
+            }
+
         override suspend fun run(
             prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome = runWithAttachments(prompt, emptyList(), update, onText)
+
+        override suspend fun runWithAttachments(
+            prompt: String,
+            attachments: List<ChatAttachment>,
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
         ): NativeTeamOutcome {
@@ -171,22 +198,23 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
 
             return observeTurn(waitForStart = false, update = update, onText = onText) {
                 val msgId = OpenCodeChatBackend.newId("msg", descending = false)
-                val promptBody = buildJsonObject {
-                    put("id", msgId)
-                    put("text", prompt)
-                }
+                val promptBody = buildOpenCodePromptBody(msgId, prompt, attachments)
                 backend.client.post("/session/$childId/prompt", promptBody, scope).getOrThrow()
                 update(TeamSessionStatus.RUNNING)
             }
         }
 
-        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean {
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
+            messageWithAttachments(text, emptyList(), mode)
+
+        override suspend fun messageWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            mode: TeamDeliveryMode,
+        ): Boolean {
             if (!sessionCreated || canceled || !binding.isLive()) return false
             val msgId = OpenCodeChatBackend.newId("msg", descending = false)
-            val body = buildJsonObject {
-                put("id", msgId)
-                put("text", text)
-            }
+            val body = buildOpenCodePromptBody(msgId, text, attachments)
             val posted = backend.client.post("/session/$childId/prompt", body, scope)
             if (posted.isFailure) return false
             if (mode == TeamDeliveryMode.STEER) {

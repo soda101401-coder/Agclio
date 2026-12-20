@@ -19,9 +19,12 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.remote.AgyHubClient.AgyMediaItem
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.domain.chat.TrajectoryEngine
+import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.MessageRole
 import android.app.Application
@@ -173,8 +176,25 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         @Volatile private var autoExecutionPolicy = DEFAULT_POLICY
         @Volatile private var mcpServerName: String? = null
 
+        private fun toAgyMedia(attachments: List<ChatAttachment>): List<AgyMediaItem> =
+            attachments.mapNotNull { att ->
+                val b64 = att.base64?.takeIf { att.isImage && it.isNotBlank() } ?: return@mapNotNull null
+                AgyMediaItem(
+                    mimeType = att.mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg",
+                    base64 = b64,
+                    description = att.name,
+                )
+            }
+
         override suspend fun run(
             prompt: String,
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome = runWithAttachments(prompt, emptyList(), update, onText)
+
+        override suspend fun runWithAttachments(
+            prompt: String,
+            attachments: List<ChatAttachment>,
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
         ): NativeTeamOutcome =
@@ -221,10 +241,12 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                     return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
                 }
 
+                val formattedPrompt = formatTeamPromptWithAttachments(prompt, attachments)
                 val sendRes = hubClient.sendUserPrompt(
                     cascadeId = id,
-                    text = "Task delegated by the local team:\n\n$prompt",
+                    text = "Task delegated by the local team:\n\n$formattedPrompt",
                     modelEnum = modelEnum,
+                    media = toAgyMedia(attachments),
                     autoExecutionPolicy = autoExecutionPolicy,
                     hubUrl = hubUrl,
                     deliveryStrategy = MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
@@ -243,6 +265,13 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
             }
 
         override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
+            messageWithAttachments(text, emptyList(), mode)
+
+        override suspend fun messageWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            mode: TeamDeliveryMode,
+        ): Boolean =
             withContext(Dispatchers.IO + pinned) {
                 if (!started || canceled || !binding.isLive()) return@withContext false
                 val strategy = when (mode) {
@@ -254,8 +283,9 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                     pinned.verify()
                     hubClient.sendUserPrompt(
                         cascadeId = id,
-                        text = text,
+                        text = formatTeamPromptWithAttachments(text, attachments),
                         modelEnum = modelEnum,
+                        media = toAgyMedia(attachments),
                         autoExecutionPolicy = autoExecutionPolicy,
                         hubUrl = hubUrl,
                         deliveryStrategy = strategy,

@@ -38,6 +38,7 @@ internal class GroupChatRouter(
         val user: TeamDotThreadItem.UserBubble,
         val config: TeamDotConfig,
         val members: List<GroupMemberConfig>,
+        val attachments: List<ChatAttachment> = emptyList(),
     )
 
     private val pendingWaves = ArrayDeque<UserWave>()
@@ -47,9 +48,10 @@ internal class GroupChatRouter(
         user: TeamDotThreadItem.UserBubble,
         config: TeamDotConfig,
         members: List<GroupMemberConfig>,
+        attachments: List<ChatAttachment> = emptyList(),
     ) {
         store.appendMessage(roomId, user)
-        val wave = UserWave(user, config, members)
+        val wave = UserWave(user, config, members, attachments)
         val job = synchronized(stateLock) {
             if (runningRoom == roomId && turn != null) {
                 pendingWaves.addLast(wave)
@@ -65,7 +67,7 @@ internal class GroupChatRouter(
                     dispatch.withLock {
                         var current: UserWave? = wave
                         while (current != null) {
-                            runSingleUserWave(roomId, current.user, current.config, current.members)
+                            runSingleUserWave(roomId, current.user, current.config, current.members, current.attachments)
                             current = synchronized(stateLock) {
                                 if (turn !== self) null
                                 else pendingWaves.removeFirstOrNull().also {
@@ -100,6 +102,7 @@ internal class GroupChatRouter(
         user: TeamDotThreadItem.UserBubble,
         config: TeamDotConfig,
         members: List<GroupMemberConfig>,
+        attachments: List<ChatAttachment> = emptyList(),
     ) {
         val lastSpeaker = store.messagesOfThread(roomId)
             .filterIsInstance<TeamDotThreadItem.DotBubble>()
@@ -119,7 +122,7 @@ internal class GroupChatRouter(
                     quotedMember != null -> listOf(quotedMember)
                     else -> listOf(ordered.first())
                 }
-                for (member in targets) runMember(roomId, user, member, members, config, policy)
+                for (member in targets) runMember(roomId, user, member, members, config, policy, attachments)
             }
 
             GroupRoutingPolicy.ROUND_ROBIN -> {
@@ -130,7 +133,7 @@ internal class GroupChatRouter(
                 }
                 for (member in targets) {
                     currentCoroutineContext().ensureActive()
-                    runMember(roomId, user, member, members, config, policy)
+                    runMember(roomId, user, member, members, config, policy, attachments)
                     // If user interjected mid-round, yield immediately so outer loop handles the fresh wave.
                     if (hasInterjection(roomId)) return
                 }
@@ -141,7 +144,7 @@ internal class GroupChatRouter(
                 var speaker = mentioned.firstOrNull() ?: quotedMember ?: ordered.first()
                 repeat(maxRounds) {
                     currentCoroutineContext().ensureActive()
-                    val reply = runMember(roomId, user, speaker, members, config, policy) ?: return
+                    val reply = runMember(roomId, user, speaker, members, config, policy, attachments) ?: return
                     if (reply.stop) return
                     // If user interjected mid-relay, let the outer loop pivot cleanly on the next baton.
                     if (hasInterjection(roomId)) return
@@ -194,7 +197,7 @@ internal class GroupChatRouter(
         val trigger = topic.indexOfFirst { it.id == user.id }.let { if (it < 0) topic.size else it }
         val context = topic.filterIndexed { index, item ->
             when (item) {
-                is TeamDotThreadItem.UserBubble -> index < trigger && item.text.isNotBlank()
+                is TeamDotThreadItem.UserBubble -> index < trigger && (item.text.isNotBlank() || item.attachments.isNotEmpty())
                 is TeamDotThreadItem.DotBubble -> item.groupMemberId != null && !item.failed &&
                     item.groupStatus == GroupBubbleStatus.COMPLETED && item.text.isNotBlank()
                 is TeamDotThreadItem.TopicDivider -> false
@@ -258,6 +261,7 @@ internal class GroupChatRouter(
         members: List<GroupMemberConfig>,
         config: TeamDotConfig,
         policy: GroupRoutingPolicy,
+        attachments: List<ChatAttachment> = emptyList(),
     ): Reply? {
         currentCoroutineContext().ensureActive()
         val groupContext = buildGroupContext(roomId, user, member, members, config, policy)
@@ -294,6 +298,7 @@ internal class GroupChatRouter(
                         roomPrompt = groupContext.roomPrompt,
                         reasoningEffort = groupContext.reasoningEffort,
                         pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
+                        attachments = attachments,
                         onSession = { store.bindBackendConversation(roomId, it) },
                         onText = { rawPartial ->
                             val cleaned = stripSelfPrefix(rawPartial, member.displayName)

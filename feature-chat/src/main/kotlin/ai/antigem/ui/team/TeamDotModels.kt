@@ -45,6 +45,20 @@ data class TeamDotRosterMember(
 )
 
 @Immutable
+internal data class TeamDotAttachment(
+    val id: String,
+    val name: String,
+    val path: String = "",
+    val isImage: Boolean = false,
+    val localUri: String? = null,
+    val size: Long = 0L,
+    val mimeType: String? = null,
+    val reference: Boolean = false,
+    val isUploading: Boolean = false,
+    val progress: Float = 1f,
+)
+
+@Immutable
 internal data class TeamDotReplyRef(
     val messageId: String,
     val senderName: String,
@@ -70,6 +84,7 @@ internal sealed interface TeamDotThreadItem {
         override val timestampMs: Long,
         val fromVoice: Boolean = false,
         val replyTo: TeamDotReplyRef? = null,
+        val attachments: List<TeamDotAttachment> = emptyList(),
     ) : TeamDotThreadItem
 
     @Immutable
@@ -121,6 +136,7 @@ internal data class TeamDotUiState(
     val fastVoiceTarget: TeamDotFastVoiceTarget? = null,
     val roster: List<TeamDotRosterMember> = emptyList(),
     val timeline: List<TeamDotThreadItem> = emptyList(),
+    val pendingAttachments: List<TeamDotAttachment> = emptyList(),
     val activeNodes: List<TeamControlNode> = emptyList(),
     val waitingApprovalNodes: List<TeamControlNode> = emptyList(),
     val completedNodes: List<TeamControlNode> = emptyList(),

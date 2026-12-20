@@ -5,6 +5,7 @@ import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,6 +115,7 @@ class DotGroupRuntime internal constructor(
         roomPrompt: String,
         reasoningEffort: String,
         pureChat: Boolean,
+        attachments: List<ChatAttachment> = emptyList(),
         onSession: suspend (String) -> Unit,
         onText: suspend (String) -> Unit,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
@@ -163,7 +165,7 @@ class DotGroupRuntime internal constructor(
                     onSession(session.child.id)
                     // Delivery and observation are separate provider operations. Once delivery is
                     // attempted, a missing receipt or result cannot authorize another launch.
-                    outcome = session.child.queueAndObserveTurn(roomPrompt, stream)
+                    outcome = if (attachments.isEmpty()) session.child.queueAndObserveTurn(roomPrompt, stream) else session.child.queueAndObserveTurnWithAttachments(roomPrompt, attachments, stream)
                 } else {
                     closeSession(slot)
                     val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
@@ -195,7 +197,7 @@ class DotGroupRuntime internal constructor(
                     if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length
                     onSession(child.id)
-                    outcome = child.run(prompt, update = {}, onText = stream)
+                    outcome = if (attachments.isEmpty()) child.run(prompt, update = {}, onText = stream) else child.runWithAttachments(prompt, attachments, update = {}, onText = stream)
                 }
                 val result = if (outcome == null) {
                     DotGroupTurnResult.Failed(sessionId, "The member turn could not be confirmed")
