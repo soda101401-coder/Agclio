@@ -134,10 +134,9 @@ object IdeDaemonManager {
                     val appPath = RuntimeEnvironments.appWorkspacePath(context, raw)
                     if (!appPath.startsWith("/")) return@runCatching ""
                     val direct = java.io.File(appPath)
-                    val dir = if (direct.isDirectory && direct.canExecute()) direct else {
-                        val guest = RuntimeEnvironments.projectPathForRuntime(context, runtime, appPath)
-                        RuntimeEnvironments.guestHostFile(context, runtime, guest)
-                    }
+                    if (direct.isDirectory && direct.canExecute()) return@runCatching appPath
+                    val guest = RuntimeEnvironments.projectPathForRuntime(context, runtime, appPath)
+                    val dir = RuntimeEnvironments.guestHostFile(context, runtime, guest)
                     if (dir != null && dir.isDirectory && dir.canExecute()) appPath else ""
                 }.getOrDefault("")
             }
