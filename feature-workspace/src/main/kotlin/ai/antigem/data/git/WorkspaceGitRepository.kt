@@ -149,10 +149,13 @@ object WorkspaceGitRepository {
                 numstat[p] = if (prev == null) add to del else (prev.first + add) to (prev.second + del)
             }
         }
-        read(listOf("diff", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
-            .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
-        read(listOf("diff", "--cached", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
-            .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
+        // A branch header without file rows cannot use either numstat result.
+        if (statusRes.output.lineSequence().any { it.isNotBlank() && !it.startsWith("## ") }) {
+            read(listOf("diff", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
+                .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
+            read(listOf("diff", "--cached", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
+                .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
+        }
 
         var branch = "HEAD"
         var ahead = 0
