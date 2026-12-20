@@ -14,17 +14,20 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,6 +64,8 @@ private const val CLONED_PATH_MARKER = "ANTIGEM_CLONED_PATH="
 /** The folder name git gives a clone of [url]: "https://github.com/a/my-repo.git" → "my-repo". */
 private fun repoNameOf(url: String): String =
     url.trim().trimEnd('/').substringAfterLast('/').removeSuffix(".git")
+
+private enum class GitClonePane { Form, RepositoryPicker, Output }
 
 private enum class GitCloneFailureKind {
     RUNTIME_UNAVAILABLE,
@@ -198,12 +203,23 @@ fun GitCloneDialog(
         if (logs.isNotEmpty()) listState.scrollToItem(logs.size - 1)
     }
 
+    val pane = when {
+        started -> GitClonePane.Output
+        showRepoPicker && githubSignedIn -> GitClonePane.RepositoryPicker
+        else -> GitClonePane.Form
+    }
     DsBottomSheet(
         onDismiss = { if (!isRunning) onDismiss() },
         skipPartiallyExpanded = true,
         imePadding = true,
         dismissible = !isRunning
     ) {
+        val sheetFocusManager = LocalFocusManager.current
+        val closeRepositoryPicker: () -> Unit = {
+            sheetFocusManager.clearFocus()
+            showRepoPicker = false
+        }
+        BackHandler(enabled = pane == GitClonePane.RepositoryPicker, onBack = closeRepositoryPicker)
         Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,12 +271,32 @@ fun GitCloneDialog(
                 Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
                 DsMorphingContent(
-                    targetState = started,
-                    direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
+                    targetState = pane,
+                    direction = { from, to -> to.ordinal.compareTo(from.ordinal) },
                     modifier = Modifier.fillMaxWidth(),
                     label = "git_clone_body"
-                ) { isStarted ->
-                if (!isStarted) {
+                ) { currentPane ->
+                if (currentPane == GitClonePane.RepositoryPicker) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    ) {
+                        DsSheetHeader(
+                            title = stringResource(R.string.git_clone_dialog_choose_from_my_github_repositories),
+                            leading = {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Back,
+                                    label = stringResource(R.string.agent_approval_panel_back),
+                                    onClick = closeRepositoryPicker
+                                )
+                            }
+                        )
+                        GitHubRepoPicker(github) { url ->
+                            repoUrl = url
+                            closeRepositoryPicker()
+                        }
+                    }
+                } else if (currentPane == GitClonePane.Form) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                     DsTextField(
                         value = repoUrl,
@@ -281,21 +317,17 @@ fun GitCloneDialog(
                     )
                     if (githubSignedIn) {
                         DsButton(
-                            text = if (showRepoPicker) stringResource(R.string.git_clone_dialog_hide_my_github_repositories)
-                                else stringResource(R.string.git_clone_dialog_choose_from_my_github_repositories),
+                            text = stringResource(R.string.git_clone_dialog_choose_from_my_github_repositories),
                             onClick = {
-                                showRepoPicker = !showRepoPicker
-                                if (showRepoPicker && !github.reposLoaded) ai.antigem.data.github.GitHubManager.loadRepos()
+                                if (!showRepoPicker) {
+                                    sheetFocusManager.clearFocus()
+                                    showRepoPicker = true
+                                    if (!github.reposLoaded) ai.antigem.data.github.GitHubManager.loadRepos()
+                                }
                             },
                             kind = DsButtonKind.TEXT,
                             minHeight = AgclioDesign.sizes.touchTarget
                         )
-                        if (showRepoPicker) {
-                            GitHubRepoPicker(github) { url ->
-                                repoUrl = url
-                                showRepoPicker = false
-                            }
-                        }
                     }
                     Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
                     DsTextField(
