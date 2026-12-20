@@ -233,6 +233,8 @@ private fun ClaudeTranscript.assistantMessage(
     val thoughts = mutableListOf<String>()
     val toolCalls = mutableListOf<ToolCall>()
     val blocks = mutableListOf<StructuredBlock>()
+    val lastToolIndex = turn.parts.indexOfLast { it is Part.Tool }
+    val lastTextIndex = if (turn.isStreaming) -1 else turn.parts.indexOfLast { it is Part.Text }
     for ((index, part) in turn.parts.withIndex()) {
         val blockId = "${turn.id}:part:$index"
         when (part) {
@@ -250,12 +252,12 @@ private fun ClaudeTranscript.assistantMessage(
             }
             is Part.Text -> part.text.toString().trim().takeIf { it.isNotBlank() }?.let { text ->
                 contentParts.add(text)
-                val intermediate = turn.parts.drop(index + 1).any { it is Part.Tool }
+                val intermediate = index < lastToolIndex
                 val streaming = turn.isStreaming && index == turn.parts.lastIndex
                 blocks += StructuredBlock.Text(blockId, sequence = index,
                     status = if (streaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
                     markdown = text, isStreaming = streaming, isIntermediate = intermediate,
-                    isFinal = !turn.isStreaming && !intermediate && index == turn.parts.indexOfLast { it is Part.Text })
+                    isFinal = !turn.isStreaming && !intermediate && index == lastTextIndex)
             }
             is Part.Tool -> {
                 val tool = tools[part.toolUseId] ?: continue
