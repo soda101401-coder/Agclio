@@ -63,36 +63,8 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         if (!enabled(AgentKind.CODEX) || !RustCodexRuntime.managesLocal(app)) return emptyList()
         if (AcpPreferences.get(app).selection(AgentKind.CODEX) == "acp") return emptyList()
 
-        val codexBinding = RustCodexRuntime.existingBinding(app, binding.runtime.id)
-        val liveModels = if (codexBinding != null) {
-            runCatching {
-                val page = client.rpc(
-                    "model/list",
-                    buildJsonObject { put("limit", 100) },
-                    timeoutMs = 8_000,
-                    binding = codexBinding,
-                ).getOrNull()?.obj()
-                page.a("data").orEmpty().mapNotNull { entry ->
-                    val obj = entry.obj() ?: return@mapNotNull null
-                    val modelId = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    val displayName = obj.str("displayName")?.takeIf { it.isNotBlank() }
-                        ?: obj.str("name")?.takeIf { it.isNotBlank() }
-                        ?: modelId
-                    TeamMemberProfile(
-                        id = "codex:$modelId",
-                        displayName = displayName,
-                        agentKind = AgentKind.CODEX,
-                        modelId = modelId,
-                    )
-                }.distinctBy { it.modelId }
-            }.getOrElse { e ->
-                if (e is CancellationException) throw e
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
-
+        val existingBinding = RustCodexRuntime.existingBinding(app, binding.runtime.id)
+        val liveModels = if (existingBinding != null) fetchLiveProfiles(existingBinding) else emptyList()
         if (liveModels.isNotEmpty()) return liveModels
 
         val cached = CodexBootCache(app).loadCatalog(binding.runtime.id)?.models.orEmpty()
@@ -108,8 +80,13 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             }
         if (cached.isNotEmpty()) return cached
 
-        return if (codexBinding != null) {
-            listOf(
+        val activeBinding = existingBinding ?: RustCodexRuntime.bindForRuntime(app, binding.runtime.id)
+        if (activeBinding != null) {
+            if (existingBinding == null) {
+                val awakened = fetchLiveProfiles(activeBinding)
+                if (awakened.isNotEmpty()) return awakened
+            }
+            return listOf(
                 TeamMemberProfile(
                     id = "codex",
                     displayName = "Codex",
@@ -118,10 +95,35 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                     roleDescription = "Use the Codex CLI's native default.",
                 )
             )
-        } else {
+        }
+        return emptyList()
+    }
+
+    private suspend fun fetchLiveProfiles(codexBinding: RustCodexRuntime.Binding): List<TeamMemberProfile> =
+        runCatching {
+            val page = client.rpc(
+                "model/list",
+                buildJsonObject { put("limit", 100) },
+                timeoutMs = 8_000,
+                binding = codexBinding,
+            ).getOrNull()?.obj()
+            page.a("data").orEmpty().mapNotNull { entry ->
+                val obj = entry.obj() ?: return@mapNotNull null
+                val modelId = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val displayName = obj.str("displayName")?.takeIf { it.isNotBlank() }
+                    ?: obj.str("name")?.takeIf { it.isNotBlank() }
+                    ?: modelId
+                TeamMemberProfile(
+                    id = "codex:$modelId",
+                    displayName = displayName,
+                    agentKind = AgentKind.CODEX,
+                    modelId = modelId,
+                )
+            }.distinctBy { it.modelId }
+        }.getOrElse { e ->
+            if (e is CancellationException) throw e
             emptyList()
         }
-    }
 
     override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild =
         prepare(binding, request, team = null)

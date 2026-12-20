@@ -3,6 +3,7 @@ package ai.antigem.data.agent.team
 import android.app.Application
 import ai.antigem.data.agent.codex.CodexTeamProvider
 import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
@@ -11,6 +12,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,6 +60,9 @@ class DotGroupRuntime internal constructor(
     )
 
     private val members = ConcurrentHashMap<MemberKey, MemberSlot>()
+    private val _activeTurnCount = MutableStateFlow(0)
+    val activeTurnCount: StateFlow<Int> = _activeTurnCount.asStateFlow()
+    val hasActiveTurns: Boolean get() = _activeTurnCount.value > 0
 
     fun supports(kind: AgentKind): Boolean =
         !AuthPreferences.isRemoteEndpoint() && providers.any { kind in it.kinds }
@@ -176,6 +184,8 @@ class DotGroupRuntime internal constructor(
                     onText(visible)
                 }
             }
+            LocalAgentLifecycleSignal.commitModelSelection()
+            _activeTurnCount.update { it + 1 }
             try {
                 val cached = slot.session
                 val sameConfig = cached != null && cached.runtimeId == runtime.id && cached.profileId == profileId &&
@@ -250,6 +260,7 @@ class DotGroupRuntime internal constructor(
                 closeSession(slot)
                 DotGroupTurnResult.Failed(sessionId, e.message?.takeIf { it.isNotBlank() } ?: "Failed to run $displayName")
             } finally {
+                _activeTurnCount.update { (it - 1).coerceAtLeast(0) }
                 if (!binding.isLive()) closeSession(slot)
                 if (slot.session == null) members.remove(key, slot)
             }

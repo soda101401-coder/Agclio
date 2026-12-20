@@ -160,9 +160,16 @@ object DshLocalRuntime {
 
     fun mayConnectPassively(context: Context): Boolean {
         val runtimeId = RuntimeEnvironments.current(context).id
-        return !wasExplicitlyStopped() && !explicitlyStopped(context, runtimeId) &&
+        return mayConnectOnDemand(context, runtimeId) &&
             (daemon.currentSession(runtimeId) != null || LocalAgentLifecycleSignal.isFocused(AgentKind.DSH, runtimeId))
     }
+
+    /**
+     * Explicit on-demand or initial-boot wakeup (e.g. Dot or initial warmup) that is not gated on
+     * main-chat focus, while still respecting user-initiated stop state.
+     */
+    fun mayConnectOnDemand(context: Context, runtimeId: String = RuntimeEnvironments.current(context).id): Boolean =
+        !wasExplicitlyStopped() && !explicitlyStopped(context, runtimeId)
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

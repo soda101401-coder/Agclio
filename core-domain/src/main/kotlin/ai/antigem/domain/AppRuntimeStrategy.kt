@@ -10,18 +10,25 @@ enum class AppRuntimeStrategy(
     BALANCED(180_000L, 60_000L, 1),
     FAST(null, 900_000L, null);
 
-    /** Input order is the provider's safe startup order. Never substitute a random recent entry. */
+    /**
+     * Input order is the provider's safe startup order. Never substitute a random recent entry.
+     * On [initialWarmup], all enabled non-stopped engines are admitted regardless of [this] mode so
+     * users can immediately switch models or open Dot without cold-start stalls; idle engines are
+     * later reclaimed according to [foregroundGraceMs] / [backgroundGraceMs].
+     */
     fun <K : Any> admission(
         current: K?,
         eligible: Collection<K>,
         recent: List<K>,
         stopped: Set<K>,
         allowExtras: Boolean,
+        initialWarmup: Boolean = false,
     ): List<K> {
         val available = eligible.distinct().filterNot { it in stopped }
         val primary = listOfNotNull(current?.takeIf { it in available })
         if (!allowExtras || current == null) return primary
         val others = available.filterNot { it == current }
+        if (initialWarmup) return primary + others
         return primary + when (this) {
             MEMORY -> emptyList()
             BALANCED -> listOfNotNull(recent.firstOrNull { it in others })
@@ -51,6 +58,7 @@ class AgentResidency<K : Any> {
         backgroundSince: Long?,
         pressure: Boolean,
         candidates: List<Candidate<K>>,
+        startupWindowUntilMs: Long? = null,
     ): Plan<K> {
         val resumed = previousBackground != null && backgroundSince == null
         val modeChanged = mode != lastMode
@@ -75,8 +83,11 @@ class AgentResidency<K : Any> {
         }
         wasUnderPressure = pressure
         previousBackground = backgroundSince
+        val inStartupWindow = startupWindowUntilMs != null && now < startupWindowUntilMs && backgroundSince == null && !pressure
         // Memory saver has a grace period (not a zero-length LRU); it has no long-lived spare slot.
-        val overflow = if (mode == AppRuntimeStrategy.BALANCED) {
+        // During the initial startup selection window, keep all prewarmed spares alive until the
+        // window expires or the user commits a model selection.
+        val overflow = if (mode == AppRuntimeStrategy.BALANCED && !inStartupWindow) {
             idle.sortedByDescending { it.second.lastUse }.drop(checkNotNull(mode.idleLimit)).map { it.first }.toSet()
         } else emptySet()
         val due = mutableListOf<K>()
@@ -86,10 +97,16 @@ class AgentResidency<K : Any> {
             val deadline = when {
                 pressure || key in expired || key in overflow -> now
                 backgroundSince != null -> maxOf(since, backgroundSince) + mode.backgroundGraceMs
-                else -> mode.foregroundGraceMs?.let { since + it } ?: continue
+                else -> {
+                    val normal = mode.foregroundGraceMs?.let { since + it } ?: continue
+                    if (inStartupWindow) maxOf(normal, startupWindowUntilMs!!) else normal
+                }
             }
             val at = maxOf(deadline, lease.retryAt ?: 0L)
             if (at <= now) due += key else next = minOf(next ?: at, at)
+        }
+        if (inStartupWindow && mode == AppRuntimeStrategy.BALANCED && idle.size > checkNotNull(mode.idleLimit)) {
+            next = minOf(next ?: startupWindowUntilMs!!, startupWindowUntilMs!!)
         }
         return Plan(due, next)
     }

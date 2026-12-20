@@ -93,8 +93,10 @@ internal fun DshBackendService.fileLinkRuntimeId(client: DshRpcClient): String? 
     if (DshLocalRuntime.usesRemoteEndpoint(context)) null
     else currentLocalRpc()?.takeIf { it.client === client }?.runtimeId
 
-internal fun DshBackendService.canAutoStartLocal(): Boolean =
-    !userDisconnected.get() && DshLocalRuntime.mayConnectPassively(context)
+internal fun DshBackendService.canAutoStartLocal(allowOnDemandWake: Boolean = false): Boolean =
+    !userDisconnected.get() &&
+        if (allowOnDemandWake) DshLocalRuntime.mayConnectOnDemand(context)
+        else DshLocalRuntime.mayConnectPassively(context)
 
 internal fun DshBackendService.cancelAutoRestart() {
     synchronized(autoRestartLock) {
@@ -455,9 +457,9 @@ internal fun DshBackendService.isRecoverableLocalTransportFailure(e: Exception):
         msg.contains("not connected", ignoreCase = true)
 }
 
-private suspend fun DshBackendService.ensureRpcBinding(): ReadyDshRpc? {
+private suspend fun DshBackendService.ensureRpcBinding(allowOnDemandWake: Boolean = false): ReadyDshRpc? {
     if (DshLocalRuntime.usesRemoteEndpoint(context)) return rpc?.let { ReadyDshRpc(it, null) }
-    if (!canAutoStartLocal()) return null
+    if (!canAutoStartLocal(allowOnDemandWake = allowOnDemandWake)) return null
     currentLocalRpc()?.let { return it }
     if (!DshLocalRuntime.isAgentEnabled(context)) return null
     val installed = DshLocalRuntime.status.value.installed || probeLocalEngine().installed
@@ -465,7 +467,8 @@ private suspend fun DshBackendService.ensureRpcBinding(): ReadyDshRpc? {
     return currentLocalRpc()
 }
 
-internal suspend fun DshBackendService.ensureLocalRpcReady(): DshRpcClient? = ensureRpcBinding()?.client
+suspend fun DshBackendService.ensureLocalRpcReady(allowOnDemandWake: Boolean = false): DshRpcClient? =
+    ensureRpcBinding(allowOnDemandWake = allowOnDemandWake)?.client
 
 internal suspend fun <T> DshBackendService.withRpc(replaySafe: Boolean = true, block: suspend (DshRpcClient) -> T): Result<T> {
     val binding = ensureRpcBinding() ?: return Result.failure(IllegalStateException("DSH 尚未连接"))

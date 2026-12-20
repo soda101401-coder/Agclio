@@ -32,11 +32,26 @@ object LocalAgentLifecycleSignal {
     val revision = _revision.asStateFlow()
     private val _admission = MutableStateFlow(0L)
     val admission = _admission.asStateFlow()
+    const val STARTUP_SELECTION_WINDOW_MS = 60_000L
+    private val _startupWindowUntilMs = MutableStateFlow<Long?>(null)
+    val startupWindowUntilMs = _startupWindowUntilMs.asStateFlow()
     private val _trimMemoryEvents = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val trimMemoryEvents = _trimMemoryEvents.asSharedFlow()
     private var application: Application? = null
     fun changed() { _revision.update { it + 1 } }
     internal fun requestAdmission() { _admission.update { it + 1 } }
+
+    fun openStartupSelectionWindow(now: Long = SystemClock.elapsedRealtime()) {
+        val target = now + STARTUP_SELECTION_WINDOW_MS
+        _startupWindowUntilMs.update { current -> maxOf(current ?: 0L, target) }
+    }
+
+    fun commitModelSelection() {
+        if (_startupWindowUntilMs.value != null) {
+            _startupWindowUntilMs.value = null
+            changed()
+        }
+    }
 
     fun install(app: Application) {
         if (application != null) return
@@ -72,7 +87,10 @@ object LocalAgentLifecycleSignal {
         // BACKGROUND alone is normal on modern Android, not proof of critical pressure.
         val low = application?.let(::lowMemory) == true
         windowState.update { it.copy(pressure = low) }
-        if (low) _trimMemoryEvents.tryEmit(level)
+        if (low) {
+            _startupWindowUntilMs.value = null
+            _trimMemoryEvents.tryEmit(level)
+        }
     }
 
     /** Scope recency and stop intent to the owning profile and local environment, never store credentials. */

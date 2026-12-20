@@ -6,6 +6,8 @@ import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpRuntimeIdleCandidate
 import ai.antigem.data.agent.acp.reclaimRuntimeIdle
 import ai.antigem.data.agent.acp.runtimeIdleCandidates
+import ai.antigem.data.agent.dsh.ensureLocalRpcReady
+import ai.antigem.data.agent.team.DotGroupRuntime
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.automation.LocalAutomationScheduler
@@ -109,8 +111,16 @@ internal fun ChatViewModel.observeAgentResidency() {
         }.distinctUntilChanged().collectLatest { request ->
             val (state, native) = request ?: return@collectLatest
             try {
-                LocalAgentStartup.warm(app, checkNotNull(state.focus), native, state.mode, state.window,
-                    state.revision, state.executorRevision)
+                LocalAgentStartup.warm(
+                    context = app,
+                    focus = checkNotNull(state.focus),
+                    native = native,
+                    mode = state.mode,
+                    window = state.window,
+                    revision = state.revision,
+                    executorRevision = state.executorRevision,
+                    onWarmDsh = { dshBackend.service.ensureLocalRpcReady(allowOnDemandWake = true) },
+                )
             } catch (failure: CancellationException) {
                 if (!isActive) throw failure
             } catch (failure: Exception) {
@@ -150,6 +160,7 @@ private fun ChatViewModel.sharedWork(app: Application): Boolean =
         LocalTerminalManager.sessions.value.any { !it.isExited.value } ||
         RuntimeBindingInventory.hasActiveOpenCodePty() ||
         NativeTeamRuntime.get(app).sessions.value.any { !it.status.isTerminal && it.status != TeamSessionStatus.IDLE } ||
+        DotGroupRuntime.get(app).hasActiveTurns ||
         BackgroundChatTurn.receipt.value?.phase in setOf(BackgroundTurnPhase.RETAINING, BackgroundTurnPhase.STOP_REQUESTED,
             BackgroundTurnPhase.NATIVE_RUNNING, BackgroundTurnPhase.NATIVE_WAITING)
 
@@ -176,13 +187,14 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
         else combine(list.map { it.isExited }) { exited -> exited.any { !it } }
     }
     val events = listOf<Flow<*>>(
-        Signal.focus, Signal.window, Signal.revision, Signal.admission, prefs,
+        Signal.focus, Signal.window, Signal.revision, Signal.admission, Signal.startupWindowUntilMs, prefs,
         LocalServerManager.rustHostStatus, RustCodexRuntime.bindingRevision, LinuxEnvironmentManager.executorChanges,
         runtimeSelection.map { it.id }.distinctUntilChanged(), endpointChanges,
         store.currentConversation.map { it?.id }.distinctUntilChanged(),
         terminals, RuntimeBindingInventory.openCodePtyActive, RuntimeBindingInventory.activeAgentWork,
         RuntimeBindingInventory.pendingApprovalsActive, LocalAutomationScheduler.runningTaskId,
         sessions.map { all -> all.map { it.status } }.distinctUntilChanged(),
+        DotGroupRuntime.get(app).activeTurnCount,
         BackgroundChatTurn.receipt, LocalCliJobs.busy, isAuthBusy, isUploadingAttachment, pendingAcpFirstSend,
         LinuxEnvironmentManager.states.map { all -> all.values.any { it.phase.busy } }.distinctUntilChanged(),
         codexBackend.conversations.map { chats -> chats.any { it.isRunning } }.distinctUntilChanged(),
@@ -234,7 +246,7 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
                         guard || !item.isIdle))
                 }
             }
-            val plan = leases.recheck(now, mode, window.backgroundSince, window.pressure, candidates)
+            val plan = leases.recheck(now, mode, window.backgroundSince, window.pressure, candidates, Signal.startupWindowUntilMs.value)
             fun stillValid() = isActive && mode == prefs.value && window == Signal.window.value &&
                 revision == LinuxEnvironmentManager.executorChanges.value && profile == AgentPersistentStorage.activeProfile(app) &&
                 !sharedWork(app)

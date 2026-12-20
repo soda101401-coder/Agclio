@@ -566,7 +566,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         contextMode: ChatContextMode = ChatContextMode.STANDARD,
         dotSystemContext: String? = null,
         dotDisableTools: Boolean = true,
-    ): SendMessageResult = sendMessageImpl(
+    ): SendMessageResult {
+        ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
+        return sendMessageImpl(
         content = content,
         paseoTurnBehavior = paseoTurnBehavior,
         onUndelivered = onUndelivered,
@@ -575,7 +577,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         contextMode = contextMode,
         dotSystemContext = dotSystemContext,
         dotDisableTools = dotDisableTools,
-    )
+        )
+    }
     fun retryMessage(target: ChatMessage) = retryMessageImpl(target)
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) = revertAndEditLastUserMessageImpl(targetMsg, onRestored)
     /** Sidebar export / share of a Claude chat that is not open. */

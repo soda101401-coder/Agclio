@@ -51,6 +51,20 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         supportsMultiHop = true,
     )
 
+    private suspend fun ensureLocalAgyHubReady(binding: TeamRuntimeBinding): Boolean {
+        val runtimeId = binding.runtime.id
+        if (LocalServerManager.currentAgyHubRpcBinding(runtimeId)?.loggedIn == true) return true
+        if (!LocalServerManager.supportsAgyHub(app, binding.runtime)) return false
+        LocalServerManager.ensureAgyHubStarted(app, runtimeId, restart = false)
+        return withTimeoutOrNull(15_000L) {
+            while (binding.isLive()) {
+                if (LocalServerManager.currentAgyHubRpcBinding(runtimeId)?.loggedIn == true) return@withTimeoutOrNull true
+                delay(250L)
+            }
+            false
+        } ?: false
+    }
+
     override fun supports(profile: TeamMemberProfile): Boolean =
         profile.agentKind == AgentKind.AGY &&
             profile.acpProviderId == null &&
@@ -65,8 +79,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         }
         val ownsLocal = LocalServerManager.ownsAgyHub()
         if (ownsLocal) {
-            val rpc = LocalServerManager.currentAgyHubRpcBinding(binding.runtime.id)
-            if (rpc?.loggedIn != true) return emptyList()
+            if (!ensureLocalAgyHubReady(binding)) return emptyList()
         } else if (!AgyBridgeService.instance.systemConnectionState.value.canSend) {
             return emptyList()
         }
@@ -128,11 +141,8 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         val ownsLocal = LocalServerManager.ownsAgyHub()
         val pinned = try {
             val runtimeId = binding.runtime.id.takeIf { ownsLocal }
-            if (runtimeId != null) {
-                val rpc = LocalServerManager.currentAgyHubRpcBinding(runtimeId)
-                if (rpc?.loggedIn != true) {
-                    throw TeamDispatchRefused("AGY Hub is not authenticated on this runtime.")
-                }
+            if (runtimeId != null && !ensureLocalAgyHubReady(binding)) {
+                throw TeamDispatchRefused("AGY Hub is not authenticated on this runtime.")
             }
             AgyHubPinnedOperation.capture(runtimeId)
         } catch (refused: TeamDispatchRefused) {

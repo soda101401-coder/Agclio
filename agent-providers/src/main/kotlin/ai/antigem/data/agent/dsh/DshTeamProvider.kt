@@ -85,7 +85,7 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                 )
             }
         }
-        val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady() ?: return defaultProfile
+        val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady(allowOnDemandWake = true) ?: return defaultProfile
         val catalog = runCatching { rpc.listModels() }
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull() ?: return defaultProfile
@@ -119,7 +119,7 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         check(supports(request.profile)) { "DSH native provider does not support ${request.profile.id}." }
         val backend = DshChatBackend.activeInstance
             ?: error("DSH backend is unavailable.")
-        val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady()
+        val rpc = backend.service.rpc ?: backend.service.ensureLocalRpcReady(allowOnDemandWake = true)
             ?: error("DSH RPC is unavailable.")
 
         val cwd = resolveValidatedTeamCwd(binding, request.worktreePath)

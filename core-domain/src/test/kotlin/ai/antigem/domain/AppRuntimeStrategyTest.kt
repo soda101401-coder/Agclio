@@ -12,9 +12,10 @@ class AppRuntimeStrategyTest {
         var now = 0L
         var background: Long? = null
         var pressure = false
+        var startupWindowUntilMs: Long? = null
 
         fun check(vararg entries: AgentResidency.Candidate<String>) =
-            residency.recheck(now, mode, background, pressure, entries.toList())
+            residency.recheck(now, mode, background, pressure, entries.toList(), startupWindowUntilMs)
 
         fun elapse(milliseconds: Long) { now += milliseconds }
     }
@@ -55,6 +56,28 @@ class AppRuntimeStrategyTest {
         assertEquals(listOf("other"), FAST.admission("current", available, available, stopped, true))
     }
 
+    @Test fun initialWarmupPreloadsAllEligibleAcrossAllStrategies() {
+        val available = listOf("current", "dsh", "codex", "agy")
+        val recent = listOf("codex", "dsh")
+        val stopped = setOf("agy")
+        assertEquals(
+            listOf("current", "codex", "dsh"),
+            MEMORY.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
+        )
+        assertEquals(
+            listOf("current", "codex", "dsh"),
+            BALANCED.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
+        )
+        assertEquals(
+            listOf("current", "codex", "dsh"),
+            FAST.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
+        )
+        assertEquals(
+            listOf("current"),
+            MEMORY.admission("current", available, recent, stopped, allowExtras = false, initialWarmup = true),
+        )
+    }
+
     @Test fun memoryForegroundAllowsFifteenSecondGraceThenReleasesSpare() {
         val clock = VirtualRuntime(MEMORY)
         val spare = runtime("spare")
@@ -63,6 +86,28 @@ class AppRuntimeStrategyTest {
         assertEquals(plan(next = 15_000L), clock.check(spare))
         clock.elapse(1)
         assertEquals(plan("spare"), clock.check(spare))
+    }
+
+    @Test fun startupSelectionWindowHoldsMemorySparesForSixtySecondsUnlessCommittedEarly() {
+        val clock = VirtualRuntime(MEMORY)
+        clock.startupWindowUntilMs = 60_000L
+        val spare = runtime("spare")
+        assertEquals(plan(next = 60_000L), clock.check(spare))
+        clock.elapse(20_000)
+        assertEquals(plan(next = 60_000L), clock.check(spare))
+        // User commits a model choice early -> window closes and spare past 15s grace is due now.
+        clock.startupWindowUntilMs = null
+        assertEquals(plan("spare"), clock.check(spare))
+    }
+
+    @Test fun startupSelectionWindowHoldsBalancedOverflowUntilWindowEndsOrPressureHits() {
+        val clock = VirtualRuntime(BALANCED)
+        clock.startupWindowUntilMs = 60_000L
+        val first = runtime("first")
+        val second = runtime("second")
+        assertEquals(plan(next = 60_000L), clock.check(first, second))
+        clock.elapse(60_000)
+        assertEquals(plan("first"), clock.check(first, second))
     }
 
     @Test fun fastSwitchBackClearsOldDeadlineAndStartsFreshGraceOnSubsequentDeparture() {
