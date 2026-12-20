@@ -46,10 +46,10 @@ data class ChatContentColors private constructor(private val values: List<Color>
 
     companion object {
         private fun palette(vararg colors: Long) = ChatContentColors(colors.map { Color(it) })
-        private val focusedLight = palette(0xFF5046E5, 0xFF0369A1, 0xFF0369A1, 0xFF4338CA, 0xFF4338CA, 0xFF4338CA, 0xFF0369A1, 0xFF15803D, 0xFFC81E1E, 0xFF925600, 0xFF0369A1)
-        private val focusedDark = palette(0xFFA5B4FC, 0xFF38BDF8, 0xFF38BDF8, 0xFF818CF8, 0xFF818CF8, 0xFF818CF8, 0xFF38BDF8, 0xFF4ADE80, 0xFFF87171, 0xFFFBBF24, 0xFF38BDF8)
-        private val classicLight = palette(0xFF4F46E5, 0xFF175AC4, 0xFF175AC4, 0xFF5053B7, 0xFFA34D16, 0xFF006E73, 0xFF006E73, 0xFF08783A, 0xFFC52F42, 0xFF855800, 0xFF175AC4)
-        private val classicDark = palette(0xFFA5B4FC, 0xFF81B2FF, 0xFF81B2FF, 0xFFA5A7FF, 0xFFFFAF75, 0xFF5FD1D2, 0xFF5FD1D2, 0xFF65D995, 0xFFFF858E, 0xFFEFC35C, 0xFF81B2FF)
+        private val focusedLight = palette(0xFF1D4ED8, 0xFF475569, 0xFF475569, 0xFF52525B, 0xFF52525B, 0xFF52525B, 0xFF1D4ED8, 0xFF15803D, 0xFFC81E1E, 0xFF925600, 0xFF1D4ED8)
+        private val focusedDark = palette(0xFF93C5FD, 0xFFCBD5E1, 0xFFCBD5E1, 0xFFB4B4BD, 0xFFB4B4BD, 0xFFB4B4BD, 0xFF93C5FD, 0xFF4ADE80, 0xFFF87171, 0xFFFBBF24, 0xFF93C5FD)
+        private val classicLight = palette(0xFF1D4ED8, 0xFF1E5A9E, 0xFF1E5A9E, 0xFF475569, 0xFF9A4D16, 0xFF0F6B70, 0xFF0F6B70, 0xFF08783A, 0xFFC52F42, 0xFF855800, 0xFF1E5A9E)
+        private val classicDark = palette(0xFF93C5FD, 0xFF93C5FD, 0xFF93C5FD, 0xFFCBD5E1, 0xFFFDBA74, 0xFF5FD1D2, 0xFF5FD1D2, 0xFF65D995, 0xFFFF858E, 0xFFEFC35C, 0xFF93C5FD)
         private fun applePalette(dark: Boolean) = AppleChatPalette.colors(dark).let {
             palette(it.activity, it.reading, it.searching, it.execution, it.editing,
                 it.collaboration, it.interaction, it.success, it.error, it.warning, it.link)

@@ -188,14 +188,15 @@ fun AgentToolCallCard(
                     ExecutionState.RUNNING, ExecutionState.SUCCESS -> actionIcon
                     else -> executionStateIcon(visualState) ?: actionIcon
                 }
+                val iconTint = if (visualState == ExecutionState.SUCCESS) actionColor else statusColor
                 Box(Modifier.size(AgclioDesign.sizes.agentExecutionIcon), contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = leadingIcon,
                         contentDescription = null,
-                        tint = statusColor,
+                        tint = iconTint,
                         modifier = Modifier
                             .size(AgclioDesign.sizes.agentExecutionIcon)
-                            .agentIconShimmer(active = isRunning && !LocalSuppressChildExecutionShimmer.current, color = statusColor)
+                            .agentIconShimmer(active = isRunning && !LocalSuppressChildExecutionShimmer.current, color = iconTint)
                     )
                 }
 

@@ -268,7 +268,7 @@ fun AgentThinkingDisclosure(
     summary: String? = null,
     content: @Composable () -> Unit
 ) {
-    val foreground = if (isStreaming) agentThinkingForeground(true) else MaterialTheme.colorScheme.onSurface
+    val foreground = if (isStreaming) agentThinkingForeground(true) else MaterialTheme.colorScheme.onSurfaceVariant
     val elapsedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val elapsedText = summary?.takeIf { it.isNotBlank() }
     val elapsedSlot: (@Composable () -> Unit)? = if (elapsedText != null) {
