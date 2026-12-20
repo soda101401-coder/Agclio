@@ -62,6 +62,9 @@
     <string name="run_preview_env_tools">"Tools"</string>
     <string name="run_preview_snap_before">"Snap"</string>
     <string name="run_preview_hold_compare">"Compare"</string>
+    <string name="run_preview_capture_before_a11y">Capture the before snapshot</string>
+    <string name="run_preview_show_before_a11y">Show the before snapshot</string>
+    <string name="run_preview_show_current_a11y">Return to the live preview</string>
     <string name="run_preview_before_badge">"Before"</string>
     <string name="run_preview_before_saved">"Saved Before snapshot — hold Compare to view"</string>
     <string name="run_preview_clean_slate_done">"Cleared storage, cookies &amp; cache"</string>

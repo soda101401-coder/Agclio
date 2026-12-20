@@ -62,6 +62,9 @@
     <string name="run_preview_env_tools">"工具"</string>
     <string name="run_preview_snap_before">"快照"</string>
     <string name="run_preview_hold_compare">"长按对比"</string>
+    <string name="run_preview_capture_before_a11y">拍摄修改前快照</string>
+    <string name="run_preview_show_before_a11y">查看修改前快照</string>
+    <string name="run_preview_show_current_a11y">返回实时预览</string>
     <string name="run_preview_before_badge">"修改前"</string>
     <string name="run_preview_before_saved">"已保存对比快照，长按「长按对比」查看"</string>
     <string name="run_preview_clean_slate_done">"已清空本地存储、Cookie 与缓存"</string>

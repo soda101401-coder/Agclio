@@ -70,6 +70,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -127,6 +133,10 @@ internal fun WebPreviewPanel(
     var showEnvSheet by remember { mutableStateOf(false) }
     var beforeBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var holdingCompare by remember { mutableStateOf(false) }
+    var showingCompareWithoutHold by remember(state.url, settings.beforeAfterCompare, isVisible, renderGeneration) {
+        mutableStateOf(false)
+    }
+    val showingCompare = holdingCompare || showingCompareWithoutHold
 
     DisposableEffect(Unit) {
         onDispose {
@@ -485,13 +495,33 @@ internal fun WebPreviewPanel(
             if (settings.beforeAfterCompare && state.url.isNotBlank()) {
                 val hasBefore = beforeBitmap != null
                 val cmpShape = RoundedCornerShape(AgclioDesign.radii.pill)
-                val cmpBg = if (holdingCompare) dsSoftSelectedFill() else dsGroupedCardColor()
+                val cmpBg = if (showingCompare) dsSoftSelectedFill() else dsGroupedCardColor()
+                val snapshotLabel = stringResource(R.string.run_preview_capture_before_a11y)
+                val activateLabel = when {
+                    !hasBefore -> snapshotLabel
+                    showingCompareWithoutHold -> stringResource(R.string.run_preview_show_current_a11y)
+                    else -> stringResource(R.string.run_preview_show_before_a11y)
+                }
                 val cmpFg = if (hasBefore) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                 Row(
                     modifier = Modifier
                         .clip(cmpShape)
                         .background(cmpBg)
                         .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), cmpShape)
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            onClick(label = activateLabel) {
+                                if (beforeBitmap == null) captureBeforeSnapshot()
+                                else showingCompareWithoutHold = !showingCompareWithoutHold
+                                true
+                            }
+                            if (hasBefore) {
+                                customActions = listOf(CustomAccessibilityAction(snapshotLabel) {
+                                    captureBeforeSnapshot()
+                                    true
+                                })
+                            }
+                        }
                         .pointerInput(hasBefore) {
                             detectTapGestures(
                                 onTap = { captureBeforeSnapshot() },
@@ -717,7 +747,7 @@ internal fun WebPreviewPanel(
                 }
 
                 // Hold-to-Compare Before bitmap overlay
-                if (holdingCompare && beforeBitmap != null) {
+                if (showingCompare && beforeBitmap != null) {
                     val bmp = beforeBitmap
                     if (bmp != null && !bmp.isRecycled) {
                         Box(Modifier.fillMaxSize()) {
