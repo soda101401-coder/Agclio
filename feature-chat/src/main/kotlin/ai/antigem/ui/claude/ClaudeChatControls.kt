@@ -391,6 +391,7 @@ fun ClaudeProviderSwitchDialog(backend: ClaudeChatBackend) {
 /** In place of the input in a subagent's chat: it can be read, not continued. */
 @Composable
 fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
+    val typeName = agentType?.takeIf { it.isNotBlank() }
     Surface(
         modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
         shape = RoundedCornerShape(14.dp),
@@ -400,8 +401,11 @@ fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
             Icon(DsRoundedIcons.Branch, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                text = (agentType?.takeIf { it.isNotBlank() }?.let { "$it 子智能体" } ?: "子智能体") +
-                    " · 只读。它服务于所属的会话，请到那里继续。",
+                text = if (typeName == null) {
+                    stringResource(R.string.claude_chat_controls_read_only_subagent)
+                } else {
+                    stringResource(R.string.claude_chat_controls_read_only_subagent_named, typeName)
+                },
                 fontSize = 12.5.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
             )

@@ -17,6 +17,8 @@
     <string name="claude_chat_controls_thinking_effort_and_auto_mode_may_not">"• 思考、努力和自动模式可能不会延续，新的提供者可能会拒绝或误读之前的回复。"</string>
     <string name="claude_chat_controls_starting_a_new_chat_is_usually_the">"开始新的聊天通常是更好的选择。"</string>
     <string name="claude_chat_controls_start_a_new_chat_with_it">"与其开始新的聊天"</string>
+    <string name="claude_chat_controls_read_only_subagent">"子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
+    <string name="claude_chat_controls_read_only_subagent_named">"%1$s 子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
     <string name="claude_chat_controls_1_agent">"1智能体"</string>
     <string name="claude_chat_controls_agents">"%1$s 智能体"</string>
     <string name="claude_chat_controls_subagents">"子智能体"</string>

@@ -44,6 +44,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.CancellationException
@@ -169,6 +175,10 @@ internal fun SkillsRepoInstallBottomSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(enabled = !installing && !skill.exists) { selectedPaths[skill.path] = !checked }
+                                    .semantics {
+                                        role = Role.Checkbox
+                                        toggleableState = ToggleableState(checked)
+                                    }
                                     .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
@@ -176,6 +186,7 @@ internal fun SkillsRepoInstallBottomSheet(
                                 DsCheckbox(
                                     checked = checked,
                                     onCheckedChange = { selectedPaths[skill.path] = it },
+                                    modifier = Modifier.semantics { hideFromAccessibility() },
                                     enabled = !installing && !skill.exists
                                 )
                                 Column(modifier = Modifier.weight(1f)) {

@@ -17,6 +17,8 @@
     <string name="claude_chat_controls_thinking_effort_and_auto_mode_may_not">"• Thinking, effort and Auto mode may not carry over, and the new provider may reject or misread earlier replies."</string>
     <string name="claude_chat_controls_starting_a_new_chat_is_usually_the">"Starting a new chat is usually the better choice."</string>
     <string name="claude_chat_controls_start_a_new_chat_with_it">"Start a new chat with it"</string>
+    <string name="claude_chat_controls_read_only_subagent">"Subagent · Read-only. Continue in the parent chat."</string>
+    <string name="claude_chat_controls_read_only_subagent_named">"%1$s subagent · Read-only. Continue in the parent chat."</string>
     <string name="claude_chat_controls_1_agent">"1 agent"</string>
     <string name="claude_chat_controls_agents">"%1$s agents"</string>
     <string name="claude_chat_controls_subagents">"Subagents"</string>
