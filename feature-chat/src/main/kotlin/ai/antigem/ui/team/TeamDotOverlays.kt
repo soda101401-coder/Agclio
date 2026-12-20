@@ -515,3 +515,142 @@ private fun TeamDotContextMenuRow(
         )
     }
 }
+
+
+@Composable
+internal fun TeamDotOutputFileContextOverlay(
+    file: TeamDotOutputFile,
+    onOpen: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val dark = isAppInDarkTheme()
+    val scrimColor = if (dark) Color.Black.copy(alpha = 0.56f) else Color.Black.copy(alpha = 0.34f)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f)
+    val meta = buildList {
+        if (file.extension.isNotBlank()) add(file.extension.uppercase())
+        formatDotFileSize(file.sizeBytes).takeIf { it.isNotBlank() }?.let(::add)
+    }.joinToString(" · ")
+
+    Dialog( // ui-native: full-screen context overlay matching TeamDotMessageContextOverlay
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scrimColor)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                DsSolidFloatingSurface(
+                    modifier = Modifier
+                        .widthIn(min = 160.dp, max = 300.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(0.5.dp, borderColor),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (file.isImage) DsRoundedIcons.Image else DsRoundedIcons.File,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text(
+                                text = file.name,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                DsSolidFloatingSurface(
+                    modifier = Modifier.width(216.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(0.5.dp, borderColor),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                    ) {
+                        TeamDotContextMenuRow(
+                            icon = DsRoundedIcons.File,
+                            label = stringResource(R.string.team_dot_file_open_label),
+                            onClick = onOpen,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .height(0.5.dp)
+                                .background(borderColor),
+                        )
+                        TeamDotContextMenuRow(
+                            icon = DsRoundedIcons.Download,
+                            label = stringResource(R.string.team_dot_file_save_cd),
+                            onClick = onSave,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .height(0.5.dp)
+                                .background(borderColor),
+                        )
+                        TeamDotContextMenuRow(
+                            icon = DsRoundedIcons.Share,
+                            label = stringResource(R.string.team_dot_file_share_cd),
+                            onClick = onShare,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
