@@ -85,11 +85,11 @@ object AgyNativeConversationArchive {
     }
 
     private class Budget {
+        private val buffer = ByteArray(64 * 1024)
         private var remaining = MAX_EXPANDED
         private var entries = MAX_ENTRIES
         fun entry() { check(entries-- > 0) { "Too many archive entries" } }
         fun copy(input: InputStream, output: OutputStream) {
-            val buffer = ByteArray(64 * 1024)
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break

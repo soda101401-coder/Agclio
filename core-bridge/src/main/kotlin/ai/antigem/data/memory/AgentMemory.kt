@@ -27,7 +27,7 @@ object AgentMemory {
     private const val MAX_REMEMBERED_CHATS = 400
     private val DEFAULT_AGENTS = AgentKind.entries.toSet()
 
-    private var sp: SharedPreferences? = null
+    @Volatile private var sp: SharedPreferences? = null
     private var appCtx: Context? = null
     fun appContext(): Context? = appCtx
 
@@ -86,6 +86,7 @@ object AgentMemory {
 
     /** chatId -> timestamp when memory context was injected (LRU-trimmed). */
     private val sent = LinkedHashMap<String, Long>()
+    private var sentLoaded = false
 
     fun init(context: Context) {
         if (sp != null) return
@@ -131,13 +132,19 @@ object AgentMemory {
         _extractApiKey.value = p.getString("extract_api_key", "").orEmpty()
         _extractModel.value = p.getString("extract_model", "gpt-4o-mini").orEmpty().ifBlank { "gpt-4o-mini" }
 
+        sp = p
+    }
+
+    // The UI needs preferences at startup, not the delivery receipts used by send and compaction.
+    // Call only under the sent lock so the first receipt decision cannot race past hydration.
+    private fun loadSentLocked() {
+        if (sentLoaded) return
+        val p = sp ?: return
         runCatching {
             val o = JSONObject(p.getString("sent", "{}") ?: "{}")
-            synchronized(sent) {
-                o.keys().forEach { k -> sent[k] = o.optLong(k, 1L) }
-            }
+            o.keys().forEach { k -> sent[k] = o.optLong(k, 1L) }
         }
-        sp = p
+        sentLoaded = true
     }
 
     fun setEnabled(on: Boolean) {
@@ -279,12 +286,16 @@ object AgentMemory {
         if (!_enabled.value) return false
         if (agent != null && agent !in _agents.value) return false
         if (chatId.isNullOrBlank()) return true
-        return synchronized(sent) { !sent.containsKey(chatId) }
+        return synchronized(sent) {
+            loadSentLocked()
+            !sent.containsKey(chatId)
+        }
     }
 
     fun markSent(chatId: String?) {
         if (chatId.isNullOrBlank()) return
         synchronized(sent) {
+            loadSentLocked()
             sent.remove(chatId)
             sent[chatId] = System.currentTimeMillis()
             while (sent.size > MAX_REMEMBERED_CHATS) {
@@ -298,14 +309,20 @@ object AgentMemory {
     fun resendAfterCompaction(chatId: String?) {
         if (chatId.isNullOrBlank()) return
         synchronized(recalled) { recalled.keys.removeAll { it.chatId == chatId } }
-        val removed = synchronized(sent) { sent.remove(chatId) } != null
+        val removed = synchronized(sent) {
+            loadSentLocked()
+            sent.remove(chatId)
+        } != null
         if (removed) persistSent()
     }
 
     private fun persistSent() {
         val p = sp ?: return
         val o = JSONObject()
-        synchronized(sent) { sent.forEach { (k, v) -> o.put(k, v) } }
+        synchronized(sent) {
+            loadSentLocked()
+            sent.forEach { (k, v) -> o.put(k, v) }
+        }
         p.edit().putString("sent", o.toString()).apply()
     }
 
