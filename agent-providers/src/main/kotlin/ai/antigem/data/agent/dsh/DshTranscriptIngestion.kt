@@ -453,7 +453,7 @@ private fun DshTranscript.activeToolName(): String? {
     for (event in durableEvents.values) {
         if (event.str("type") == "tool/result") {
             val data = (event["data"] as? JsonObject) ?: event
-            (data.str("callId") ?: data.str("id") ?: event.str("callId"))?.let(finishedCallIds::add)
+            (data.dshToolReceiptCallId() ?: event.str("callId"))?.let(finishedCallIds::add)
         }
     }
     for (event in durableEvents.values.reversed()) {

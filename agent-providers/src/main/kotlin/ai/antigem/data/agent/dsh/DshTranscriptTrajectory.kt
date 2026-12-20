@@ -168,17 +168,13 @@ internal fun DshTranscript.buildTrajectorySnapshotImpl(): DshTrajectorySnapshot 
                 )
             }
             "tool/result" -> {
-                val cid = data.str("callId")
-                    ?: (data["message"] as? JsonObject)?.str("toolCallId")
-                    ?: continue
+                val receipt = readDshToolReceipt(data) ?: continue
+                val cid = receipt.callId
                 toolResultSeen.add(cid)
                 val start = toolStarts[cid]
                 val tName = start?.name ?: data.str("name") ?: data.str("toolName") ?: "tool"
-                val isErr = data["failure"] != null || data.bool("isError") == true
-                val parts = data["parts"] as? JsonArray ?: data["content"] as? JsonArray
-                val outText = extractPartsByType(parts, "text")
-                    .ifBlank { (data["failure"] as? JsonObject)?.str("message").orEmpty() }
-                    .trim()
+                val isErr = receipt.isError
+                val outText = receipt.output.trim()
                 val durationMs = data.long("durationMs")
                     ?: if (start?.startedAtMs != null && ts != null && ts >= start.startedAtMs) {
                         ts - start.startedAtMs

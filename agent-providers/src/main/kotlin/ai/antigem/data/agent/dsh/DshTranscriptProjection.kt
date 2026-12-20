@@ -219,7 +219,7 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
     var lastUserSeq: Int? = null
     var activeTurn: DshTurnAccumulator? = null
     val unresolvedImageIds = ArrayList<String>()
-    val toolResults = HashMap<String, Pair<String, Boolean>>() // callId -> (output, ok)
+    val toolResults = HashMap<String, DshToolReceipt>()
     val workflowRunNames = HashMap<String, String>()
     val workflowBlockOwners = HashMap<String, Pair<DshTurnAccumulator, String>>() // key -> (turn, blockId)
     val workflowRunKeys = HashMap<String, MutableList<String>>() // runId -> keys
@@ -227,12 +227,8 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
     for (event in durableEvents.values) {
         if (event.str("type") == "tool/result") {
             val data = (event["data"] as? JsonObject) ?: event
-            val callId = data.str("callId") ?: data.str("id") ?: continue
-            val ok = data["failure"] == null
-            val parts = data["parts"] as? JsonArray ?: data["content"] as? JsonArray
-            val text = extractPartsByType(parts, "text")
-                .ifBlank { (data["failure"] as? JsonObject)?.str("message").orEmpty() }
-            toolResults[callId] = text to ok
+            val receipt = readDshToolReceipt(data) ?: continue
+            toolResults[receipt.callId] = receipt
         }
     }
 
@@ -402,10 +398,10 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                                     command = rawArgs,
                                     status = when {
                                         res == null -> if (isSubagent && !running) "SUCCESS" else "RUNNING"
-                                        res.second -> "SUCCESS"
+                                        !res.isError -> "SUCCESS"
                                         else -> "FAILED"
                                     },
-                                    output = res?.first.orEmpty(),
+                                    output = res?.output.orEmpty(),
                                     inputRaw = rawArgs
                                 )
                                 if (turn.toolCallIds.add(callId)) {
@@ -679,7 +675,7 @@ private fun DshTranscript.buildSubagentBlock(
     obj: JsonObject,
     callId: String,
     name: String,
-    res: Pair<String, Boolean>?,
+    res: DshToolReceipt?,
     seq: Int,
     ts: Long
 ): StructuredBlock.SubagentActivity {
@@ -687,7 +683,7 @@ private fun DshTranscript.buildSubagentBlock(
         ?: obj.str("arguments")?.let { runCatching { DshProtocol.json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
     val state = when {
         res == null -> if (running) ExecutionState.RUNNING else ExecutionState.SUCCESS
-        res.second -> ExecutionState.SUCCESS
+        !res.isError -> ExecutionState.SUCCESS
         else -> ExecutionState.FAILED
     }
     return StructuredBlock.SubagentActivity(
@@ -700,7 +696,7 @@ private fun DshTranscript.buildSubagentBlock(
         role = argsObj?.str("description") ?: argsObj?.str("role") ?: argsObj?.str("subagent_type") ?: name,
         agentType = argsObj?.str("subagent_type") ?: argsObj?.str("agentPreset") ?: "DSH Subagent",
         taskPrompt = argsObj?.str("prompt") ?: argsObj?.str("task") ?: argsObj?.str("description").orEmpty(),
-        resultSummary = res?.first?.take(240).orEmpty()
+        resultSummary = res?.output?.take(240).orEmpty()
     )
 }
 
