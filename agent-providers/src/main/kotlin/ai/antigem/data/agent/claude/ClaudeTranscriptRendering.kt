@@ -141,20 +141,20 @@ private fun ClaudeTranscript.advanceTaskState(
         if (!seen.add(tool.id)) continue
         val status = ExecutionState.fromLegacyStatus(tool.status)
         if (status != ExecutionState.FAILED && status != ExecutionState.WAITING_APPROVAL) {
-            applyTaskTool(tool, sessionTasks, nextTaskId)
+            updateTaskState(tool, sessionTasks, nextTaskId)
         }
     }
 }
 
-private fun applyTaskTool(
+private fun updateTaskState(
     tool: ToolState,
     sessionTasks: LinkedHashMap<String, PlanStepItem>,
     nextTaskId: IntArray
-): List<PlanStepItem>? {
-    val input = tool.input ?: return null
+): Boolean {
+    val input = tool.input ?: return false
     return when (tool.name) {
         "TodoWrite" -> {
-            val arr = input["todos"] as? JsonArray ?: return null
+            val arr = input["todos"] as? JsonArray ?: return false
             val parsed = arr.mapNotNull { entry ->
                 val todo = entry as? JsonObject ?: return@mapNotNull null
                 val text = (todo["content"] as? JsonPrimitive)?.contentOrNull?.trim()
@@ -168,7 +168,7 @@ private fun applyTaskTool(
             }
             sessionTasks.clear()
             parsed.forEachIndexed { idx, item -> sessionTasks["todo_$idx"] = item }
-            sessionTasks.values.toList()
+            true
         }
         "TaskCreate" -> {
             val subject = (input["subject"] as? JsonPrimitive)?.contentOrNull?.trim()
@@ -177,7 +177,7 @@ private fun applyTaskTool(
                     ?.takeIf { it.isNotBlank() }
                 ?: (input["description"] as? JsonPrimitive)?.contentOrNull?.trim()
                     ?.takeIf { it.isNotBlank() }
-                ?: return null
+                ?: return false
             val extractedId = extractTaskIdFromOutput(tool.output)
             val taskId = if (extractedId != null) {
                 extractedId.toIntOrNull()?.let { num ->
@@ -190,18 +190,18 @@ private fun applyTaskTool(
             val st = (input["status"] as? JsonPrimitive)?.contentOrNull?.trim()
                 ?.takeIf { it.isNotBlank() } ?: "pending"
             sessionTasks[taskId] = PlanStepItem(subject, st)
-            sessionTasks.values.toList()
+            true
         }
         "TaskUpdate" -> {
             val taskId = (input["taskId"] as? JsonPrimitive)?.contentOrNull?.trim()
                 ?.takeIf { it.isNotBlank() }
                 ?: (input["id"] as? JsonPrimitive)?.contentOrNull?.trim()
                     ?.takeIf { it.isNotBlank() }
-                ?: return null
+                ?: return false
             val st = (input["status"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
             if (st == "deleted") {
                 sessionTasks.remove(taskId)
-                return sessionTasks.values.toList()
+                return true
             }
             val existing = sessionTasks[taskId]
             val subject = (input["subject"] as? JsonPrimitive)?.contentOrNull?.trim()
@@ -210,9 +210,9 @@ private fun applyTaskTool(
                 ?: "Task #$taskId"
             val nextStatus = st?.takeIf { it.isNotBlank() } ?: existing?.status ?: "pending"
             sessionTasks[taskId] = PlanStepItem(subject, nextStatus)
-            sessionTasks.values.toList()
+            true
         }
-        else -> null
+        else -> false
     }
 }
 
@@ -266,8 +266,9 @@ private fun ClaudeTranscript.assistantMessage(
                     toolCalls.add(call)
                     contentParts.add("<!-- tool_call:${tool.id} -->")
                     val status = ExecutionState.fromLegacyStatus(call.status)
-                    val taskSteps = if (status != ExecutionState.FAILED && status != ExecutionState.WAITING_APPROVAL) {
-                        applyTaskTool(tool, sessionTasks, nextTaskId)
+                    val taskSteps = if (status != ExecutionState.FAILED && status != ExecutionState.WAITING_APPROVAL &&
+                        updateTaskState(tool, sessionTasks, nextTaskId)) {
+                        sessionTasks.values.toList()
                     } else null
                     blocks += if (taskSteps != null) {
                         StructuredBlock.PlanProgress(blockId, sequence = index,
