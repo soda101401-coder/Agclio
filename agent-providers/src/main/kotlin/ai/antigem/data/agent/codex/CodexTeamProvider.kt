@@ -10,6 +10,7 @@ import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.agent.team.NativeTeamChild
 import ai.antigem.data.agent.team.NativeTeamOutcome
 import ai.antigem.data.agent.team.NativeTeamProvider
+import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamChildSpawnRequest
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamMemberProfile
@@ -18,12 +19,15 @@ import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -119,7 +123,20 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         }
     }
 
-    override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild {
+    override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild =
+        prepare(binding, request, team = null)
+
+    internal suspend fun prepareDotRoot(
+        binding: TeamRuntimeBinding,
+        request: TeamChildSpawnRequest,
+        team: NativeTeamRuntime,
+    ): NativeTeamChild = prepare(binding, request, team)
+
+    private suspend fun prepare(
+        binding: TeamRuntimeBinding,
+        request: TeamChildSpawnRequest,
+        team: NativeTeamRuntime?,
+    ): NativeTeamChild {
         check(binding.isLive() && enabled(AgentKind.CODEX) && RustCodexRuntime.managesLocal(app)) {
             "Codex native provider or runtime is unavailable."
         }
@@ -129,37 +146,57 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val cwd = resolveValidatedTeamCwd(binding, request.worktreePath)
         val model = request.profile.modelId.takeIf { it.isNotBlank() }
         val dotConfig = if (request.dotImMode) client.dotPureChatConfig(codexBinding, cwd).getOrThrow() else null
-        val params = buildJsonObject {
-            put("cwd", cwd)
-            model?.let { put("model", it) }
-            put("serviceName", "Agclio")
-            if (request.readOnly) {
-                put("sandbox", "read-only")
-                put("approvalPolicy", "on-request")
-            }
-            if (dotConfig != null) {
-                put("sandbox", "read-only")
-                put("approvalPolicy", "never")
-                put("config", dotConfig)
-            } else {
-                request.teamMcpEndpoint?.let { endpoint ->
-                    put("config", buildJsonObject {
-                        put("mcp_servers.agclio_team", buildJsonObject {
-                            put("url", endpoint.url)
-                            put("http_headers", buildJsonObject {
-                                endpoint.headers.forEach { (name, value) -> put(name, value) }
+        val enrollment = if (team != null) {
+            team.enroll(codexBinding.session) ?: error("Codex native team is unavailable.")
+        } else null
+        var attachedId: String? = null
+        var registered = false
+        try {
+            val params = buildJsonObject {
+                put("cwd", cwd)
+                model?.let { put("model", it) }
+                put("serviceName", "Agclio")
+                if (request.readOnly) {
+                    put("sandbox", "read-only")
+                    put("approvalPolicy", "on-request")
+                }
+                if (dotConfig != null) {
+                    put("sandbox", "read-only")
+                    put("approvalPolicy", "never")
+                    put("config", dotConfig)
+                } else {
+                    (enrollment?.endpoint ?: request.teamMcpEndpoint)?.let { endpoint ->
+                        put("config", buildJsonObject {
+                            put("mcp_servers.agclio_team", buildJsonObject {
+                                put("url", endpoint.url)
+                                put("http_headers", buildJsonObject {
+                                    endpoint.headers.forEach { (name, value) -> put(name, value) }
+                                })
                             })
                         })
-                    })
+                    }
                 }
             }
+            val response = client.rpc("thread/start", params, binding = codexBinding).getOrThrow().obj()
+            val threadId = response.o("thread").str("id")?.takeIf { it.isNotBlank() }
+                ?: error("Codex thread/start did not return a thread id.")
+            attachedId = threadId
+            client.rememberThreadBinding(threadId, codexBinding)
+            val normalizedEffort = request.reasoningEffort?.lowercase()?.takeIf { it in setOf("low", "medium", "high") }
+            val child = Child(threadId, codexBinding, cwd, model, normalizedEffort, binding, team, enrollment)
+            if (team != null && enrollment != null) {
+                client.rpc("thread/queue/list", buildJsonObject { put("threadId", threadId) }, binding = codexBinding).getOrThrow()
+                child.recordRootSettings(response, fromSettings = false)
+                team.registerRoot(threadId, AgentKind.CODEX, model.orEmpty(), request.title, enrollment, binding,
+                    canDispatch = child::canDispatchAsRoot, deliver = child::deliverToRoot)
+                registered = true
+            }
+            return child
+        } finally {
+            if (team != null && enrollment != null && !registered) withContext(NonCancellable) {
+                if (attachedId?.let { team.stopRoot(it, enrollment) } != true) team.revoke(enrollment)
+            }
         }
-        val response = client.rpc("thread/start", params, binding = codexBinding).getOrThrow()
-        val threadId = response.obj().o("thread").str("id")?.takeIf { it.isNotBlank() }
-            ?: error("Codex thread/start did not return a thread id.")
-        client.rememberThreadBinding(threadId, codexBinding)
-        val normalizedEffort = request.reasoningEffort?.lowercase()?.takeIf { it in setOf("low", "medium", "high") }
-        return Child(threadId, codexBinding, cwd, model, normalizedEffort, binding)
     }
 
     private fun textInput(text: String) = buildJsonObject {
@@ -177,12 +214,44 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         private val model: String?,
         private val reasoningEffort: String?,
         private val binding: TeamRuntimeBinding,
+        private val rootTeam: NativeTeamRuntime?,
+        private val rootEnrollment: NativeTeamRuntime.Enrollment?,
     ) : NativeTeamChild {
         @Volatile private var activeTurnId: String? = null
         @Volatile private var running = false
         @Volatile private var canceled = false
         @Volatile private var lastEventSeq = -1L
         private val sendMutex = Mutex()
+        @Volatile private var rootCanDispatch = false
+        private var rootPlan: Boolean? = null
+        private var rootSandbox: String? = null
+
+        suspend fun recordRootSettings(raw: JsonObject?, fromSettings: Boolean) {
+            if (rootTeam == null || raw == null) return
+            rootPlan = raw.codexNativePlan() ?: rootPlan
+            val sandboxKey = if (fromSettings) "sandboxPolicy" else "sandbox"
+            if (raw.containsKey("activePermissionProfile") || raw.containsKey("approvalPolicy") || raw.containsKey(sandboxKey)) {
+                rootCanDispatch = false
+                rootSandbox = RustPermissionManager.codexEffectivePermission(app, id, raw.toString(), fromSettings)
+                    ?.takeIf { it.threadId == id }?.sandboxType
+            }
+            rootCanDispatch = rootPlan != true && codexTeamHasWriteScope(rootSandbox)
+        }
+
+        fun canDispatchAsRoot(): Boolean =
+            rootCanDispatch && !canceled && binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding)
+
+        suspend fun deliverToRoot(text: String, mode: TeamDeliveryMode): Boolean = sendMutex.withLock {
+            val team = rootTeam ?: return@withLock false
+            if (canceled || !binding.isLive()) return@withLock false
+            deliverCodexTeamRoot(app, client, team, codexBinding, id, text, textInput(text), mode, isRunning = { running })
+        }
+
+        override suspend fun close() {
+            val team = rootTeam ?: return
+            val enrollment = rootEnrollment ?: return
+            team.stopRoot(id, enrollment)
+        }
 
         private fun buildCodexInput(text: String, attachments: List<ChatAttachment>): JsonArray {
             val formatted = formatTeamPromptWithAttachments(text, attachments)
@@ -302,6 +371,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                                 if (tid != id) return@collect
 
                                 when (method) {
+                                    "thread/settings/updated" -> recordRootSettings(p.o("threadSettings"), fromSettings = true)
                                     "turn/started" -> {
                                         p.o("turn").str("id")?.let { activeTurnId = it }
                                         running = true

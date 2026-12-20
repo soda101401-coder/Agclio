@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.team
 
 import android.app.Application
+import ai.antigem.data.agent.codex.CodexTeamProvider
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
@@ -30,6 +31,7 @@ class DotGroupRuntime internal constructor(
     private val app: Application,
     private val providers: List<NativeTeamProvider>,
     private val scope: CoroutineScope,
+    private val team: NativeTeamRuntime,
 ) {
     private data class MemberKey(val roomId: String, val memberId: String)
 
@@ -118,6 +120,7 @@ class DotGroupRuntime internal constructor(
         pureChat: Boolean,
         attachments: List<ChatAttachment> = emptyList(),
         useFixedGroupWorkspace: Boolean = false,
+        soloWork: Boolean = false,
         onSession: suspend (String) -> Unit,
         onText: suspend (String) -> Unit,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
@@ -130,7 +133,11 @@ class DotGroupRuntime internal constructor(
         }
         val profileId = AgentPersistentStorage.activeProfile(app)
         val key = MemberKey(roomId, memberId)
-        val cwd = if (pureChat && useFixedGroupWorkspace) {
+        val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
+        val provider = providers.firstOrNull { it.supports(requested) }
+            ?: return@withContext DotGroupTurnResult.Failed(null, "${kind.name} provider is unavailable")
+        val nativeRoot = soloWork && !pureChat && provider is CodexTeamProvider
+        val cwd = if ((pureChat && useFixedGroupWorkspace) || nativeRoot) {
             try {
                 AgentPersistentStorage.dotGroupWorkspace(app, runtime, profileId)
             } catch (cancelled: CancellationException) {
@@ -179,28 +186,25 @@ class DotGroupRuntime internal constructor(
                     outcome = if (attachments.isEmpty()) session.child.queueAndObserveTurn(roomPrompt, stream) else session.child.queueAndObserveTurnWithAttachments(roomPrompt, attachments, stream)
                 } else {
                     closeSession(slot)
-                    val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
-                    val provider = providers.firstOrNull { it.supports(requested) }
-                        ?: return@withLock DotGroupTurnResult.Failed(null, "${kind.name} provider is unavailable")
                     val available = provider.profiles(binding, kind).filter { it.available }
                     val resolved = resolveGroupProfile(available, modelId, displayName)
                         ?: return@withLock DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
                     val prompt = initialPrompt()
                     if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(null)
-                    val child = provider.prepare(
-                        binding,
-                        TeamChildSpawnRequest(
-                            parentSessionId = roomId,
-                            rootSessionId = roomId,
-                            depth = 1,
-                            profile = resolved,
-                            title = displayName,
-                            prompt = prompt,
-                            dotImMode = pureChat,
-                            readOnly = false,
-                            reasoningEffort = effort,
-                        ),
+                    val request = TeamChildSpawnRequest(
+                        parentSessionId = roomId,
+                        rootSessionId = roomId,
+                        depth = if (nativeRoot) 0 else 1,
+                        profile = resolved,
+                        title = displayName,
+                        prompt = prompt,
+                        dotImMode = pureChat,
+                        readOnly = false,
+                        reasoningEffort = effort,
                     )
+                    val child = if (nativeRoot && provider is CodexTeamProvider) {
+                        provider.prepareDotRoot(binding, request, team)
+                    } else provider.prepare(binding, request)
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)
                     session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat, cwd)

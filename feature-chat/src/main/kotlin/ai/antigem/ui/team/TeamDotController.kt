@@ -713,6 +713,7 @@ internal class TeamDotController(
                     roomPrompt = outboundPrompt,
                     reasoningEffort = resolvedEffort,
                     pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
+                    soloWork = config.dotWorkProfile == DotWorkProfile.WORK,
                     attachments = payloadAttachments,
                     onSession = { sessionId ->
                         ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)

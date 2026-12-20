@@ -167,7 +167,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         DshTeamProvider(app),
         AgyHubTeamProvider(app),
     )
-    val dotGroup = DotGroupRuntime(app, providers, jobScope)
+    val dotGroup = DotGroupRuntime(app, providers, jobScope, this)
 
     fun hasEnabledMemberKind(enabled: Set<AgentKind>): Boolean = providers.any { provider -> provider.kinds.any { it in enabled } }
 

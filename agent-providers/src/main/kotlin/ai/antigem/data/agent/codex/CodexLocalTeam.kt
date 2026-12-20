@@ -14,6 +14,7 @@ import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
+import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -183,30 +184,54 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
         val permission = codex.effectivePermission.value?.takeIf { it.threadId == id } ?: return false
         return codex.currentCodexPlan(id) != true && codex.observedCodexPlan(id) != true &&
             codex.permissionMode.value !in setOf("read-only", ":read-only") &&
-            permission.sandboxType in setOf("workspaceWrite", "dangerFullAccess")
+            codexTeamHasWriteScope(permission.sandboxType)
     }
 
     private suspend fun deliver(id: String, binding: RustCodexRuntime.Binding, text: String, mode: TeamDeliveryMode): Boolean =
         withContext(codex.worker) {
-            if (mode != TeamDeliveryMode.QUEUE || !RustCodexRuntime.isActiveBinding(codex.application, binding)) return@withContext false
-            val receiptId = UUID.nameUUIDFromBytes(("$id:$text").toByteArray()).toString()
-            val queued = codex.client.rpc("thread/queue/add", buildJsonObject {
-                put("threadId", id)
-                put("clientUserMessageId", "agclio-team-$receiptId")
-                put("input", JsonArray(listOf(codex.textInput(text))))
-            }, binding = binding)
-            if (queued.isFailure) {
-                // An uncertain acknowledgement never falls back to another chat or resends input.
-                codex._toasts.tryEmit(codex.application.getString(R.string.chat_local_team_delivery_unconfirmed))
-                return@withContext false
-            }
-            if (id !in codex.running) {
-                val wakeConfirmed = RustCodexRuntime.isActiveBinding(codex.application, binding) &&
-                    codex.client.rpc("thread/queue/start", buildJsonObject { put("threadId", id) }, binding = binding).isSuccess
-                runtime.setWakeUnconfirmed(id, !wakeConfirmed)
-            }
-            // An accepted result remains in this native queue, including when the wake was not confirmed.
-            if (RustCodexRuntime.isActiveBinding(codex.application, binding)) codex.refreshQueue(id, binding)
-            true
+            deliverCodexTeamRoot(
+                codex.application, codex.client, runtime, binding, id, text, codex.textInput(text), mode,
+                isRunning = { id in codex.running },
+                onFailure = { codex._toasts.tryEmit(codex.application.getString(R.string.chat_local_team_delivery_unconfirmed)) },
+                onAccepted = { codex.refreshQueue(id, binding) },
+            )
         }
 }
+
+internal suspend fun deliverCodexTeamRoot(
+    app: Application,
+    client: CodexBridgeClient,
+    runtime: NativeTeamRuntime,
+    binding: RustCodexRuntime.Binding,
+    id: String,
+    text: String,
+    input: JsonObject,
+    mode: TeamDeliveryMode,
+    isRunning: () -> Boolean,
+    onFailure: suspend () -> Unit = {},
+    onAccepted: suspend () -> Unit = {},
+): Boolean {
+    if (mode != TeamDeliveryMode.QUEUE || !RustCodexRuntime.isActiveBinding(app, binding)) return false
+    val receiptId = UUID.nameUUIDFromBytes(("$id:$text").toByteArray()).toString()
+    val queued = client.rpc("thread/queue/add", buildJsonObject {
+        put("threadId", id)
+        put("clientUserMessageId", "agclio-team-$receiptId")
+        put("input", JsonArray(listOf(input)))
+    }, binding = binding)
+    if (queued.isFailure) {
+        // An uncertain acknowledgement never falls back to another chat or resends input.
+        onFailure()
+        return false
+    }
+    if (!isRunning()) {
+        val wakeConfirmed = RustCodexRuntime.isActiveBinding(app, binding) &&
+            client.rpc("thread/queue/start", buildJsonObject { put("threadId", id) }, binding = binding).isSuccess
+        runtime.setWakeUnconfirmed(id, !wakeConfirmed)
+    }
+    // An accepted result remains in this native queue, including when the wake was not confirmed.
+    if (RustCodexRuntime.isActiveBinding(app, binding)) onAccepted()
+    return true
+}
+
+internal fun codexTeamHasWriteScope(sandboxType: String?): Boolean =
+    sandboxType == "workspaceWrite" || sandboxType == "dangerFullAccess"
