@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 
 package ai.antigem.ui.settings
 
@@ -7,8 +10,10 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.DefaultAccentSeedPresets
 import ai.antigem.theme.ThemeColorStyle
 import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -21,18 +26,16 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsReadableForeground
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -59,7 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * Accent seed swatch bar, HSV + HEX custom color modal, and 4-way [ThemeColorStyle] selector.
+ * Accent seed palette, HSV + HEX custom color modal, and 4-way [ThemeColorStyle] selector.
  */
 @Composable
 internal fun AppearanceAccentSection(
@@ -82,24 +85,16 @@ internal fun AppearanceAccentSection(
     ) {
         DsSectionHeader(
             title = stringResource(R.string.prism_section_accent_color),
+            leadingIcon = DsRoundedIcons.Palette,
             trailingAction = if (canReset) {
                 {
-                    Text(
-                        text = stringResource(R.string.prism_accent_reset),
-                        style = AgclioDesign.typography.sectionTitle,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                            .clickable(role = Role.Button) { manager.resetAccentColors() }
-                            .padding(
-                                horizontal = AgclioDesign.spacing.sm,
-                                vertical = AgclioDesign.spacing.xs
-                            )
+                    DsIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        label = stringResource(R.string.prism_accent_reset),
+                        onClick = manager::resetAccentColors
                     )
                 }
-            } else {
-                null
-            }
+            } else null
         )
 
         DsGroupedCard(
@@ -107,8 +102,9 @@ internal fun AppearanceAccentSection(
             contentPadding = PaddingValues(AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            AccentSwatchRow(
-                selectedSeed = if (colorStyle == ThemeColorStyle.MONOCHROME) null else selectedSeed,
+            AccentPalette(
+                selectedSeed = selectedSeed,
+                defaultColor = manager.baseSchemeOf(manager.themeFor(isAppInDarkTheme())).primary,
                 presets = presets,
                 onSelectSeed = { manager.updateCustomAccentArgb(it) },
                 onRemovePreset = { manager.removeCustomAccentPreset(it) },
@@ -183,151 +179,88 @@ internal fun AppearanceAccentSection(
 }
 
 @Composable
-private fun AccentSwatchRow(
+private fun AccentPalette(
     selectedSeed: Long?,
+    defaultColor: Color,
     presets: List<Long>,
     onSelectSeed: (Long?) -> Unit,
     onRemovePreset: (Long) -> Unit,
     onAddCustomClick: () -> Unit
 ) {
-    val systemLabel = stringResource(R.string.prism_accent_system)
-    val addLabel = stringResource(R.string.prism_accent_custom_btn)
-    val rainbowColors = remember {
-        val seeds = DefaultAccentSeedPresets.take(4).map { Color(it) }
-        if (seeds.size >= 2) seeds + seeds.first() else emptyList()
-    }
-    val fallbackBrush = Brush.sweepGradient(
-        listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.secondary,
-            MaterialTheme.colorScheme.tertiary,
-            MaterialTheme.colorScheme.primary
-        )
-    )
-    val systemBrush = if (rainbowColors.size >= 2) Brush.sweepGradient(rainbowColors) else fallbackBrush
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        verticalAlignment = Alignment.CenterVertically
+    val touchSize = AgclioDesign.sizes.touchTarget
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
-        // System / default rainbow swatch
-        val systemSelected = selectedSeed == null
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .semantics {
-                    contentDescription = systemLabel
-                    selected = systemSelected
-                }
-                .then(
-                    if (systemSelected) {
-                        Modifier.border(
-                            width = AgclioDesign.borders.strong,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            shape = CircleShape
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
-                .padding(3.dp)
-                .clip(CircleShape)
-                .background(systemBrush)
-                .clickable(role = Role.RadioButton) { onSelectSeed(null) },
-            contentAlignment = Alignment.Center
-        ) {
-            if (systemSelected) {
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-            }
-        }
-
-        // Preset & user-added swatches
+        AccentSwatch(
+            color = defaultColor,
+            label = stringResource(R.string.prism_accent_system),
+            isSelected = selectedSeed == null,
+            onClick = { onSelectSeed(null) }
+        )
         presets.forEach { argb ->
-            val swatchColor = Color(argb)
-            val isSelected = selectedSeed == argb
-            val removable = argb !in DefaultAccentSeedPresets
-            val checkTint = dsReadableForeground(swatchColor, MaterialTheme.colorScheme.onPrimary)
-            val hexLabel = formatAccentHex(argb)
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .semantics {
-                        contentDescription = hexLabel
-                        selected = isSelected
-                    }
-                    .then(
-                        if (isSelected) {
-                            Modifier.border(
-                                width = AgclioDesign.borders.strong,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                shape = CircleShape
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(3.dp)
-                    .clip(CircleShape)
-                    .background(swatchColor)
-                    .combinedClickable(
-                        role = Role.RadioButton,
-                        onClick = { onSelectSeed(argb) },
-                        onLongClick = if (removable) {
-                            { onRemovePreset(argb) }
-                        } else {
-                            null
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Check,
-                        contentDescription = null,
-                        tint = checkTint,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
+            AccentSwatch(
+                color = Color(argb),
+                label = formatAccentHex(argb),
+                isSelected = selectedSeed == argb,
+                onClick = { onSelectSeed(argb) },
+                onLongClick = if (argb !in DefaultAccentSeedPresets) {
+                    { onRemovePreset(argb) }
+                } else null
+            )
         }
+        DsIconButton(
+            icon = DsRoundedIcons.Add,
+            label = stringResource(R.string.prism_accent_custom_btn),
+            onClick = onAddCustomClick,
+            modifier = Modifier.size(touchSize)
+        )
+    }
+}
 
-        // "+" button to add a custom accent seed
+@Composable
+private fun AccentSwatch(
+    color: Color,
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    val ringColor = dsReadableForeground(
+        MaterialTheme.colorScheme.surface,
+        color,
+        minimum = 3f
+    )
+    Box(
+        modifier = Modifier
+            .size(AgclioDesign.sizes.touchTarget)
+            .clip(CircleShape)
+            .semantics {
+                contentDescription = label
+                selected = isSelected
+            }
+            .combinedClickable(role = Role.RadioButton, onClick = onClick, onLongClick = onLongClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isSelected) {
+            Box(
+                Modifier.size(42.dp)
+                    .border(AgclioDesign.borders.strong, ringColor, CircleShape)
+            )
+        }
         Box(
-            modifier = Modifier
-                .size(40.dp)
-                .padding(3.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .border(
-                    width = AgclioDesign.borders.thin,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape
-                )
-                .clickable(role = Role.Button, onClick = onAddCustomClick),
+            modifier = Modifier.size(34.dp).background(color, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = DsRoundedIcons.Add,
-                contentDescription = addLabel,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+            if (isSelected) {
+                Icon(
+                    imageVector = DsRoundedIcons.Check,
+                    contentDescription = null,
+                    tint = dsReadableForeground(color, MaterialTheme.colorScheme.onPrimary),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
@@ -404,6 +337,7 @@ private fun CustomAccentColorModal(
                 valueText = "${hue.toInt()}°",
                 value = hue,
                 valueRange = 0f..360f,
+                trackColors = (0..6).map { Color.hsv((it % 6) * 60f, 1f, 1f) },
                 onValueChange = { next ->
                     hue = next
                     val updated = android.graphics.Color.HSVToColor(
@@ -420,6 +354,7 @@ private fun CustomAccentColorModal(
                 valueText = "${(saturation * 100).toInt()}%",
                 value = saturation,
                 valueRange = 0f..1f,
+                trackColors = listOf(Color.hsv(hue, 0f, brightness), Color.hsv(hue, 1f, brightness)),
                 onValueChange = { next ->
                     saturation = next
                     val updated = android.graphics.Color.HSVToColor(
@@ -436,6 +371,7 @@ private fun CustomAccentColorModal(
                 valueText = "${(brightness * 100).toInt()}%",
                 value = brightness,
                 valueRange = 0f..1f,
+                trackColors = listOf(Color.Black, Color.hsv(hue, saturation, 1f)),
                 onValueChange = { next ->
                     brightness = next
                     val updated = android.graphics.Color.HSVToColor(
@@ -491,6 +427,7 @@ private fun HsvSliderRow(
     valueText: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
+    trackColors: List<Color>,
     onValueChange: (Float) -> Unit
 ) {
     Column(
@@ -518,6 +455,7 @@ private fun HsvSliderRow(
             accessibilityLabel = accessibilityLabel,
             onValueChange = onValueChange,
             valueRange = valueRange,
+            trackBrush = Brush.horizontalGradient(trackColors),
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -530,7 +468,7 @@ private fun formatAccentHex(argb: Long): String {
 
 private fun parseAccentHex(input: String): Long? {
     val cleaned = input.trim().removePrefix("#")
-    if (cleaned.length != 6) return null
+    if (cleaned.length != 6 || cleaned.any { it.digitToIntOrNull(16) == null }) return null
     val rgb = cleaned.toLongOrNull(16) ?: return null
     return 0xFF000000L or rgb
 }

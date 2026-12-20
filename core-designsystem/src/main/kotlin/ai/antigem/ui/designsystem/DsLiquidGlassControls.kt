@@ -28,8 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -347,6 +350,7 @@ internal fun DsLiquidSliderImpl(
     steps: Int = 0,
     enabled: Boolean = true,
     accessibilityLabel: String? = null,
+    trackBrush: Brush? = null,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -384,9 +388,9 @@ internal fun DsLiquidSliderImpl(
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
 
-    val activeTrackColor = dsHighContrastFill()
+    val activeTrackColor = colors.primary.copy(alpha = if (isDark) 0.58f else 0.46f)
     val inactiveTrackColor = colors.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder)
-    val restingThumbColor = if (isDark) colors.onSurface else Color.White
+    val restingThumbColor = colors.surface.copy(alpha = if (isDark) 0.56f else 0.70f)
     val thumbBorderColor = colors.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.65f)
 
     Box(
@@ -503,24 +507,34 @@ internal fun DsLiquidSliderImpl(
             val trackWidth = (size.width - insetPx * 2f).coerceAtLeast(1f)
             val trackRadius = trackH / 2f
 
-            // Inactive track
-            drawRoundRect(
-                color = inactiveTrackColor.copy(alpha = inactiveTrackColor.alpha * alphaScale),
-                topLeft = Offset(trackLeft, trackTop),
-                size = Size(trackWidth, trackH),
-                cornerRadius = CornerRadius(trackRadius, trackRadius),
-            )
-
-            // Active track
-            val activeW = (trackWidth * normalized).coerceIn(0f, trackWidth)
-            val activeLeft = if (rtl) trackLeft + trackWidth - activeW else trackLeft
-            if (activeW > 0.5f) {
+            if (trackBrush != null) {
+                inset(left = trackLeft, top = trackTop, right = trackLeft, bottom = trackTop) {
+                    scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f, pivot = Offset(trackWidth / 2f, 0f)) {
+                        drawRoundRect(
+                            brush = trackBrush,
+                            size = Size(trackWidth, trackH),
+                            cornerRadius = CornerRadius(trackRadius),
+                            alpha = alphaScale,
+                        )
+                    }
+                }
+            } else {
                 drawRoundRect(
-                    color = activeTrackColor.copy(alpha = activeTrackColor.alpha * alphaScale),
-                    topLeft = Offset(activeLeft, trackTop),
-                    size = Size(activeW, trackH),
-                    cornerRadius = CornerRadius(trackRadius, trackRadius),
+                    color = inactiveTrackColor.copy(alpha = inactiveTrackColor.alpha * alphaScale),
+                    topLeft = Offset(trackLeft, trackTop),
+                    size = Size(trackWidth, trackH),
+                    cornerRadius = CornerRadius(trackRadius),
                 )
+                val activeW = trackWidth * normalized
+                val activeLeft = if (rtl) trackLeft + trackWidth - activeW else trackLeft
+                if (activeW > 0.5f) {
+                    drawRoundRect(
+                        color = activeTrackColor.copy(alpha = activeTrackColor.alpha * alphaScale),
+                        topLeft = Offset(activeLeft, trackTop),
+                        size = Size(activeW, trackH),
+                        cornerRadius = CornerRadius(trackRadius),
+                    )
+                }
             }
 
             // Optional discrete step ticks
@@ -532,7 +546,7 @@ internal fun DsLiquidSliderImpl(
                     val tx = trackLeft + trackWidth * (if (rtl) 1f - f else f)
                     val isActiveDot = f <= normalized
                     drawCircle(
-                        color = (if (isActiveDot) colors.onPrimary else colors.onSurfaceVariant)
+                        color = (if (isActiveDot) colors.surface else colors.onSurfaceVariant)
                             .copy(alpha = 0.45f * alphaScale),
                         radius = dotRadius,
                         center = Offset(tx, size.height / 2f),

@@ -146,13 +146,9 @@ fun <T> DsSlidingSelector(
         DsSlidingSelectorStyle.Surface,
         DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
             CapsuleSelectorStyle.MONOCHROME -> dsHighContrastFill()
-            CapsuleSelectorStyle.SOFT_MIST -> with(MaterialTheme.colorScheme) {
-                if (isAppInDarkTheme()) {
-                    lerp(surfaceContainerHigh, onSurface, 0.11f)
-                } else {
-                    lerp(surfaceContainerLow, surfaceContainerLowest, 0.50f)
-                }
-            }
+            CapsuleSelectorStyle.SOFT_MIST -> MaterialTheme.colorScheme.primary.copy(
+                alpha = if (isAppInDarkTheme()) 0.20f else 0.12f
+            )
         }
         DsSlidingSelectorStyle.Soft -> dsSoftSelectedFill()
     },

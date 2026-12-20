@@ -26,13 +26,6 @@ import java.util.UUID
  * Light / Dark / Auto is still the app's theme mode setting (Settings → Themes); this decides which light theme
  * and which dark theme those mean. Everything here is Compose snapshot state: reading it in the UI recomposes on change.
  */
-enum class GlassMaterialStyle {
-    /** Standard uniform frosted blur (lower GPU cost, default). */
-    FROSTED,
-    /** Liquid glass refraction on floating surfaces, with gradient-only page edges. */
-    LIQUID_GLASS
-}
-
 enum class SlidingGlassStyle {
     /** Crisp flat-center optical prism loupe with tight bevel refraction and corner rainbow dispersion. */
     PRISM,
@@ -43,7 +36,7 @@ enum class SlidingGlassStyle {
 enum class CapsuleSelectorStyle {
     /** High-contrast solid monochrome indicator pill (ink black in light mode, crisp light in dark mode). */
     MONOCHROME,
-    /** Subtle tonal track with a solid theme-matched selected pill, without internal elevation. */
+    /** Subtle tonal track with a translucent selected pill. */
     SOFT_MIST
 }
 
@@ -84,13 +77,11 @@ object ThemeManager {
     var optimisticThemeMode by mutableStateOf<String?>(null)
         private set
 
-    var frostedGlassEnabled by mutableStateOf(true)
-        private set
     var glassBlurRadius by mutableStateOf(12)
         private set
     var cardTransparency by mutableStateOf(12)
         private set
-    var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.FROSTED)
+    var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.SOLID)
         private set
     var liquidGlassPlus by mutableStateOf(false)
         private set
@@ -104,7 +95,7 @@ object ThemeManager {
         private set
     var slidingGlassHighlight by mutableStateOf(82)
         private set
-    var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.MONOCHROME)
+    var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.SOFT_MIST)
         private set
     var popupMotionStyle by mutableStateOf(PopupMotionStyle.BOUNCY)
         private set
@@ -169,10 +160,15 @@ object ThemeManager {
 
     fun removeCustomAccentPreset(argb: Long) {
         val normalized = argb or 0xFF000000L
-        if (normalized !in customAccentPresets) return
+        if (normalized !in customAccentPresets || normalized in DefaultAccentSeedPresets) return
         val updated = customAccentPresets.filterNot { it == normalized }
+        val wasActive = customAccentArgb == normalized
         customAccentPresets = updated
-        persistAccentPresets(updated)
+        if (wasActive) {
+            customAccentArgb = null
+            cachedColors = null
+        }
+        persistAccentPresets(updated, clearActive = wasActive)
     }
 
     fun resetAccentColors() {
@@ -201,9 +197,12 @@ object ThemeManager {
         }
     }
 
-    private fun persistAccentPresets(presets: List<Long>) {
+    private fun persistAccentPresets(presets: List<Long>, clearActive: Boolean = false) {
         val arr = JSONArray().apply { presets.forEach { put(it) } }
-        prefs?.edit()?.putString("custom_accent_presets", arr.toString())?.apply()
+        prefs?.edit()?.apply {
+            putString("custom_accent_presets", arr.toString())
+            if (clearActive) remove("custom_accent_argb")
+        }?.apply()
     }
 
     private fun parseAccentPresets(raw: String?): List<Long>? {
@@ -320,31 +319,15 @@ object ThemeManager {
         if (persist) prefs?.edit()?.putInt("card_transparency", value)?.apply()
     }
 
-    /** Zero disables backdrop capture; transparency remains independent. */
-    fun updateMaterialBlur(radius: Int, persist: Boolean = true) {
-        val value = radius.coerceIn(0, 64)
-        if (value == 0) {
-            if (frostedGlassEnabled) selectFrostedGlass(false, persist = persist)
-        } else {
-            if (glassBlurRadius != value) updateGlassRadius(value, persist = persist)
-            if (!frostedGlassEnabled) selectFrostedGlass(true, persist = persist)
-        }
-    }
-
-    fun selectFrostedGlass(enabled: Boolean, persist: Boolean = true) {
-        frostedGlassEnabled = enabled
-        if (persist) prefs?.edit()?.putBoolean("frosted_glass", enabled)?.apply()
-    }
-
     fun updateGlassRadius(radius: Int, persist: Boolean = true) {
-        glassBlurRadius = radius.coerceIn(2, 64)
-        if (persist) prefs?.edit()?.putInt("glass_blur_radius", glassBlurRadius)?.apply()
+        val value = radius.coerceIn(2, 64)
+        if (glassBlurRadius == value) return
+        glassBlurRadius = value
+        if (persist) prefs?.edit()?.putInt("glass_blur_radius", value)?.apply()
     }
 
-    /** Batches blur, frosted toggle, and card transparency into a single SharedPreferences write. */
     fun persistMaterialSettings() {
         prefs?.edit()
-            ?.putBoolean("frosted_glass", frostedGlassEnabled)
             ?.putInt("glass_blur_radius", glassBlurRadius)
             ?.putInt("card_transparency", cardTransparency)
             ?.apply()
@@ -368,11 +351,8 @@ object ThemeManager {
         val p = context.applicationContext.getSharedPreferences("app_themes", Context.MODE_PRIVATE)
         prefs = p
         ChatPaletteSettings.init(p)
-        frostedGlassEnabled = p.getBoolean("frosted_glass", true)
         glassBlurRadius = p.getInt("glass_blur_radius", 12).coerceIn(2, 64)
-        glassMaterialStyle = runCatching {
-            p.getString("glass_material_style", null)?.let { GlassMaterialStyle.valueOf(it) }
-        }.getOrNull() ?: GlassMaterialStyle.FROSTED
+        glassMaterialStyle = readGlassMaterialStyle(p)
         liquidGlassPlus = p.getBoolean("liquid_glass_plus", false)
         slidingGlassStyle = runCatching {
             p.getString("sliding_glass_style", null)?.let { SlidingGlassStyle.valueOf(it) }
@@ -383,7 +363,7 @@ object ThemeManager {
         slidingGlassHighlight = p.getInt("sliding_glass_highlight", 82).coerceIn(0, 100)
         capsuleSelectorStyle = runCatching {
             p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }
-        }.getOrNull() ?: CapsuleSelectorStyle.MONOCHROME
+        }.getOrNull() ?: CapsuleSelectorStyle.SOFT_MIST
         popupMotionStyle = runCatching {
             p.getString("popup_motion_style", null)?.let { PopupMotionStyle.valueOf(it) }
         }.getOrNull() ?: PopupMotionStyle.BOUNCY
@@ -396,13 +376,13 @@ object ThemeManager {
         } else {
             null
         }
-        customAccentPresets = runCatching {
+        val savedPresets = runCatching {
             parseAccentPresets(p.getString("custom_accent_presets", null))
-        }.getOrNull() ?: DefaultAccentSeedPresets
+        }.getOrNull().orEmpty()
+        customAccentPresets = (DefaultAccentSeedPresets + savedPresets + listOfNotNull(customAccentArgb)).distinct()
         filledPrefixIcons = p.getBoolean("filled_prefix_icons", false)
         themeCrossFadeEnabled = p.getBoolean("theme_cross_fade_enabled", true)
-        cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)
-        if (!p.contains("card_transparency")) p.edit().putInt("card_transparency", cardTransparency).apply()
+        cardTransparency = p.getInt("card_transparency", 12).coerceIn(0, 60)
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())
         lightId = p.getString("light_id", null) ?: BuiltInThemes.LIGHT_DEFAULT
         darkId = p.getString("dark_id", null) ?: BuiltInThemes.DARK_DEFAULT

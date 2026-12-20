@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -396,6 +397,7 @@ fun DsSlider(
     steps: Int = 0,
     enabled: Boolean = true,
     accessibilityLabel: String? = null,
+    trackBrush: Brush? = null,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
     DsLiquidSliderImpl(
@@ -406,6 +408,7 @@ fun DsSlider(
         steps = steps,
         enabled = enabled,
         accessibilityLabel = accessibilityLabel,
+        trackBrush = trackBrush,
         onValueChangeFinished = onValueChangeFinished,
     )
 }

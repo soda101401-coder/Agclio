@@ -99,10 +99,9 @@ fun DsMaterialHost(
     sourceFill: Color = MaterialTheme.colorScheme.background,
     content: @Composable () -> Unit
 ) {
-    val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    val systemBlurEnabled = rememberSystemBackdropBlurEnabled()
     val pageActive = enabled && LocalMaterialPageActive.current != false
-    val useBackdrop = pageActive && systemBlurEnabled && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
+    val useBackdrop = pageActive && ThemeManager.glassMaterialStyle != GlassMaterialStyle.SOLID &&
+        rememberSystemBackdropBlurEnabled()
 
     // Both LIQUID_GLASS and FROSTED share the single Kyant LayerBackdrop capture engine so
     // toggling LIQUID_GLASS <-> FROSTED keeps useBackdrop == true with zero engine swap,
@@ -144,24 +143,21 @@ fun DsClearMaterialBackdrop(content: @Composable () -> Unit) {
 @Composable
 fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
     if (!visible || LocalMaterialPageActive.current == false) return this
-    val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    if (!isLiquidGlass && !ThemeManager.frostedGlassEnabled) return this
     val liquidBackdrop = LocalLiquidBackdrop.current
     return if (liquidBackdrop != null) layerBackdrop(liquidBackdrop) else this
 }
 
 @Composable
 fun dsMaterialHasBackdrop(): Boolean =
-    (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS || ThemeManager.frostedGlassEnabled) &&
-        LocalLiquidBackdrop.current != null
+    LocalLiquidBackdrop.current != null
 
 /** In-route cards only tint their own background; do not sample a source containing themselves. */
 @Composable
 fun dsMaterialCardColor(base: Color): Color =
-    if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
-        base
-    } else {
+    if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
         base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
+    } else {
+        base
     }
 
 /** Global hairline width for the unified edge specular rim across all glass, floating, and dark surfaces. */
@@ -252,17 +248,18 @@ fun Modifier.dsMaterialBackdrop(
     adaptiveLuminance: Boolean = false,
     observePress: Boolean = true,
 ): Modifier {
+    val material = ThemeManager.glassMaterialStyle
+    if (material == GlassMaterialStyle.SOLID) return clip(shape).background(base)
     val liquidBackdrop = LocalLiquidBackdrop.current
     val isDark = isAppInDarkTheme()
     val rawTintAlpha = dsMaterialCardColor(base).alpha
     val surfaceAlpha = rawTintAlpha.coerceIn(MIN_SURFACE_ALPHA, 1f)
-    val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    if ((!isLiquidGlass && !ThemeManager.frostedGlassEnabled) || liquidBackdrop == null) {
+    if (liquidBackdrop == null) {
         return clip(shape)
             .background(base.copy(alpha = surfaceAlpha))
             .dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
-    if (isLiquidGlass) {
+    if (material == GlassMaterialStyle.LIQUID_GLASS) {
         val sampleLayer = if (adaptiveLuminance) rememberGraphicsLayer() else null
         val luminance = if (sampleLayer != null) rememberDsGlassLuminance(sampleLayer, enabled = true) else null
         val interaction = if (observePress) rememberDsGlassInteraction() else null
@@ -313,10 +310,12 @@ fun Modifier.dsEdgeMaterial(
 ): Modifier {
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     val clampedSolid = solidFraction.coerceIn(0f, 0.85f)
-    val transparencyRatio = if (isLiquidGlass) 0f else (ThemeManager.cardTransparency / 100f).coerceIn(0f, 0.60f)
+    val transparencyRatio = if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
+        ThemeManager.cardTransparency / 100f
+    } else 0f
     val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)
     val liquidBackdrop = if (backdrop) LocalLiquidBackdrop.current else null
-    val useProgressiveBlur = liquidBackdrop != null && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
+    val useProgressiveBlur = liquidBackdrop != null
     val midAlpha = if (useProgressiveBlur) 0.54f else 0.64f
     val fade = remember(base, edge, clampedSolid, alphaScale, midAlpha) {
         when (edge) {

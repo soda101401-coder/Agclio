@@ -89,7 +89,6 @@ internal fun AppearanceLivePreview(
             pureBlack = manager.pureBlackEnabled
         )
     }
-    val isGlass = manager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     val filledIcons = manager.filledPrefixIcons
     var selectedTab by rememberSaveable { mutableStateOf(AppearancePreviewTab.CHAT) }
 
@@ -111,7 +110,8 @@ internal fun AppearanceLivePreview(
                 groupedCardColor = cardBg,
                 selectedTab = selectedTab,
                 onSelectTab = { selectedTab = it },
-                isGlass = isGlass,
+                material = manager.glassMaterialStyle,
+                frostedTransparency = manager.cardTransparency / 100f,
                 filledIcons = filledIcons,
                 chatFontScale = chatFontScale
             )
@@ -132,20 +132,22 @@ private fun MiniPhoneMockup(
     groupedCardColor: Color,
     selectedTab: AppearancePreviewTab,
     onSelectTab: (AppearancePreviewTab) -> Unit,
-    isGlass: Boolean,
+    material: GlassMaterialStyle,
+    frostedTransparency: Float,
     filledIcons: Boolean,
     chatFontScale: Float
 ) {
+    val isGlass = material == GlassMaterialStyle.LIQUID_GLASS
     val phoneShape = RoundedCornerShape(24.dp)
     val miniCardBg = if (isGlass) {
         scheme.surfaceContainerHigh.copy(alpha = 0.72f)
     } else {
         scheme.surfaceContainerLow
     }
-    val miniChromeBg = if (isGlass) {
-        scheme.surfaceContainerHighest.copy(alpha = 0.78f)
-    } else {
-        scheme.surfaceContainerHigh
+    val miniChromeBg = when (material) {
+        GlassMaterialStyle.SOLID -> scheme.surfaceContainerHigh
+        GlassMaterialStyle.FROSTED -> scheme.surfaceContainerHigh.copy(alpha = 1f - frostedTransparency)
+        GlassMaterialStyle.LIQUID_GLASS -> scheme.surfaceContainerHighest.copy(alpha = 0.78f)
     }
     val tabTitle = when (selectedTab) {
         AppearancePreviewTab.CHAT -> stringResource(R.string.prism_preview_tab_chat)

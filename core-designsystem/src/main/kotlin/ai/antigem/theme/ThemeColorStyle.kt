@@ -53,16 +53,16 @@ data class SettingsGlyphPalette(
     }
 }
 
-/**
- * Six curated accent seed presets (Cobalt Blue, Emerald, Amber, Rose, Violet, Slate).
- */
+/** Accent seeds from FlClash's default theme palette. */
 val DefaultAccentSeedPresets: List<Long> = listOf(
-    0xFF4F7CFFL,
-    0xFF10B981L,
-    0xFFF59E0BL,
-    0xFFF43F5EL,
-    0xFF8B5CF6L,
-    0xFF64748BL
+    0xFFF44847L,
+    0xFF007AFFL,
+    0xFFCB30E0L,
+    0xFFFF2D55L,
+    0xFFFF8D28L,
+    0xFFFFCC00L,
+    0xFF34C759L,
+    0xFF8E8E93L
 )
 
 private val PureInk = Color(0xFF111114)

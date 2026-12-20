@@ -110,8 +110,8 @@ class ThemeColorStyleTest {
 
     @Test
     fun allPresetsAndStyles_passWcagContrastChecks() {
-        assertEquals(6, DefaultAccentSeedPresets.size)
-        assertEquals(6, DefaultAccentSeedPresets.distinct().size)
+        assertEquals(8, DefaultAccentSeedPresets.size)
+        assertEquals(DefaultAccentSeedPresets.size, DefaultAccentSeedPresets.distinct().size)
 
         val modes = listOf(
             Pair(false, false),

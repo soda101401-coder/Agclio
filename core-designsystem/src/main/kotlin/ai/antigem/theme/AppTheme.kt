@@ -322,24 +322,20 @@ object BuiltInThemes {
     private val oneDarkSyntax = listOf(0xFFC678DD, 0xFFE5C07B, 0xFF98C379, 0xFFD19A66, 0xFF7F848E, 0xFF61AFEF, 0xFFE5C07B, 0xFFABB2BF)
     private val syntaxKeys = listOf("syntax_keyword", "syntax_type", "syntax_string", "syntax_number", "syntax_comment", "syntax_function", "syntax_annotation", "syntax_punctuation")
 
-    /**
-     * Grok-inspired Monochrome High-Contrast Light / Dark theme.
-     * Crisp neutral surfaces, near-black / near-white primary actions, soft gray user bubbles,
-     * and restrained semantic colors reserved strictly for real status (online, warning, error).
-     */
+    /** Low-chroma paper and stepped dark surfaces, with high-contrast text. */
     private fun pureNeutral(dark: Boolean): AppTheme {
         val m = mutableMapOf<String, Long>()
         if (dark) {
-            m["background"] = 0xFF0F1013
-            m["surface"] = 0xFF15161B
-            m["card"] = 0xFF1B1C22
-            m["surface_variant"] = 0xFF23252D
-            m["selected_surface"] = 0xFF2B2E38
+            m["background"] = 0xFF141414
+            m["surface"] = 0xFF1D1D1D
+            m["card"] = 0xFF262626
+            m["surface_variant"] = 0xFF343434
+            m["selected_surface"] = 0xFF444444
             m["on_background"] = 0xFFF4F4F7
             m["on_surface_variant"] = 0xFFA6AAB5
             m["text_tertiary"] = 0xFF6E727E
             m["primary"] = 0xFFF4F4F7
-            m["on_primary"] = 0xFF0F1013
+            m["on_primary"] = 0xFF141414
             m["secondary"] = 0xFFA6AAB5
             m["tertiary"] = 0xFF6E727E
             m["success"] = 0xFF4ADE80
@@ -349,11 +345,11 @@ object BuiltInThemes {
             m["code_bg"] = 0xFF141414
             syntaxKeys.zip(oneDarkSyntax).forEach { (k, v) -> m[k] = v }
         } else {
-            m["background"] = 0xFFF2F3F6
-            m["surface"] = 0xFFF7F8FA
-            m["card"] = 0xFFFFFFFF
-            m["surface_variant"] = 0xFFF1F2F5
-            m["selected_surface"] = 0xFFE6E8EE
+            m["background"] = 0xFFF1ECEB
+            m["surface"] = 0xFFF8F4F3
+            m["card"] = 0xFFFAF8F7
+            m["surface_variant"] = 0xFFF1EDEC
+            m["selected_surface"] = 0xFFE5DEDC
             m["on_background"] = 0xFF141418
             m["on_surface_variant"] = 0xFF525560
             m["text_tertiary"] = 0xFF868A96
@@ -370,29 +366,29 @@ object BuiltInThemes {
         }
         ThemeTokens.derive(m, m.keys.toSet(), dark)
         if (dark) {
-            m["border"] = 0xFF282B34
-            m["outline_variant"] = 0xFF282B34
-            m["fill"] = 0xFF23252D
+            m["border"] = 0xFF3A3A3A
+            m["outline_variant"] = 0xFF3A3A3A
+            m["fill"] = 0xFF343434
             m["primary_container"] = 0xFF23252D
             m["on_primary_container"] = 0xFFF4F4F7
             m["user_bubble"] = 0xFF23252D
-            m["surface_container_lowest"] = 0xFF0F1013
-            m["surface_container_low"] = 0xFF15161B
-            m["surface_container"] = 0xFF1B1C22
-            m["surface_container_high"] = 0xFF23252D
-            m["surface_container_highest"] = 0xFF2B2E38
+            m["surface_container_lowest"] = 0xFF141414
+            m["surface_container_low"] = 0xFF1D1D1D
+            m["surface_container"] = 0xFF262626
+            m["surface_container_high"] = 0xFF343434
+            m["surface_container_highest"] = 0xFF444444
         } else {
-            m["border"] = 0xFFE2E4EA
-            m["outline_variant"] = 0xFFE2E4EA
-            m["fill"] = 0xFFF1F2F5
+            m["border"] = 0xFFE4DEDC
+            m["outline_variant"] = 0xFFE4DEDC
+            m["fill"] = 0xFFF1EDEC
             m["primary_container"] = 0xFFECEEF3
             m["on_primary_container"] = 0xFF141418
             m["user_bubble"] = 0xFFECEEF3
-            m["surface_container_lowest"] = 0xFFFFFFFF
-            m["surface_container_low"] = 0xFFF2F3F6
-            m["surface_container"] = 0xFFFFFFFF
-            m["surface_container_high"] = 0xFFECEEF3
-            m["surface_container_highest"] = 0xFFE6E8EE
+            m["surface_container_lowest"] = 0xFFFAF8F7
+            m["surface_container_low"] = 0xFFF1ECEB
+            m["surface_container"] = 0xFFFAF8F7
+            m["surface_container_high"] = 0xFFEBE5E3
+            m["surface_container_highest"] = 0xFFE5DEDC
         }
         return AppTheme(
             id = if (dark) NEUTRAL_DARK else NEUTRAL_LIGHT,
