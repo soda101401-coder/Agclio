@@ -96,7 +96,7 @@ internal fun PlazaSkills(
                                     docsUrl = pin?.source ?: "https://github.com/${repo.repo}",
                                     primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
                                     onPrimaryClick = {
-                                        showDetail(null)
+                                        if (installed) showDetail(null)
                                         launch()
                                     }
                                 ))
@@ -145,8 +145,12 @@ internal fun PlazaSkills(
                                     docsUrl = "https://github.com/${item.sourceRepo}",
                                     primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
                                     onPrimaryClick = {
-                                        showDetail(null)
-                                        if (installed) onNavigateToInstalled() else onInspectSkillRepo(installReq)
+                                        if (installed) {
+                                            showDetail(null)
+                                            onNavigateToInstalled()
+                                        } else {
+                                            onInspectSkillRepo(installReq)
+                                        }
                                     }
                                 ))
                             }

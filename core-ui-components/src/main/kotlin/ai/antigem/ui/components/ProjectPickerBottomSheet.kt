@@ -61,6 +61,16 @@ fun ProjectPickerDialog(
     showBoundHint: Boolean = !editable,
     onDismiss: () -> Unit
 ) {
+    val openFolderLabel = stringResource(R.string.workspace_picker_open_folder)
+    val gitRepoLabel = stringResource(R.string.workspace_picker_git_repo)
+    val createCloudLabel = stringResource(R.string.workspace_picker_create_cloud)
+    val addActions = buildList<Triple<ImageVector, String, () -> Unit>> {
+        if (editable) add(Triple(DsRoundedIcons.FolderOpen, "$openFolderLabel…", onBrowseFolder))
+        onCloneRepo?.takeIf { editable }?.let { add(Triple(DsRoundedIcons.Download, "$gitRepoLabel…", it)) }
+        onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, "$createCloudLabel…", it)) }
+    }
+    var showAddSubmenu by remember { mutableStateOf(false) }
+
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
@@ -71,65 +81,32 @@ fun ProjectPickerDialog(
             projects = projects,
             activeProject = activeProject,
             onSelectProject = onSelectProject,
-            onBrowseFolder = onBrowseFolder,
-            onCloneRepo = onCloneRepo,
-            onCreateCloud = onCreateCloud,
+            addActions = addActions,
+            onOpenAddSubmenu = { showAddSubmenu = true },
             onManageWorkspaces = onManageWorkspaces,
             onOpenProjectInstructions = onOpenProjectInstructions,
             cloudSection = cloudSection,
             cloudSelected = cloudSelected,
-            editable = editable,
             showBoundHint = showBoundHint,
             allowNoWorkspace = allowNoWorkspace,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismiss
         )
     }
-}
 
-@Composable
-private fun ProjectPickerSheetBody(
-    projects: List<ProjectItem>,
-    activeProject: ProjectItem?,
-    onSelectProject: (ProjectItem?) -> Boolean,
-    onBrowseFolder: () -> Unit,
-    onCloneRepo: (() -> Unit)?,
-    onCreateCloud: (() -> Unit)?,
-    onManageWorkspaces: (() -> Unit)?,
-    onOpenProjectInstructions: ((ProjectItem) -> Unit)?,
-    cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)?,
-    cloudSelected: Boolean,
-    editable: Boolean,
-    showBoundHint: Boolean,
-    allowNoWorkspace: Boolean,
-    workingDirectoryContent: (@Composable () -> Unit)?,
-    onDismiss: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val openFolderLabel = stringResource(R.string.workspace_picker_open_folder)
-    val gitRepoLabel = stringResource(R.string.workspace_picker_git_repo)
-    val createCloudLabel = stringResource(R.string.workspace_picker_create_cloud)
-    val manageLabel = stringResource(R.string.workspace_picker_manage)
-    val addActions = buildList<Triple<ImageVector, String, () -> Unit>> {
-        if (editable) add(Triple(DsRoundedIcons.FolderOpen, "$openFolderLabel…", onBrowseFolder))
-        onCloneRepo?.takeIf { editable }?.let { add(Triple(DsRoundedIcons.Download, "$gitRepoLabel…", it)) }
-        onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, "$createCloudLabel…", it)) }
-    }
-    var showAddSubmenu by remember { mutableStateOf(false) }
-    BackHandler(enabled = showAddSubmenu) { showAddSubmenu = false }
-
-    DsMorphingContent(
-        targetState = showAddSubmenu,
-        direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.lg)
-            .padding(bottom = AgclioDesign.spacing.lg),
-        label = "workspacePickerSheetSubmenu"
-    ) { inAddMenu ->
-        if (inAddMenu) {
+    if (showAddSubmenu) {
+        val colors = MaterialTheme.colorScheme
+        DsBottomSheet(
+            onDismiss = { showAddSubmenu = false },
+            skipPartiallyExpanded = true,
+            containerColor = dsGroupedCanvasColor(),
+            imePadding = true
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg)
+                    .padding(bottom = AgclioDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 DsSheetHeader(
@@ -165,14 +142,38 @@ private fun ProjectPickerSheetBody(
                     }
                 }
             }
-        } else {
-            val listedProjects = if (activeProject != null && projects.none { it.path == activeProject.path })
-                listOf(activeProject) + projects else projects
-            val projectInstructionsLabel = stringResource(R.string.project_context_title)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
+        }
+    }
+}
+
+@Composable
+private fun ProjectPickerSheetBody(
+    projects: List<ProjectItem>,
+    activeProject: ProjectItem?,
+    onSelectProject: (ProjectItem?) -> Boolean,
+    addActions: List<Triple<ImageVector, String, () -> Unit>>,
+    onOpenAddSubmenu: () -> Unit,
+    onManageWorkspaces: (() -> Unit)?,
+    onOpenProjectInstructions: ((ProjectItem) -> Unit)?,
+    cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)?,
+    cloudSelected: Boolean,
+    showBoundHint: Boolean,
+    allowNoWorkspace: Boolean,
+    workingDirectoryContent: (@Composable () -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val manageLabel = stringResource(R.string.workspace_picker_manage)
+    val listedProjects = if (activeProject != null && projects.none { it.path == activeProject.path })
+        listOf(activeProject) + projects else projects
+    val projectInstructionsLabel = stringResource(R.string.project_context_title)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AgclioDesign.spacing.lg)
+            .padding(bottom = AgclioDesign.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+    ) {
                 DsSheetHeader(
                     title = stringResource(R.string.workspace_picker_title),
                     subtitle = if (showBoundHint) stringResource(R.string.workspace_picker_bound) else null
@@ -207,7 +208,6 @@ private fun ProjectPickerSheetBody(
                                             enabled = true,
                                             onMoreClick = onOpenProjectInstructions?.let { open ->
                                                 {
-                                                    onDismiss()
                                                     open(project)
                                                 }
                                             },
@@ -262,7 +262,7 @@ private fun ProjectPickerSheetBody(
                                                     tint = colors.onSurfaceVariant
                                                 )
                                             },
-                                            onClick = { showAddSubmenu = true }
+                                            onClick = onOpenAddSubmenu
                                         )
                                     }
                                     addActions.size == 1 -> {
@@ -310,8 +310,6 @@ private fun ProjectPickerSheetBody(
                             }
                         }
                     }
-                }
-            }
         }
     }
 }

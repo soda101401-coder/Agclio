@@ -115,11 +115,16 @@ internal fun PlazaMcpPresets(
                                 primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
                                 primaryBusy = busy,
                                 onPrimaryClick = {
-                                    showDetail(null)
                                     when {
-                                        installed -> onNavigateToInstalled()
+                                        installed -> {
+                                            showDetail(null)
+                                            onNavigateToInstalled()
+                                        }
                                         needsKey -> setDrawer(preset.id)
-                                        else -> installMcpPreset(preset, null)
+                                        else -> {
+                                            showDetail(null)
+                                            installMcpPreset(preset, null)
+                                        }
                                     }
                                 }
                             ))

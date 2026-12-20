@@ -60,7 +60,7 @@ internal fun FileExplorerOverlays(
             allowProject = state.onProjectCreated != null && state.side == ExplorerSide.BRIDGE,
             onFolder = { state.createOpen = false; state.newIsDir = true },
             onFile = { state.createOpen = false; state.newIsDir = false },
-            onProject = { state.createOpen = false; state.newProjectOpen = true },
+            onProject = { state.newProjectOpen = true },
             onDismiss = { state.createOpen = false }
         )
     }
@@ -106,6 +106,7 @@ internal fun FileExplorerOverlays(
                 val created = IdeApiClient.createProject(name = name, template = template, path = state.path)
                 if (created != null) {
                     state.newProjectOpen = false
+                    state.createOpen = false
                     onProjectCreated(created)
                     null
                 } else context.getString(R.string.workspace_file_create_project_failed)

@@ -15,7 +15,6 @@ import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -404,20 +403,92 @@ internal fun UnifiedHistoryBrowserDialog(
 
     ThreadContentDialog(
         onDismiss = onDismiss,
-        title = selectedSummary?.title?.ifBlank { stringResource(R.string.thread_history_detail) } ?: stringResource(R.string.thread_history_title),
+        title = stringResource(R.string.thread_history_title),
     ) {
-        DsMorphingContent(
-            targetState = selectedSummary,
-            modifier = Modifier.fillMaxWidth(),
-            direction = { from, to ->
-                if (from == null && to != null) 1
-                else if (from != null && to == null) -1
-                else 0
-            },
-            contentKey = { it?.id },
-            label = "unified_history_browser_view",
-        ) { activeSummary ->
-        if (activeSummary != null) {
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DsSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(R.string.thread_history_search),
+                clearDescription = stringResource(R.string.accounts_ui_close),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                DsSectionFooter(text = stringResource(R.string.thread_history_browser_scope))
+                if (loading && threads.isEmpty()) {
+                    Text(stringResource(R.string.thread_history_loading), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (threads.isEmpty()) {
+                    Text(
+                        stringResource(R.string.thread_history_empty),
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    threads.forEach { thread ->
+                        DsChoiceSurface(
+                            selected = false,
+                            kind = DsChoiceSurfaceKind.PICKER,
+                            onClick = {
+                                if (selectedSummary?.id != thread.id && resolvedDetail?.first == thread.id) {
+                                    resolvedDetail = null
+                                }
+                                selectedSummary = thread
+                            },
+                            modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        thread.title.ifBlank { stringResource(R.string.thread_history_untitled) },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        stringResource(R.string.thread_history_message_count, unifiedEngineDisplayName(thread.primaryAgent), thread.messageCount),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                val cleanedPreview = cleanThreadPreview(thread.preview)
+                                if (cleanedPreview.isNotBlank()) {
+                                    Text(
+                                        cleanedPreview,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    selectedSummary?.let { activeSummary ->
+        ThreadContentDialog(
+            onDismiss = { selectedSummary = null },
+            title = activeSummary.title.ifBlank { stringResource(R.string.thread_history_detail) },
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -445,7 +516,6 @@ internal fun UnifiedHistoryBrowserDialog(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // The outgoing panel can still be visible while a different thread loads.
                     val detail = resolvedDetail?.takeIf { it.first == activeSummary.id }
                     if (detail == null) {
                         Text(stringResource(R.string.thread_history_loading_detail), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -485,85 +555,6 @@ internal fun UnifiedHistoryBrowserDialog(
                     }
                 }
             }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DsSearchField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = stringResource(R.string.thread_history_search),
-                    clearDescription = stringResource(R.string.accounts_ui_close),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    DsSectionFooter(text = stringResource(R.string.thread_history_browser_scope))
-                    if (loading && threads.isEmpty()) {
-                        Text(stringResource(R.string.thread_history_loading), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (threads.isEmpty()) {
-                        Text(
-                            stringResource(R.string.thread_history_empty),
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        threads.forEach { thread ->
-                            DsChoiceSurface(
-                                selected = false,
-                                kind = DsChoiceSurfaceKind.PICKER,
-                                onClick = {
-                                    if (selectedSummary?.id != thread.id && resolvedDetail?.first == thread.id) {
-                                        resolvedDetail = null
-                                    }
-                                    selectedSummary = thread
-                                },
-                                modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            thread.title.ifBlank { stringResource(R.string.thread_history_untitled) },
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            stringResource(R.string.thread_history_message_count, unifiedEngineDisplayName(thread.primaryAgent), thread.messageCount),
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                    val cleanedPreview = cleanThreadPreview(thread.preview)
-                                    if (cleanedPreview.isNotBlank()) {
-                                        Text(
-                                            cleanedPreview,
-                                            fontSize = 11.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
         }
     }
 }

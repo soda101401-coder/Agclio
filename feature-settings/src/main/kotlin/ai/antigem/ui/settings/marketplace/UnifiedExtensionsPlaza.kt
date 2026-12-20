@@ -323,6 +323,7 @@ internal fun UnifiedExtensionsPlaza(
                 mcpManager.add(def)
                 onNavigateToInstalled()
                 openKeyCardId = null
+                activeDetail = null
                 plazaToast(context.getString(R.string.ext_plaza_mcp_added_toast, preset.name), ok = true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -347,6 +348,7 @@ internal fun UnifiedExtensionsPlaza(
                 mcpManager.add(def)
                 onNavigateToInstalled()
                 openKeyCardId = null
+                activeDetail = null
                 plazaToast(
                     context.getString(R.string.ext_plaza_mcp_added_toast, entry.title.ifBlank { entry.name }),
                     ok = true
@@ -643,11 +645,16 @@ internal fun UnifiedExtensionsPlaza(
                                             primaryEnabled = primaryEnabled,
                                             primaryBusy = busy,
                                             onPrimaryClick = {
-                                                activeDetail = null
                                                 when {
-                                                    installed -> onNavigateToInstalled()
+                                                    installed -> {
+                                                        activeDetail = null
+                                                        onNavigateToInstalled()
+                                                    }
                                                     needsDrawer -> openKeyCardId = entry.id
-                                                    else -> installRegistryRemote(entry, null, emptyMap())
+                                                    else -> {
+                                                        activeDetail = null
+                                                        installRegistryRemote(entry, null, emptyMap())
+                                                    }
                                                 }
                                             }
                                         )
@@ -713,8 +720,12 @@ internal fun UnifiedExtensionsPlaza(
                                             primaryEnabled = primaryEnabled,
                                             primaryBusy = busy,
                                             onPrimaryClick = {
-                                                activeDetail = null
-                                                if (installed) onNavigateToInstalled() else openKeyCardId = entry.id
+                                                if (installed) {
+                                                    activeDetail = null
+                                                    onNavigateToInstalled()
+                                                } else {
+                                                    openKeyCardId = entry.id
+                                                }
                                             }
                                         )
                                     }

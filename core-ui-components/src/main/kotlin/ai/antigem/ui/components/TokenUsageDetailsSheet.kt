@@ -413,7 +413,7 @@ internal fun TurnUsageDetailsBody(
         if (onViewPayload != null) {
             DsButton(
                 text = stringResource(R.string.token_usage_details_sheet_view_raw_payload),
-                onClick = { onDismiss(); onViewPayload() },
+                onClick = { onViewPayload() },
                 kind = DsButtonKind.SECONDARY,
                 leadingIcon = DsRoundedIcons.Code,
                 modifier = Modifier.fillMaxWidth()

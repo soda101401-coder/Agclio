@@ -276,11 +276,9 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
                 else LocalAutomationScheduler.runNow(context, detailTask.id)
             },
             onEdit = {
-                detailTaskId = null
                 openEditor(detailTask)
             },
             onReschedule = {
-                detailTaskId = null
                 openEditor(detailTask, reschedule = true)
             },
             onDelete = { confirmDelete = detailTask }
