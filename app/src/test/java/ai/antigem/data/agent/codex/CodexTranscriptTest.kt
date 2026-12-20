@@ -132,8 +132,25 @@ class CodexTranscriptTest {
         val t = CodexTranscript(tid)
         // the last event (turn/completed) never came
         replay(t, "live_review.jsonl", skipLast = 1)
+        assertTrue(t.buildRunSnapshot(tid).isActive)
         t.settleAll()
         assertFalse(t.isTurnActive)
+        val recovered = t.buildRunSnapshot(tid)
+        assertEquals(AgentRunPhase.IDLE, recovered.phase)
+        assertFalse(recovered.terminalConfirmed)
+        val reply = replies(t.toChatMessages(tid, emptySet(), null)).single {
+            it.content.contains("Yes, 2 + 2 = 4.")
+        }
+        assertFalse(reply.isStreaming)
+
+        val terminal = CodexJson.parseToJsonElement(
+            resource("live_review.jsonl").lineSequence().last { it.isNotBlank() }
+        ).obj()!!
+        assertEquals("turn/completed", terminal.str("method"))
+        t.apply("turn/completed", terminal["params"].obj()!!)
+        val completed = t.buildRunSnapshot(tid)
+        assertEquals(AgentRunPhase.COMPLETED, completed.phase)
+        assertTrue(completed.terminalConfirmed)
     }
 
     /**

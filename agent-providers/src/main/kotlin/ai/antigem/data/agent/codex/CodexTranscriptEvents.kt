@@ -252,7 +252,9 @@ internal fun CodexTranscript.applyImpl(method: String, p: JsonObject): Boolean {
             finishStreaming(turn, false)
             // a review's inner turn ends with its outer turn (only the outer one reports turn/completed)
             for (other in turns.values) {
-                if (other.rootTurnId == turn.id && other.status == "inProgress") {
+                if (other.rootTurnId == turn.id &&
+                    (other.status == "inProgress" || other.status == UNCONFIRMED_TURN_STATUS)
+                ) {
                     other.status = turn.status
                     other.turnUsage?.let { tu -> other.turnUsage = tu.copy(isLive = false) }
                     finishStreaming(other, false)
@@ -491,13 +493,15 @@ internal fun CodexTranscript.applyMetaImpl(meta: Map<String, CodexTurnMeta>) {
     }
 }
 
-/** Codex says the thread is idle: nothing can still be running (a lost turn/completed would otherwise spin forever). */
+private const val UNCONFIRMED_TURN_STATUS = "unconfirmed"
+
+/** Thread inactivity settles the display, not the outcome of any turn. */
 internal fun CodexTranscript.settleAllImpl() {
     awaitingStart = false
     isCompacting = false
     clearTransientTurnStates()
     for (t in turns.values) if (t.status == "inProgress") {
-        t.status = "completed"
+        t.status = UNCONFIRMED_TURN_STATUS
         t.turnUsage?.let { tu -> t.turnUsage = tu.copy(isLive = false) }
         finishStreaming(t, false)
     }
