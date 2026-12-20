@@ -203,9 +203,7 @@ internal suspend fun AcpChatBackend.scanLocalProvidersImpl(catalog: List<AcpCata
             currentCoroutineContext().ensureActive()
             val batchRuntime = items.first().selected
             val names = items.flatMap { it.probeNames }.distinct()
-            resolvedByGroup[key] = runCatching {
-                batchRuntime.resolveExecutables(names, key.directory, key.env)
-            }.getOrDefault(emptyMap())
+            resolvedByGroup[key] = batchRuntime.resolveExecutables(names, key.directory, key.env)
         }
 
         val found = prepared.mapNotNull { item ->
