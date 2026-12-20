@@ -203,6 +203,7 @@ internal fun ChatHistoryV5BottomEnginePill(
                 key(agent?.acpProviderId ?: agent?.native?.name ?: "ALL") {
                     DsActionItem(
                         selected = isSelected,
+                        showSelectedFill = false,
                         leadingIcon = {
                             HistoryV5AgentBadge(
                                 brand = agent?.acpBrand,
@@ -216,7 +217,7 @@ internal fun ChatHistoryV5BottomEnginePill(
                             Column {
                                 Text(
                                     text = label,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

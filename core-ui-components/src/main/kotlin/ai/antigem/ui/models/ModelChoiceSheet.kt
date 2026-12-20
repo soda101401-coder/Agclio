@@ -19,7 +19,6 @@ import ai.antigem.domain.model.QuotaWindowUi
 import kotlinx.coroutines.launch
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.pressScaleFeedback
-import ai.antigem.ui.designsystem.dsAnimatedSelectionFill
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Close
@@ -269,13 +268,11 @@ fun ModelChoiceRow(
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
-    val selectedFill by dsAnimatedSelectionFill(selected)
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
                 .padding(vertical = 1.dp)
                 .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                .background(selectedFill)
                 .selectable(
                     selected = selected,
                     enabled = enabled,
@@ -299,7 +296,7 @@ fun ModelChoiceRow(
                     title,
                     color = colors.onSurface,
                     fontSize = 15.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = FontWeight.Normal,
                     lineHeight = 20.sp,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
