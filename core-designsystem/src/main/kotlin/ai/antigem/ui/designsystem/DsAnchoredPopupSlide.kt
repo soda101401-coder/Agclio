@@ -155,12 +155,12 @@ class DsPopupCarryState internal constructor() {
     internal var controller: DsPopupSlideController? = null
     internal var onHapticTick: (() -> Unit)? = null
 
-    fun attach(controller: DsPopupSlideController, onHapticTick: () -> Unit) {
+    internal fun attach(controller: DsPopupSlideController, onHapticTick: () -> Unit) {
         this.controller = controller
         this.onHapticTick = onHapticTick
     }
 
-    fun detach(controller: DsPopupSlideController) {
+    internal fun detach(controller: DsPopupSlideController) {
         if (this.controller === controller) {
             this.controller = null
             this.onHapticTick = null
