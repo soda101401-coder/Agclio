@@ -534,6 +534,7 @@ internal fun TeamDotConversation(
                             ) {
                                 TeamDotUserBubble(
                                     item = item,
+                                    bubbleStyle = state.dotBubbleStyle,
                                     animateEnter = shouldAnimate,
                                     onEnterFinished = { animatedIds.add(stableKey) },
                                     onLongPress = { contextTarget = target(it) },
@@ -561,6 +562,7 @@ internal fun TeamDotConversation(
                             ) {
                                 TeamDotLeftBubble(
                                     item = item,
+                                    bubbleStyle = state.dotBubbleStyle,
                                     memberConfig = item.groupMemberId?.let { membersById[it] },
                                     showSenderHeader = inGroup && !sameSenderAsPrev,
                                     animateEnter = shouldAnimate,
@@ -708,6 +710,7 @@ internal fun TeamDotConversation(
                 showDotBuiltInPromptSheet = true
             },
             onSelectChatStyle = controller::setDotChatStyle,
+            onSelectBubbleStyle = controller::setDotBubbleStyle,
             onUpdateCustomInstructions = controller::setDotCustomInstructions,
             onOpenDotMemory = {
                 showDotMemorySheet = true

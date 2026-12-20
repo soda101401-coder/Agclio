@@ -120,6 +120,13 @@
     <string name="team_dot_work_profile_work">干活</string>
     <string name="team_dot_work_profile_pure_chat_hint">仅对当前 Dot 会话禁用工具与 MCP，上下文更轻、回复更自然。</string>
     <string name="team_dot_work_profile_work_hint">保留单 CLI 完整工具与 MCP 能力，聊着就能直接读文件、跑命令干活。</string>
+    <string name="team_dot_bubble_style_section">气泡风格</string>
+    <string name="team_dot_bubble_style_apple_blue">苹果蓝</string>
+    <string name="team_dot_bubble_style_qq_blue">QQ 蓝</string>
+    <string name="team_dot_bubble_style_wechat_green">微信绿</string>
+    <string name="team_dot_bubble_style_minimal_white">素白</string>
+    <string name="team_dot_bubble_style_cool_gray">冷灰</string>
+    <string name="team_dot_bubble_style_hint">仅作用于 Dot 单聊与群聊气泡，与主开发工作台配色完全独立。</string>
     <string name="team_dot_hub_tab_chat">对话</string>
     <string name="team_dot_hub_tab_persona">个性</string>
     <string name="team_dot_hub_title">Dot 设置</string>

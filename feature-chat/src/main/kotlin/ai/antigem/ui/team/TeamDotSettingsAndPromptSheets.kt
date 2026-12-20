@@ -35,7 +35,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -187,6 +195,7 @@ internal fun DotSettingsPage(
     onSetRoutingPolicy: (GroupRoutingPolicy) -> Unit,
     onSetMaxRelayRounds: (Int) -> Unit,
     onSetWorkProfile: (DotWorkProfile) -> Unit,
+    onSelectBubbleStyle: (DotBubbleStyle) -> Unit,
     onStartNewTopic: () -> Unit,
     onClearHistory: () -> Unit,
 ) {
@@ -294,6 +303,14 @@ internal fun DotSettingsPage(
             ),
         )
 
+        DsSettingsGroup(count = 1) {
+            DotBubbleStylePickerRow(
+                selected = state.dotBubbleStyle,
+                onSelect = onSelectBubbleStyle,
+            )
+        }
+        DsSectionFooter(text = stringResource(R.string.team_dot_bubble_style_hint))
+
         val fastTarget = state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }
         DsSettingsGroup(count = if (fastTarget == null) 1 else 2) { index ->
             when {
@@ -318,6 +335,84 @@ internal fun DotSettingsPage(
             onClick = onClearHistory,
         )
         Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+    }
+}
+
+@Composable
+private fun DotBubbleStylePickerRow(
+    selected: DotBubbleStyle,
+    onSelect: (DotBubbleStyle) -> Unit,
+) {
+    val isDark = ai.antigem.theme.isAppInDarkTheme()
+    val options = listOf(
+        DotBubbleStyle.APPLE_BLUE to stringResource(R.string.team_dot_bubble_style_apple_blue),
+        DotBubbleStyle.QQ_BLUE to stringResource(R.string.team_dot_bubble_style_qq_blue),
+        DotBubbleStyle.WECHAT_GREEN to stringResource(R.string.team_dot_bubble_style_wechat_green),
+        DotBubbleStyle.MINIMAL_WHITE to stringResource(R.string.team_dot_bubble_style_minimal_white),
+        DotBubbleStyle.COOL_GRAY to stringResource(R.string.team_dot_bubble_style_cool_gray),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    ) {
+        Text(
+            text = stringResource(R.string.team_dot_bubble_style_section),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEach { (style, label) ->
+                val palette = resolveDotBubblePalette(style, isDark)
+                val isSelected = selected == style
+                val chipShape = RoundedCornerShape(AgclioDesign.radii.pill)
+                val borderColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.55f)
+                }
+                val bgColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.08f)
+                } else {
+                    MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.35f else 0.65f)
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(chipShape)
+                        .background(bgColor)
+                        .border(if (isSelected) 1.5.dp else 0.75.dp, borderColor, chipShape)
+                        .clickable { onSelect(style) }
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(palette.userBackground)
+                            .border(
+                                0.5.dp,
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                                CircleShape,
+                            ),
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 

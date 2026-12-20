@@ -280,10 +280,63 @@ internal fun TeamDotTopHeader(
     )
 }
 
+internal data class DotBubblePalette(
+    val cornerRadiusDp: Int,
+    val userBackground: Color,
+    val userContent: Color,
+    val userMetaContent: Color,
+    val userBorder: Color?,
+    val leftBackgroundOverride: Color?,
+)
+
+internal fun resolveDotBubblePalette(style: DotBubbleStyle, isDark: Boolean): DotBubblePalette = when (style) {
+    DotBubbleStyle.APPLE_BLUE -> DotBubblePalette(
+        cornerRadiusDp = 18,
+        userBackground = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
+        userContent = Color.White,
+        userMetaContent = Color.White.copy(alpha = 0.82f),
+        userBorder = null,
+        leftBackgroundOverride = null,
+    )
+    DotBubbleStyle.QQ_BLUE -> DotBubblePalette(
+        cornerRadiusDp = 12,
+        userBackground = if (isDark) Color(0xFF0077CC) else Color(0xFF0099FF),
+        userContent = Color.White,
+        userMetaContent = Color.White.copy(alpha = 0.84f),
+        userBorder = null,
+        leftBackgroundOverride = null,
+    )
+    DotBubbleStyle.WECHAT_GREEN -> DotBubblePalette(
+        cornerRadiusDp = 6,
+        userBackground = if (isDark) Color(0xFF3EB575) else Color(0xFF95EC69),
+        userContent = if (isDark) Color(0xFF0E1912) else Color(0xFF111111),
+        userMetaContent = if (isDark) Color(0xCC0E1912) else Color(0xB3111111),
+        userBorder = null,
+        leftBackgroundOverride = null,
+    )
+    DotBubbleStyle.MINIMAL_WHITE -> DotBubblePalette(
+        cornerRadiusDp = 12,
+        userBackground = if (isDark) Color(0xFF2F333C) else Color(0xFFFFFFFF),
+        userContent = if (isDark) Color(0xFFF3F4F6) else Color(0xFF111111),
+        userMetaContent = if (isDark) Color(0xB8F3F4F6) else Color(0x99111111),
+        userBorder = if (isDark) Color(0x1FFFFFFF) else Color(0x1F0F172A),
+        leftBackgroundOverride = if (isDark) Color(0xFF1E2025) else Color(0xFFE7E9EE),
+    )
+    DotBubbleStyle.COOL_GRAY -> DotBubblePalette(
+        cornerRadiusDp = 12,
+        userBackground = if (isDark) Color(0xFF2B303A) else Color(0xFFE3E7EF),
+        userContent = if (isDark) Color(0xFFF3F4F6) else Color(0xFF111111),
+        userMetaContent = if (isDark) Color(0xB8F3F4F6) else Color(0x99111111),
+        userBorder = if (isDark) Color(0x1AFFFFFF) else null,
+        leftBackgroundOverride = null,
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TeamDotUserBubble(
     item: TeamDotThreadItem.UserBubble,
+    bubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
     onLongPress: (String) -> Unit,
@@ -292,12 +345,11 @@ internal fun TeamDotUserBubble(
 ) {
     val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
-    val borderMod = if (isDark) {
-        Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), shape)
-    } else {
-        Modifier
-    }
+    val palette = resolveDotBubblePalette(bubbleStyle, isDark)
+    val shape = RoundedCornerShape(palette.cornerRadiusDp.dp)
+    val borderMod = palette.userBorder?.let { borderColor ->
+        Modifier.border(0.5.dp, borderColor, shape)
+    } ?: Modifier
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -317,9 +369,9 @@ internal fun TeamDotUserBubble(
         if (item.text.isNotBlank() || item.fromVoice) {
             Box(
                 modifier = Modifier
-                    .widthIn(max = 310.dp)
+                    .widthIn(max = 296.dp)
                     .clip(shape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .background(palette.userBackground)
                     .then(borderMod)
                     .combinedClickable(
                         interactionSource = remember(item.id) { MutableInteractionSource() },
@@ -332,7 +384,7 @@ internal fun TeamDotUserBubble(
                             }
                         },
                     )
-                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                    .padding(horizontal = 13.dp, vertical = 9.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (item.fromVoice) {
@@ -344,19 +396,19 @@ internal fun TeamDotUserBubble(
                                 imageVector = DsRoundedIcons.Headset,
                                 contentDescription = null,
                                 modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = palette.userMetaContent,
                             )
                             Text(
                                 text = stringResource(R.string.team_dot_voice_tag),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = palette.userMetaContent,
                             )
                         }
                     }
                     Text(
                         text = item.text,
                         style = teamDotMessageTextStyle(),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = palette.userContent,
                     )
                 }
             }
@@ -371,6 +423,7 @@ internal fun TeamDotUserBubble(
 @Composable
 internal fun TeamDotLeftBubble(
     item: TeamDotThreadItem.DotBubble,
+    bubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
     memberConfig: GroupMemberConfig?,
     showSenderHeader: Boolean,
     animateEnter: Boolean,
@@ -385,8 +438,10 @@ internal fun TeamDotLeftBubble(
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     val context = LocalContext.current
+    val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(20.dp)
+    val palette = resolveDotBubblePalette(bubbleStyle, isDark)
+    val shape = RoundedCornerShape(palette.cornerRadiusDp.dp)
     val isLiveStreaming = item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED
     val isTypingOnly = isLiveStreaming && item.text.isBlank()
     val isFailed = item.failed || item.groupStatus == GroupBubbleStatus.FAILED
@@ -430,9 +485,9 @@ internal fun TeamDotLeftBubble(
         Box(
             modifier = Modifier
                 .defaultMinSize(minWidth = 72.dp, minHeight = 41.dp)
-                .widthIn(max = 310.dp)
+                .widthIn(max = 296.dp)
                 .clip(shape)
-                .background(dsGroupedCardColor())
+                .background(palette.leftBackgroundOverride ?: dsGroupedCardColor())
                 .combinedClickable(
                     interactionSource = remember(item.stableKey) { MutableInteractionSource() },
                     indication = null,
@@ -445,7 +500,7 @@ internal fun TeamDotLeftBubble(
                     },
                 )
                 .animateContentSize(animationSpec = AppMotion.Springs.gentle(reducedMotion))
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                .padding(horizontal = 13.dp, vertical = 9.dp),
             contentAlignment = if (isTypingOnly) {
                 Alignment.Center
             } else {

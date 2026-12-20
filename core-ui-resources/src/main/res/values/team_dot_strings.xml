@@ -120,6 +120,13 @@
     <string name="team_dot_work_profile_work">Work</string>
     <string name="team_dot_work_profile_pure_chat_hint">Disables coding tools and MCP for this Dot session only — lighter context and natural IM replies.</string>
     <string name="team_dot_work_profile_work_hint">Keeps full single-CLI tools and MCP enabled so Dot can read files, run commands, and get work done.</string>
+    <string name="team_dot_bubble_style_section">Bubble style</string>
+    <string name="team_dot_bubble_style_apple_blue">Apple Blue</string>
+    <string name="team_dot_bubble_style_qq_blue">QQ Blue</string>
+    <string name="team_dot_bubble_style_wechat_green">WeChat Green</string>
+    <string name="team_dot_bubble_style_minimal_white">Minimal White</string>
+    <string name="team_dot_bubble_style_cool_gray">Cool Gray</string>
+    <string name="team_dot_bubble_style_hint">Applies only to Dot solo and group chat bubbles, independent from the main workbench theme.</string>
     <string name="team_dot_hub_tab_chat">Chat</string>
     <string name="team_dot_hub_tab_persona">Persona</string>
     <string name="team_dot_hub_title">Dot Settings</string>

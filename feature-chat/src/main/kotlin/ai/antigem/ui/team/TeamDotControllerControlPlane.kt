@@ -346,6 +346,7 @@ private fun TeamDotController.projectUiState(
         dotBuiltInEnabled = extras.config.dotBuiltInEnabled,
         dotBuiltInTemplate = extras.config.dotBuiltInTemplate,
         dotChatStyle = extras.config.dotChatStyle,
+        dotBubbleStyle = extras.config.dotBubbleStyle,
         dotCustomInstructions = extras.config.dotCustomInstructions,
         pinnedModelKeys = extras.config.pinnedModelKeys,
         fastVoiceTarget = TeamDotModelRouter.resolveFastVoiceTarget(

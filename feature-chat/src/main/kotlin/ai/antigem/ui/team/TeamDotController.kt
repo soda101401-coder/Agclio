@@ -260,6 +260,8 @@ internal class TeamDotController(
 
     fun setDotChatStyle(style: DotChatStyle) = prefs.setDotChatStyle(style)
 
+    fun setDotBubbleStyle(style: DotBubbleStyle) = prefs.setDotBubbleStyle(style)
+
     fun setDotCustomInstructions(instructions: String) = prefs.setDotCustomInstructions(instructions)
 
     /** Prepares an isolated Dot voice call on the active Dot thread without touching main chat. */

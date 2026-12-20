@@ -92,6 +92,7 @@ internal fun TeamDotHubSheet(
     onSetBuiltInEnabled: (Boolean) -> Unit,
     onOpenBuiltInPrompt: () -> Unit,
     onSelectChatStyle: (DotChatStyle) -> Unit,
+    onSelectBubbleStyle: (DotBubbleStyle) -> Unit,
     onUpdateCustomInstructions: (String) -> Unit,
     onOpenDotMemory: () -> Unit,
     onStartNewTopic: () -> Unit,
@@ -175,6 +176,7 @@ internal fun TeamDotHubSheet(
                 onSetRoutingPolicy = onSetRoutingPolicy,
                 onSetMaxRelayRounds = onSetMaxRelayRounds,
                 onSetWorkProfile = onSetWorkProfile,
+                onSelectBubbleStyle = onSelectBubbleStyle,
                 onStartNewTopic = {
                     onStartNewTopic()
                     onDismiss()

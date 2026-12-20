@@ -18,6 +18,14 @@ internal enum class DotChatStyle { NATURAL_CHAT, CONCISE_DIRECT, PLAYFUL_BUDDY }
 
 internal enum class DotWorkProfile { PURE_CHAT, WORK }
 
+internal enum class DotBubbleStyle {
+    APPLE_BLUE,
+    QQ_BLUE,
+    WECHAT_GREEN,
+    MINIMAL_WHITE,
+    COOL_GRAY,
+}
+
 internal enum class SystemNoticeKind {
     INFO,
     MEMBER_JOIN,
@@ -190,6 +198,7 @@ internal data class TeamDotUiState(
     val dotBuiltInEnabled: Boolean = true,
     val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
+    val dotBubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
     val dotCustomInstructions: String = "",
     val pinnedModelKeys: List<String> = emptyList(),
     val fastVoiceTarget: TeamDotFastVoiceTarget? = null,
