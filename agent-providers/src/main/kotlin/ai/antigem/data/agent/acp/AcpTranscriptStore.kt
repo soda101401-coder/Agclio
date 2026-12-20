@@ -10,9 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.encodeToString
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToStream
 
 /** Ordered background writes. Chat snapshots and the append-only protocol trace have separate lifetimes. */
 internal class AcpTranscriptStore(
@@ -166,11 +167,14 @@ internal class AcpTranscriptStore(
             }.toList()
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun writeSnapshot(record: AcpChatBackend.Transcript) {
         val file = snapshot(record.conversation.id)
         val stream = file.startWrite()
         try {
-            stream.write(json.encodeToString(record).encodeToByteArray())
+            val output = stream.buffered()
+            json.encodeToStream(record, output)
+            output.flush()
             file.finishWrite(stream)
         } catch (failure: Exception) {
             file.failWrite(stream)
