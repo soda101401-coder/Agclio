@@ -42,6 +42,8 @@
     <string name="run_screen_command_move_unconfirmed">已保存到新位置，但未确认从原位置移除。请核对两个列表。</string>
     <string name="run_screen_preview">"预览"</string>
     <string name="run_preview_reload">"刷新"</string>
+    <string name="run_preview_stopped_title">"网页预览已停止"</string>
+    <string name="run_preview_stopped_body">"点刷新，重试打开当前页面。"</string>
     <string name="run_preview_url_placeholder">"http://localhost:5173"</string>
     <string name="run_preview_open_external">"在外部浏览器打开"</string>
     <string name="run_preview_mobile">"手机"</string>

@@ -42,6 +42,8 @@
     <string name="run_screen_command_move_unconfirmed">Saved in the new location, but removal from the original location was not confirmed. Check both lists.</string>
     <string name="run_screen_preview">"Preview"</string>
     <string name="run_preview_reload">"Reload"</string>
+    <string name="run_preview_stopped_title">"Preview stopped"</string>
+    <string name="run_preview_stopped_body">"Reload to try opening this page again."</string>
     <string name="run_preview_url_placeholder">"http://localhost:5173"</string>
     <string name="run_preview_open_external">"Open in browser"</string>
     <string name="run_preview_mobile">"Mobile"</string>

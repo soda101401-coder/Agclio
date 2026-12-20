@@ -179,6 +179,14 @@ internal fun WebPreviewPanel(
         if (reload && !wv.url.isNullOrBlank()) wv.reload()
     }
 
+    fun restorePreviewIfStopped(): Boolean {
+        if (crashCount <= MAX_RENDERER_RECOVERIES) return false
+        crashCount = 0
+        pendingRecovery = false
+        renderGeneration++
+        return true
+    }
+
     fun loadTarget(raw: String) {
         val normalized = WebPreviewBridge.normalizeUrl(raw)
         if (normalized.isBlank()) return
@@ -186,6 +194,7 @@ internal fun WebPreviewPanel(
         WebPreviewBridge.updateState {
             it.copy(url = normalized, consoleErrors = 0, networkErrors = 0, lastPicked = null, pickerActive = false)
         }
+        if (restorePreviewIfStopped()) return
         val wv = activeWebView ?: return
         registerBridgeListener(wv, normalized)
         wv.loadUrl(normalized)
@@ -252,7 +261,7 @@ internal fun WebPreviewPanel(
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> activeWebView?.onPause()
                 Lifecycle.Event.ON_RESUME -> {
-                    if (pendingRecovery && crashCount < MAX_RENDERER_RECOVERIES) {
+                    if (pendingRecovery && crashCount <= MAX_RENDERER_RECOVERIES) {
                         pendingRecovery = false
                         renderGeneration++
                     } else {
@@ -288,9 +297,11 @@ internal fun WebPreviewPanel(
                 icon = DsRoundedIcons.Refresh,
                 label = stringResource(R.string.run_preview_reload),
                 onClick = {
-                    val wv = activeWebView
-                    if (wv != null && !wv.url.isNullOrBlank()) wv.reload()
-                    else if (addressInput.isNotBlank()) loadTarget(addressInput)
+                    if (!restorePreviewIfStopped()) {
+                        val wv = activeWebView
+                        if (wv != null && !wv.url.isNullOrBlank()) wv.reload()
+                        else if (addressInput.isNotBlank()) loadTarget(addressInput)
+                    }
                 },
                 modifier = Modifier.size(32.dp),
                 iconSize = 16.dp,
@@ -454,6 +465,16 @@ internal fun WebPreviewPanel(
                         stringResource(R.string.run_preview_open_detected, it.removePrefix("http://").trimEnd('/'))
                     },
                     onAction = detectedUrls.firstOrNull()?.let { url -> { loadTarget(url) } },
+                )
+            }
+        } else if (crashCount > MAX_RENDERER_RECOVERIES) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Globe,
+                    title = stringResource(R.string.run_preview_stopped_title),
+                    subtitle = stringResource(R.string.run_preview_stopped_body),
+                    actionLabel = stringResource(R.string.run_preview_reload),
+                    onAction = { restorePreviewIfStopped() },
                 )
             }
         } else {
