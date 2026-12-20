@@ -131,160 +131,162 @@ internal fun TeamDotGroupInfoSheet(
             direction = { from, to -> to.compareTo(from) },
             label = "team_dot_group_info_page",
         ) { filesPage ->
-            if (filesPage) {
-                TeamDotGroupFilesContent(
-                    files = state.groupFiles,
-                    onBack = backFromFiles,
-                    onAddFile = onAddGroupFile,
-                    onRemoveFile = onRemoveGroupFile,
-                )
-            } else {
-                pageState.SaveableStateProvider("group_info") {
-                    DsSheetHeader(
-                        title = stringResource(R.string.team_dot_group_info_title, state.groupMembers.size + 1),
-                        subtitle = displayGroupName,
+            Column(Modifier.fillMaxWidth()) {
+                if (filesPage) {
+                    TeamDotGroupFilesContent(
+                        files = state.groupFiles,
+                        onBack = backFromFiles,
+                        onAddFile = onAddGroupFile,
+                        onRemoveFile = onRemoveGroupFile,
                     )
-                    DsSheetScrollColumn(
-                        contentPadding = PaddingValues(
-                            horizontal = AgclioDesign.spacing.screenHorizontal,
-                            vertical = AgclioDesign.spacing.sm,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-                    ) {
-                        TeamDotMemberAvatarGrid(
-                            ownerName = displayOwnerName,
-                            ownerAvatarEmoji = state.ownerAvatarEmoji,
-                            members = state.groupMembers,
-                            removeMode = removeMode,
-                            onClickOwner = { showProfileEditor = true },
-                            onClickMember = { member ->
-                                if (removeMode) {
-                                    if (state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS) {
-                                        onRemoveMember(member.memberId)
+                } else {
+                    pageState.SaveableStateProvider("group_info") {
+                        DsSheetHeader(
+                            title = stringResource(R.string.team_dot_group_info_title, state.groupMembers.size + 1),
+                            subtitle = displayGroupName,
+                        )
+                        DsSheetScrollColumn(
+                            contentPadding = PaddingValues(
+                                horizontal = AgclioDesign.spacing.screenHorizontal,
+                                vertical = AgclioDesign.spacing.sm,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                        ) {
+                            TeamDotMemberAvatarGrid(
+                                ownerName = displayOwnerName,
+                                ownerAvatarEmoji = state.ownerAvatarEmoji,
+                                members = state.groupMembers,
+                                removeMode = removeMode,
+                                onClickOwner = { showProfileEditor = true },
+                                onClickMember = { member ->
+                                    if (removeMode) {
+                                        if (state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS) {
+                                            onRemoveMember(member.memberId)
+                                        }
+                                    } else {
+                                        editingMemberId = member.memberId
                                     }
-                                } else {
-                                    editingMemberId = member.memberId
+                                },
+                                onClickAdd = {
+                                    removeMode = false
+                                    showAddMember = true
+                                },
+                                onToggleRemoveMode = {
+                                    removeMode = !removeMode
+                                },
+                            )
+                            DsSectionFooter(
+                                text = stringResource(
+                                    if (removeMode) R.string.team_dot_group_grid_remove_hint else R.string.team_dot_group_grid_hint,
+                                ),
+                            )
+
+                            // 2. Group Profile, Announcement, Pins, Files, Digest
+                            DsSettingsGroup(count = 5, containerColor = Color.Transparent) { index ->
+                                when (index) {
+                                    0 -> DsSettingsRow(
+                                        title = stringResource(R.string.team_dot_group_profile_row_title),
+                                        subtitle = "$displayGroupName · $displayOwnerName",
+                                        icon = DsRoundedIcons.Edit,
+                                        showChevron = true,
+                                        onClick = { showProfileEditor = true },
+                                    )
+                                    1 -> DsSettingsRow(
+                                        title = stringResource(R.string.team_dot_group_announcement_label),
+                                        subtitle = state.groupAnnouncement.ifBlank {
+                                            stringResource(R.string.team_dot_group_announcement_empty)
+                                        },
+                                        icon = DsRoundedIcons.Notifications,
+                                        showChevron = true,
+                                        onClick = { showAnnouncementEditor = true },
+                                    )
+                                    2 -> DsSettingsRow(
+                                        title = stringResource(R.string.team_dot_group_files_title),
+                                        subtitle = if (state.groupFiles.isEmpty()) {
+                                            stringResource(R.string.team_dot_group_files_none)
+                                        } else {
+                                            stringResource(R.string.team_dot_group_files_count, state.groupFiles.size)
+                                        },
+                                        icon = DsRoundedIcons.FolderOpen,
+                                        showChevron = true,
+                                        onClick = { showFiles = true },
+                                    )
+                                    3 -> DsSettingsRow(
+                                        title = stringResource(R.string.team_dot_group_pins_row_title),
+                                        subtitle = if (state.pinnedMessages.isEmpty()) {
+                                            stringResource(R.string.team_dot_group_pins_empty)
+                                        } else {
+                                            stringResource(R.string.team_dot_group_pins_count, state.pinnedMessages.size)
+                                        },
+                                        icon = DsRoundedIcons.Pin,
+                                        trailingText = if (state.pinnedMessages.isNotEmpty()) {
+                                            stringResource(R.string.team_dot_action_clear_all)
+                                        } else null,
+                                        onClick = if (state.pinnedMessages.isNotEmpty()) {
+                                            { state.pinnedMessages.forEach { onUnpinMessage(it.id) } }
+                                        } else null,
+                                    )
+                                    else -> DsSettingsRow(
+                                        title = stringResource(R.string.team_dot_group_digest_row_title),
+                                        subtitle = stringResource(
+                                            if (state.isSummarizingGroup) R.string.team_dot_group_digest_running
+                                            else R.string.team_dot_group_digest_subtitle,
+                                        ),
+                                        icon = DsRoundedIcons.Reasoning,
+                                        enabled = !state.isSummarizingGroup && state.timeline.isNotEmpty(),
+                                        showChevron = !state.isSummarizingGroup,
+                                        onClick = { showSummaryConfirm = true },
+                                    )
                                 }
-                            },
-                            onClickAdd = {
-                                removeMode = false
-                                showAddMember = true
-                            },
-                            onToggleRemoveMode = {
-                                removeMode = !removeMode
-                            },
-                        )
-                        DsSectionFooter(
-                            text = stringResource(
-                                if (removeMode) R.string.team_dot_group_grid_remove_hint else R.string.team_dot_group_grid_hint,
-                            ),
-                        )
-
-                        // 2. Group Profile, Announcement, Pins, Files, Digest
-                        DsSettingsGroup(count = 5, containerColor = Color.Transparent) { index ->
-                            when (index) {
-                                0 -> DsSettingsRow(
-                                    title = stringResource(R.string.team_dot_group_profile_row_title),
-                                    subtitle = "$displayGroupName · $displayOwnerName",
-                                    icon = DsRoundedIcons.Edit,
-                                    showChevron = true,
-                                    onClick = { showProfileEditor = true },
-                                )
-                                1 -> DsSettingsRow(
-                                    title = stringResource(R.string.team_dot_group_announcement_label),
-                                    subtitle = state.groupAnnouncement.ifBlank {
-                                        stringResource(R.string.team_dot_group_announcement_empty)
-                                    },
-                                    icon = DsRoundedIcons.Notifications,
-                                    showChevron = true,
-                                    onClick = { showAnnouncementEditor = true },
-                                )
-                                2 -> DsSettingsRow(
-                                    title = stringResource(R.string.team_dot_group_files_title),
-                                    subtitle = if (state.groupFiles.isEmpty()) {
-                                        stringResource(R.string.team_dot_group_files_none)
-                                    } else {
-                                        stringResource(R.string.team_dot_group_files_count, state.groupFiles.size)
-                                    },
-                                    icon = DsRoundedIcons.FolderOpen,
-                                    showChevron = true,
-                                    onClick = { showFiles = true },
-                                )
-                                3 -> DsSettingsRow(
-                                    title = stringResource(R.string.team_dot_group_pins_row_title),
-                                    subtitle = if (state.pinnedMessages.isEmpty()) {
-                                        stringResource(R.string.team_dot_group_pins_empty)
-                                    } else {
-                                        stringResource(R.string.team_dot_group_pins_count, state.pinnedMessages.size)
-                                    },
-                                    icon = DsRoundedIcons.Pin,
-                                    trailingText = if (state.pinnedMessages.isNotEmpty()) {
-                                        stringResource(R.string.team_dot_action_clear_all)
-                                    } else null,
-                                    onClick = if (state.pinnedMessages.isNotEmpty()) {
-                                        { state.pinnedMessages.forEach { onUnpinMessage(it.id) } }
-                                    } else null,
-                                )
-                                else -> DsSettingsRow(
-                                    title = stringResource(R.string.team_dot_group_digest_row_title),
-                                    subtitle = stringResource(
-                                        if (state.isSummarizingGroup) R.string.team_dot_group_digest_running
-                                        else R.string.team_dot_group_digest_subtitle,
-                                    ),
-                                    icon = DsRoundedIcons.Reasoning,
-                                    enabled = !state.isSummarizingGroup && state.timeline.isNotEmpty(),
-                                    showChevron = !state.isSummarizingGroup,
-                                    onClick = { showSummaryConfirm = true },
-                                )
                             }
-                        }
 
-                        // 3. Mode & Routing
-                        TeamDotModeSelector(mode = state.mode, onSetMode = onSetMode)
+                            // 3. Mode & Routing
+                            TeamDotModeSelector(mode = state.mode, onSetMode = onSetMode)
 
-                        DsSectionHeader(title = stringResource(R.string.team_dot_group_routing_section))
-                        DsAdaptiveSlidingSelector(
-                            options = listOf(
-                                DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
-                                DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
-                                DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
-                                DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
-                            ),
-                            selected = state.groupRoutingPolicy,
-                            onSelect = onSetRoutingPolicy,
-                        )
-                        DsExpandableContent(expanded = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY) {
-                            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                                DsSectionHeader(title = stringResource(R.string.team_dot_group_max_rounds_section))
-                                DsAdaptiveSlidingSelector(
-                                    options = (3..5).map {
-                                        DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it))
-                                    },
-                                    selected = state.maxRelayRounds,
-                                    onSelect = onSetMaxRelayRounds,
-                                )
+                            DsSectionHeader(title = stringResource(R.string.team_dot_group_routing_section))
+                            DsAdaptiveSlidingSelector(
+                                options = listOf(
+                                    DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
+                                    DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
+                                    DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
+                                    DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
+                                ),
+                                selected = state.groupRoutingPolicy,
+                                onSelect = onSetRoutingPolicy,
+                            )
+                            DsExpandableContent(expanded = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                                    DsSectionHeader(title = stringResource(R.string.team_dot_group_max_rounds_section))
+                                    DsAdaptiveSlidingSelector(
+                                        options = (3..5).map {
+                                            DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it))
+                                        },
+                                        selected = state.maxRelayRounds,
+                                        onSelect = onSetMaxRelayRounds,
+                                    )
+                                }
                             }
+
+                            if (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
+                                TeamDotDiscussionPaceSetting()
+                            }
+
+                            DsSettingsRow(
+                                title = stringResource(R.string.team_dot_group_open_dot_settings),
+                                subtitle = stringResource(R.string.team_dot_group_open_dot_settings_subtitle),
+                                icon = DsRoundedIcons.Settings,
+                                showChevron = true,
+                                onClick = onOpenDotSettings,
+                            )
+
+                            // 5. Clear chat history
+                            DsDangerRow(
+                                label = stringResource(R.string.team_dot_clear_history),
+                                detail = stringResource(R.string.team_dot_clear_history_subtitle),
+                                icon = DsRoundedIcons.Delete,
+                                onClick = { showClearConfirm = true },
+                            )
                         }
-
-                        if (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
-                            TeamDotDiscussionPaceSetting()
-                        }
-
-                        DsSettingsRow(
-                            title = stringResource(R.string.team_dot_group_open_dot_settings),
-                            subtitle = stringResource(R.string.team_dot_group_open_dot_settings_subtitle),
-                            icon = DsRoundedIcons.Settings,
-                            showChevron = true,
-                            onClick = onOpenDotSettings,
-                        )
-
-                        // 5. Clear chat history
-                        DsDangerRow(
-                            label = stringResource(R.string.team_dot_clear_history),
-                            detail = stringResource(R.string.team_dot_clear_history_subtitle),
-                            icon = DsRoundedIcons.Delete,
-                            onClick = { showClearConfirm = true },
-                        )
                     }
                 }
             }
