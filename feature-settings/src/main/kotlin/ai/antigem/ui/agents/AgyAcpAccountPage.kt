@@ -5,6 +5,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.LocalPtySession
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedToolInventory
@@ -60,9 +62,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     val installJob = selectedJob?.takeIf { it.runtimeId == runtime.id }
     val installing = installJob?.running == true
     val managedInstall = RuntimeEnvironments.supportsManagedAgy(context, runtime)
-    val observedHub by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
-    val hub = observedHub.takeIf { it.runtimeId == runtime.id }
-        ?: ai.antigem.data.local.LocalServerManager.AgyHubPreviewStatus()
+    val hubStatuses by LocalServerManager.agyHubStatuses.collectAsState()
+    val hub = hubStatuses[runtime.id]
     var cliAvailable by remember(runtime.id) { mutableStateOf<Boolean?>(null) }
     val observedAccount by backend.agyAcpAccount.collectAsState()
     val account = observedAccount?.takeIf { it.runtimeId == runtime.id && cliAvailable == true && !AuthPreferences.currentRemoteMode }
@@ -314,22 +315,24 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         val selectedVersion = if (managedInstall && !installing) {
             releases?.active ?: ai.antigem.ui.settings.managedCliVersion("agy", runtime.id, installJob?.inventoryRevision ?: 0L)
         } else null
-        val hubPhaseText = when (hub.phase.name.uppercase()) {
-            "RUNNING", "READY", "CONNECTED", "LIVE" -> stringResource(R.string.agclio_agy_account_running)
-            "STARTING", "CONNECTING", "BOOTING" -> stringResource(R.string.agclio_agy_account_starting)
-            "STOPPING" -> stringResource(R.string.agclio_agy_account_stopping)
-            "STOPPED", "IDLE", "OFFLINE" -> stringResource(R.string.agclio_agy_account_stopped)
-            "FAILED", "ERROR" -> stringResource(R.string.agclio_agy_account_failed)
-            else -> stringResource(R.string.agclio_agy_account_unknown)
+        val hubPhaseText = when (hub?.phase) {
+            AgyHubPreviewPhase.READY -> hub?.lsVersion?.let { stringResource(R.string.agclio_agy_account_service_version, it) }
+                ?: stringResource(R.string.agclio_agy_account_running)
+            AgyHubPreviewPhase.STARTING -> stringResource(R.string.agclio_agy_account_starting)
+            AgyHubPreviewPhase.STOPPED -> stringResource(R.string.agclio_agy_account_stopped)
+            AgyHubPreviewPhase.FAILED -> stringResource(R.string.agclio_agy_account_failed)
+            AgyHubPreviewPhase.UNREACHABLE -> stringResource(R.string.agclio_hub_controls_connection_unconfirmed)
+            AgyHubPreviewPhase.EXITED -> stringResource(R.string.agclio_hub_controls_exited)
+            null -> null
         }
         val pendingActivation = managedInstall && !installing &&
-            (installJob?.activationPending == true || (hub.selected && selectedVersion != null && hub.componentVersion != selectedVersion))
+            (installJob?.activationPending == true || (hub?.selected == true && selectedVersion != null && hub.componentVersion != selectedVersion))
         val cliStatusSummary = when {
             installing -> stringResource(R.string.agclio_agy_account_downloading)
             cliAvailable == false -> stringResource(R.string.agclio_agy_account_not_installed)
             cliAvailable == true -> listOfNotNull(
                 selectedVersion ?: account?.version ?: stringResource(R.string.agclio_agy_account_installed),
-                if (managedInstall) (hub.lsVersion?.let { stringResource(R.string.agclio_agy_account_service_version, it) } ?: hubPhaseText) else null,
+                if (managedInstall) hubPhaseText else null,
             ).joinToString(" · ")
             else -> stringResource(R.string.agclio_agy_account_unchecked)
         }
@@ -385,7 +388,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 add(
                     AgyAccountRowItem(
                         title = stringResource(R.string.agclio_agy_account_versions),
-                        subtitle = hub.componentVersion?.takeIf { it != selectedVersion }?.let {
+                        subtitle = hub?.componentVersion?.takeIf { it != selectedVersion }?.let {
                             "${stringResource(R.string.agclio_agy_account_running_version)}: $it"
                         },
                         icon = DsRoundedIcons.Settings,

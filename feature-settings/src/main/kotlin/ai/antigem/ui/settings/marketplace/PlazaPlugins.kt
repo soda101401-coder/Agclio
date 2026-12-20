@@ -240,7 +240,9 @@ internal fun PlazaPlugins(
         }
     }
 
-    if (matchedSources.isEmpty() && matchedNativePlugins.isEmpty() && (!showNpm || npmItems.isEmpty()) && !pluginsLoading && !npmLoading) {
+    if (unavailable.isEmpty() && matchedSources.isEmpty() && matchedNativePlugins.isEmpty() &&
+        (!showNpm || npmItems.isEmpty()) && !pluginsLoading && !npmLoading
+    ) {
         DsEmptyState(DsRoundedIcons.Extensions, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
     }
 }

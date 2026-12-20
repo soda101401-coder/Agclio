@@ -392,7 +392,7 @@ object PluginsPlazaAggregator {
         when (agent) {
             AgentKind.AGY -> agyNative?.let { loadAgyPlugins(it) }.orEmpty()
             AgentKind.CLAUDE -> claude?.let { loadClaudePlugins(it) }.orEmpty()
-            AgentKind.DSH -> dsh?.takeIf { it.connected.value }?.let { loadDshPlugins(it) }.orEmpty()
+            AgentKind.DSH -> loadDshPlugins(dsh?.takeIf { it.connected.value } ?: error("DSH plugin inventory unavailable"))
             // Codex owns its marketplace page; OpenCode's npm search is a separate public directory.
             AgentKind.CODEX, AgentKind.OPENCODE -> emptyList()
         }

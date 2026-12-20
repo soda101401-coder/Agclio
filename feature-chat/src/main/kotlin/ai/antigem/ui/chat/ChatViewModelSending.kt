@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import ai.antigem.ui.chat.ChatViewModel.*
 
 internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
@@ -322,20 +321,6 @@ internal fun ChatViewModel.sendNow(
         }
     }
     val recoverUnsent: (String) -> Unit = { recoverDraft(it, true) }
-    fun ai.antigem.data.agent.AgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean {
-        if (isDotMode) {
-            store.currentConversation.value?.let { conversation ->
-                DotSessionProfileRegistry.set(
-                    conversation,
-                    if (dotDisableTools) DotSessionProfile(systemPrompt = dotSystemContext) else null,
-                )
-            }
-        }
-        markExplicitNativeUse(origin, memoryAgent)
-        return if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
-            sendWithDiagnostics(prompt, { recoverDraft(it, false) }, accepted)
-        } else sendMessageWithReceipt(prompt, recoverUnsent, accepted)
-    }
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
         val record = acpBackend.sessions.value[id]
@@ -482,6 +467,25 @@ internal fun ChatViewModel.sendNow(
             includeMemoryWrite = allowMemoryWrite,
         )
     val prompt = withTurnContext(basePrompt, nativeSlash, append = origin.agent == AgentKind.DSH)
+    fun ai.antigem.data.agent.AgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean {
+        if (isDotMode) {
+            store.currentConversation.value?.let { conversation ->
+                DotSessionProfileRegistry.set(
+                    conversation,
+                    if (dotDisableTools) DotSessionProfile(systemPrompt = dotSystemContext) else null,
+                )
+            }
+        }
+        markExplicitNativeUse(origin, memoryAgent)
+        val receipt: (String) -> Unit = { acceptedId ->
+            // A native first send without an App ID gets its owner only from the dispatch receipt.
+            if (chatId.isNullOrBlank()) rememberCopies(acceptedId, refs, origin, batchAttachments)
+            accepted(acceptedId)
+        }
+        return if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
+            sendWithDiagnostics(prompt, { recoverDraft(it, false) }, receipt)
+        } else sendMessageWithReceipt(prompt, recoverUnsent, receipt)
+    }
     consumeStagedThreadContexts()
     val localRecall = !nativeSlash && !AuthPreferences.isRemoteEndpoint() && !isCurrentChatActivelyRunning.value &&
         content.isNotBlank() && memoryScope != null &&
@@ -623,28 +627,19 @@ internal fun ChatViewModel.finishDirectSubmission(sentIds: Set<String>): SendMes
 
 /** The copies a sent message uses are kept under its chat (a new chat once it has its id), so deleting the chat deletes them. */
 
-internal fun ChatViewModel.rememberCopies(
+private fun ChatViewModel.rememberCopies(
     chatId: String?,
     refs: List<ai.antigem.data.files.AttachedFiles.Ref>,
     origin: SendOrigin,
     attachments: List<ChatAttachment>
 ) {
+    if (chatId.isNullOrBlank()) return
     // sent: these copies now belong to the chat, not to chips that could still be removed
     uploadFolders.keys.removeAll(origin.attachmentIds)
     if (refs.none { ai.antigem.data.files.AttachedFiles.isUploadCopy(it.path) } &&
         attachments.none { !it.localUri.isNullOrBlank() }) return
     val app = getApplication<Application>()
-    if (!chatId.isNullOrBlank()) {
-        ai.antigem.data.files.AttachedFiles.rememberCopies(app, chatId, refs, attachments)
-        return
-    }
-    viewModelScope.launch {
-        withTimeoutOrNull(120_000) {
-            currentConversation.first {
-                it != null && it.id.isNotBlank() && it.agent == origin.agent && it.paseo == origin.paseo
-            }
-        }?.id?.let { ai.antigem.data.files.AttachedFiles.rememberCopies(app, it, refs, attachments) }
-    }
+    ai.antigem.data.files.AttachedFiles.rememberCopies(app, chatId, refs, attachments)
 }
 
 private fun ChatViewModel.markExplicitNativeUse(origin: SendOrigin, agent: AgentKind) {
