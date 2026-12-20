@@ -111,7 +111,9 @@ data class BackgroundTurnReceipt(
 /** One bounded retention lease. The journal never contains prompt, path, model key or account material.
  * Restoring the journal after process loss cannot reauthorize work; provider reconciliation is read-only. */
 object BackgroundChatTurn {
-    const val WINDOW_MINUTES = 10
+    private const val RETENTION_CHECK_MINUTES = 10
+    private const val RETENTION_CHECK_COUNT = 12
+    const val MAX_RETENTION_MINUTES = RETENTION_CHECK_MINUTES * RETENTION_CHECK_COUNT
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val state = MutableStateFlow<BackgroundTurnReceipt?>(null)
@@ -189,8 +191,8 @@ object BackgroundChatTurn {
                     }
                 }
                 timer = scope.launch {
-                    repeat(12) {
-                        delay(WINDOW_MINUTES * 60_000L)
+                    repeat(RETENTION_CHECK_COUNT) {
+                        delay(RETENTION_CHECK_MINUTES * 60_000L)
                         if (!active(turn)) {
                             val outcome = withTimeoutOrNull(1_500L) { turn.terminalEvidence() }
                                 ?.takeIf { it.isTerminalEvidence() }

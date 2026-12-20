@@ -209,7 +209,7 @@ internal fun ChatBackgroundAction(
         else -> R.string.chat_background_ended
     }
     DsHintBanner(
-        text = stringResource(message, BackgroundChatTurn.WINDOW_MINUTES),
+        text = stringResource(message, BackgroundChatTurn.MAX_RETENTION_MINUTES),
         tone = if (phase == BackgroundTurnPhase.CHECK_STATUS) DsStatusTone.WARNING else DsStatusTone.NEUTRAL,
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
         actionLabel = when {

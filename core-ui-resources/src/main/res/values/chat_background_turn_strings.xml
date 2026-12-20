@@ -2,7 +2,7 @@
 <resources>
     <string name="chat_background_start">Continue in background</string>
     <string name="chat_background_stop">Stop this turn</string>
-    <string name="chat_background_active">Keeping this turn active in the background for up to %1$d minutes.</string>
+    <string name="chat_background_active">Keeping this turn active in the background. Planned limit: %1$d minutes.</string>
     <string name="chat_background_waiting">Waiting for you. Open this chat to review or reply.</string>
     <string name="chat_background_check">The app restarted. Check this conversation for the last result. Nothing was resent.</string>
     <string name="chat_background_stopping">Stop requested. Check the conversation for confirmation.</string>
