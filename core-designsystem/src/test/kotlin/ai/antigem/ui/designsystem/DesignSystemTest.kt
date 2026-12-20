@@ -104,6 +104,13 @@ class DesignSystemTest {
         assertEquals(Offset(22f, 60f), segmentIndicatorAt(52f, rightToLeftOrder))
         assertEquals(Offset(44f, 80f), segmentIndicatorAt(140f, rightToLeftOrder))
         assertEquals(Offset.Zero, segmentIndicatorAt(10f, emptyList()))
+        // Rubber-band overdrag past ends stays damped and bounded by maxOverdragPx
+        val leftOverdrag = segmentIndicatorAt(-80f, rightToLeftOrder, maxOverdragPx = 12f)
+        assertEquals(-12f, leftOverdrag.x, 0.001f)
+        assertEquals(40f, leftOverdrag.y, 0.001f)
+        val rightOverdrag = segmentIndicatorAt(240f, rightToLeftOrder, maxOverdragPx = 12f)
+        assertEquals(56f, rightOverdrag.x, 0.001f)
+        assertEquals(80f, rightOverdrag.y, 0.001f)
     }
 
     @Test

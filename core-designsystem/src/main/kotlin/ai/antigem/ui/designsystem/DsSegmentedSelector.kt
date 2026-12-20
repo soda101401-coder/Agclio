@@ -341,7 +341,6 @@ fun <T> DsSlidingSelector(
     val materialStyle = ThemeManager.glassMaterialStyle
     val useGlassLift = !reducedMotion && materialStyle == GlassMaterialStyle.LIQUID_GLASS
     val useFrostedLift = !reducedMotion && materialStyle == GlassMaterialStyle.FROSTED
-    val useBackdropLift = useGlassLift || useFrostedLift
     val glassPlusMode = ThemeManager.liquidGlassPlus
     val slidingGlassStyle = ThemeManager.slidingGlassStyle
     val slidingGlassRefraction = ThemeManager.slidingGlassRefraction / 100f
@@ -351,8 +350,10 @@ fun <T> DsSlidingSelector(
     val currentGlassIsDroplet by rememberUpdatedState(glassIsDroplet)
     val currentSlidingGlassJelly by rememberUpdatedState(slidingGlassJelly)
     val slidingGlassHighlight = ThemeManager.slidingGlassHighlight / 100f
-    val pillGeometry = remember(useBackdropLift) { if (useBackdropLift) SlidingPillGeometry() else null }
-    val selectorBackdrop = if (useBackdropLift) rememberLayerBackdrop() else null
+    val pillGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
+    val selectorBackdrop = if (useGlassLift) rememberLayerBackdrop() else null
+    val pillAmbientShadow = remember { SlidingPillShadow() }
+    val pillContactShadow = remember { SlidingPillShadow() }
     val outerInteraction = rememberDsGlassInteraction()
     // 2-layer Q-弹 liquid-glass capsule:
     // 1) captured base layer containing the track, resting solid pill, and all icons/labels,
@@ -628,7 +629,10 @@ fun <T> DsSlidingSelector(
                         indicatorColor = indicatorColor,
                         indicatorBorderColor = indicatorBorderColor,
                         hairlineWidthPx = hairlineWidth.toPx(),
-                        backdropLiftEnabled = useBackdropLift,
+                        materialStyle = materialStyle,
+                        glassLiftEnabled = useGlassLift,
+                        ambientShadow = pillAmbientShadow,
+                        contactShadow = pillContactShadow,
                     )
                 }
             }
@@ -661,7 +665,11 @@ fun <T> DsSlidingSelector(
                     containerColor.compositeOver(MaterialTheme.colorScheme.surface)
                 } else containerColor
                 val indicatorOnTrack = if (indicatorColor.alpha < 1f) indicatorColor.compositeOver(trackFill) else indicatorColor
-                val glassLiftAmount = if (useBackdropLift) (pillGeometry?.liftProgress ?: 0f).coerceIn(0f, 1f) else 0f
+                val glassLiftAmount = when {
+                    useGlassLift -> (pillGeometry?.liftProgress ?: 0f).coerceIn(0f, 1f)
+                    useFrostedLift -> morphProgressState.value.coerceIn(0f, 1f)
+                    else -> 0f
+                }
                 val fillFade = (glassLiftAmount * 1.15f).coerceIn(0f, 1f)
                 val itemFill = if (!isHighlighted) trackFill
                     else if (fillFade > 0.01f) lerp(indicatorOnTrack, trackFill, fillFade)
@@ -743,7 +751,6 @@ fun <T> DsSlidingSelector(
             DsSlidingPillGlassOverlay(
                 backdrop = selectorBackdrop,
                 geometry = pillGeometry,
-                materialStyle = materialStyle,
                 isDark = isDark,
                 plusMode = glassPlusMode,
                 glassStyle = slidingGlassStyle,

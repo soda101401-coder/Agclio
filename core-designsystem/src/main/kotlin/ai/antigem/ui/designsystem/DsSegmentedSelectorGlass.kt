@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
@@ -38,7 +39,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import kotlin.math.roundToInt
@@ -66,7 +66,7 @@ internal class SlidingPillGeometry {
     }
 }
 
-private class SlidingPillShadow {
+internal class SlidingPillShadow {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private var blurRadius = Float.NaN
 
@@ -81,9 +81,12 @@ private class SlidingPillShadow {
 }
 
 /**
- * Draws the solid resting indicator (and physical elevated keycap shadow in SOLID mode).
- * When [backdropLiftEnabled] is true (FROSTED or LIQUID_GLASS), the resting solid fill fades out
- * as [liftProgress] rises so the captured track + labels remain clean beneath [DsSlidingPillGlassOverlay].
+ * Draws the indicator pill behind the labels across all 3 material tiers with zero per-frame allocations:
+ * - [GlassMaterialStyle.SOLID]: 100% opaque elevated keycap with cached dual elevation shadow + crisp top rim.
+ * - [GlassMaterialStyle.FROSTED]: transitions smoothly into a restrained Miuix-style translucent mist pill
+ *   BEHIND the labels (so label text stays 100% razor-sharp) with soft shadow + 0.85dp frosted hairline.
+ * - [GlassMaterialStyle.LIQUID_GLASS]: resting solid fill fades out cleanly as [liftProgress] rises so
+ *   the sibling [DsSlidingPillGlassOverlay] clear optical lens refracts the labels underneath.
  */
 internal fun DrawScope.drawSlidingPillSurface(
     left: Float,
@@ -96,25 +99,32 @@ internal fun DrawScope.drawSlidingPillSurface(
     indicatorColor: Color,
     indicatorBorderColor: Color,
     hairlineWidthPx: Float,
-    backdropLiftEnabled: Boolean,
+    materialStyle: GlassMaterialStyle,
+    glassLiftEnabled: Boolean,
+    ambientShadow: SlidingPillShadow,
+    contactShadow: SlidingPillShadow,
 ) {
     val corner = CornerRadius(radiusPx, radiusPx)
-    val fillAlpha = if (backdropLiftEnabled) (1f - liftProgress * 1.15f).coerceIn(0f, 1f) else 1f
+    val isFrosted = !glassLiftEnabled && materialStyle == GlassMaterialStyle.FROSTED
+    val fillAlpha = if (glassLiftEnabled) (1f - liftProgress * 1.15f).coerceIn(0f, 1f) else 1f
 
-    // Tier 1 (SOLID): crisp physical elevation shadow when lifted, zero blur or glass shader.
-    if (!backdropLiftEnabled && liftProgress > 0.01f && width > 0f && height > 0f) {
-        val elevBlur = (10.dp.toPx() * liftProgress).coerceAtLeast(0.5f)
-        val elevDy = 3.5.dp.toPx() * liftProgress
-        val contactBlur = (2.8.dp.toPx() * liftProgress).coerceAtLeast(0.5f)
+    // Cached exterior elevation shadow for SOLID and FROSTED lifted pills (zero per-frame Paint allocation)
+    if (!glassLiftEnabled && liftProgress > 0.01f && width > 0f && height > 0f) {
+        val elevBlur = ((if (isFrosted) 9.dp else 10.dp).toPx() * liftProgress).coerceAtLeast(0.5f)
+        val elevDy = (if (isFrosted) 3.dp else 3.5.dp).toPx() * liftProgress
+        val contactBlur = (2.6.dp.toPx() * liftProgress).coerceAtLeast(0.5f)
         val contactDy = 1.dp.toPx() * liftProgress
-        val ambientAlpha = (if (isDark) 0.34f else 0.18f) * liftProgress
-        val contactAlpha = (if (isDark) 0.22f else 0.10f) * liftProgress
+        val ambientAlpha = if (isFrosted) {
+            (if (isDark) 0.20f else 0.09f) * liftProgress
+        } else {
+            (if (isDark) 0.34f else 0.18f) * liftProgress
+        }
+        val contactAlpha = if (isFrosted) {
+            (if (isDark) 0.12f else 0.05f) * liftProgress
+        } else {
+            (if (isDark) 0.22f else 0.10f) * liftProgress
+        }
         drawIntoCanvas { canvas ->
-            val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                maskFilter = BlurMaskFilter(elevBlur, BlurMaskFilter.Blur.NORMAL)
-                color = Color.Black.copy(alpha = ambientAlpha).toArgb()
-            }
             canvas.nativeCanvas.drawRoundRect(
                 left,
                 top + elevDy,
@@ -122,13 +132,8 @@ internal fun DrawScope.drawSlidingPillSurface(
                 top + height + elevDy,
                 radiusPx,
                 radiusPx,
-                ambientPaint,
+                ambientShadow.paintAt(elevBlur, Color.Black.copy(alpha = ambientAlpha).toArgb()),
             )
-            val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
-                color = Color.Black.copy(alpha = contactAlpha).toArgb()
-            }
             canvas.nativeCanvas.drawRoundRect(
                 left,
                 top + contactDy,
@@ -136,34 +141,61 @@ internal fun DrawScope.drawSlidingPillSurface(
                 top + height + contactDy,
                 radiusPx,
                 radiusPx,
-                contactPaint,
+                contactShadow.paintAt(contactBlur, Color.Black.copy(alpha = contactAlpha).toArgb()),
             )
         }
     }
 
     if (fillAlpha > 0.01f) {
+        val drawColor = if (isFrosted && liftProgress > 0.01f) {
+            // Miuix-style restrained translucent mist pill behind sharp labels
+            val mistTarget = if (isDark) {
+                Color(0xFF2E323C).copy(alpha = 0.72f)
+            } else {
+                Color.White.copy(alpha = 0.80f)
+            }
+            lerp(indicatorColor, mistTarget, liftProgress)
+        } else {
+            indicatorColor.copy(alpha = indicatorColor.alpha * fillAlpha)
+        }
         drawRoundRect(
-            color = indicatorColor.copy(alpha = indicatorColor.alpha * fillAlpha),
+            color = drawColor,
             topLeft = Offset(left, top),
             size = Size(width, height),
             cornerRadius = corner,
         )
     }
 
-    if (!backdropLiftEnabled && liftProgress > 0.01f) {
-        // Subtle 1dp top-edge physical keycap highlight rim in SOLID mode
-        val rimColor = if (isDark) {
-            Color.White.copy(alpha = 0.24f * liftProgress)
+    if (!glassLiftEnabled && liftProgress > 0.01f) {
+        if (isFrosted) {
+            // Crisp restrained frosted glass hairline border
+            val borderTint = if (isDark) {
+                Color.White.copy(alpha = 0.18f * liftProgress)
+            } else {
+                Color(0xFF12141A).copy(alpha = 0.11f * liftProgress)
+            }
+            drawRoundRect(
+                color = borderTint,
+                topLeft = Offset(left, top),
+                size = Size(width, height),
+                cornerRadius = corner,
+                style = Stroke(width = 0.85.dp.toPx()),
+            )
         } else {
-            Color.White.copy(alpha = 0.16f * liftProgress)
+            // SOLID physical keycap subtle top-edge highlight
+            val rimColor = if (isDark) {
+                Color.White.copy(alpha = 0.24f * liftProgress)
+            } else {
+                Color.White.copy(alpha = 0.16f * liftProgress)
+            }
+            drawRoundRect(
+                color = rimColor,
+                topLeft = Offset(left, top),
+                size = Size(width, height),
+                cornerRadius = corner,
+                style = Stroke(width = 0.85.dp.toPx()),
+            )
         }
-        drawRoundRect(
-            color = rimColor,
-            topLeft = Offset(left, top),
-            size = Size(width, height),
-            cornerRadius = corner,
-            style = Stroke(width = 0.85.dp.toPx()),
-        )
     } else if (indicatorBorderColor.alpha > 0f && fillAlpha > 0.01f) {
         drawRoundRect(
             color = indicatorBorderColor.copy(alpha = indicatorBorderColor.alpha * fillAlpha),
@@ -250,18 +282,15 @@ private fun DrawScope.drawPrismaticBevelDispersion(
 }
 
 /**
- * Sibling lifted pill overlay rendered ABOVE the captured track + labels:
- * - [GlassMaterialStyle.FROSTED]: Restrained Miuix-style translucent frosted glass pill (soft blur,
- *   uniform translucent mist veil, 0.85dp hairline border, zero lens distortion or dispersion).
- * - [GlassMaterialStyle.LIQUID_GLASS]: prism_ui-aligned restrained optical glass wafer (clear center,
- *   zero fake glossy blobs, zero dispersion in standard mode, crisp 1.1dp bevel rim, subtle exterior
- *   shadow; optional restrained edge dispersion & gentle magnification only when [plusMode] is true).
+ * Sibling optical glass loupe rendered ABOVE the captured track + labels in [GlassMaterialStyle.LIQUID_GLASS].
+ * Aligned with prism_ui's restrained LensGlass optics: clear center (zero blur, natural saturation),
+ * zero fake white catchlight spots, zero dispersion in standard mode, crisp 1.1dp bevel rim, and
+ * subtle exterior-only shadow; optional restrained edge dispersion & gentle magnification in [plusMode].
  */
 @Composable
 internal fun DsSlidingPillGlassOverlay(
     backdrop: LayerBackdrop,
     geometry: SlidingPillGeometry,
-    materialStyle: GlassMaterialStyle = GlassMaterialStyle.LIQUID_GLASS,
     isDark: Boolean,
     plusMode: Boolean,
     glassStyle: SlidingGlassStyle,
@@ -272,8 +301,7 @@ internal fun DsSlidingPillGlassOverlay(
     val ambientShadow = remember { SlidingPillShadow() }
     val contactShadow = remember { SlidingPillShadow() }
     val pillClipPath = remember { Path() }
-    val isFrosted = materialStyle == GlassMaterialStyle.FROSTED
-    val isDroplet = !isFrosted && glassStyle == SlidingGlassStyle.DROPLET
+    val isDroplet = glassStyle == SlidingGlassStyle.DROPLET
     val refract = refractionStrength.coerceIn(0f, 1f)
     val disp = dispersionStrength.coerceIn(0f, 1f)
     val highlight = highlightStrength.coerceIn(0f, 1f)
@@ -305,21 +333,20 @@ internal fun DsSlidingPillGlassOverlay(
                             cornerRadius = CornerRadius(r, r),
                         )
                     )
-                    // Restrained exterior-only shadow matching prism_ui (0.06..0.18 alpha, zero muddy halo)
-                    val ambientBlur = ((if (isFrosted) 9.dp else 7.5.dp).toPx() * lift).coerceAtLeast(0.5f)
-                    val ambientDy = (if (isFrosted) 3.dp else 4.5.dp).toPx() * lift
+                    // Restrained exterior-only shadow matching prism_ui (0.07..0.22 alpha, zero muddy halo)
+                    val ambientBlur = (7.5.dp.toPx() * lift).coerceAtLeast(0.5f)
+                    val ambientDy = 4.5.dp.toPx() * lift
                     val contactBlur = (2.2.dp.toPx() * lift).coerceAtLeast(0.5f)
                     val contactDy = 0.8.dp.toPx() * lift
-                    val ambientAlpha = when {
-                        isFrosted -> if (isDark) 0.18f else 0.08f
-                        plusMode -> if (isDark) 0.22f else 0.10f
-                        else -> if (isDark) 0.16f else 0.07f
+                    val ambientAlpha = if (plusMode) {
+                        if (isDark) 0.22f else 0.10f
+                    } else {
+                        if (isDark) 0.16f else 0.07f
                     }
                     val contactAlpha = if (isDark) 0.10f else 0.04f
 
                     clipPath(pillClipPath, clipOp = ClipOp.Difference) {
                         drawIntoCanvas { canvas ->
-                            val ambientTint = Color.Black.copy(alpha = ambientAlpha * lift).toArgb()
                             canvas.nativeCanvas.drawRoundRect(
                                 0f,
                                 ambientDy,
@@ -327,9 +354,8 @@ internal fun DsSlidingPillGlassOverlay(
                                 size.height + ambientDy,
                                 r,
                                 r,
-                                ambientShadow.paintAt(ambientBlur, ambientTint),
+                                ambientShadow.paintAt(ambientBlur, Color.Black.copy(alpha = ambientAlpha * lift).toArgb()),
                             )
-                            val contactTint = Color.Black.copy(alpha = contactAlpha * lift).toArgb()
                             canvas.nativeCanvas.drawRoundRect(
                                 0f,
                                 contactDy,
@@ -337,7 +363,7 @@ internal fun DsSlidingPillGlassOverlay(
                                 size.height + contactDy,
                                 r,
                                 r,
-                                contactShadow.paintAt(contactBlur, contactTint),
+                                contactShadow.paintAt(contactBlur, Color.Black.copy(alpha = contactAlpha * lift).toArgb()),
                             )
                         }
                     }
@@ -352,52 +378,42 @@ internal fun DsSlidingPillGlassOverlay(
                 effects = {
                     val lift = geometry.liftProgress.coerceIn(0f, 1f)
                     if (lift > 0.01f && size.minDimension >= 4f) {
-                        if (isFrosted) {
-                            // Tier 2 (FROSTED): Soft restrained mist blur, zero refraction or chromatic aberration
-                            blur((10.dp.toPx() * lift).coerceAtLeast(0.5f))
-                        } else {
-                            // Tier 3 (LIQUID_GLASS): prism_ui restrained optics — clear center, natural saturation
-                            colorControls(
-                                brightness = if (isDark) (if (plusMode) 0.07f else 0.045f) else 0.0f,
-                                contrast = if (plusMode) 1.04f else 1.01f,
-                                saturation = if (plusMode) 1.14f else 1.0f,
-                            )
-                            if (refract > 0.02f) {
-                                val heightFrac = if (plusMode && isDroplet) {
-                                    0.12f + 0.08f * refract
-                                } else {
-                                    0.09f + 0.07f * refract
-                                }
-                                val amountFrac = if (plusMode && isDroplet) {
-                                    0.18f + 0.16f * refract
-                                } else {
-                                    0.12f + 0.14f * refract
-                                }
-                                val maxLens = (size.minDimension * 0.22f).coerceAtLeast(1f)
-                                val lensHeight = (size.minDimension * heightFrac * lift).coerceIn(1f, maxLens)
-                                val lensAmount = (size.minDimension * amountFrac * lift).coerceAtLeast(1f)
-                                lens(
-                                    refractionHeight = lensHeight,
-                                    refractionAmount = lensAmount,
-                                    depthEffect = false,
-                                    // prism_ui SegmentedControl._Thumb explicitly disables dispersion in standard mode
-                                    chromaticAberration = plusMode && disp > 0.05f,
-                                )
+                        colorControls(
+                            brightness = if (isDark) (if (plusMode) 0.07f else 0.045f) else 0.0f,
+                            contrast = if (plusMode) 1.04f else 1.01f,
+                            saturation = if (plusMode) 1.14f else 1.0f,
+                        )
+                        if (refract > 0.02f) {
+                            val heightFrac = if (plusMode && isDroplet) {
+                                0.12f + 0.08f * refract
+                            } else {
+                                0.09f + 0.07f * refract
                             }
+                            val amountFrac = if (plusMode && isDroplet) {
+                                0.18f + 0.16f * refract
+                            } else {
+                                0.12f + 0.14f * refract
+                            }
+                            val maxLens = (size.minDimension * 0.22f).coerceAtLeast(1f)
+                            val lensHeight = (size.minDimension * heightFrac * lift).coerceIn(1f, maxLens)
+                            val lensAmount = (size.minDimension * amountFrac * lift).coerceAtLeast(1f)
+                            lens(
+                                refractionHeight = lensHeight,
+                                refractionAmount = lensAmount,
+                                depthEffect = false,
+                                // prism_ui SegmentedControl._Thumb explicitly disables dispersion in standard mode
+                                chromaticAberration = plusMode && disp > 0.05f,
+                            )
                         }
                     }
                 },
                 onDrawBackdrop = { drawBackdrop ->
                     val lift = geometry.liftProgress.coerceIn(0f, 1f)
                     if (lift > 0.01f && size.width > 0f && size.height > 0f) {
-                        if (isFrosted) {
+                        val zoomGain = if (plusMode) (0.03f + 0.025f * refract) else (0.015f * refract)
+                        val zoom = 1f + zoomGain * lift
+                        scale(scaleX = zoom, scaleY = zoom, pivot = center) {
                             drawBackdrop()
-                        } else {
-                            val zoomGain = if (plusMode) (0.03f + 0.025f * refract) else (0.015f * refract)
-                            val zoom = 1f + zoomGain * lift
-                            scale(scaleX = zoom, scaleY = zoom, pivot = center) {
-                                drawBackdrop()
-                            }
                         }
                     }
                 },
@@ -405,60 +421,37 @@ internal fun DsSlidingPillGlassOverlay(
                     val lift = geometry.liftProgress.coerceIn(0f, 1f)
                     if (lift > 0.01f && size.width > 0f && size.height > 0f) {
                         val r = geometry.cornerRadiusPx.coerceAtMost(size.height / 2f)
-                        if (isFrosted) {
-                            // Tier 2 (FROSTED): Clean uniform mist veil + crisp 0.85dp hairline border
-                            val mistColor = if (isDark) {
-                                Color(0xFF2C303A).copy(alpha = 0.62f * lift)
-                            } else {
-                                Color.White.copy(alpha = 0.72f * lift)
-                            }
-                            drawRect(color = mistColor)
-                            val borderTint = if (isDark) {
-                                Color.White.copy(alpha = 0.16f * lift)
-                            } else {
-                                Color(0xFF12141A).copy(alpha = 0.10f * lift)
-                            }
-                            drawRoundRect(
-                                color = borderTint,
-                                topLeft = Offset.Zero,
-                                size = size,
-                                cornerRadius = CornerRadius(r, r),
-                                style = Stroke(width = 0.85.dp.toPx()),
-                            )
-                        } else {
-                            // Tier 3 (LIQUID_GLASS): Ultra-clean optical wafer — restrained subtle tint + 1.1dp bevel rim
-                            val highlightGain = if (plusMode) (0.55f + 0.45f * highlight) else (0.40f + 0.35f * highlight)
-                            val topSheen = ((if (isDark) 0.055f else 0.14f) * highlightGain * lift).coerceIn(0f, 0.24f)
-                            val bottomSheen = ((if (isDark) 0.035f else 0.08f) * highlightGain * lift).coerceIn(0f, 0.14f)
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    0.00f to Color.White.copy(alpha = topSheen),
-                                    0.50f to Color.Transparent,
-                                    1.00f to Color.White.copy(alpha = bottomSheen),
-                                ),
-                            )
-                            if (plusMode) {
-                                drawPrismaticBevelDispersion(
-                                    width = size.width,
-                                    height = size.height,
-                                    radiusPx = r,
-                                    liftProgress = lift,
-                                    isDark = isDark,
-                                    dispersionStrength = disp,
-                                )
-                            }
-                            drawGlassSpecularRim(
-                                left = 0f,
-                                top = 0f,
+                        val highlightGain = if (plusMode) (0.55f + 0.45f * highlight) else (0.40f + 0.35f * highlight)
+                        val topSheen = ((if (isDark) 0.055f else 0.14f) * highlightGain * lift).coerceIn(0f, 0.24f)
+                        val bottomSheen = ((if (isDark) 0.035f else 0.08f) * highlightGain * lift).coerceIn(0f, 0.14f)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.00f to Color.White.copy(alpha = topSheen),
+                                0.50f to Color.Transparent,
+                                1.00f to Color.White.copy(alpha = bottomSheen),
+                            ),
+                        )
+                        if (plusMode) {
+                            drawPrismaticBevelDispersion(
                                 width = size.width,
                                 height = size.height,
                                 radiusPx = r,
                                 liftProgress = lift,
                                 isDark = isDark,
-                                highlightGain = highlightGain,
-                                strokeWidthPx = 1.1.dp.toPx(),
+                                dispersionStrength = disp,
                             )
                         }
+                        drawGlassSpecularRim(
+                            left = 0f,
+                            top = 0f,
+                            width = size.width,
+                            height = size.height,
+                            radiusPx = r,
+                            liftProgress = lift,
+                            isDark = isDark,
+                            highlightGain = highlightGain,
+                            strokeWidthPx = 1.1.dp.toPx(),
+                        )
                     }
                 },
             ),
