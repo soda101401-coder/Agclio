@@ -2,6 +2,10 @@ package ai.antigem.ui.team
 
 import kotlin.random.Random
 
+internal enum class AutonomousChatPace(val followUps: Int) {
+    QUIET(1), BALANCED(2), LIVELY(19)
+}
+
 internal enum class GroupWaveIntent {
     TASK_OR_MONITOR,
     CASUAL_CHAT,
@@ -32,15 +36,15 @@ internal object TeamDotGroupProtocol {
         RegexOption.IGNORE_CASE,
     )
     private val TRAILING_STOP_REGEX = Regex(
-        """\s*\[\s*(?:PASS|DONE|SKIP)\s*\][.。!！]*\s*$""",
+        """\s*\[\s*(PASS|DONE|SKIP|STOP)\s*\][.。!！]*\s*$""",
         RegexOption.IGNORE_CASE,
     )
     private val PARTIAL_LEADING_CONTROL_REGEX = Regex(
-        """^\s*(?:\[\[?\s*(?:P(?:A(?:S(?:S)?)?)?|S(?:K(?:I(?:P)?)?)?|D(?:O(?:N(?:E)?)?)?|R(?:E(?:P(?:L(?:Y(?:_(?:T(?:O)?)?)?)?)?)?)?(?:[:#]#?[A-Za-z0-9_-]{0,24})?|N(?:O(?:_(?:R(?:E(?:P(?:L(?:Y)?)?)?)?)?)?)?)?|N(?:O(?:_(?:R(?:E(?:P(?:L(?:Y)?)?)?)?)?)?)?)$""",
+        """^\s*(?:\[\[?\s*(?:P(?:A(?:S(?:S)?)?)?|S(?:(?:K(?:I(?:P)?)?)|(?:T(?:O(?:P)?)?))?|D(?:O(?:N(?:E)?)?)?|R(?:E(?:P(?:L(?:Y(?:_(?:T(?:O)?)?)?)?)?)?)?(?:[:#]#?[A-Za-z0-9_-]{0,24})?|N(?:O(?:_(?:R(?:E(?:P(?:L(?:Y)?)?)?)?)?)?)?)?|N(?:O(?:_(?:R(?:E(?:P(?:L(?:Y)?)?)?)?)?)?)?)$""",
         RegexOption.IGNORE_CASE,
     )
     private val PARTIAL_TRAILING_CONTROL_REGEX = Regex(
-        """\s*\[(?:P(?:A(?:S(?:S)?)?)?|D(?:O(?:N(?:E)?)?)?|S(?:K(?:I(?:P)?)?)?)$""",
+        """\s*\[(?:P(?:A(?:S(?:S)?)?)?|D(?:O(?:N(?:E)?)?)?|S(?:(?:K(?:I(?:P)?)?)|(?:T(?:O(?:P)?)?))?)$""",
         RegexOption.IGNORE_CASE,
     )
     private val LOW_VALUE_FILLER_REGEX = Regex(
@@ -152,7 +156,7 @@ internal object TeamDotGroupProtocol {
             return ParsedGroupReply(
                 visibleText = "",
                 silent = allowSilentPass,
-                stopRelay = true,
+                stopRelay = false,
                 replyTo = null,
             )
         }
@@ -166,7 +170,7 @@ internal object TeamDotGroupProtocol {
             working = working.substring(replyMatch.range.last + 1).trimStart()
         }
 
-        val hadStop = TRAILING_STOP_REGEX.containsMatchIn(working)
+        val stop = TRAILING_STOP_REGEX.find(working)?.groupValues?.get(1)
         working = TRAILING_STOP_REGEX.replace(working, "")
         working = PARTIAL_TRAILING_CONTROL_REGEX.replace(working, "").trim()
 
@@ -179,7 +183,8 @@ internal object TeamDotGroupProtocol {
         return ParsedGroupReply(
             visibleText = if (isSilent) "" else working,
             silent = isSilent,
-            stopRelay = hadStop || isSilent,
+            stopRelay = stop.equals("STOP", ignoreCase = true) || stop.equals("DONE", ignoreCase = true) ||
+                (stop != null && working.isNotBlank() && !isSilent),
             replyTo = resolvedReplyTo,
         )
     }

@@ -26,7 +26,7 @@ class TeamDotGroupProtocolTest {
 
     @Test
     fun streamingKeepsQuoteAndStopMarkersOutOfTheBubble() {
-        for (marker in listOf("[reply:#m1]", "[reply:m1]", "[PASS]", "[DONE]", "[SKIP]")) {
+        for (marker in listOf("[reply:#m1]", "[reply:m1]", "[PASS]", "[DONE]", "[SKIP]", "[STOP]")) {
             for (end in 1..marker.length) {
                 assertEquals("", TeamDotGroupProtocol.sanitizeStreamingText(marker.take(end)))
             }
@@ -47,6 +47,13 @@ class TeamDotGroupProtocolTest {
         val pass = TeamDotGroupProtocol.parseFinalReply("[PASS]", true, refs)
         assertTrue(pass.silent)
         assertEquals("", pass.visibleText)
+        assertFalse(pass.stopRelay)
+        val stop = TeamDotGroupProtocol.parseFinalReply("[STOP]", true, refs)
+        assertTrue(stop.silent)
+        assertTrue(stop.stopRelay)
+        val last = TeamDotGroupProtocol.parseFinalReply("Final point [STOP]", true, refs)
+        assertEquals("Final point", last.visibleText)
+        assertTrue(last.stopRelay)
         assertNull(TeamDotGroupProtocol.parseFinalReply("[reply:#unknown] Reply", true, refs).replyTo)
     }
 }

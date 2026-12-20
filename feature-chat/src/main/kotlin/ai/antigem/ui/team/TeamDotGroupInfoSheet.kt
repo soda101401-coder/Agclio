@@ -46,14 +46,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@Composable
+private fun TeamDotDiscussionPaceSetting() {
+    val prefs = TeamDotPreferences.get(LocalContext.current)
+    val paceFlow = remember(prefs) { prefs.config.map { it.autonomousChatPace }.distinctUntilChanged() }
+    val pace by paceFlow.collectAsStateWithLifecycle(initialValue = prefs.config.value.autonomousChatPace)
+    DsSectionHeader(title = stringResource(R.string.team_dot_discussion_pace))
+    DsAdaptiveSlidingSelector(
+        options = listOf(
+            DsSegmentOption(AutonomousChatPace.QUIET, stringResource(R.string.team_dot_discussion_pace_quiet)),
+            DsSegmentOption(AutonomousChatPace.BALANCED, stringResource(R.string.team_dot_discussion_pace_balanced)),
+            DsSegmentOption(AutonomousChatPace.LIVELY, stringResource(R.string.team_dot_discussion_pace_lively)),
+        ),
+        selected = pace,
+        onSelect = { next -> prefs.update { it.copy(autonomousChatPace = next) } },
+    )
+    DsSectionFooter(text = stringResource(R.string.team_dot_discussion_pace_hint))
+}
 
 /**
  * WeChat/Telegram-style Group Info sheet for Dot Group Chat:
@@ -225,6 +247,10 @@ internal fun TeamDotGroupInfoSheet(
                         onSelect = onSetMaxRelayRounds,
                     )
                 }
+            }
+
+            if (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
+                TeamDotDiscussionPaceSetting()
             }
 
             // 4. Dot global settings (secondary settings hub)

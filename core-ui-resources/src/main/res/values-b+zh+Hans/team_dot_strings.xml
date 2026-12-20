@@ -279,4 +279,9 @@
     <string name="team_dot_activity_lurker">潜水</string>
     <string name="team_dot_activity_moderate">适中</string>
     <string name="team_dot_activity_chatty">爱插嘴</string>
+    <string name="team_dot_discussion_pace">群聊接话力度</string>
+    <string name="team_dot_discussion_pace_quiet">轻</string>
+    <string name="team_dot_discussion_pace_balanced">默认</string>
+    <string name="team_dot_discussion_pace_lively">活跃</string>
+    <string name="team_dot_discussion_pace_hint">只影响纯聊天里的闲聊。你抛出话题后，成员可以互相接话，没新内容就停。</string>
 </resources>

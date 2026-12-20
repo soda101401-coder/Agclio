@@ -35,6 +35,7 @@ internal data class TeamDotConfig(
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
     val maxRelayRounds: Int = 3,
+    val autonomousChatPace: AutonomousChatPace = AutonomousChatPace.BALANCED,
     val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
     val dotBuiltInEnabled: Boolean = true,
     val dotBuiltInTemplate: String? = null,
@@ -392,6 +393,9 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.ROUND_ROBIN)
                 },
                 maxRelayRounds = obj.optInt("maxRelayRounds", 3).coerceIn(3, 5),
+                autonomousChatPace = AutonomousChatPace.entries.firstOrNull {
+                    it.name == obj.optString("autonomousChatPace")
+                } ?: AutonomousChatPace.BALANCED,
                 dotWorkProfile = obj.optString("dotWorkProfile", "").let { raw ->
                     runCatching { DotWorkProfile.valueOf(raw) }.getOrDefault(DotWorkProfile.PURE_CHAT)
                 },
@@ -487,6 +491,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("groupFiles", filesArr)
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
+                put("autonomousChatPace", cfg.autonomousChatPace.name)
                 put("dotWorkProfile", cfg.dotWorkProfile.name)
                 put("dotBuiltInEnabled", cfg.dotBuiltInEnabled)
                 if (cfg.dotBuiltInTemplate != null) put("dotBuiltInTemplate", cfg.dotBuiltInTemplate.take(4_000))

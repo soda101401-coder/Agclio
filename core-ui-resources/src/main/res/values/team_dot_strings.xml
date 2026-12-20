@@ -279,4 +279,9 @@
     <string name="team_dot_activity_lurker">Lurker</string>
     <string name="team_dot_activity_moderate">Balanced</string>
     <string name="team_dot_activity_chatty">Active</string>
+    <string name="team_dot_discussion_pace">Group discussion pace</string>
+    <string name="team_dot_discussion_pace_quiet">Quiet</string>
+    <string name="team_dot_discussion_pace_balanced">Balanced</string>
+    <string name="team_dot_discussion_pace_lively">Lively</string>
+    <string name="team_dot_discussion_pace_hint">For casual Pure Chat only. Members can reply to each other after you start a topic. They stop when there is nothing new to add.</string>
 </resources>
