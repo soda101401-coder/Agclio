@@ -2,7 +2,6 @@ package ai.antigem.ui.files
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
-import ai.antigem.theme.dsCollapseRebound
 import ai.antigem.core.resources.R
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
@@ -12,7 +11,6 @@ import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +29,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,220 +77,6 @@ internal fun FileExplorerTopBarCircleButton(
                     modifier = iconModifier.size(AgclioDesign.iconSizes.md)
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun FileExplorerPathTitleCapsule(
-    folderName: String,
-    subtitle: String?,
-    crumbs: List<Crumb>,
-    currentPath: String,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSelectPath: (String) -> Unit,
-    onCopyPath: () -> Unit,
-    onOpenPlaces: () -> Unit,
-    modifier: Modifier = Modifier,
-    fillMaxWidth: Boolean = false,
-    keepDialogSubtitle: Boolean = false,
-) {
-    val reduced = AgclioDesign.reducedMotion
-    val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
-    val buttonBorder = dsFloatingControlBorder()
-    val interaction = remember { MutableInteractionSource() }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = AppMotion.Springs.disclosureFloat(reduced),
-        label = "file_explorer_path_chevron"
-    )
-    val triggerDescription = stringResource(R.string.explorer_components_places)
-    val togglePathMenu = { onExpandedChange(!expanded) }
-    val touchTarget = AgclioDesign.sizes.touchTarget
-    Box(
-        modifier = modifier,
-        contentAlignment = if (fillMaxWidth) Alignment.CenterStart else Alignment.Center
-    ) {
-        DsTopBarCapsuleSurface(
-            color = buttonFill,
-            border = buttonBorder,
-            backdropBase = dsGroupedCardColor(),
-            modifier = Modifier
-                .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
-                .heightIn(min = 40.dp)
-                .dsCollapseRebound(expanded = expanded)
-        ) {
-            BoxWithConstraints {
-                val showBreadcrumbs = crumbs.size > 1 && maxWidth >= touchTarget * 2
-                if (showBreadcrumbs) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            FileExplorerBreadcrumbs(
-                                crumbs = crumbs,
-                                currentPath = currentPath,
-                                onSelectPath = { target ->
-                                    onExpandedChange(false)
-                                    onSelectPath(target)
-                                },
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(touchTarget)
-                                    .clip(CircleShape)
-                                    .clickable(role = Role.Button, onClick = togglePathMenu)
-                                    .semantics { contentDescription = triggerDescription },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Down,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = chevronRotation },
-                                )
-                            }
-                        }
-                        if (keepDialogSubtitle && !subtitle.isNullOrBlank()) {
-                            Text(
-                                text = subtitle,
-                                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = togglePathMenu
-                            )
-                            .semantics {
-                                heading()
-                                contentDescription = "$folderName, $triggerDescription"
-                            }
-                            .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
-                        contentAlignment = if (fillMaxWidth) Alignment.CenterStart else Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = if (fillMaxWidth) Alignment.Start else Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = folderName,
-                                    style = AgclioDesign.typography.pageTitle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Icon(
-                                    imageVector = DsRoundedIcons.Down,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .graphicsLayer { rotationZ = chevronRotation }
-                                )
-                            }
-                            if (!subtitle.isNullOrBlank()) {
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        DsAnchoredPopup(
-            expanded = expanded,
-            onDismissRequest = { onExpandedChange(false) },
-            maxMenuWidth = 300.dp,
-            fitContent = false,
-            belowAnchor = true
-        ) {
-            crumbs.forEachIndexed { index, crumb ->
-                val isCurrent = index == crumbs.lastIndex
-                DsActionItem(
-                    text = {
-                        Text(
-                            text = crumb.label,
-                            style = AgclioDesign.typography.rowTitle,
-                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = crumb.icon ?: if (isCurrent) DsRoundedIcons.FolderOpen else DsRoundedIcons.Folder,
-                            contentDescription = null,
-                            tint = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    selected = isCurrent,
-                    onClick = {
-                        onExpandedChange(false)
-                        if (!isCurrent && crumb.path != currentPath) {
-                            onSelectPath(crumb.path)
-                        }
-                    }
-                )
-            }
-            DsHairlineDivider()
-            DsActionItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.file_explorer_copy_folder_path),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = { Icon(DsRoundedIcons.Copy, null) },
-                onClick = {
-                    onExpandedChange(false)
-                    onCopyPath()
-                }
-            )
-            DsActionItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.explorer_components_places),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = { Icon(DsRoundedIcons.SdCard, null) },
-                trailingIcon = {
-                    Icon(
-                        imageVector = DsRoundedIcons.Right,
-                        contentDescription = null,
-                        modifier = Modifier.size(AgclioDesign.iconSizes.sm),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                onClick = {
-                    onExpandedChange(false)
-                    onOpenPlaces()
-                }
-            )
         }
     }
 }
@@ -564,7 +347,7 @@ internal fun FileExplorerTopBar(
                                 contentDescription = stringResource(R.string.agent_approval_panel_back),
                                 onClick = { if (!state.goBack()) state.onClose() },
                             )
-                            FileExplorerPathTitleCapsule(
+                            FileExplorerPathPill(
                                 folderName = folderName,
                                 subtitle = title?.takeIf { it.isNotBlank() } ?: pathSubtitle,
                                 crumbs = crumbs,
@@ -579,7 +362,6 @@ internal fun FileExplorerTopBar(
                                 onOpenPlaces = openPlaces,
                                 modifier = Modifier.weight(1f),
                                 fillMaxWidth = true,
-                                keepDialogSubtitle = !title.isNullOrBlank(),
                             )
                             DsTopBarActionCapsule(
                                 actions = listOf(
@@ -601,7 +383,7 @@ internal fun FileExplorerTopBar(
                     } else {
                         val centerPathTitle: (@Composable () -> Unit)? = if (state.isProjectsPage) null else {
                             {
-                                FileExplorerPathTitleCapsule(
+                                FileExplorerPathPill(
                                     folderName = folderName,
                                     subtitle = pathSubtitle,
                                     crumbs = crumbs,
