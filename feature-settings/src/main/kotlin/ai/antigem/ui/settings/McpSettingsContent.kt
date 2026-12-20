@@ -254,6 +254,7 @@ internal fun McpSubScreen(
                 val presets = listOf(
                     McpPreset(stringResource(R.string.shared_mcp_terminal), DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                     McpPreset(stringResource(R.string.shared_mcp_theme), DsRoundedIcons.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
+                    McpPreset(stringResource(R.string.shared_mcp_web_preview), DsRoundedIcons.Globe, AppColors.accentTeal, localSpec(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
                     McpPreset("Stitch", DsRoundedIcons.Palette, AppColors.accentPink,
                         ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
                 )

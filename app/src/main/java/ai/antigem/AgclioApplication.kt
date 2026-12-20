@@ -157,6 +157,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             override suspend fun callTool(context: android.content.Context, toolName: String, args: org.json.JSONObject) =
                 ai.antigem.theme.ThemeMcp.call(toolName, args)
         })
+        ai.antigem.data.remote.LocalMcpRegistry.register(ai.antigem.data.webpreview.WebPreviewMcp)
         // the chosen light / dark themes and the custom ones, before the first screen draws
         ai.antigem.theme.ThemeManager.onThemeColorsApplied = { colors ->
             ai.antigem.theme.ThemeTerminal.apply(colors)

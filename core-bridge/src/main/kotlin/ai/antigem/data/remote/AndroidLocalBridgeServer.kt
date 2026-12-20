@@ -29,10 +29,12 @@ class AndroidLocalBridgeServer private constructor() {
         TERMINAL("terminal_mcp"),
         ANDROID(AndroidAutomationMcpPreset.SERVER),
         THEME("theme_mcp"),
+        WEB_PREVIEW(ai.antigem.data.webpreview.WebPreviewMcp.SERVER_NAME),
     }
 
     companion object {
         const val THEME_MCP_NAME = "theme_mcp"
+        const val WEB_PREVIEW_MCP_NAME = ai.antigem.data.webpreview.WebPreviewMcp.SERVER_NAME
         private const val TAG = "AndroidBridgeServer"
         private const val MAX_HEADER_BYTES = 64 * 1024
         /** All bridge routes decode JSON/UTF-8 text in memory; cap at 16 MiB to prevent OOM. */
@@ -327,6 +329,7 @@ class AndroidLocalBridgeServer private constructor() {
                     path == AndroidAutomationMcpPreset.PATH -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out,
                         headers[AndroidPhoneReadScope.HEADER.lowercase()].takeIf { managedPhone == null }, managedPhone)
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
+                    path == ai.antigem.data.webpreview.WebPreviewMcp.PATH -> handleMcpHttp(McpEndpoint.WEB_PREVIEW, method, body, out)
                     path == "/api/health" -> {
                         val res = JSONObject().apply {
                             put("status", "ok")
@@ -363,7 +366,7 @@ class AndroidLocalBridgeServer private constructor() {
             if (out != null && req != null && !out.used) {
                 runCatching {
                     val path = req.rawPath.substringBefore("?")
-                    if (path == "/terminal" || path == AndroidAutomationMcpPreset.PATH || path == "/theme") {
+                    if (path == "/terminal" || path == AndroidAutomationMcpPreset.PATH || path == "/theme" || path == ai.antigem.data.webpreview.WebPreviewMcp.PATH) {
                         val id = runCatching { JSONObject(req.body).opt("id") }.getOrNull()
                         sendResponse(out, 200, "application/json", jsonRpcError(id, -32603, "Internal error: ${t.message ?: t.javaClass.simpleName}").toString())
                     } else {

@@ -214,6 +214,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     val presets = listOf(
         OpenCodeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
         OpenCodeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
+        OpenCodeMcpPreset("网页预览", "检查并操作应用内网页开发预览", DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
         OpenCodeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", DsRoundedIcons.Palette,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
     )

@@ -40,4 +40,18 @@
     <string name="run_screen_runs_finished">"运行完成"</string>
     <string name="run_screen_template_added">已把「%1$s」添加到项目</string>
     <string name="run_screen_command_move_unconfirmed">已保存到新位置，但未确认从原位置移除。请核对两个列表。</string>
+    <string name="run_screen_preview">"预览"</string>
+    <string name="run_preview_reload">"刷新"</string>
+    <string name="run_preview_url_placeholder">"http://localhost:5173"</string>
+    <string name="run_preview_open_external">"在外部浏览器打开"</string>
+    <string name="run_preview_mobile">"手机"</string>
+    <string name="run_preview_desktop">"桌面"</string>
+    <string name="run_preview_pick_element">"点选"</string>
+    <string name="run_preview_devtools">"调试"</string>
+    <string name="run_preview_send_errors">"报错 (%1$d)"</string>
+    <string name="run_preview_send_element">"发给聊天"</string>
+    <string name="run_preview_empty_title">"网页开发预览"</string>
+    <string name="run_preview_empty_body">"启动本地开发服务器（如 npm run dev）或在上方输入 localhost 地址，即可实时预览、调试并让 AI 读取报错与页面结构。"</string>
+    <string name="run_preview_open_detected">"打开 %1$s"</string>
+    <string name="run_preview_open_pill">"预览 %1$s"</string>
 </resources>

@@ -55,6 +55,7 @@ internal fun RunsView(
     selected: RunEntry?,
     onSelect: (String) -> Unit,
     onRestart: (String) -> Unit,
+    onOpenPreview: (String) -> Unit,
     onSendToChat: (RunEntry) -> Unit,
     onBackToCommands: () -> Unit
 ) {
@@ -175,6 +176,41 @@ internal fun RunsView(
                 tint = MaterialTheme.colorScheme.onSurface,
                 iconSize = 24.dp
             )
+        }
+        var detectedUrl by remember(selected.id, selected.startedAt) { mutableStateOf<String?>(null) }
+        LaunchedEffect(selected.id, selected.startedAt, selected.status, isVisible) {
+            if (!isVisible) return@LaunchedEffect
+            while (true) {
+                detectedUrl = ai.antigem.data.webpreview.WebPreviewBridge
+                    .extractDevUrls(RunManager.recentOutput(selected.id, 60))
+                    .firstOrNull()
+                if (selected.status != RunStatus.RUNNING) break
+                delay(1500)
+            }
+        }
+        DsExpandableContent(expanded = detectedUrl != null && selected.status == RunStatus.RUNNING) {
+            detectedUrl?.let { url ->
+                val shortHost = url.removePrefix("http://").removePrefix("https://").trimEnd('/')
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(dsSoftSelectedFill())
+                        .clickable { onOpenPreview(url) }
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(DsRoundedIcons.Globe, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(R.string.run_preview_open_pill, shortHost),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
         DsExpandableContent(expanded = selected.status == RunStatus.FAILED) {
             Box(

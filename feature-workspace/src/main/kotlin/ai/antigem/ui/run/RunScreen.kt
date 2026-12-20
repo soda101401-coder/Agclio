@@ -23,6 +23,7 @@ import ai.antigem.data.run.RunPanel
 import ai.antigem.data.run.RunStatus
 import ai.antigem.data.run.RunTemplateGroup
 import ai.antigem.data.run.RunTemplates
+import ai.antigem.data.webpreview.WebPreviewBridge
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.WorkspaceFolderBrowserDialog
 import ai.antigem.ui.designsystem.DsPageFrame
@@ -106,8 +107,11 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     var showBrowser by remember { mutableStateOf(false) }
     val selectedRunId by RunPanel.selectedRunId.collectAsState()
     val selectedRun = runs.find { it.id == selectedRunId }
-    var showRuns by remember { mutableStateOf(selectedRun != null) }
-    LaunchedEffect(selectedRunId) { if (selectedRunId != null) showRuns = true }
+    var activeTab by remember { mutableStateOf(if (selectedRun != null) RunScreenTab.RUNS else RunScreenTab.COMMANDS) }
+    LaunchedEffect(selectedRunId) { if (selectedRunId != null) activeTab = RunScreenTab.RUNS }
+    LaunchedEffect(Unit) {
+        WebPreviewBridge.openRequests.collect { activeTab = RunScreenTab.PREVIEW }
+    }
 
     // A PC that doesn't give the phone a shell: its folders can't be run in from here
     val cannotRun = AuthPreferences.currentRemoteMode && !AuthPreferences.remoteShell
@@ -162,7 +166,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
         val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), workingDir)
         if (folder.isNotBlank()) prefs.remember(folder)
         RunPanel.selectedRunId.value = run.id
-        showRuns = true
+        activeTab = RunScreenTab.RUNS
     }
 
     fun saveCommand(edit: CommandEdit, config: RunConfiguration, global: Boolean) {
@@ -226,13 +230,14 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                 containerColor = dsGroupedCanvasColor()
             ) {
                 RunModeToggle(
-                    showRuns = showRuns,
+                    activeTab = activeTab,
                     runCount = runs.size,
                     runningCount = runs.count { it.status == RunStatus.RUNNING },
-                    onShowCommands = { showRuns = false },
-                    onShowRuns = {
-                        showRuns = true
-                        if (selectedRun == null) RunPanel.selectedRunId.value = runs.lastOrNull()?.id
+                    onSelectTab = { tab ->
+                        activeTab = tab
+                        if (tab == RunScreenTab.RUNS && selectedRun == null) {
+                            RunPanel.selectedRunId.value = runs.lastOrNull()?.id
+                        }
                     }
                 )
             }
@@ -241,26 +246,37 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
         val headerHeight = LocalPageHeaderHeight.current
         Box(Modifier.fillMaxSize().padding(top = headerHeight)) {
             DsSegmentedContent(
-                selected = showRuns,
-                indexOf = { if (it) 1 else 0 },
+                selected = activeTab,
+                indexOf = { it.ordinal },
                 modifier = Modifier.fillMaxSize(),
                 label = "run_screen_tab"
-            ) { showingRuns ->
-                if (showingRuns) {
-                RunsView(
-                    runs = runs,
-                    isVisible = isVisible,
-                    selected = selectedRun ?: runs.lastOrNull(),
-                    onSelect = { RunPanel.selectedRunId.value = it },
-                    onRestart = { id -> if (readyToRun()) RunManager.restart(context, id) },
-                    onSendToChat = { run ->
-                        RunPanel.chatHandoff.value = chatText(run, RunManager.recentOutput(run.id))
-                        onSendToChat()
-                    },
-                    onBackToCommands = { showRuns = false }
-                )
-            } else {
-                CommandsView(
+            ) { tab ->
+                when (tab) {
+                    RunScreenTab.RUNS -> RunsView(
+                        runs = runs,
+                        isVisible = isVisible,
+                        selected = selectedRun ?: runs.lastOrNull(),
+                        onSelect = { RunPanel.selectedRunId.value = it },
+                        onRestart = { id -> if (readyToRun()) RunManager.restart(context, id) },
+                        onOpenPreview = { url ->
+                            WebPreviewBridge.requestOpen(url)
+                            activeTab = RunScreenTab.PREVIEW
+                        },
+                        onSendToChat = { run ->
+                            RunPanel.chatHandoff.value = chatText(run, RunManager.recentOutput(run.id))
+                            onSendToChat()
+                        },
+                        onBackToCommands = { activeTab = RunScreenTab.COMMANDS }
+                    )
+                    RunScreenTab.PREVIEW -> WebPreviewPanel(
+                        runs = runs,
+                        isVisible = isVisible,
+                        onSendToChat = { text ->
+                            RunPanel.chatHandoff.value = text
+                            onSendToChat()
+                        }
+                    )
+                    RunScreenTab.COMMANDS -> CommandsView(
                     folder = folder,
                     activeProjectPath = activeProject?.path,
                     ideProjects = ideProjects.map { it.path },
@@ -275,7 +291,15 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                     suggested = suggested,
                     onPickFolder = ::pickFolder,
                     onBrowse = { showBrowser = true },
-                    onRunConfig = { start(it.name, it.command.orEmpty(), it.cwd, it.env, it.args) },
+                    onRunConfig = { cfg ->
+                        if (cfg.type.equals("webview", ignoreCase = true)) {
+                            val target = cfg.command?.takeIf { it.isNotBlank() } ?: cfg.file.orEmpty()
+                            if (target.isNotBlank()) WebPreviewBridge.requestOpen(target)
+                            activeTab = RunScreenTab.PREVIEW
+                        } else {
+                            start(cfg.name, cfg.command.orEmpty(), cfg.cwd, cfg.env, cfg.args)
+                        }
+                    },
                     onRunTemplate = { start(it.name, it.command, it.cwd) },
                     onAddTemplate = { t ->
                         scope.launch {
@@ -313,25 +337,27 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     }
 }
 
+private enum class RunScreenTab { COMMANDS, RUNS, PREVIEW }
+
 @Composable
 private fun RunModeToggle(
-    showRuns: Boolean,
+    activeTab: RunScreenTab,
     runCount: Int,
     runningCount: Int,
-    onShowCommands: () -> Unit,
-    onShowRuns: () -> Unit
+    onSelectTab: (RunScreenTab) -> Unit
 ) {
     DsTopBarSelector(
         options = listOf(
-            DsSegmentOption(false, stringResource(R.string.main_ui_commands)),
+            DsSegmentOption(RunScreenTab.COMMANDS, stringResource(R.string.main_ui_commands)),
             DsSegmentOption(
-                true,
+                RunScreenTab.RUNS,
                 if (runningCount > 0) stringResource(R.string.run_screen_running_count, runningCount)
                 else stringResource(R.string.run_screen_history_count, runCount),
                 enabled = runCount > 0
-            )
+            ),
+            DsSegmentOption(RunScreenTab.PREVIEW, stringResource(R.string.run_screen_preview))
         ),
-        selected = showRuns,
-        onSelect = { if (it) onShowRuns() else onShowCommands() }
+        selected = activeTab,
+        onSelect = onSelectTab
     )
 }

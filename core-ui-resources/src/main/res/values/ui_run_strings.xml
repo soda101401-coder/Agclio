@@ -40,4 +40,18 @@
     <string name="run_screen_runs_finished">"Runs finished"</string>
     <string name="run_screen_template_added">Added “%1$s” to the project</string>
     <string name="run_screen_command_move_unconfirmed">Saved in the new location, but removal from the original location was not confirmed. Check both lists.</string>
+    <string name="run_screen_preview">"Preview"</string>
+    <string name="run_preview_reload">"Reload"</string>
+    <string name="run_preview_url_placeholder">"http://localhost:5173"</string>
+    <string name="run_preview_open_external">"Open in browser"</string>
+    <string name="run_preview_mobile">"Mobile"</string>
+    <string name="run_preview_desktop">"Desktop"</string>
+    <string name="run_preview_pick_element">"Pick"</string>
+    <string name="run_preview_devtools">"DevTools"</string>
+    <string name="run_preview_send_errors">"Errors (%1$d)"</string>
+    <string name="run_preview_send_element">"Send to chat"</string>
+    <string name="run_preview_empty_title">"Web Dev Preview"</string>
+    <string name="run_preview_empty_body">"Start a local dev server (e.g. npm run dev) or enter a localhost URL above to preview with live HMR, Eruda DevTools, and AI inspection."</string>
+    <string name="run_preview_open_detected">"Open %1$s"</string>
+    <string name="run_preview_open_pill">"Preview %1$s"</string>
 </resources>
