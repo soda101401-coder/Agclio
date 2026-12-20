@@ -60,7 +60,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
@@ -95,7 +94,8 @@ internal data class ModelRowDraft(
     val name: String = "",
     val contextWindow: String = "",
     val maxTokens: String = "",
-    val supportsImages: Boolean = false
+    val supportsImages: Boolean = false,
+    val nativeConfig: JsonObject? = null,
 )
 
 internal data class ProviderRowState(
@@ -574,7 +574,7 @@ private fun ModelEditorBottomSheet(
                 onSecondary = onDismiss,
                 onPrimary = {
                     onSave(
-                        ModelRowDraft(
+                        initial.copy(
                             id = id.trim(),
                             name = name.trim(),
                             contextWindow = contextWindow.trim(),
@@ -609,39 +609,45 @@ internal fun mergeDiscoveredModels(
     return byId.values.toList()
 }
 
-internal fun parseModelRows(array: JsonArray?): List<ModelRowDraft> {
-    if (array == null) return emptyList()
-    return array.mapNotNull { el ->
-        val obj = el as? JsonObject ?: return@mapNotNull null
-        val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        val inputArr = (obj["input"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        ModelRowDraft(
-            id = id,
-            name = obj.str("name").orEmpty(),
-            contextWindow = obj.int("contextWindow")?.toString().orEmpty(),
-            maxTokens = obj.int("maxTokens")?.toString().orEmpty(),
-            supportsImages = "image" in inputArr
-        )
+internal fun parseModelRows(array: JsonArray?): List<ModelRowDraft> =
+    array.orEmpty().mapNotNull { (it as? JsonObject)?.toModelRowDraft()?.takeIf { row -> row.id.isNotBlank() } }
+
+private fun JsonObject.toModelRowDraft() = ModelRowDraft(
+    id = str("id").orEmpty(),
+    name = str("name").orEmpty(),
+    contextWindow = int("contextWindow")?.toString().orEmpty(),
+    maxTokens = int("maxTokens")?.toString().orEmpty(),
+    supportsImages = (get("input") as? JsonArray).orEmpty().any { it == JsonPrimitive("image") },
+    nativeConfig = this,
+)
+
+internal fun encodeModelRows(models: List<ModelRowDraft>): JsonArray = buildJsonArray {
+    models.filter { it.id.isNotBlank() }.forEach { model ->
+        // A settings write replaces the entire array. Preserve native fields the form does not edit.
+        val previous = model.nativeConfig?.toModelRowDraft() ?: ModelRowDraft()
+        val fields = model.nativeConfig.orEmpty().toMutableMap()
+        if (model.id.trim() != previous.id.trim()) fields["id"] = JsonPrimitive(model.id.trim())
+        if (model.name.trim() != previous.name.trim()) {
+            fields.setModelField("name", model.name.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive))
+        }
+        if (model.contextWindow.trim() != previous.contextWindow) {
+            fields.setModelField("contextWindow", model.contextWindow.trim().toIntOrNull()?.takeIf { it > 0 }?.let(::JsonPrimitive))
+        }
+        if (model.maxTokens.trim() != previous.maxTokens) {
+            fields.setModelField("maxTokens", model.maxTokens.trim().toIntOrNull()?.takeIf { it > 0 }?.let(::JsonPrimitive))
+        }
+        if (model.supportsImages != previous.supportsImages) {
+            fields["input"] = buildJsonArray {
+                add(JsonPrimitive("text"))
+                if (model.supportsImages) add(JsonPrimitive("image"))
+            }
+        }
+        add(JsonObject(fields))
     }
 }
 
-internal fun encodeModelRows(models: List<ModelRowDraft>): JsonArray = buildJsonArray {
-    models.filter { it.id.isNotBlank() }.forEach { m ->
-        add(
-            buildJsonObject {
-                put("id", JsonPrimitive(m.id.trim()))
-                m.name.trim().takeIf { it.isNotEmpty() }?.let { put("name", JsonPrimitive(it)) }
-                m.contextWindow.trim().toIntOrNull()?.takeIf { it > 0 }?.let { put("contextWindow", JsonPrimitive(it)) }
-                m.maxTokens.trim().toIntOrNull()?.takeIf { it > 0 }?.let { put("maxTokens", JsonPrimitive(it)) }
-                if (m.supportsImages) {
-                    put("input", buildJsonArray {
-                        add(JsonPrimitive("text"))
-                        add(JsonPrimitive("image"))
-                    })
-                }
-            }
-        )
-    }
+private fun MutableMap<String, JsonElement>.setModelField(key: String, value: JsonElement?) {
+    if (value != null) put(key, value) else remove(key)
 }
 
 internal fun JsonObject.jsonObjectAt(path: List<String>): JsonObject? {

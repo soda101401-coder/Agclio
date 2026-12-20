@@ -27,6 +27,8 @@
     <string name="agclio_codex_plugins_market_added">已添加 %1$s。</string>
     <string name="agclio_codex_plugins_built_in">Codex 内置</string>
     <string name="agclio_codex_plugins_market_current">%1$s 已是最新。</string>
+    <string name="agclio_codex_plugins_market_updated">已更新 %1$s。</string>
+    <string name="agclio_codex_plugins_market_update_unconfirmed">无法确认 %1$s 是否更新。</string>
     <string name="agclio_codex_plugins_copy_id">复制 ID</string>
     <string name="agclio_codex_plugins_close">关闭</string>
     <string name="agclio_codex_plugins_uninstall_title">卸载插件「%1$s」？</string>

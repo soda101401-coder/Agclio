@@ -282,12 +282,12 @@ private fun CodexPluginsContent(
         reload(index)
     }
 
-    fun run(key: String, action: String, method: String, params: JsonObject, done: (JsonElement) -> String) {
+    fun run(key: String, action: String, method: String, params: JsonObject, notifyResult: (JsonElement) -> Unit) {
         ops[key] = action
         scope.launch {
             pluginRpc(method, params, 300_000)
                 .onSuccess {
-                    toast(done(it))
+                    notifyResult(it)
                     refreshAfterMutation()
                     // a plugin brings skills: the "/" menu reads them again
                     backend.refreshSkills()
@@ -303,8 +303,8 @@ private fun CodexPluginsContent(
     fun install(p: CxPlugin) = run(p.id, "install", "plugin/install", p.targetParams()) { res ->
         val apps = (res as? JsonObject)?.a("appsNeedingAuth").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
         val title = catalogText.name(p.title)
-        if (apps.isNotEmpty()) context.getString(R.string.agclio_codex_plugins_installed_auth, title, apps.joinToString())
-        else context.getString(R.string.agclio_codex_plugins_installed_message, title)
+        toast(if (apps.isNotEmpty()) context.getString(R.string.agclio_codex_plugins_installed_auth, title, apps.joinToString())
+            else context.getString(R.string.agclio_codex_plugins_installed_message, title))
     }
 
     fun showDetail(p: CxPlugin) {
@@ -344,7 +344,7 @@ private fun CodexPluginsContent(
                 put("mergeStrategy", "replace")
             })))
             put("reloadUserConfig", true)
-        }) { context.getString(R.string.agclio_codex_plugins_changes_submitted) }
+        }) { toast(context.getString(R.string.agclio_codex_plugins_changes_submitted)) }
     }
 
     Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {
@@ -653,8 +653,23 @@ private fun CodexPluginsContent(
                                                     onClick = {
                                                         mktMenuOpen = false
                                                         run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }) { res ->
-                                                            val errs = (res as? JsonObject)?.a("errors").orEmpty().mapNotNull { (it as? JsonObject)?.str("message") }
-                                                            if (errs.isEmpty()) context.getString(R.string.agclio_codex_plugins_market_current, m.title) else "${m.title}: ${errs.first()}"
+                                                            val response = res as? JsonObject
+                                                            val errors = response.a("errors")
+                                                            val upgraded = response.a("upgradedRoots")
+                                                            val selected = response.a("selectedMarketplaces")?.any {
+                                                                it is JsonPrimitive && it.isString && it.content == m.name
+                                                            } == true
+                                                            val reason = errors?.firstNotNullOfOrNull { (it as? JsonObject).str("message")?.takeIf(String::isNotBlank) }
+                                                            when {
+                                                                reason != null -> toast("${m.title}: $reason", ok = false)
+                                                                !selected || errors == null || errors.isNotEmpty() || upgraded == null ->
+                                                                    toast(context.getString(R.string.agclio_codex_plugins_market_update_unconfirmed, m.title), ok = false)
+                                                                else -> toast(context.getString(
+                                                                    if (upgraded.isEmpty()) R.string.agclio_codex_plugins_market_current
+                                                                    else R.string.agclio_codex_plugins_market_updated,
+                                                                    m.title,
+                                                                ))
+                                                            }
                                                         }
                                                     }
                                                 )
@@ -732,7 +747,7 @@ private fun CodexPluginsContent(
             onDismiss = { pendingUninstall = null },
             onConfirm = {
                 pendingUninstall = null
-                run(id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", id) }) { context.getString(R.string.agclio_codex_plugins_uninstalled, title) }
+                run(id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", id) }) { toast(context.getString(R.string.agclio_codex_plugins_uninstalled, title)) }
             }
         )
     }
@@ -746,7 +761,7 @@ private fun CodexPluginsContent(
             onDismiss = { pendingRemoveMarket = null },
             onConfirm = {
                 pendingRemoveMarket = null
-                run("m:" + name, "remove", "marketplace/remove", buildJsonObject { put("marketplaceName", name) }) { context.getString(R.string.agclio_codex_plugins_removed, title) }
+                run("m:" + name, "remove", "marketplace/remove", buildJsonObject { put("marketplaceName", name) }) { toast(context.getString(R.string.agclio_codex_plugins_removed, title)) }
             }
         )
     }

@@ -27,6 +27,8 @@
     <string name="agclio_codex_plugins_market_added">Added %1$s.</string>
     <string name="agclio_codex_plugins_built_in">Built into Codex</string>
     <string name="agclio_codex_plugins_market_current">%1$s is up to date.</string>
+    <string name="agclio_codex_plugins_market_updated">Updated %1$s.</string>
+    <string name="agclio_codex_plugins_market_update_unconfirmed">Could not confirm the update for %1$s.</string>
     <string name="agclio_codex_plugins_copy_id">Copy ID</string>
     <string name="agclio_codex_plugins_close">Close</string>
     <string name="agclio_codex_plugins_uninstall_title">Uninstall %1$s?</string>
