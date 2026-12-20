@@ -116,8 +116,13 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
         // binding. Enter recovery/launch only when it is not available.
         val dotDisableTools = ai.antigem.data.context.DotSessionProfileRegistry
             .resolve(conv)?.disableTools == true
-        if (!dotDisableTools) ensureMemoryMcpAttached().onFailure {
-            Log.w(TAG, "Unable to attach shared memory MCP", it)
+        if (!dotDisableTools) {
+            ensureMemoryMcpAttached().onFailure {
+                Log.w(TAG, "Unable to attach shared memory MCP", it)
+            }
+            ensureWebPreviewMcpAttached().onFailure {
+                Log.w(TAG, "Unable to attach web preview MCP", it)
+            }
         }
         val cwd = conv.workspaceUri.removePrefix("file://").takeIf { it.isNotBlank() }
         val teamSetup = if (!dotDisableTools && !AuthPreferences.isRemoteEndpoint() && !processLive &&
@@ -286,6 +291,42 @@ internal suspend fun ClaudeChatBackend.ensureMemoryMcpAttached(): Result<Boolean
                 ),
                 targetRuntimeId = runtimeId,
             ).getOrThrow().also { check(it.success) { "Claude shared memory MCP add failed" } }
+        },
+    )
+}
+
+/** Synchronize the local Web Dev Preview MCP before a new Claude process starts. */
+internal suspend fun ClaudeChatBackend.ensureWebPreviewMcpAttached(): Result<Boolean> = runCatching {
+    if (processLive || AuthPreferences.isRemoteEndpoint()) return@runCatching false
+    val runtimeId = ai.antigem.data.local.RuntimeEnvironments.current(application).id
+    val existing = client.mcpServers(targetRuntimeId = runtimeId).getOrThrow().servers
+        .firstOrNull { it.name == ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME }
+    suspend fun removeExisting() {
+        client.removeMcpServer(
+            ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME,
+            scope = "user",
+            cwd = null,
+            targetRuntimeId = runtimeId,
+        ).getOrThrow().also { check(it.success) { "Claude web preview MCP removal failed" } }
+    }
+    ai.antigem.data.agent.extensions.reconcileLocalWebPreviewMcp(
+        context = application,
+        agent = AgentKind.CLAUDE,
+        existingPresent = existing != null,
+        existingConfig = existing?.config,
+        onRemove = { removeExisting() },
+        onUpsert = { endpoint, replacing ->
+            if (replacing) removeExisting()
+            client.addMcpServer(
+                ClaudeMcpAddRequest(
+                    name = ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME,
+                    scope = "user",
+                    transport = "http",
+                    url = endpoint.url,
+                    headers = endpoint.headers,
+                ),
+                targetRuntimeId = runtimeId,
+            ).getOrThrow().also { check(it.success) { "Claude web preview MCP add failed" } }
         },
     )
 }

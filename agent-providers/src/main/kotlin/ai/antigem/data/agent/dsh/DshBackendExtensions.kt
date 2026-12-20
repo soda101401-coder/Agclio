@@ -314,6 +314,56 @@ internal suspend fun DshBackendService.ensureMemoryMcpAttachedImpl(force: Boolea
     }
 }
 
+/** Synchronizes the local Web Dev Preview MCP in DSH's `mcp-manager` settings. */
+internal suspend fun DshBackendService.ensureWebPreviewMcpAttachedImpl(): Result<Boolean> {
+    if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || DshLocalRuntime.usesRemoteEndpoint(context)) {
+        return Result.success(false)
+    }
+    return withRpc { client ->
+        val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
+            ?: return@withRpc false
+        val existingServers = ns.value["servers"] as? JsonObject
+        val existing = existingServers?.get(ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME) as? JsonObject
+        val existingEnabled = (existing?.get("enabled") as? JsonPrimitive)?.booleanOrNull ?: true
+        ai.antigem.data.agent.extensions.reconcileLocalWebPreviewMcp(
+            context = context,
+            agent = AgentKind.DSH,
+            existingPresent = existing != null,
+            existingConfig = existing,
+            isExistingEnabled = existingEnabled,
+            onRemove = { current ->
+                val disabledCfg = JsonObject(current + ("enabled" to JsonPrimitive(false)))
+                client.mutateSettings(
+                    ns = MCP_MANAGER_NAMESPACE,
+                    ops = listOf(
+                        DshSettingsOp.Set(
+                            listOf("servers", ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME),
+                            disabledCfg,
+                        )
+                    ),
+                    expectedRevision = ns.revision,
+                )
+            },
+            onUpsert = { endpoint, _ ->
+                val cfg = JsonObject(
+                    ai.antigem.data.agent.extensions.webPreviewMcpConfig(endpoint, AgentKind.DSH) +
+                        ("enabled" to JsonPrimitive(true))
+                )
+                client.mutateSettings(
+                    ns = MCP_MANAGER_NAMESPACE,
+                    ops = listOf(
+                        DshSettingsOp.Set(
+                            listOf("servers", ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME),
+                            cfg,
+                        )
+                    ),
+                    expectedRevision = ns.revision,
+                )
+            },
+        )
+    }
+}
+
 internal suspend fun DshBackendService.probeMcpServerImpl(name: String): Result<DshMcpProbeResult> = withRpc { client ->
     if (name == ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&

@@ -578,6 +578,7 @@ private fun DshBackendService.publishConnection(
         launch { refreshAccountNotifications() }
         if (localKey != null) {
             launch { runCatching { ensureMemoryMcpAttached(force = false) } }
+            launch { runCatching { ensureWebPreviewMcpAttached() } }
         }
     }
 }

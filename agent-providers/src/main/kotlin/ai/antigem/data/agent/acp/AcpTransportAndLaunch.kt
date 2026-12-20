@@ -358,6 +358,16 @@ internal suspend fun AcpChatBackend.effectiveMcpServers(
             entries.add(ai.antigem.data.agent.extensions.teamMcpAcpEntry(teamMcpEndpoint))
         }
     }
+    if (!readOnly && client.supportsHttpMcp &&
+        ai.antigem.data.agent.extensions.shouldAttachLocalWebPreviewMcp(app)) {
+        val previewAlreadyPresent = entries.any { (it as? JsonObject)?.str("name") ==
+            ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME }
+        if (!previewAlreadyPresent) {
+            ai.antigem.data.agent.extensions.resolveLocalWebPreviewMcpEndpoint(app)?.let {
+                entries.add(ai.antigem.data.agent.extensions.webPreviewMcpAcpEntry(it))
+            }
+        }
+    }
     return attachPhoneMcp(provider, agent, client, runtimeId, phoneWorkspace, JsonArray(entries))
 }
 

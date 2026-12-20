@@ -432,8 +432,9 @@ private fun MainSettingsMenu(
                     DsRoundedIcons.Globe,
                     c.accentTeal,
                     SettingsGlyphTone.SETTINGS,
-                    value = "$webPreviewEnabledCount/7",
-                    valueColor = if (webPreviewEnabledCount > 0) QuotaGreen else null
+                    value = if (webPreviewSettings.agentMcpEnabled) "$webPreviewEnabledCount/7"
+                    else resources.getString(R.string.agclio_agent_disabled),
+                    valueColor = if (webPreviewSettings.agentMcpEnabled && webPreviewEnabledCount > 0) QuotaGreen else null
                 )
             ),
             // 4. Runtime & Linux: Runtime/Executor/Distro download, Background Strategy, Terminal, Dev Toolchains, GitHub

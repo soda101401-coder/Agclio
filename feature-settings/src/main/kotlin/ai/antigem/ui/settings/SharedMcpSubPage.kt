@@ -162,7 +162,12 @@ internal fun SharedMcpContent(
                 ) {
                     val presets = listOf(
                         Triple("terminal", "/terminal", R.string.shared_mcp_terminal),
-                        Triple("theme", "/theme", R.string.shared_mcp_theme)
+                        Triple("theme", "/theme", R.string.shared_mcp_theme),
+                        Triple(
+                            ai.antigem.data.remote.AndroidLocalBridgeServer.WEB_PREVIEW_MCP_NAME,
+                            ai.antigem.data.webpreview.WebPreviewMcp.PATH,
+                            R.string.shared_mcp_web_preview,
+                        ),
                     )
                     presets.forEach { (name, path, label) ->
                         DsActionItem(

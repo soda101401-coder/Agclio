@@ -3,8 +3,12 @@ package ai.antigem.data.agent.acp
 import ai.antigem.data.agent.acp.AcpChatBackend.Companion.str
 import ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME
 import ai.antigem.data.agent.extensions.AGCLIO_TEAM_MCP_NAME
+import ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME
 import ai.antigem.data.agent.extensions.memoryMcpAcpEntry
+import ai.antigem.data.agent.extensions.resolveLocalWebPreviewMcpEndpoint
+import ai.antigem.data.agent.extensions.shouldAttachLocalWebPreviewMcp
 import ai.antigem.data.agent.extensions.teamMcpAcpEntry
+import ai.antigem.data.agent.extensions.webPreviewMcpAcpEntry
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.preferences.AuthPreferences
@@ -34,6 +38,9 @@ internal suspend fun AcpChatBackend.agyHttpMcpServers(
     }
     if (teamMcpEndpoint != null && !hasName(AGCLIO_TEAM_MCP_NAME)) {
         entries.add(teamMcpAcpEntry(teamMcpEndpoint))
+    }
+    if (shouldAttachLocalWebPreviewMcp(app) && !hasName(WEB_PREVIEW_MCP_NAME)) {
+        resolveLocalWebPreviewMcpEndpoint(app)?.let { entries.add(webPreviewMcpAcpEntry(it)) }
     }
     return JsonArray(entries)
 }

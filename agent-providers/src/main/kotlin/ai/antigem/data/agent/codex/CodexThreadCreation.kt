@@ -56,6 +56,9 @@ internal suspend fun CodexChatBackend.createThread(
         ensureMemoryMcpAttached(newSessionBinding).onFailure {
             Log.w("CodexChatBackend", "Unable to attach shared memory MCP", it)
         }
+        ensureWebPreviewMcpAttached(newSessionBinding).onFailure {
+            Log.w("CodexChatBackend", "Unable to attach web preview MCP", it)
+        }
         null
     }
     val r = startThreadWithPhoneRead(conv, newSessionBinding, buildJsonObject {

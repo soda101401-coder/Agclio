@@ -735,6 +735,9 @@
     <string name="agent_permission_opencode_ask_tools_detail">Ask according to the tool rules for commands, edits, web access, and paths outside the workspace. This does not confine the process to the workspace.</string>
     <string name="settings_section_web_preview_title">Web Development</string>
     <string name="settings_section_web_preview_subtitle">Interactive overlays, HMR feedback and diagnostics</string>
+    <string name="web_preview_settings_section_master">Model web dev tools</string>
+    <string name="web_preview_setting_agent_mcp_title">Enable web dev tools for models</string>
+    <string name="web_preview_setting_agent_mcp_subtitle">Auto-attach in-app web preview, layout audit, and screenshot MCP to local agents</string>
     <string name="web_preview_settings_section_visual">Visual inspection &amp; diagnostics</string>
     <string name="web_preview_settings_section_agent">AI automation &amp; live dev feedback</string>
     <string name="web_preview_setting_box_model_title">Box-model spacing ruler</string>

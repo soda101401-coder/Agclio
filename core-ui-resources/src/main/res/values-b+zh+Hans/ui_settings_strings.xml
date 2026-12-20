@@ -734,6 +734,9 @@
     <string name="agent_permission_opencode_ask_tools_detail">命令、编辑、网页及工作区外访问按工具规则询问，不限制进程只能访问工作区。</string>
     <string name="settings_section_web_preview_title">网页开发</string>
     <string name="settings_section_web_preview_subtitle">交互浮层、热更新反馈与诊断开关</string>
+    <string name="web_preview_settings_section_master">模型网页开发总开关</string>
+    <string name="web_preview_setting_agent_mcp_title">为模型启用网页开发工具</string>
+    <string name="web_preview_setting_agent_mcp_subtitle">开启后自动为本地 Agent 挂载网页预览、布局审计与截图 MCP</string>
     <string name="web_preview_settings_section_visual">视觉检查与诊断</string>
     <string name="web_preview_settings_section_agent">AI 自动化与热更新反馈</string>
     <string name="web_preview_setting_box_model_title">盒模型间距标尺</string>

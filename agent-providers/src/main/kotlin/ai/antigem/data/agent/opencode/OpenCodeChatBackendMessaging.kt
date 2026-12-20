@@ -358,6 +358,9 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
                 ensureMemoryMcpAttached(creationLocation).onFailure {
                     Log.w("OpenCodeChatBackend", "Unable to attach shared memory MCP", it)
                 }
+                ensureWebPreviewMcpAttached(creationLocation).onFailure {
+                    Log.w("OpenCodeChatBackend", "Unable to attach web preview MCP", it)
+                }
                 localTeam.prepareRoot(updated, creationLocation)
             }
             val sessionRules = if (pureChat) null else {

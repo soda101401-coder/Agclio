@@ -29,6 +29,21 @@ internal fun WebPreviewSettingsScreen() {
 
     DsSettingsSubPage {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.web_preview_settings_section_master))
+            DsSettingsGroup(count = 1) {
+                WebPreviewToggleRow(
+                    title = stringResource(R.string.web_preview_setting_agent_mcp_title),
+                    subtitle = stringResource(R.string.web_preview_setting_agent_mcp_subtitle),
+                    checked = settings.agentMcpEnabled,
+                    onCheckedChange = { v ->
+                        WebPreviewPrefs.update(context) { it.copy(agentMcpEnabled = v) }
+                        if (v) ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(context)
+                    },
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = stringResource(R.string.web_preview_settings_section_visual))
             DsSettingsGroup(count = 3) { index ->
                 when (index) {
