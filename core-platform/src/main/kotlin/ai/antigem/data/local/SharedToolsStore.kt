@@ -367,41 +367,39 @@ internal fun SharedTools.clearDownloadCacheImpl(context: Context, tool: SharedTo
     }
 }
 
-private suspend fun SharedTools.removeStoreTool(app: Context, tool: SharedTool) {
+private suspend fun SharedTools.removeStoreTool(app: Context, tool: SharedTool): Boolean {
     if (supported(app)) {
         runCatching { componentCommand(app, tool.id, "--deactivate") }
         runCatching { componentCommand(app, tool.id, "--clear-cache") }
     }
-    withContext(Dispatchers.IO) {
+    return withContext(Dispatchers.IO) {
         val base = root(app)
         val baseCanon = base.canonicalFile
         val toolDir = File(base, tool.id)
         if (toolDir.exists() && !Files.isSymbolicLink(toolDir.toPath())) {
             val canon = toolDir.canonicalFile
             if (canon.parentFile == baseCanon) {
-                canon.deleteRecursively()
+                return@withContext canon.deleteRecursively()
             }
         }
+        true
     }
 }
 
-private suspend fun SharedTools.removeLocalPortableTool(app: Context, distro: LinuxTerminalRuntime, tool: SharedTool): Boolean {
-    if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS) return false
-    return withContext(Dispatchers.IO) {
+private suspend fun SharedTools.removeLocalPortableTool(app: Context, distro: LinuxTerminalRuntime, tool: SharedTool) {
+    if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS) return
+    withContext(Dispatchers.IO) {
         LinuxEnvironmentLease.use(app, distro).use {
             LinuxPreparationGate.withLock(app, distro) {
                 val guestRoot = LinuxEnvironmentManager.rootfs(app, distro).canonicalFile
                 val kernelToolsBase = File(guestRoot, "opt/agclio/kernel-tools")
                 val dir = File(kernelToolsBase, tool.id)
-                if (!dir.exists() || Files.isSymbolicLink(dir.toPath())) return@withLock false
+                if (!dir.exists() || Files.isSymbolicLink(dir.toPath())) return@withLock
                 val canon = dir.canonicalFile
                 if (canon.parentFile == kernelToolsBase.canonicalFile &&
                     canon.toPath().startsWith(guestRoot.toPath())
                 ) {
-                    canon.deleteRecursively()
-                    true
-                } else {
-                    false
+                    check(canon.deleteRecursively()) { "未能完整删除 ${tool.title} 的环境文件" }
                 }
             }
         }
@@ -423,14 +421,17 @@ internal fun SharedTools.removeImpl(context: Context, tool: SharedTool) {
     val runtime = RuntimeEnvironments.current(app)
     val exclusive = if (NativeToolPackages.supports(runtime, tool)) "native-packages:${runtime.id}" else null
     startJob(tool, exclusiveGroup = exclusive) {
-        removeStoreTool(app, tool)
+        var complete = removeStoreTool(app, tool)
         val isSdkComponent = tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS
         for (distro in LinuxTerminalRuntime.entries) {
             if (!LinuxEnvironmentManager.installed(app, distro)) continue
-            if (isSdkComponent) {
-                runCatching { removeGuestSdkComponent(app, distro, tool) }
-            } else {
-                runCatching { removeLocalPortableTool(app, distro, tool) }
+            try {
+                if (isSdkComponent) removeGuestSdkComponent(app, distro, tool)
+                else removeLocalPortableTool(app, distro, tool)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                complete = false
             }
         }
         if (NativeToolPackages.isInstalledInRuntime(app, runtime, tool)) {
@@ -438,6 +439,7 @@ internal fun SharedTools.removeImpl(context: Context, tool: SharedTool) {
                 update(tool, SharedToolState(running = true, message = line.takeLast(512)))
             }
         }
-        SharedToolState(message = "已卸载并删除 ${tool.title}")
+        if (complete) SharedToolState(message = "已卸载并删除 ${tool.title}")
+        else SharedToolState(failed = true, message = "未能完整卸载 ${tool.title}，部分文件可能仍保留。")
     }
 }
