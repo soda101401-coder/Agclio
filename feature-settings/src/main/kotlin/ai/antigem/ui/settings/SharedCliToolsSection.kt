@@ -326,14 +326,17 @@ internal fun CliRepositoryImportSection(
         ComponentTransferProgress(label = stringResource(R.string.component_transfer_batch))
     }
     if (importFeedback.isNotEmpty()) {
-        val failed = importFeedback.filterNot { it.success }
-        val text = importFeedback.joinToString("\n") {
+        val failedCount = importFeedback.count { !it.success }
+        val details = importFeedback.joinToString("\n") {
             val status = if (it.success) resources.getString(R.string.agclio_shared_tool_ui_success) else resources.getString(R.string.agclio_shared_tool_ui_failure)
             "[$status] [${it.environmentTitle}] ${it.toolId}: ${it.message}"
         }
+        val text = if (failedCount in 1 until importFeedback.size) {
+            stringResource(R.string.cli_import_partial_result, failedCount, importFeedback.size) + "\n" + details
+        } else details
         DsHintBanner(
             text = text,
-            tone = if (failed.isEmpty()) DsStatusTone.SUCCESS else DsStatusTone.WARNING,
+            tone = if (failedCount == 0) DsStatusTone.SUCCESS else DsStatusTone.WARNING,
         )
     }
 
