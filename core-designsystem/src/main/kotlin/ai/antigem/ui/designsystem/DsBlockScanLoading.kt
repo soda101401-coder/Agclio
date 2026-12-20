@@ -33,7 +33,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -176,8 +175,8 @@ fun rememberMinimumLoadingVisible(
 }
 
 /**
- * Centered full-page / empty-card developer-tool loading state:
- * animated scanning blocks + shimmering status label + blinking terminal block cursor.
+ * Centered full-page / empty-card geometric loading state:
+ * compact 4-block rounded scan indicator with calm muted status label.
  */
 @Composable
 fun DsLoadingState(
@@ -195,10 +194,14 @@ fun DsLoadingState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
     ) {
-        DsActivityIndicator(
+        DsBlockScanIndicator(
             color = color,
-            diameter = 28.dp,
-            delayMillis = 0,
+            blockCount = 4,
+            blockWidth = 10.dp,
+            blockHeight = 14.dp,
+            blockSpacing = 4.8.dp,
+            lift = 3.5.dp,
+            cornerRadius = 3.5.dp,
         )
 
         Text(
@@ -252,10 +255,14 @@ fun DsRefreshStatusBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            DsActivityIndicator(
+            DsBlockScanIndicator(
                 color = MaterialTheme.colorScheme.primary,
-                diameter = 14.dp,
-                delayMillis = 0,
+                blockCount = 3,
+                blockWidth = 4.2.dp,
+                blockHeight = 8.5.dp,
+                blockSpacing = 2.4.dp,
+                lift = 1.5.dp,
+                cornerRadius = 1.6.dp,
             )
             Text(
                 text = label,

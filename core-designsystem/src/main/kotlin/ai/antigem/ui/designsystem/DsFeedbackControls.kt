@@ -609,6 +609,7 @@ internal fun dsActivityArc(phase: Float): Pair<Float, Float> {
     return (rotation + trimStart - 90f) to (trimEnd - trimStart).coerceAtLeast(0.036f)
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun DsActivityIndicator(
     modifier: Modifier = Modifier,
@@ -625,26 +626,47 @@ fun DsActivityIndicator(
         ready = true
     }
     val reduced = AgclioDesign.reducedMotion
-    val phase = AppMotion.repeatingPhase(ready, AppMotion.Durations.ACTIVITY_RING_CYCLE, "ds_activity_ring")
+    val phase = AppMotion.repeatingPhase(ready && !reduced, 1350, "ds_block_scan_compact")
     Canvas(modifier.size(diameter).semantics {
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }) {
         if (!ready) return@Canvas
-        val d = size.minDimension
-        val actualDp = d / density
-        val defaultStroke = when {
-            actualDp <= 14f -> 1.75.dp
-            actualDp <= 20f -> 2.dp
-            actualDp <= 28f -> 2.45.dp
-            else -> 2.7.dp
-        }
-        val line = (if (strokeWidth == Dp.Unspecified) defaultStroke else strokeWidth).toPx()
-        val arcDiameter = (d - line).coerceAtLeast(0f)
-        if (arcDiameter > 0f && line > 0f) {
-            val (start, sweep) = if (reduced) -90f to 100f else dsActivityArc(phase?.value ?: 0f)
-            drawArc(color = color, startAngle = start, sweepAngle = sweep, useCenter = false,
-                topLeft = Offset((size.width - arcDiameter) / 2f, (size.height - arcDiameter) / 2f),
-                size = Size(arcDiameter, arcDiameter), style = Stroke(width = line, cap = StrokeCap.Round))
+        val w = size.width
+        val h = size.height
+        val actualDp = size.minDimension / density
+        val count = if (actualDp <= 22f) 3 else 4
+        val gapRatio = 0.45f
+        val blockW = w / (count + (count - 1) * gapRatio)
+        val gap = blockW * gapRatio
+        val baseH = (h * 0.56f).coerceAtLeast(blockW * 1.15f).coerceAtMost(h * 0.78f)
+        val maxLift = (h - baseH).coerceAtLeast(0f) * 0.45f
+        val corner = (blockW * 0.32f).coerceAtLeast(1f)
+        val p = phase?.value ?: 0f
+        val baseTop = (h - baseH) / 2f + maxLift * 0.25f
+
+        for (i in 0 until count) {
+            val metrics = if (reduced) {
+                DsBlockScanMetrics(
+                    alpha = 0.34f + 0.48f * (i.toFloat() / (count - 1).coerceAtLeast(1)),
+                    scaleX = 1f,
+                    scaleY = 1f,
+                    liftFraction = 0f,
+                )
+            } else {
+                dsBlockScanFrame(phase = p, blockCount = count, index = i)
+            }
+            val drawW = blockW * metrics.scaleX
+            val drawH = (baseH * metrics.scaleY).coerceAtMost(h)
+            val centerX = i * (blockW + gap) + blockW / 2f
+            val liftY = maxLift * metrics.liftFraction
+            val left = (centerX - drawW / 2f).coerceIn(0f, (w - drawW).coerceAtLeast(0f))
+            val top = (baseTop + (baseH - drawH) - liftY).coerceIn(0f, (h - drawH).coerceAtLeast(0f))
+            drawRoundRect(
+                color = color.copy(alpha = color.alpha * metrics.alpha),
+                topLeft = Offset(left, top),
+                size = Size(drawW, drawH),
+                cornerRadius = CornerRadius(corner, corner),
+            )
         }
     }
 }
@@ -715,9 +737,14 @@ fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
-        DsActivityIndicator(
+        DsBlockScanIndicator(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            diameter = 16.dp,
+            blockCount = 3,
+            blockWidth = 4.2.dp,
+            blockHeight = 9.dp,
+            blockSpacing = 2.4.dp,
+            lift = 1.5.dp,
+            cornerRadius = 1.6.dp,
             delayMillis = AppMotion.Durations.ACTIVITY_DELAY,
         )
         Text(label, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
