@@ -808,12 +808,13 @@ internal fun CodexChatBackend.emitNowImpl() {
     }
     _messages.value = transcript.toChatMessages(id, awaiting, question)
     _pendingApprovals.value = mine.filter { !it.isQuestion }
-    if (!transcript.isTurnActive && !transcript.isCompacting &&
+    val turnActive = transcript.isTurnActive
+    if (!turnActive && !transcript.isCompacting &&
         _notice.value?.startsWith("Reconnecting", ignoreCase = true) == true) {
         _notice.value = null
     }
-    _isStreaming.value = transcript.isTurnActive
-    _lastPlan.value = if (transcript.isTurnActive) null else transcript.lastPlan
+    _isStreaming.value = turnActive
+    _lastPlan.value = if (turnActive) null else transcript.lastPlan
     _runState.value = transcript.buildRunSnapshot(id, awaiting, question, _notice.value)
     _contextState.value = transcript.buildContextWindowState()
     _sessionUsage.value = transcript.buildSessionUsageSummary(id)

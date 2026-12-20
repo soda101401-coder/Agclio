@@ -600,8 +600,8 @@ internal suspend fun LinuxEnvironmentManager.extract(
     val occupied = mutableSetOf<Path>()
     var entries = 0
     var expanded = 0L
+    val buffer = ByteArray(64 * 1024)
     TarArchiveInputStream(openArchivePayload(archive, localArchive)).use { tar ->
-        val buffer = ByteArray(64 * 1024)
         while (true) {
             currentCoroutineContext().ensureActive()
             val entry = tar.nextTarEntry ?: break
@@ -665,7 +665,7 @@ internal suspend fun LinuxEnvironmentManager.extract(
             if (localArchive) {
                 Files.newInputStream(target, NOFOLLOW_LINKS).use { input ->
                     Files.newOutputStream(it.path, java.nio.file.StandardOpenOption.CREATE_NEW).use { output ->
-                        require(copyLocalArchiveEntry(boundedLocalArchive(input, size), output, ByteArray(64 * 1024)) == size)
+                        require(copyLocalArchiveEntry(boundedLocalArchive(input, size), output, buffer) == size)
                     }
                 }
                 Os.chmod(it.path.toString(), Os.stat(target.toString()).st_mode and 511)

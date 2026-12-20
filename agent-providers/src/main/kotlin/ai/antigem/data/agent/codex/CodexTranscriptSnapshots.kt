@@ -40,9 +40,8 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
     notice: String? = null
 ): AgentRunSnapshot {
     val now = System.currentTimeMillis()
-    val newestTurns = turns.reversed().values
-    val activeTurn = newestTurns.firstOrNull { it.status == "inProgress" }
-    val targetTurn = activeTurn ?: newestTurns.firstOrNull()
+    val activeTurn = findActiveTurn()
+    val targetTurn = activeTurn ?: turns.reversed().values.firstOrNull()
     val counts = LinkedHashMap<ToolSemanticCategory, Int>()
     var activeSubagents = 0
     val countedChildren = hashSetOf<String>()

@@ -133,10 +133,12 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
     // Token totals change on native usage/history events, not text deltas.
     internal var cachedUsageSummary: SessionUsageSummary? = null
 
-    val isTurnActive: Boolean get() = awaitingStart || turns.values.any { it.status == "inProgress" }
+    val isTurnActive: Boolean get() = awaitingStart || findActiveTurn() != null
 
     /** The running turn's id, if any (steer, interrupt). */
-    val activeTurnId: String? get() = turns.values.lastOrNull { it.status == "inProgress" }?.id
+    val activeTurnId: String? get() = findActiveTurn()?.id
+
+    internal fun findActiveTurn(): Turn? = turns.reversed().values.firstOrNull { it.status == "inProgress" }
 
     val isEmpty get() = turns.isEmpty() && localPrompts.isEmpty()
     val hasPendingSupplements get() = localPrompts.values.any { it.supplementDelivery != null }
