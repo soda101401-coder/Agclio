@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -45,6 +46,7 @@ import kotlinx.coroutines.launch
 internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
     val goal by backend.goalState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     var busy by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var editDraft by remember { mutableStateOf("") }
@@ -74,9 +76,9 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                 }
             } else {
                 val (phaseLabel, phaseTone) = when (current.phase) {
-                    "paused" -> "已暂停" to DsStatusTone.WARNING
-                    "blocked" -> "已阻塞" to DsStatusTone.DANGER
-                    else -> "进行中" to DsStatusTone.SUCCESS
+                    "paused" -> stringResource(R.string.agclio_dsh_goal_paused) to DsStatusTone.WARNING
+                    "blocked" -> stringResource(R.string.agclio_dsh_goal_blocked) to DsStatusTone.DANGER
+                    else -> stringResource(R.string.agclio_dsh_goal_in_progress) to DsStatusTone.SUCCESS
                 }
                 DsGroupedCard {
                     Column(
@@ -100,7 +102,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                                 DsTextField(
                                     value = editDraft,
                                     onValueChange = { editDraft = it },
-                                    placeholder = "输入当前目标",
+                                    placeholder = stringResource(R.string.agclio_dsh_goal_objective_hint),
                                     singleLine = false,
                                     maxLines = 4,
                                     modifier = Modifier.fillMaxWidth(),
@@ -135,8 +137,8 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                 ) { isEditing ->
                     if (isEditing) {
                         DsActionPair(
-                            secondaryLabel = "取消",
-                            primaryLabel = "保存目标",
+                            secondaryLabel = stringResource(android.R.string.cancel),
+                            primaryLabel = stringResource(R.string.agclio_dsh_goal_save),
                             secondaryEnabled = !busy,
                             primaryEnabled = !busy && editDraft.isNotBlank(),
                             onSecondary = {
@@ -151,7 +153,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                                     errorMsg = null
                                     backend.editGoal(trimmed)
                                         .onSuccess { editing = false }
-                                        .onFailure { errorMsg = it.message ?: "保存失败" }
+                                        .onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_save_failed) }
                                     busy = false
                                 }
                             }
@@ -164,7 +166,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                             val isPaused = current.phase == "paused"
                             DsJoinedActionPair(
                                 first = DsAction(
-                                    label = if (isPaused) "恢复目标" else "暂停目标",
+                                    label = if (isPaused) stringResource(R.string.agclio_dsh_goal_resume) else stringResource(R.string.agclio_dsh_goal_pause),
                                     leadingIcon = if (isPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
                                     enabled = !busy,
                                     onClick = {
@@ -172,13 +174,13 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                                             busy = true
                                             errorMsg = null
                                             val res = if (isPaused) backend.resumeGoal() else backend.pauseGoal()
-                                            res.onFailure { errorMsg = it.message ?: "操作失败" }
+                                            res.onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_action_failed) }
                                             busy = false
                                         }
                                     }
                                 ),
                                 second = DsAction(
-                                    label = "编辑目标",
+                                    label = stringResource(R.string.agclio_dsh_goal_edit),
                                     leadingIcon = DsRoundedIcons.Edit,
                                     enabled = !busy,
                                     onClick = {
@@ -191,8 +193,8 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                             )
 
                             DsDangerRow(
-                                label = "清除当前目标",
-                                detail = "清除后不再持续对齐此目标",
+                                label = stringResource(R.string.agclio_dsh_goal_clear_title),
+                                detail = stringResource(R.string.agclio_dsh_goal_clear_detail),
                                 enabled = !busy,
                                 onClick = { confirmClear = true },
                             )
@@ -205,10 +207,10 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
 
     if (confirmClear) {
         DsConfirmDialog(
-            title = "清除当前目标",
-            message = "清除后 Agent 将不再按该目标约束后续回复，可随时重新设置。",
-            confirmLabel = "清除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_dsh_goal_clear_title),
+            message = stringResource(R.string.agclio_dsh_goal_clear_message),
+            confirmLabel = stringResource(R.string.agclio_dsh_goal_clear_action),
+            dismissLabel = stringResource(android.R.string.cancel),
             destructive = true,
             onDismiss = { confirmClear = false },
             onConfirm = {
@@ -218,7 +220,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                     errorMsg = null
                     backend.clearGoal()
                         .onSuccess { onDismiss() }
-                        .onFailure { errorMsg = it.message ?: "清除失败" }
+                        .onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_clear_failed) }
                     busy = false
                 }
             },
