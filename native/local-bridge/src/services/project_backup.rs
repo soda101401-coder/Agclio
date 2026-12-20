@@ -379,7 +379,8 @@ fn validate_links(root: &Path, path: &Path) -> io::Result<()> {
 
 // Overlay only inside a private sibling stage. Shared descriptor-based copy
 // and removal helpers never follow links. Preserve unrelated existing files.
-fn merge_restore(source: &File, target: &File, depth: usize, nodes: &mut usize, bytes: &mut u64) -> io::Result<()> {
+fn merge_restore(source: &File, target: &File, depth: usize, nodes: &mut usize,
+    bytes: &mut u64, buffer: &mut Vec<u8>) -> io::Result<()> {
     if depth > 128 { return Err(invalid("Restore directory depth exceeded")); }
     for entry in fs::read_dir(format!("/proc/self/fd/{}", source.as_raw_fd()))? {
         let name = entry?.file_name();
@@ -404,7 +405,7 @@ fn merge_restore(source: &File, target: &File, depth: usize, nodes: &mut usize, 
             }
             let from = open_at(source, &name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
             let to = open_at(target, &name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
-            merge_restore(&from, &to, depth + 1, nodes, bytes)?;
+            merge_restore(&from, &to, depth + 1, nodes, bytes, buffer)?;
         } else {
             if existing.is_some() { remove_entry(target, &name, 0, &mut 100_001)?; }
             if kind.is_symlink() {
@@ -417,7 +418,7 @@ fn merge_restore(source: &File, target: &File, depth: usize, nodes: &mut usize, 
                 }
             } else if kind.is_file() {
                 let from = open_at(source, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
-                copy_opened(from, target, &name, depth, nodes, bytes)?;
+                copy_opened(from, target, &name, depth, nodes, bytes, buffer)?;
             } else { return Err(invalid("Unsupported project file type")); }
         }
     }
@@ -456,11 +457,12 @@ fn prepare_restore(item: &RestoreProject, overwrite: bool, stamp: &str) -> io::R
     let target = open_at(&stage.dir, OsStr::new("payload"), libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
     let mut nodes = 100_000;
     let mut bytes = 8u64 << 30;
+    let mut buffer = Vec::new();
     if existed && overwrite {
         let source = open_at(&parent, leaf, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
-        merge_restore(&source, &target, 0, &mut nodes, &mut bytes)?;
+        merge_restore(&source, &target, 0, &mut nodes, &mut bytes, &mut buffer)?;
     }
-    merge_restore(&File::open(&item.source)?, &target, 0, &mut nodes, &mut bytes)?;
+    merge_restore(&File::open(&item.source)?, &target, 0, &mut nodes, &mut bytes, &mut buffer)?;
     if existed && overwrite {
         let old = open_at(&parent, leaf, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
         target.set_permissions(old.metadata()?.permissions())?;

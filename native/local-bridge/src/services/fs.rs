@@ -652,7 +652,7 @@ pub(super) fn file_copy_under(root:&Path,from:&Path,to:&Path,displayed:&Path)->R
         let stage=super::fs_actions::Stage::new(&dest_parent)?;
         let mut nodes=100_000usize;
         let mut bytes=8u64<<30;
-        super::fs_actions::copy_opened(source,&stage.dir,OsStr::new("payload"),0,&mut nodes,&mut bytes)?;
+        super::fs_actions::copy_opened(source,&stage.dir,OsStr::new("payload"),0,&mut nodes,&mut bytes,&mut Vec::new())?;
         let payload=std::ffi::CString::new("payload").expect("static payload name");
         super::fs_actions::rename_entry(&stage.dir,&payload,&dest_parent,&dest_name,false)
     })();

@@ -230,8 +230,9 @@ pub(super) fn unique_name(original: &CString, i: usize) -> io::Result<CString> {
     CString::new(format!("{stem} ({i}){ext}")).map_err(|_| bad("invalid name"))
 }
 
-pub(super) fn copy_opened(source: File, dest: &File, name: &OsStr, depth: usize, nodes: &mut usize, bytes: &mut u64) -> io::Result<()> {
-    copy_opened_with(source, dest, name, depth, nodes, bytes, &mut Vec::new(), &mut |_| Ok(()))
+pub(super) fn copy_opened(source: File, dest: &File, name: &OsStr, depth: usize,
+    nodes: &mut usize, bytes: &mut u64, buffer: &mut Vec<u8>) -> io::Result<()> {
+    copy_opened_with(source, dest, name, depth, nodes, bytes, buffer, &mut |_| Ok(()))
 }
 
 fn copy_opened_with(mut source: File, dest: &File, name: &OsStr, depth: usize,
