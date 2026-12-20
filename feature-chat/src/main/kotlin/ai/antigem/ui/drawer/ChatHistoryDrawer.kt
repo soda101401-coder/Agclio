@@ -221,7 +221,6 @@ fun ChatHistoryDrawer(
     val detailProgress = remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
         HistoryDetailMotion()
     }
-    var workspaceDetails by remember(drawerVisible) { mutableStateOf<Triple<String, String, String?>?>(null) }
 
     val searching = searchQuery.isNotBlank()
     var subagentSheetParent by remember(drawerVisible, agentFilterKey, showProjectsTab, showArchived, searchQuery, workspaceHistory?.first) {
@@ -321,9 +320,6 @@ fun ChatHistoryDrawer(
         }
     }
     ChatHistoryDrawerDialogs(
-        workspaceDetails = workspaceDetails,
-        onDismissWorkspaceDetails = { workspaceDetails = null },
-        onOpenProjectInstructions = onOpenProjectInstructions,
         instanceToTerminate = instanceToTerminate,
         onTerminateInstance = onTerminateInstance,
         onDismissTerminateInstance = { instanceToTerminate = null },
@@ -663,7 +659,7 @@ fun ChatHistoryDrawer(
                                                         workbenchOpen = false
                                                         workspaceHistory = groupKey to label
                                                     },
-                                                    onShowWorkspaceDetails = { workspaceDetails = it },
+                                                    onOpenProjectInstructions = onOpenProjectInstructions,
                                                     onToggleWorkspaceExpand = { key ->
                                                         expandedWorkspaceKeys = if (key in expandedWorkspaceKeys) {
                                                             expandedWorkspaceKeys - key

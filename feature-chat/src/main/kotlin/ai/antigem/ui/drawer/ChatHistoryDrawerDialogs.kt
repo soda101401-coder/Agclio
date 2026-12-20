@@ -3,8 +3,6 @@ package ai.antigem.ui.drawer
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsFullScreenDialog
@@ -48,13 +46,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,9 +58,6 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun ChatHistoryDrawerDialogs(
-    workspaceDetails: Triple<String, String, String?>?,
-    onDismissWorkspaceDetails: () -> Unit,
-    onOpenProjectInstructions: ((String) -> Unit)?,
     instanceToTerminate: Pair<ai.antigem.data.remote.AgyActiveInstance, String>?,
     onTerminateInstance: (String) -> Unit,
     onDismissTerminateInstance: () -> Unit,
@@ -75,43 +68,6 @@ internal fun ChatHistoryDrawerDialogs(
     onDismissDeleteConversation: () -> Unit
 ) {
     val context = LocalContext.current
-    val workspaceClipboard = LocalClipboardManager.current
-    val copyPathLabel = stringResource(R.string.project_context_copy_path)
-    val projectInstructionsLabel = stringResource(R.string.project_context_title)
-
-    workspaceDetails?.let { (name, description, localPath) ->
-        val canOpenInstructions = localPath != null && onOpenProjectInstructions != null
-        DsConfirmDialog(
-            title = name,
-            message = description,
-            confirmLabel = if (canOpenInstructions) projectInstructionsLabel else copyPathLabel,
-            dismissLabel = stringResource(android.R.string.cancel),
-            onConfirm = {
-                onDismissWorkspaceDetails()
-                if (canOpenInstructions) {
-                    onOpenProjectInstructions?.invoke(localPath!!)
-                } else {
-                    workspaceClipboard.setText(AnnotatedString(description))
-                }
-            },
-            onDismiss = onDismissWorkspaceDetails,
-            content = if (canOpenInstructions) {
-                {
-                    DsButton(
-                        text = copyPathLabel,
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = DsRoundedIcons.Copy,
-                        onClick = {
-                            workspaceClipboard.setText(AnnotatedString(description))
-                            onDismissWorkspaceDetails()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            } else null
-        )
-    }
-
     if (instanceToTerminate != null) {
         val (inst, title) = instanceToTerminate
         DsConfirmDialog(

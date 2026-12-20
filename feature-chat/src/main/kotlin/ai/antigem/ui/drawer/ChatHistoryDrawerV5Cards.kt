@@ -56,9 +56,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -298,7 +300,7 @@ internal fun ChatHistoryV5WorkspaceSection(
     sectionTitle: String,
     colors: ColorScheme,
     onOpenWorkspace: (groupKey: String, label: String) -> Unit,
-    onShowWorkspaceDetails: (Triple<String, String, String?>) -> Unit,
+    onOpenProjectInstructions: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
     mutedFolders: Boolean = false,
     sectionCollapsible: Boolean = false,
@@ -310,6 +312,7 @@ internal fun ChatHistoryV5WorkspaceSection(
     historyRow: (@Composable (VisibleChatTreeItem, Boolean) -> Unit)? = null,
 ) {
     if (workspaces.isEmpty()) return
+    val clipboard = LocalClipboardManager.current
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -372,68 +375,103 @@ internal fun ChatHistoryV5WorkspaceSection(
                     } else null
                     val subtitle = listOfNotNull(agentLabel, description.takeIf { it.isNotBlank() && it != label })
                         .joinToString(" · ")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pressScaleFeedback(interaction, pressedScale = 0.99f)
-                            .combinedClickable(
-                                interactionSource = interaction,
-                                indication = LocalIndication.current,
-                                onClick = {
-                                    if (isInlineAccordion) onToggleWorkspaceExpand?.invoke(groupKey)
-                                    else onOpenWorkspace(groupKey, label)
-                                },
-                                onLongClick = { onShowWorkspaceDetails(Triple(label, description, localPath)) },
-                            )
-                            .heightIn(min = 56.dp)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier.size(30.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            DsFolderIcon(size = 28.dp, muted = mutedFolders)
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                style = AgclioDesign.typography.rowTitle,
-                                fontWeight = if (mutedFolders) FontWeight.Medium else FontWeight.SemiBold,
-                                color = if (mutedFolders) colors.onSurfaceVariant else colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.agentLabelShimmer(active = isLive, color = colors.onSurface),
-                            )
-                            if (subtitle.isNotBlank()) {
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                    key(groupKey) {
+                        var actionsExpanded by remember { mutableStateOf(false) }
+                        var pendingInstructions by remember { mutableStateOf<String?>(null) }
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pressScaleFeedback(interaction, pressedScale = 0.99f)
+                                    .combinedClickable(
+                                        interactionSource = interaction,
+                                        indication = LocalIndication.current,
+                                        onClick = {
+                                            if (isInlineAccordion) onToggleWorkspaceExpand?.invoke(groupKey)
+                                            else onOpenWorkspace(groupKey, label)
+                                        },
+                                        onLongClick = { if (pendingInstructions == null) actionsExpanded = true },
+                                    )
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(30.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    DsFolderIcon(size = 28.dp, muted = mutedFolders)
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = AgclioDesign.typography.rowTitle,
+                                        fontWeight = if (mutedFolders) FontWeight.Medium else FontWeight.SemiBold,
+                                        color = if (mutedFolders) colors.onSurfaceVariant else colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.agentLabelShimmer(active = isLive, color = colors.onSurface),
+                                    )
+                                    if (subtitle.isNotBlank()) {
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = chats.size.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                                    )
+                                    Icon(
+                                        imageVector = if (isExpanded) DsRoundedIcons.Down else DsRoundedIcons.Right,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = chats.size.toString(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant.copy(alpha = 0.8f),
-                            )
-                            Icon(
-                                imageVector = if (isExpanded) DsRoundedIcons.Down else DsRoundedIcons.Right,
-                                contentDescription = null,
-                                tint = colors.onSurfaceVariant.copy(alpha = 0.55f),
-                                modifier = Modifier.size(16.dp),
-                            )
+                            DsAnchoredPopup(
+                                expanded = actionsExpanded,
+                                onDismissRequest = { actionsExpanded = false },
+                                fitContent = true,
+                                onClosed = {
+                                    val path = pendingInstructions
+                                    pendingInstructions = null
+                                    path?.let { onOpenProjectInstructions?.invoke(it) }
+                                },
+                            ) {
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.project_context_copy_path)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Copy, contentDescription = null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) },
+                                    onClick = {
+                                        actionsExpanded = false
+                                        clipboard.setText(AnnotatedString(description))
+                                    },
+                                )
+                                if (localPath != null && onOpenProjectInstructions != null) {
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.project_context_title)) },
+                                        leadingIcon = { Icon(DsRoundedIcons.File, contentDescription = null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) },
+                                        onClick = {
+                                            pendingInstructions = localPath
+                                            actionsExpanded = false
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                     if (isInlineAccordion && historyRow != null) {
