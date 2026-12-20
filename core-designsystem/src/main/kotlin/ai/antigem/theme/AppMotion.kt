@@ -208,9 +208,44 @@ object AppMotion {
             return tween(durationMillis = duration, easing = Easings.SheetExit)
         }
 
+        /** Normalized UIKit UISheetPresentationController spring (`mass = 3, stiffness = 1000`). */
+        const val SPRING_STIFFNESS = 1000f / 3f
+        const val PRESENTATION_VISIBILITY_THRESHOLD = 0.001f
+        const val DETENT_VISIBILITY_THRESHOLD_PX = 0.5f
+
         fun <T> settleSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
             else spring(dampingRatio = 0.94f, stiffness = 620f)
+
+        /** Critically damped UIKit sheet presentation spring (~500 ms, zero bounce). */
+        fun presentationSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = 1f,
+                stiffness = SPRING_STIFFNESS,
+                visibilityThreshold = PRESENTATION_VISIBILITY_THRESHOLD,
+            )
+
+        /** Detent settle spring with dynamic damping (`1.0f` calm, down to `0.8f` on fast throw). */
+        fun detentSpec(
+            dampingRatio: Float = 1f,
+            reducedMotion: Boolean = false,
+        ): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = dampingRatio.coerceIn(0.8f, 1f),
+                stiffness = SPRING_STIFFNESS,
+                visibilityThreshold = DETENT_VISIBILITY_THRESHOLD_PX,
+            )
+
+        /** Stacked-sheet cover scale & peek transition spring. */
+        fun stackedCoverSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = 1f,
+                stiffness = SPRING_STIFFNESS,
+                visibilityThreshold = PRESENTATION_VISIBILITY_THRESHOLD,
+            )
     }
 
     val MessageEnter get() = AppMessageEnterMotion

@@ -59,7 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-private val LocalDsSheetContainerColor = compositionLocalOf<Color?> { null }
+internal val LocalDsSheetContainerColor = compositionLocalOf<Color?> { null }
 
 /** Limit a sheet body after window insets and the handle, without stretching short content. */
 @Composable

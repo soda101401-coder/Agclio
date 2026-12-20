@@ -12,9 +12,9 @@ import ai.antigem.data.preferences.TokenUsageStatsStore
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.pressScaleFeedback
-import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSnapBottomSheet
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -128,7 +128,7 @@ internal fun TokenBreakdownDetailSheet(
         fallback = accentColor,
     )
 
-    DsBottomSheet(onDismiss = onDismiss) {
+    DsSnapBottomSheet(onDismiss = onDismiss) { dismissSheet ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -154,7 +154,7 @@ internal fun TokenBreakdownDetailSheet(
                             interactionSource = closeInteraction,
                             indication = null,
                             role = Role.Button,
-                            onClick = onDismiss,
+                            onClick = dismissSheet,
                         ),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
