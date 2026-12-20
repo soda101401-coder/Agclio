@@ -994,14 +994,21 @@ internal class TeamDotController(
         }
     }
 
-    fun resetRootState() {
-        val rootId = _uiState.value.rootSessionId
+    fun clearCurrentHistory() {
+        if (activeMode() != TeamDotMode.GROUP_CHAT) return
         val threadId = convStore.activeThreadId.value
+        if (threadId.isBlank()) return
+        group.onTopicReset(threadId)
+        convStore.clearThreadMessages(threadId)
+    }
+
+    fun resetRootState() {
         if (activeMode() == TeamDotMode.GROUP_CHAT) {
-            group.onTopicReset(threadId)
-            convStore.clearThreadMessages(threadId)
+            clearCurrentHistory()
             return
         }
+        val rootId = _uiState.value.rootSessionId
+        val threadId = convStore.activeThreadId.value
         cancelSoloTurn(closeRoomThreadId = threadId.ifBlank { null })
         coordinatorTopicEffortByThread.remove(threadId)
         coordinatorTurnCountByThread.remove(threadId)
