@@ -716,7 +716,7 @@
     <string name="agent_permission_opencode_auto_tools_detail">工具规则自动批准，不改变系统隔离；计划模式仍禁止编辑。</string>
     <string name="agent_permission_opencode_default_detail">沿用 OpenCode 配置中的工具规则。</string>
     <string name="agent_permission_opencode_ask_tools_detail">命令、编辑、网页及工作区外访问按工具规则询问，不限制进程只能访问工作区。</string>
-    <string name="settings_section_web_preview_title">网页开发预览</string>
+    <string name="settings_section_web_preview_title">网页开发</string>
     <string name="settings_section_web_preview_subtitle">交互浮层、热更新反馈与诊断开关</string>
     <string name="web_preview_settings_section_visual">视觉检查与诊断</string>
     <string name="web_preview_settings_section_agent">AI 自动化与热更新反馈</string>

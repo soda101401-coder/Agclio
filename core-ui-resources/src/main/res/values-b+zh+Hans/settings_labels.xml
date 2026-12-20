@@ -208,4 +208,5 @@
     <string name="local_automations_blocked">检查账号或目录</string>
     <string name="local_automations_error">未能更新。请检查本机 Linux 目录和登录状态，重新编辑并保存。</string>
     <string name="local_automations_stop">停止</string>
+    <string name="settings_group_web_dev">"网页开发"</string>
 </resources>

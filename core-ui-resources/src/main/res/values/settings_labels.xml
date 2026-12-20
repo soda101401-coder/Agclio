@@ -208,4 +208,5 @@
     <string name="local_automations_blocked">Check account or folder</string>
     <string name="local_automations_error">Could not update. Check the local Linux folder and sign-in, then edit and save again.</string>
     <string name="local_automations_stop">Stop</string>
+    <string name="settings_group_web_dev">"Web development"</string>
 </resources>

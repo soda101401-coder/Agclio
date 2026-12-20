@@ -717,7 +717,7 @@
     <string name="agent_permission_opencode_auto_tools_detail">Tool rules approve automatically without changing system isolation. Plan mode still blocks edits.</string>
     <string name="agent_permission_opencode_default_detail">Use the tool rules in the OpenCode configuration.</string>
     <string name="agent_permission_opencode_ask_tools_detail">Ask according to the tool rules for commands, edits, web access, and paths outside the workspace. This does not confine the process to the workspace.</string>
-    <string name="settings_section_web_preview_title">Web Preview</string>
+    <string name="settings_section_web_preview_title">Web Development</string>
     <string name="settings_section_web_preview_subtitle">Interactive overlays, HMR feedback and diagnostics</string>
     <string name="web_preview_settings_section_visual">Visual inspection &amp; diagnostics</string>
     <string name="web_preview_settings_section_agent">AI automation &amp; live dev feedback</string>

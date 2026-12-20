@@ -293,6 +293,17 @@ private fun MainSettingsMenu(
         ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled
     }
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsState()
+    LaunchedEffect(context) { ai.antigem.data.preferences.WebPreviewPrefs.ensureInit(context) }
+    val webPreviewSettings by ai.antigem.data.preferences.WebPreviewPrefs.settings.collectAsState()
+    val webPreviewEnabledCount = listOf(
+        webPreviewSettings.agentActionOverlay,
+        webPreviewSettings.hmrPulseAndFlash,
+        webPreviewSettings.autoErrorBanner,
+        webPreviewSettings.boxModelOverlay,
+        webPreviewSettings.diagnosticBadge,
+        webPreviewSettings.beforeAfterCompare,
+        webPreviewSettings.autoDetectDevUrls,
+    ).count { it }
     val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsState()
     LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
     val initialRuntime = remember(context) {
@@ -381,6 +392,7 @@ private fun MainSettingsMenu(
             stringResource(R.string.settings_group_personal),
             stringResource(R.string.settings_group_agents),
             stringResource(R.string.settings_group_shared_defaults),
+            stringResource(R.string.settings_group_web_dev),
             stringResource(R.string.settings_group_environment),
             stringResource(R.string.settings_group_tools),
             stringResource(R.string.settings_group_system)
@@ -413,6 +425,17 @@ private fun MainSettingsMenu(
                 ),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt, SettingsGlyphTone.SETTINGS)
             ),
+            // Standalone top-level Web Development entry
+            listOf(
+                row(
+                    SettingsSection.WEB_PREVIEW,
+                    DsRoundedIcons.Globe,
+                    c.accentTeal,
+                    SettingsGlyphTone.SETTINGS,
+                    value = "$webPreviewEnabledCount/7",
+                    valueColor = if (webPreviewEnabledCount > 0) QuotaGreen else null
+                )
+            ),
             // 4. Runtime & Linux: Runtime/Executor/Distro download, Background Strategy, Terminal, Dev Toolchains, GitHub
             listOfNotNull(
                 row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, SettingsGlyphTone.CONNECTION, value = runtimeLabel),
@@ -424,7 +447,6 @@ private fun MainSettingsMenu(
                     SettingsGlyphTone.SETTINGS,
                     value = if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
                 ),
-                row(SettingsSection.WEB_PREVIEW, DsRoundedIcons.Globe, c.accentTeal, SettingsGlyphTone.SETTINGS),
                 row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal, SettingsGlyphTone.SYSTEM),
                 githubRow
             ),
