@@ -31,7 +31,18 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
 
     val entryPath: String get() = if (sdkData) executable else "bin/$executable"
     val onlineVersions: Boolean get() = this == NODE || this == GO
+
+    fun compareReleaseVersions(latest: String, installed: String): Int? {
+        if (latest == installed) return 0
+        val order = SharedTools.compareCliVersions(latest, installed)
+        // Astral publishes interpreter rebuilds as x.y.z+YYYYMMDD.
+        if (this == PYTHON && order == 0 && pythonBuildVersion.matches(latest) && pythonBuildVersion.matches(installed))
+            return latest.takeLast(8).compareTo(installed.takeLast(8))
+        return order
+    }
 }
+
+private val pythonBuildVersion = Regex("""\d+\.\d+\.\d+\+\d{8}""")
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false,
     val downloadedBytes: Long? = null, val totalBytes: Long? = null, val extracting: Boolean = false,

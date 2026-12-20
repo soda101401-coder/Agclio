@@ -303,7 +303,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                     val latest = checkResult?.getOrNull()
                     val comparison = latest?.let { latestVer ->
                         installedVersion?.let { current ->
-                            if (latestVer == current) 0 else SharedTools.compareCliVersions(latestVer, current)
+                            tool.compareReleaseVersions(latestVer, current)
                         }
                     }
                     val hasUpdate = latest != null && (comparison == null || comparison > 0)

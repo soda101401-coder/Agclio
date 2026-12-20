@@ -21,6 +21,17 @@ class CliVersionDisplayTest {
         assertTrue(SharedTools.compareCliVersions("jq-1.8.0", "jq-1.7.1")!! > 0)
     }
 
+    @Test fun pythonRebuildsUsePublisherDatesWithoutChangingOtherComponents() {
+        val older = "3.12.12+20251014"
+        val newer = "3.12.12+20251120"
+        assertTrue(SharedTool.PYTHON.compareReleaseVersions(newer, older)!! > 0)
+        assertTrue(SharedTool.PYTHON.compareReleaseVersions(older, newer)!! < 0)
+        assertEquals(0, SharedTool.PYTHON.compareReleaseVersions(older, older))
+        assertTrue(SharedTool.PYTHON.compareReleaseVersions("3.12.13+20251014", newer)!! > 0)
+        assertEquals(0, SharedTool.BUN.compareReleaseVersions(newer, older))
+        assertNull(SharedTool.PYTHON.compareReleaseVersions(newer, "local-abcdef"))
+    }
+
     @Test fun readsNativeVersionOutput() {
         assertEquals("0.169.0", SharedTools.parseCliVersionOutput("codex-cli 0.169.0"))
         assertEquals("1.5.18", SharedTools.parseCliVersionOutput("agy version 1.5.18"))
