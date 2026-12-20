@@ -287,6 +287,10 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     plan(LinuxSystemManagement.Action.CLEAN_CACHE)
                 }
             storage?.let { report ->
+                if (!report.complete) {
+                    val summary = stringResource(R.string.linux_system_storage_partial)
+                    DsHintBanner(text = (listOf(summary) + report.warnings).joinToString("\n"), tone = DsStatusTone.WARNING)
+                }
                 Text(stringResource(R.string.linux_system_storage_boundary), style = AgclioDesign.typography.rowSubtitle)
                 report.usage.forEach { (category, usage) ->
                     Text(storageLabel(category), style = AgclioDesign.typography.rowTitle)
@@ -296,7 +300,6 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 }
                 Text(stringResource(R.string.linux_system_available, Formatter.formatFileSize(context, report.availableBytes)), style = AgclioDesign.typography.rowSubtitle)
                 Text(DateFormat.getDateTimeInstance().format(Date(report.scannedAt)), style = AgclioDesign.typography.rowSubtitle)
-                if (!report.complete) DsHintBanner(text = report.warnings.joinToString("\n"), tone = DsStatusTone.WARNING)
             }
         }
         SystemSection.PATHS -> {

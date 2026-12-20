@@ -12,6 +12,7 @@
     <string name="linux_system_guest_ps">Observe guest processes</string>
     <string name="linux_system_ports">Observe listening sockets</string>
     <string name="linux_system_storage_boundary">Advisory, deduplicated by device/inode. Installed package files are part of Rootfs; package database and caches are separate. Public resources are not owned by this environment. Active writes can change the result.</string>
+    <string name="linux_system_storage_partial">Partial scan</string>
     <string name="linux_system_storage_usage">Logical files: %1$s · allocated: %2$s</string>
     <string name="linux_system_available">Available on app data volume: %1$s</string>
     <string name="linux_system_paths_boundary">Read-only Files access requires the selected local distribution; linked or mounted directories are refused. Use the native terminal for Guest link resolution and editing.</string>
