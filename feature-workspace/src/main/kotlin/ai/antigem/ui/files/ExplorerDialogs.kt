@@ -55,7 +55,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -429,12 +429,12 @@ internal fun NewProjectDialog(
                     supportingText = error ?: locationHint,
                     modifier = Modifier.fillMaxWidth()
                 )
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    templates.forEach { (k, label) ->
-                        DsPresetChip(label = label, selected = template == k, onClick = { template = k })
-                    }
-                }
+                DsAnchoredChoiceRow(
+                    title = stringResource(R.string.new_project_dialog_choose_template),
+                    options = templates.map { (value, label) -> DsSegmentOption(value, label) },
+                    selected = template,
+                    onSelect = { template = it },
+                )
             }
             DsActionPair(
                 secondaryLabel = stringResource(R.string.accounts_ui_cancel),
