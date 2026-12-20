@@ -8,6 +8,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
+import java.nio.file.DirectoryIteratorException
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.coroutineContext
@@ -123,6 +126,21 @@ object PhoneSource : ExplorerSource {
     private fun entryMode(f: File, isDir: Boolean): String =
         (if (isDir) "d" else "-") + (if (f.canRead()) "r" else "-") + (if (f.canWrite()) "w" else "-")
 
+    private fun childCount(folder: File): Int {
+        var count = 0
+        try {
+            Files.newDirectoryStream(folder.toPath()).use { children ->
+                // The listing already caps the count at the "1000+" sentinel.
+                for (child in children) if (++count == 1001) break
+            }
+        } catch (_: IOException) {
+            // Opening an unreadable folder leaves the existing zero count.
+        } catch (_: DirectoryIteratorException) {
+            // Like Android File.list(), keep entries read before a listing error.
+        }
+        return count
+    }
+
     private fun entryOf(f: File): ExplorerEntry {
         val isDir = f.isDirectory
         val symlink = runCatching { f.canonicalPath != f.absolutePath }.getOrDefault(false)
@@ -135,7 +153,7 @@ object PhoneSource : ExplorerSource {
             ext = if (isDir) "" else f.extension.lowercase(),
             symlink = symlink,
             mode = entryMode(f, isDir),
-            childCount = if (isDir) (f.list()?.size ?: 0).coerceAtMost(1001) else 0
+            childCount = if (isDir) childCount(f) else 0
         )
     }
 

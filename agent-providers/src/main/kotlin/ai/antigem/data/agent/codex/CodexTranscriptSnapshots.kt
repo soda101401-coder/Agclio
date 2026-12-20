@@ -380,28 +380,34 @@ internal fun CodexTranscript.toolCall(
                 durationMs = duration, interactionType = "codex", filePaths = changes.mapNotNull { it.str("path")?.takeIf { path -> path.isNotBlank() } })
         }
         "mcpToolCall" -> {
-            val result = j.o("result")
             val err = j.o("error").str("message")
-            val text = result.a("content").orEmpty().mapNotNull { c -> c.obj()?.takeIf { it.str("type") == "text" }?.str("text") }.joinToString("\n")
-            val progressOut = item.output.toString().ifBlank { null }
+            val output = if (includeBulkOutput) {
+                val text = j.o("result").a("content").orEmpty().mapNotNull { c ->
+                    c.obj()?.takeIf { it.str("type") == "text" }?.str("text")
+                }.joinToString("\n")
+                listOfNotNull(text.ifBlank { item.output.toString().ifBlank { null } }, err).joinToString("\n")
+            } else ""
             ToolCall(id = id, name = "${j.str("server").orEmpty()}_${j.str("tool").orEmpty()}", toolType = ToolType.MCP,
                 command = "${j.str("server").orEmpty()} · ${j.str("tool").orEmpty()}",
-                status = status(j.str("status"), ok = err == null), output = listOfNotNull(text.ifBlank { progressOut }, err).joinToString("\n"),
-                durationMs = duration, interactionType = "codex", inputRaw = j["arguments"]?.toString())
+                status = status(j.str("status"), ok = err == null), output = output,
+                durationMs = duration, interactionType = "codex", inputRaw = if (includeBulkOutput) j["arguments"]?.toString() else null)
         }
         "dynamicToolCall" -> {
-            val contentText = j.a("contentItems").orEmpty().mapNotNull { el ->
-                val o = el.obj() ?: return@mapNotNull null
-                when (o.str("type")) {
-                    "inputText", "text" -> o.str("text")
-                    "inputImage" -> o.str("imageUrl")?.let { "[image: $it]" }
-                    "inputAudio" -> o.str("audioUrl")?.let { "[audio: $it]" }
-                    else -> o.str("text")
-                }
-            }.joinToString("\n")
+            val output = if (includeBulkOutput) {
+                j.a("contentItems").orEmpty().mapNotNull { el ->
+                    val o = el.obj() ?: return@mapNotNull null
+                    when (o.str("type")) {
+                        "inputText", "text" -> o.str("text")
+                        "inputImage" -> o.str("imageUrl")?.let { "[image: $it]" }
+                        "inputAudio" -> o.str("audioUrl")?.let { "[audio: $it]" }
+                        else -> o.str("text")
+                    }
+                }.joinToString("\n")
+            } else ""
             ToolCall(id = id, name = j.str("tool") ?: "tool", toolType = ToolType.UNKNOWN,
                 command = j.str("tool").orEmpty(), status = status(j.str("status"), ok = j["success"]?.toString() != "false"),
-                output = contentText, durationMs = duration, interactionType = "codex", inputRaw = j["arguments"]?.toString())
+                output = output, durationMs = duration, interactionType = "codex",
+                inputRaw = if (includeBulkOutput) j["arguments"]?.toString() else null)
         }
         "webSearch" -> ToolCall(id = id, name = "web_search", toolType = ToolType.SEARCH_WEB,
             command = j.str("query")?.ifBlank { null } ?: j.o("action").str("query") ?: j.o("action").str("url") ?: "网页搜索",
@@ -432,7 +438,7 @@ internal fun CodexTranscript.toolCall(
             val operation = j.str("tool") ?: item.type
             ToolCall(id = id, name = if (item.subagentChildId() != null) "subagent" else "codex.$operation",
                 toolType = ToolType.UNKNOWN, command = j.str("prompt")?.take(80) ?: operation,
-                status = status(j.str("status")), output = j.o("agentsStates")?.toString().orEmpty(),
+                status = status(j.str("status")), output = if (includeBulkOutput) j.o("agentsStates")?.toString().orEmpty() else "",
                 interactionType = "codex")
         }
         PLAN_TYPE -> {

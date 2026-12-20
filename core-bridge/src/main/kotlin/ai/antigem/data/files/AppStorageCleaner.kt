@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
@@ -231,9 +232,9 @@ object AppStorageCleaner {
     private fun scanLinuxPackageCacheBytes(filesDir: File, now: Long): Long {
         var total = 0L
         linuxPackageCacheDirs(filesDir).forEach { (dir, isAptOrTmp) ->
-            walkRegularFiles(dir) { file ->
+            walkRegularFiles(dir) { file, attrs ->
                 if (shouldCleanLinuxCacheFile(file, dir, isAptOrTmp, now)) {
-                    total += file.length()
+                    total += attrs.size()
                 }
             }
         }
@@ -533,9 +534,9 @@ object AppStorageCleaner {
             var count = 0
             whitelistedHistoryPaths(context, target).forEach { path ->
                 val countAcp = unscannedAcpPaths.remove(path)
-                walkRegularFiles(path) { file ->
-                    val size = file.length()
-                    val modified = file.lastModified()
+                walkRegularFiles(path) { _, attrs ->
+                    val size = attrs.size()
+                    val modified = attrs.lastModifiedTime().toMillis()
                     bytes += size
                     if (countAcp) acpBytes += size
                     count += 1
@@ -636,17 +637,17 @@ object AppStorageCleaner {
         }
     }.getOrNull()
 
-    private fun walkRegularFiles(root: File, onFile: (File) -> Unit) {
-        if (!root.exists() || isSymlink(root)) return
-        if (root.isFile) {
-            onFile(root)
-            return
-        }
+    private fun walkRegularFiles(root: File, onFile: (File, BasicFileAttributes) -> Unit) {
         runCatching {
             root.walkTopDown()
                 .onEnter { dir -> !isSymlink(dir) }
                 .forEach { entry ->
-                    if (entry.isFile && !isSymlink(entry)) onFile(entry)
+                    val attrs = try {
+                        Files.readAttributes(entry.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                    } catch (_: IOException) {
+                        return@forEach
+                    }
+                    if (attrs.isRegularFile) onFile(entry, attrs)
                 }
         }
     }
