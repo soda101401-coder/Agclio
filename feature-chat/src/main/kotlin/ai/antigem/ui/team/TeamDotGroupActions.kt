@@ -1,6 +1,7 @@
 package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.team.DotGroupTurnResult
 import ai.antigem.data.agent.team.DotIsolatedSessionRegistry
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.chat.ChatViewModel
@@ -40,7 +41,6 @@ internal class TeamDotGroupActions(
                 text = clean,
                 kind = kind,
             ),
-            persist = true,
         )
     }
 
@@ -233,7 +233,7 @@ internal class TeamDotGroupActions(
                         onText = {},
                     )
                 }
-                val summaryText = result?.text?.trim().orEmpty()
+                val summaryText = (result as? DotGroupTurnResult.Completed)?.text?.trim().orEmpty()
                 if (summaryText.isNotEmpty()) {
                     if (saveToAnnouncement) {
                         updateGroupAnnouncement(summaryText, notifyAll = false)
@@ -251,7 +251,6 @@ internal class TeamDotGroupActions(
                                 senderName = senderLabel,
                                 groupStatus = GroupBubbleStatus.COMPLETED,
                             ),
-                            persist = true,
                         )
                         prefs.togglePinMessage(
                             sourceMessageId = bubbleId,

@@ -2,6 +2,7 @@ package ai.antigem.ui.team
 
 import ai.antigem.data.agent.team.DotGroupTurnResult
 import ai.antigem.data.agent.team.NativeTeamRuntime
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
 import android.content.Context
@@ -359,7 +360,7 @@ internal class GroupChatRouter(
             isComplex = complex,
         )
         // Read the current announcement for each member, including reused native sessions.
-        val announcement = TeamDotPreferences.get(context).config.value.groupAnnouncement
+        val announcement = TeamDotPreferences.get(this.context).config.value.groupAnnouncement
         val sharedContext = if (publicDiscussion) "" else buildDotGroupSharedContextBlock(config)
         val ownerName = config.ownerNickname.trim().ifBlank { "User" }
 

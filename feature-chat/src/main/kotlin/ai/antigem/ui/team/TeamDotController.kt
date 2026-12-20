@@ -32,7 +32,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.MimeTypeMap
-import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -294,7 +293,7 @@ internal class TeamDotController(
         if (AuthPreferences.isRemoteEndpoint()) {
             AppToastHelper.showToast(
                 appContext.getString(ai.antigem.core.resources.R.string.team_dot_remote_unsupported),
-                ChatToastType.WARNING,
+                ChatToastType.ERROR,
             )
             return
         }
@@ -503,8 +502,8 @@ internal class TeamDotController(
                     scope = scopeKey,
                     marker = null,
                 ) { _ -> }
-                if (uploaded.isSuccess) {
-                    uploadedPath = uploaded.getOrNull()?.path?.takeIf { it.isNotBlank() } ?: target
+                if (uploaded.ok) {
+                    uploadedPath = uploaded.path?.takeIf { it.isNotBlank() } ?: target
                 }
             }
         }

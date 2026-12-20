@@ -441,7 +441,7 @@ private fun TeamDotMemberAvatarGrid(
                                     )
                                     DsStatusPill(
                                         label = stringResource(R.string.team_dot_owner_badge),
-                                        tone = DsStatusTone.INFO,
+                                        tone = DsStatusTone.NEUTRAL,
                                         modifier = Modifier.offset(y = 4.dp),
                                     )
                                 }
