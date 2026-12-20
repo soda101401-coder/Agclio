@@ -509,9 +509,11 @@ internal suspend fun LinuxEnvironmentManager.downloadVerified(
         Files.isRegularFile(p, NOFOLLOW_LINKS)) { "Unsafe layer cache path" }
     if (verifiedFile(file, expected, size)) { progress(100); return }
     Files.deleteIfExists(path)
-    if (partial.length() > size || partial.length() == size && !verifiedFile(partial, expected, size))
+    val partialSize = partial.length()
+    val verifiedCompletePartial = partialSize == size && verifiedFile(partial, expected, size)
+    if (!verifiedCompletePartial && partialSize >= size)
         Files.deleteIfExists(part)
-    if (partial.length() < size) {
+    if (!verifiedCompletePartial && partial.length() < size) {
         var received = partial.length()
         if (received > 0) progress((received * 100 / size).toInt())
         var retry: Boolean
@@ -567,7 +569,7 @@ internal suspend fun LinuxEnvironmentManager.downloadVerified(
         } while (retry)
     }
     currentCoroutineContext().ensureActive()
-    if (!verifiedFile(partial, expected, size)) {
+    if (!verifiedCompletePartial && !verifiedFile(partial, expected, size)) {
         Files.deleteIfExists(part)
         throw IOException("Image layer SHA-256 mismatch")
     }
