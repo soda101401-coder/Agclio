@@ -61,78 +61,92 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
             delay(1_000)
         }
     }
+    val retryLabel = stringResource(R.string.chat_screen_retry)
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DsMorphingContent(
-                targetState = childId,
-                modifier = Modifier.fillMaxWidth(),
-                direction = { from, to ->
-                    if (from == null && to != null) 1
-                    else if (from != null && to == null) -1
-                    else 0
-                },
-                label = "codex_native_children_view",
-            ) { selected ->
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(inventory?.children?.firstOrNull { it.id == selected }?.title
-                        ?: if (selected == null) stringResource(R.string.codex_native_children_title) else stringResource(R.string.codex_native_child_session), style = MaterialTheme.typography.titleLarge)
-                    selected?.let {
-                        SelectionContainer { Text(it, style = AgclioDesign.typography.rowSubtitle) }
-                        history?.let { observed ->
-                            Text(nativeChildStatusLabel(observed.status), style = AgclioDesign.typography.rowSubtitle)
-                        }
-                    }
-                    Text(stringResource(R.string.codex_native_children_readonly), style = AgclioDesign.typography.rowSubtitle)
-                    val backToListLabel = stringResource(R.string.codex_native_children_back_to_list)
-                    val retryLabel = stringResource(R.string.chat_screen_retry)
-                    val topActions = buildList {
-                        if (selected != null) add(DsAction(backToListLabel, { childId = null }, DsButtonKind.SECONDARY,
-                            leadingIcon = DsRoundedIcons.Back))
-                        if (failure != null) add(DsAction(retryLabel, { revision++ }, DsButtonKind.SECONDARY, enabled = !loading,
-                            loading = loading, leadingIcon = DsRoundedIcons.Refresh))
-                    }
-                    if (topActions.size == 2) {
-                        DsJoinedActionPair(topActions[0], topActions[1], modifier = Modifier.fillMaxWidth())
-                    } else if (topActions.size == 1) {
-                        val action = topActions[0]
-                        DsButton(
-                            text = action.label,
-                            kind = DsButtonKind.SECONDARY,
-                            leadingIcon = action.leadingIcon,
-                            enabled = action.enabled,
-                            loading = action.loading,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = action.onClick
-                        )
-                    }
-                    failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-                    if (selected == null) inventory?.let { data ->
-                        if (data.truncated) DsHintBanner(text = stringResource(R.string.codex_native_children_truncated), tone = DsStatusTone.WARNING)
-                        if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.codex_native_children_empty), kind = DsEmptyStateKind.INLINE)
-                        data.children.forEach { entry ->
-                            DsCompactRow(
-                                title = entry.title,
-                                subtitle = listOfNotNull(entry.role, entry.model, nativeChildStatusLabel(entry.status), if (entry.archived) stringResource(R.string.chat_history_drawer_archived_title) else null).joinToString(" · "),
-                                leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) },
-                                trailing = { androidx.compose.material3.Icon(DsRoundedIcons.Right, null) },
-                                onClick = { childId = entry.id }
-                            )
-                        }
-                    } else history?.let { data ->
-                        if (data.truncated) DsHintBanner(text = stringResource(R.string.codex_native_child_history_truncated), tone = DsStatusTone.WARNING)
-                        if (!loading && data.messages.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.codex_native_child_history_empty), kind = DsEmptyStateKind.INLINE)
-                        data.messages.forEach { message ->
-                            DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(if (message.role == MessageRole.USER) stringResource(R.string.codex_native_child_task) else "Codex",
-                                        style = AgclioDesign.typography.rowTitle)
-                                    SelectionContainer {
-                                        Text(message.content, style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                    message.toolCalls.forEach { call ->
-                                        Text(call.name + " · " + call.status, style = AgclioDesign.typography.rowSubtitle)
-                                    }
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.codex_native_children_title), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.codex_native_children_readonly), style = AgclioDesign.typography.rowSubtitle)
+            if (childId == null && failure != null) {
+                DsButton(
+                    text = retryLabel,
+                    kind = DsButtonKind.SECONDARY,
+                    leadingIcon = DsRoundedIcons.Refresh,
+                    enabled = !loading,
+                    loading = loading,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { revision++ },
+                )
+                failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            }
+            inventory?.let { data ->
+                if (data.truncated) DsHintBanner(text = stringResource(R.string.codex_native_children_truncated), tone = DsStatusTone.WARNING)
+                if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.codex_native_children_empty), kind = DsEmptyStateKind.INLINE)
+                data.children.forEach { entry ->
+                    DsCompactRow(
+                        title = entry.title,
+                        subtitle = listOfNotNull(entry.role, entry.model, nativeChildStatusLabel(entry.status), if (entry.archived) stringResource(R.string.chat_history_drawer_archived_title) else null).joinToString(" · "),
+                        leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) },
+                        trailing = { androidx.compose.material3.Icon(DsRoundedIcons.Right, null) },
+                        onClick = { childId = entry.id },
+                    )
+                }
+            }
+        }
+    }
+    childId?.let { selected ->
+        DsBottomSheet(onDismiss = { childId = null }, skipPartiallyExpanded = true) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    inventory?.children?.firstOrNull { it.id == selected }?.title
+                        ?: stringResource(R.string.codex_native_child_session),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                SelectionContainer { Text(selected, style = AgclioDesign.typography.rowSubtitle) }
+                history?.let { observed ->
+                    Text(nativeChildStatusLabel(observed.status), style = AgclioDesign.typography.rowSubtitle)
+                }
+                Text(stringResource(R.string.codex_native_children_readonly), style = AgclioDesign.typography.rowSubtitle)
+                val backToListLabel = stringResource(R.string.codex_native_children_back_to_list)
+                val topActions = buildList {
+                    add(DsAction(backToListLabel, { childId = null }, DsButtonKind.SECONDARY, leadingIcon = DsRoundedIcons.Back))
+                    if (failure != null) add(DsAction(retryLabel, { revision++ }, DsButtonKind.SECONDARY, enabled = !loading, loading = loading, leadingIcon = DsRoundedIcons.Refresh))
+                }
+                if (topActions.size == 2) {
+                    DsJoinedActionPair(topActions[0], topActions[1], modifier = Modifier.fillMaxWidth())
+                } else {
+                    val action = topActions[0]
+                    DsButton(
+                        text = action.label,
+                        kind = DsButtonKind.SECONDARY,
+                        leadingIcon = action.leadingIcon,
+                        enabled = action.enabled,
+                        loading = action.loading,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = action.onClick,
+                    )
+                }
+                failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                history?.let { data ->
+                    if (data.truncated) DsHintBanner(text = stringResource(R.string.codex_native_child_history_truncated), tone = DsStatusTone.WARNING)
+                    if (!loading && data.messages.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.codex_native_child_history_empty), kind = DsEmptyStateKind.INLINE)
+                    data.messages.forEach { message ->
+                        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    if (message.role == MessageRole.USER) stringResource(R.string.codex_native_child_task) else "Codex",
+                                    style = AgclioDesign.typography.rowTitle,
+                                )
+                                SelectionContainer {
+                                    Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                message.toolCalls.forEach { call ->
+                                    Text(call.name + " · " + call.status, style = AgclioDesign.typography.rowSubtitle)
                                 }
                             }
                         }

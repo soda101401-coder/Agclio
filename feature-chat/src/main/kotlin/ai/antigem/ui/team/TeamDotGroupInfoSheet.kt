@@ -9,7 +9,6 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
-import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -22,7 +21,6 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +43,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,8 +110,6 @@ internal fun TeamDotGroupInfoSheet(
     var showProfileEditor by remember { mutableStateOf(false) }
     var showAnnouncementEditor by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
-    val pageState = rememberSaveableStateHolder()
-    val backFromFiles: () -> Unit = { showFiles = false }
     var showSummaryConfirm by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -126,24 +121,8 @@ internal fun TeamDotGroupInfoSheet(
     }
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        BackHandler(enabled = showFiles, onBack = backFromFiles)
-        DsMorphingContent(
-            targetState = showFiles,
-            modifier = Modifier.fillMaxWidth(),
-            direction = { from, to -> to.compareTo(from) },
-            label = "team_dot_group_info_page",
-        ) { filesPage ->
-            Column(Modifier.fillMaxWidth()) {
-                if (filesPage) {
-                    TeamDotGroupFilesContent(
-                        files = state.groupFiles,
-                        onBack = backFromFiles,
-                        onAddFile = onAddGroupFile,
-                        onRemoveFile = onRemoveGroupFile,
-                    )
-                } else {
-                    pageState.SaveableStateProvider("group_info") {
-                        DsSheetHeader(
+        Column(Modifier.fillMaxWidth()) {
+            DsSheetHeader(
                             title = stringResource(R.string.team_dot_group_info_title, state.groupMembers.size + 1),
                             subtitle = displayGroupName,
                         )
@@ -292,9 +271,17 @@ internal fun TeamDotGroupInfoSheet(
                                 onClick = { showClearConfirm = true },
                             )
                         }
-                    }
-                }
-            }
+        }
+    }
+
+    if (showFiles) {
+        DsBottomSheet(onDismiss = { showFiles = false }, skipPartiallyExpanded = true) {
+            TeamDotGroupFilesContent(
+                files = state.groupFiles,
+                onBack = { showFiles = false },
+                onAddFile = onAddGroupFile,
+                onRemoveFile = onRemoveGroupFile,
+            )
         }
     }
 

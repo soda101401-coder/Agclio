@@ -173,10 +173,6 @@ fun GitWorkbenchSheet(
     LaunchedEffect(workspacePath) { reload() }
 
     DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
-        review?.let { selected ->
-            key(selected) { GitDetachedReviewContent(selected) { review = null } }
-            return@DsBottomSheet
-        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -468,6 +464,12 @@ fun GitWorkbenchSheet(
                     }
                 }
             }
+        }
+    }
+
+    review?.let { selected ->
+        DsBottomSheet(onDismiss = { review = null }, skipPartiallyExpanded = true) {
+            key(selected) { GitDetachedReviewContent(selected) { review = null } }
         }
     }
 

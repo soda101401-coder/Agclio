@@ -637,7 +637,6 @@ internal fun TeamDotConversation(
             onSetRoutingPolicy = controller::setGroupRoutingPolicy,
             onSetMaxRelayRounds = controller::setMaxRelayRounds,
             onOpenDotSettings = {
-                showGroupInfoSheet = false
                 hubInitialPage = DotHubPage.SETTINGS
                 showHubSheet = true
             },
@@ -706,13 +705,11 @@ internal fun TeamDotConversation(
             onSetWorkProfile = controller::setDotWorkProfile,
             onSetBuiltInEnabled = controller::setDotBuiltInEnabled,
             onOpenBuiltInPrompt = {
-                showHubSheet = false
                 showDotBuiltInPromptSheet = true
             },
             onSelectChatStyle = controller::setDotChatStyle,
             onUpdateCustomInstructions = controller::setDotCustomInstructions,
             onOpenDotMemory = {
-                showHubSheet = false
                 showDotMemorySheet = true
             },
             onStartNewTopic = controller::startNewTopic,

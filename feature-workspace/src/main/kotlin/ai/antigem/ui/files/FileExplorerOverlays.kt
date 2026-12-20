@@ -121,7 +121,7 @@ internal fun FileExplorerOverlays(
             caps = ActionCaps(ide = state.ideAvailable, openFolderInIde = state.onOpenFolderInIde != null && state.side == ExplorerSide.BRIDGE, pickFolder = state.onConfirmFolder != null),
             onDismiss = close,
             onOpen = { close(); state.openEntry(e) },
-            onOpenWith = { close(); state.openWithFor = e },
+            onOpenWith = { state.openWithFor = e },
             onOpenInIde = { close(); state.openInIde(e) },
             onOpenFolderInIde = { close(); state.onOpenFolderInIde?.invoke(e.path) },
             onShare = { close(); state.shareEntries(listOf(e)) },
@@ -134,9 +134,9 @@ internal fun FileExplorerOverlays(
             onCompress = { close(); state.compressTargets = listOf(e) },
             onExtractHere = { close(); state.extract(e, null) },
             onExtractTo = { close(); state.destRequest = DestRequest(DestOp.EXTRACT, listOf(e), state.side) },
-            onViewArchive = { close(); state.archiveFor = e },
+            onViewArchive = { state.archiveFor = e },
             onCopyPath = { close(); copyText(context, e.path); state.snack(context.getString(R.string.workspace_file_path_copied)) },
-            onDetails = { close(); state.detailsFor = e },
+            onDetails = { state.detailsFor = e },
             onDelete = { close(); state.deleteTargets = listOf(e) }
         )
     }
@@ -154,6 +154,7 @@ internal fun FileExplorerOverlays(
             nativeDocumentPreview = true,
             onChoose = { choice, rememberIt ->
                 state.openWithFor = null
+                state.actionsFor = null
                 if (rememberIt) {
                     ExplorerPrefs.rememberChoice(FileKinds.extOf(e.name), choice)
                     state.snack(".${FileKinds.extOf(e.name)} 文件现在用「${choice.label}」打开。可在「排序与视图」里修改。")
@@ -244,8 +245,8 @@ internal fun FileExplorerOverlays(
     state.archiveFor?.let { e ->
         ArchiveSheet(
             entry = e,
-            onExtractHere = { state.archiveFor = null; state.extract(e, null) },
-            onExtractTo = { state.archiveFor = null; state.destRequest = DestRequest(DestOp.EXTRACT, listOf(e), state.side) },
+            onExtractHere = { state.archiveFor = null; state.actionsFor = null; state.extract(e, null) },
+            onExtractTo = { state.archiveFor = null; state.actionsFor = null; state.destRequest = DestRequest(DestOp.EXTRACT, listOf(e), state.side) },
             onDismiss = { state.archiveFor = null },
             side = state.side
         )

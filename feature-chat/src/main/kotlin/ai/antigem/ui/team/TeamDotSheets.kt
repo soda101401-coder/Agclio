@@ -1,5 +1,6 @@
 package ai.antigem.ui.team
 
+import androidx.activity.compose.BackHandler
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
@@ -103,8 +104,22 @@ internal fun TeamDotHubSheet(
     onResetRoot: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var activePage by remember(initialPage) { mutableStateOf(initialPage) }
-    var activeProvider by remember { mutableStateOf(state.coordinatorAgent) }
+    var activePage by remember(initialPage) {
+        mutableStateOf(
+            when (initialPage) {
+                DotHubPage.MODEL_PROVIDERS, DotHubPage.PROVIDER_MODELS -> DotHubPage.SETTINGS
+                else -> initialPage
+            },
+        )
+    }
+    var showModelPickerSheet by remember(initialPage) {
+        mutableStateOf(
+            initialPage == DotHubPage.MODEL_PROVIDERS || initialPage == DotHubPage.PROVIDER_MODELS,
+        )
+    }
+    var activeProvider by remember(initialPage) {
+        mutableStateOf(if (initialPage == DotHubPage.PROVIDER_MODELS) state.coordinatorAgent else null)
+    }
     var modelQuery by remember { mutableStateOf("") }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
 
@@ -113,8 +128,7 @@ internal fun TeamDotHubSheet(
             DotHubPage.PROFILE -> onDismiss()
             DotHubPage.PERSONA -> activePage = DotHubPage.PROFILE
             DotHubPage.SETTINGS -> activePage = DotHubPage.PROFILE
-            DotHubPage.MODEL_PROVIDERS -> activePage = DotHubPage.SETTINGS
-            DotHubPage.PROVIDER_MODELS -> activePage = DotHubPage.MODEL_PROVIDERS
+            DotHubPage.MODEL_PROVIDERS, DotHubPage.PROVIDER_MODELS -> activePage = DotHubPage.SETTINGS
         }
     }
 
@@ -147,13 +161,16 @@ internal fun TeamDotHubSheet(
                 onUpdateCustomInstructions = onUpdateCustomInstructions,
             )
 
-            DotHubPage.SETTINGS -> DotSettingsPage(
+            DotHubPage.SETTINGS,
+            DotHubPage.MODEL_PROVIDERS,
+            DotHubPage.PROVIDER_MODELS -> DotSettingsPage(
                 state = state,
                 onBack = navigateBack,
                 onSetMode = onSetMode,
                 onOpenProviders = {
                     modelQuery = ""
-                    activePage = DotHubPage.MODEL_PROVIDERS
+                    activeProvider = null
+                    showModelPickerSheet = true
                 },
                 onSetRoutingPolicy = onSetRoutingPolicy,
                 onSetMaxRelayRounds = onSetMaxRelayRounds,
@@ -164,31 +181,42 @@ internal fun TeamDotHubSheet(
                 },
                 onClearHistory = { showClearHistoryConfirm = true },
             )
+        }
+    }
 
-            DotHubPage.MODEL_PROVIDERS -> DotModelProvidersPage(
-                state = state,
-                query = modelQuery,
-                onQueryChange = { modelQuery = it },
-                onBack = navigateBack,
-                onOpenProvider = { agent ->
-                    activeProvider = agent
-                    activePage = DotHubPage.PROVIDER_MODELS
-                },
-                onSelectModel = onSelectModel,
-                onToggleGroupMember = onToggleGroupMember,
-                onTogglePinnedModel = onTogglePinnedModel,
-            )
-
-            DotHubPage.PROVIDER_MODELS -> DotProviderModelsPage(
-                state = state,
-                provider = activeProvider,
-                onBack = navigateBack,
-                onSelectModel = onSelectModel,
-                onToggleGroupMember = onToggleGroupMember,
-                onTogglePinnedModel = onTogglePinnedModel,
-                onSelectReasoningTier = onSelectReasoningTier,
-                onSelectAutoReasoning = onSelectAutoReasoning,
-            )
+    if (showModelPickerSheet) {
+        DsBottomSheet(
+            onDismiss = {
+                showModelPickerSheet = false
+                activeProvider = null
+            },
+            skipPartiallyExpanded = true,
+        ) {
+            val selectedProvider = activeProvider
+            BackHandler(enabled = selectedProvider != null) { activeProvider = null }
+            if (selectedProvider == null) {
+                DotModelProvidersPage(
+                    state = state,
+                    query = modelQuery,
+                    onQueryChange = { modelQuery = it },
+                    onBack = { showModelPickerSheet = false },
+                    onOpenProvider = { agent -> activeProvider = agent },
+                    onSelectModel = onSelectModel,
+                    onToggleGroupMember = onToggleGroupMember,
+                    onTogglePinnedModel = onTogglePinnedModel,
+                )
+            } else {
+                DotProviderModelsPage(
+                    state = state,
+                    provider = selectedProvider,
+                    onBack = { activeProvider = null },
+                    onSelectModel = onSelectModel,
+                    onToggleGroupMember = onToggleGroupMember,
+                    onTogglePinnedModel = onTogglePinnedModel,
+                    onSelectReasoningTier = onSelectReasoningTier,
+                    onSelectAutoReasoning = onSelectAutoReasoning,
+                )
+            }
         }
     }
     if (showClearHistoryConfirm) {

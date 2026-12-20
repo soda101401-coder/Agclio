@@ -517,8 +517,9 @@ fun DsSnapBottomSheet(
                 val reach = DsSnapSheetMath.reach(currentH, mediumPx, tallestPx)
                 val floatFactor = DsSnapSheetMath.floatFactor(reach, imePx, keyboardUnfloatPx)
                 val floatScale = DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
-                val coverProgress = nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                val cover = coverProgress
+                val coverPresentation = nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                val coverReach = nextAbove?.reach?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                val cover = coverPresentation * coverReach * reach
                 val totalScale =
                     (1f - (1f - DsSnapSheetMath.STACKED_SCALE) * cover) * floatScale
 
