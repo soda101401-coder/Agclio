@@ -55,7 +55,7 @@ internal fun ClaudeTranscript.buildSessionUsageSummaryImpl(conversationId: Strin
         }
         val modelId = t.model?.takeIf { it.isNotBlank() }
             ?: sessionModel?.takeIf { it.isNotBlank() }
-            ?: turns.lastOrNull { !it.model.isNullOrBlank() }?.model
+            ?: (turns.lastOrNull { it is AssistantTurn && !it.model.isNullOrBlank() } as? AssistantTurn)?.model
         if (modelId != null) {
             val prev = byModel[modelId]
             val previousCost = prev?.costUsd
