@@ -17,21 +17,16 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -300,37 +295,59 @@ internal fun SharedMcpContent(
                     )
                 }
 
-                DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AgentKind.entries.forEach { agent ->
-                            val state = states[agent] ?: SharedMcpState.UNAVAILABLE
-                            val action = state.sharedMcpChipAction(oldPhoneAddress)
-                            DsPresetChip(
-                                label = sharedMcpAssignmentLabel(agent, state),
-                                selected = state.isSelectedForSharedMcp(),
-                                enabled = !busy && action != null,
+                val assignmentRows = buildList<@Composable () -> Unit> {
+                    AgentKind.entries.forEach { agent ->
+                        val state = states[agent] ?: SharedMcpState.UNAVAILABLE
+                        val action = state.sharedMcpChipAction(oldPhoneAddress)
+                        val checked = state.isSelectedForSharedMcp()
+                        val rowEnabled = !busy && action != null
+                        add {
+                            val statusNote = when (state) {
+                                SharedMcpState.MISSING -> stringResource(R.string.shared_mcp_pending_sync, agentName(agent))
+                                SharedMcpState.PENDING_SESSION -> stringResource(R.string.shared_mcp_next_session, agentName(agent))
+                                else -> null
+                            }
+                            DsSettingsRow(
+                                title = agentName(agent),
+                                subtitle = statusNote,
+                                enabled = rowEnabled,
+                                trailing = {
+                                    DsSwitch(
+                                        checked = checked,
+                                        enabled = rowEnabled,
+                                        onCheckedChange = {
+                                            if (action != null) perform { manager.assign(activeDef.id, agent, action, agyWorkspace) }
+                                        }
+                                    )
+                                },
                                 onClick = {
                                     if (action != null) perform { manager.assign(activeDef.id, agent, action, agyWorkspace) }
                                 }
                             )
                         }
-                        if (snapshot?.acpAvailable == true) {
-                            val acpChecked = activeDef.id in snapshot?.acpAssigned.orEmpty()
-                            DsPresetChip(
-                                label = if (AndroidAutomationMcpPreset.isAppPreset(activeDef.url, activeDef.headers))
-                                    stringResource(R.string.phone_acp_http_only) else "通用 ACP",
-                                selected = acpChecked,
-                                enabled = !busy && (!oldPhoneAddress || acpChecked),
+                    }
+                    if (snapshot?.acpAvailable == true) {
+                        val acpChecked = activeDef.id in snapshot?.acpAssigned.orEmpty()
+                        val acpEnabled = !busy && (!oldPhoneAddress || acpChecked)
+                        add {
+                            val acpTitle = if (AndroidAutomationMcpPreset.isAppPreset(activeDef.url, activeDef.headers))
+                                stringResource(R.string.phone_acp_http_only) else "通用 ACP"
+                            DsSettingsRow(
+                                title = acpTitle,
+                                enabled = acpEnabled,
+                                trailing = {
+                                    DsSwitch(
+                                        checked = acpChecked,
+                                        enabled = acpEnabled,
+                                        onCheckedChange = { perform { manager.assignGenericAcp(activeDef.id, !acpChecked) } }
+                                    )
+                                },
                                 onClick = { perform { manager.assignGenericAcp(activeDef.id, !acpChecked) } }
                             )
                         }
                     }
                 }
+                DsSettingsGroup(assignmentRows.size) { index -> assignmentRows[index]() }
 
                 val sheetActions = buildList<@Composable () -> Unit> {
                     AgentKind.entries.filter { states[it] == SharedMcpState.MISSING }.forEach { agent ->

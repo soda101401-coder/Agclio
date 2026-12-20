@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeProvider
 import ai.antigem.data.agent.claude.ClaudeProviderModel
@@ -25,7 +27,6 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -378,26 +379,26 @@ private fun ClaudeAddProviderExpandCard(
         label = "claude_provider_add_card"
     ) {
         if (presets.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-            ) {
-                presets.forEach { preset ->
-                    DsPresetChip(
-                        label = if (preset.label == "Custom") stringResource(R.string.claude_providers_page_custom) else preset.label,
-                        selected = selectedPreset?.label == preset.label,
-                        onClick = {
-                            if (!saving) {
-                                onSelectPreset(preset)
-                                name = preset.provider.name
-                                baseUrl = preset.provider.base_url
-                                error = null
-                            }
-                        },
-                        enabled = !saving
-                    )
-                }
+            val presetOptions = presets.map { preset ->
+                val label = if (preset.label == "Custom") stringResource(R.string.claude_providers_page_custom) else preset.label
+                DsSegmentOption(preset.label, label)
+            }
+            DsSettingsGroup(1) {
+                DsOptionRow(
+                    title = stringResource(R.string.claude_providers_page_add_provider),
+                    options = presetOptions,
+                    selected = selectedPreset?.label ?: presets.first().label,
+                    enabled = !saving,
+                    onSelect = { chosenLabel ->
+                        val preset = presets.firstOrNull { it.label == chosenLabel } ?: return@DsOptionRow
+                        if (!saving) {
+                            onSelectPreset(preset)
+                            name = preset.provider.name
+                            baseUrl = preset.provider.base_url
+                            error = null
+                        }
+                    },
+                )
             }
         }
 

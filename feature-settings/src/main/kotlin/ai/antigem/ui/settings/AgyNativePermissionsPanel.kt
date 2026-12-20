@@ -6,9 +6,7 @@ import androidx.compose.ui.res.stringResource
 import ai.antigem.data.agent.agy.AgyNativeField
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -352,20 +350,12 @@ private fun AgyNativeRulesSubPage(
         DsExpandableContent(expanded = addExpanded) {
             SettingsContentCard {
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AGY_RULE_ACTIONS.forEach { (key, label) ->
-                            DsPresetChip(
-                                label = stringResource(label),
-                                selected = action == key,
-                                onClick = { action = key }
-                            )
-                        }
-                    }
+                    DsOptionRow(
+                        title = stringResource(R.string.agclio_agy_permissions_add_rule),
+                        options = AGY_RULE_ACTIONS.map { (key, label) -> DsSegmentOption(key, stringResource(label)) },
+                        selected = action,
+                        onSelect = { action = it },
+                    )
 
                     DsTextField(
                         value = target,

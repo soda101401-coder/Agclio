@@ -1,12 +1,13 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
@@ -24,12 +25,9 @@ import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsTopBarActions
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -555,24 +553,18 @@ private fun ClaudeHookRuleExpandCard(
                 showDivider = false
             )
         }
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CLAUDE_STANDARD_HOOK_EVENTS.forEach { preset ->
-                DsButton(
-                    text = preset,
-                    kind = if (event.trim() == preset) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    onClick = {
-                        event = preset
-                        validationError = null
-                    },
-                )
-            }
+        DsSettingsGroup(1) {
+            DsOptionRow(
+                title = stringResource(R.string.claude_hooks_field_event),
+                options = CLAUDE_STANDARD_HOOK_EVENTS.map { DsSegmentOption(it, it) },
+                selected = event.trim(),
+                selectedLabel = event.trim().takeIf { it in CLAUDE_STANDARD_HOOK_EVENTS }
+                    ?: stringResource(R.string.claude_providers_page_custom),
+                onSelect = { preset ->
+                    event = preset
+                    validationError = null
+                },
+            )
         }
         DsFormGroup {
             DsFormFieldRow(

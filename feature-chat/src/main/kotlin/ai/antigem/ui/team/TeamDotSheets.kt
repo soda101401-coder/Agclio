@@ -1,5 +1,8 @@
 package ai.antigem.ui.team
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.TeamControlNode
 import ai.antigem.data.local.TeamControlNodeStatus
@@ -17,7 +20,6 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -26,7 +28,6 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +39,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -330,28 +330,21 @@ private fun DotProfileFeedPage(
             )
         }
 
-        // Filter chips
-        Row(
+        // Filter selector
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            DsPresetChip(
-                label = stringResource(R.string.team_dot_profile_filter_all, allNodes.size),
-                selected = workFilter == DotWorkFilter.ALL,
-                onClick = { workFilter = DotWorkFilter.ALL },
-            )
-            DsPresetChip(
-                label = stringResource(R.string.team_dot_profile_filter_running, runningNodes.size),
-                selected = workFilter == DotWorkFilter.RUNNING,
-                onClick = { workFilter = DotWorkFilter.RUNNING },
-            )
-            DsPresetChip(
-                label = stringResource(R.string.team_dot_profile_filter_done, doneNodes.size),
-                selected = workFilter == DotWorkFilter.DONE,
-                onClick = { workFilter = DotWorkFilter.DONE },
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(DotWorkFilter.ALL, stringResource(R.string.team_dot_profile_filter_all, allNodes.size)),
+                    DsSegmentOption(DotWorkFilter.RUNNING, stringResource(R.string.team_dot_profile_filter_running, runningNodes.size)),
+                    DsSegmentOption(DotWorkFilter.DONE, stringResource(R.string.team_dot_profile_filter_done, doneNodes.size)),
+                ),
+                selected = workFilter,
+                onSelect = { workFilter = it },
+                size = DsSlidingSelectorSize.Compact,
             )
         }
 

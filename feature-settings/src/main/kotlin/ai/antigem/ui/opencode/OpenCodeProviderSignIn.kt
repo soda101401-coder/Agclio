@@ -1,5 +1,10 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
@@ -24,7 +29,6 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -37,7 +41,6 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -427,9 +430,21 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
         f.description?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(4.dp))
         if (f.options.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                f.options.forEach { (v, label, _) ->
-                    DsPresetChip(selected = value == v, onClick = { answers[f.key] = v }, label = label)
+            if (f.options.size <= 3) {
+                DsAdaptiveSlidingSelector(
+                    options = f.options.map { (v, label, _) -> DsSegmentOption(v, label) },
+                    selected = value,
+                    onSelect = { answers[f.key] = it },
+                    size = DsSlidingSelectorSize.Compact,
+                )
+            } else {
+                DsSettingsGroup(1) {
+                    DsOptionRow(
+                        title = f.title,
+                        options = f.options.map { (v, label, _) -> DsSegmentOption(v, label) },
+                        selected = value,
+                        onSelect = { answers[f.key] = it },
+                    )
                 }
             }
             if (f.custom) {
@@ -447,10 +462,15 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
                 }
             }
         } else if (f.type == "boolean") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DsPresetChip(selected = value == "true", onClick = { answers[f.key] = "true" }, label = stringResource(R.string.open_code_providers_page_yes))
-                DsPresetChip(selected = value == "false", onClick = { answers[f.key] = "false" }, label = stringResource(android.R.string.no))
-            }
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption("true", stringResource(R.string.open_code_providers_page_yes)),
+                    DsSegmentOption("false", stringResource(android.R.string.no)),
+                ),
+                selected = value,
+                onSelect = { answers[f.key] = it },
+                size = DsSlidingSelectorSize.Compact,
+            )
         } else {
             DsFormGroup {
                 DsFormFieldRow(

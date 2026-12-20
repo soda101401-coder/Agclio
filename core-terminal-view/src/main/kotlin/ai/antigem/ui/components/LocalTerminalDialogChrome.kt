@@ -344,6 +344,7 @@ internal fun LocalTerminalFloatingTabPill(
                                 )
                             },
                             selected = isSelected,
+                            showSelectedFill = true,
                             onClick = {
                                 LocalTerminalManager.selectSession(sess.id)
                                 isTabsMenuExpanded = false

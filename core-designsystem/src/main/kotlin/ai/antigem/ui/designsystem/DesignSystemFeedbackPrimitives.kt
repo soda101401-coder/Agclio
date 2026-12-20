@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -156,16 +155,16 @@ fun DsPresetChip(
     enabled: Boolean = true
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val fill by dsAnimatedSelectionFill(selected, unselectedColor = dsGroupedCardColor())
+    val unselectedFill = dsTonalActionFill(
+        dsGroupedCardColor(),
+        MaterialTheme.colorScheme.onSurface,
+        lightweight = true,
+    )
+    val fill by dsAnimatedSelectionFill(selected, unselectedColor = unselectedFill)
     val baseContent = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
     val baseIconTint = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurfaceVariant, 3f)
     val content = if (enabled) baseContent else baseContent.copy(alpha = AgclioDesign.alpha.disabled)
     val iconTint = if (enabled) baseIconTint else baseIconTint.copy(alpha = AgclioDesign.alpha.disabled)
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.25f else 0.25f * AgclioDesign.alpha.disabled)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.65f else 0.65f * AgclioDesign.alpha.disabled)
-    }
     val chipShape = RoundedCornerShape(AgclioDesign.radii.pill)
     val tactileEnabled = enabled && !LocalReducedMotion.current
     val tactileState = rememberDsTactileState(DsTactilePreset.BUTTON)
@@ -179,10 +178,7 @@ fun DsPresetChip(
             shape = chipShape,
             color = fill,
             contentColor = content,
-            border = BorderStroke(
-                width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
-                color = borderColor
-            ),
+            border = null,
             modifier = Modifier
                 .matchParentSize()
                 .dsTactileShell(tactileState, chipShape, enabled = tactileEnabled),

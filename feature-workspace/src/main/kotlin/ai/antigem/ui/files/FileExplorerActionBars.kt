@@ -167,9 +167,16 @@ internal fun SearchBar(
                 modifier = Modifier.weight(1f).focusRequester(focus)
             )
         }
-        Row(Modifier.padding(start = AgclioDesign.spacing.screenHorizontal, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsPresetChip(label = stringResource(R.string.file_explorer_this_folder), selected = !deep, onClick = { onDeep(false) })
-            DsPresetChip(label = stringResource(R.string.file_explorer_all_subfolders), selected = deep, onClick = { onDeep(true) })
+        Box(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 4.dp)) {
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(false, stringResource(R.string.file_explorer_this_folder)),
+                    DsSegmentOption(true, stringResource(R.string.file_explorer_all_subfolders)),
+                ),
+                selected = deep,
+                onSelect = onDeep,
+                size = DsSlidingSelectorSize.Compact,
+            )
         }
     }
 }

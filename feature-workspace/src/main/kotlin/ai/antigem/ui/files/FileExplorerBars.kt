@@ -205,13 +205,6 @@ internal fun FileExplorerTopBar(
                         copyText(context, state.path)
                         state.snack(context.getString(R.string.workspace_file_path_copied))
                     }
-                    val pathSubtitle = remember(crumbs, state.phoneTab, state.side) {
-                        when {
-                            crumbs.size > 1 -> crumbs.first().label
-                            state.phoneTab -> if (state.side == ExplorerSide.PHONE) phoneTabName(context) else bridgeTabName(context)
-                            else -> null
-                        }
-                    }
                     val searchDesc = stringResource(R.string.browser_screen_search)
                     val createDesc = stringResource(R.string.workspace_folder_browser_dialog_create)
                     val moreDesc = stringResource(R.string.text_selection_more)
@@ -349,7 +342,6 @@ internal fun FileExplorerTopBar(
                             )
                             FileExplorerPathPill(
                                 folderName = folderName,
-                                subtitle = title?.takeIf { it.isNotBlank() } ?: pathSubtitle,
                                 crumbs = crumbs,
                                 currentPath = state.path,
                                 expanded = pathMenuOpen,
@@ -385,7 +377,6 @@ internal fun FileExplorerTopBar(
                             {
                                 FileExplorerPathPill(
                                     folderName = folderName,
-                                    subtitle = pathSubtitle,
                                     crumbs = crumbs,
                                     currentPath = state.path,
                                     expanded = pathMenuOpen,
@@ -504,23 +495,20 @@ internal fun FileExplorerTopBar(
                                     )
                                 },
                                 expandedAccessory = {
-                                    Row(
+                                    Box(
                                         Modifier.padding(
-                                            start = AgclioDesign.spacing.screenHorizontal,
-                                            top = 4.dp,
-                                            bottom = 6.dp,
-                                        ),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        DsPresetChip(
-                                            label = stringResource(R.string.file_explorer_this_folder),
-                                            selected = !state.deep,
-                                            onClick = { selectSearchScope(false) },
+                                            horizontal = AgclioDesign.spacing.screenHorizontal,
+                                            vertical = 4.dp,
                                         )
-                                        DsPresetChip(
-                                            label = stringResource(R.string.file_explorer_all_subfolders),
+                                    ) {
+                                        DsAdaptiveSlidingSelector(
+                                            options = listOf(
+                                                DsSegmentOption(false, stringResource(R.string.file_explorer_this_folder)),
+                                                DsSegmentOption(true, stringResource(R.string.file_explorer_all_subfolders)),
+                                            ),
                                             selected = state.deep,
-                                            onClick = { selectSearchScope(true) },
+                                            onSelect = ::selectSearchScope,
+                                            size = DsSlidingSelectorSize.Compact,
                                         )
                                     }
                                 },

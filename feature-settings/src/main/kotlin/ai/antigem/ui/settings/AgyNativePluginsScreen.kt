@@ -124,26 +124,16 @@ internal fun AgyNativePluginsScreen() {
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.GroupSpacing),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            DsPresetChip(
-                label = stringResource(R.string.agclio_agy_plugins_google),
-                selected = selectedSection == 0,
-                onClick = { selectedSection = 0 }
-            )
-            DsPresetChip(
-                label = stringResource(R.string.agclio_agy_plugins_partners),
-                selected = selectedSection == 1,
-                onClick = { selectedSection = 1 }
-            )
-            DsPresetChip(
-                label = installedLabel,
-                selected = selectedSection == 2,
-                onClick = { selectedSection = 2 }
-            )
-        }
+        DsAdaptiveSlidingSelector(
+            options = listOf(
+                DsSegmentOption(0, stringResource(R.string.agclio_agy_plugins_google)),
+                DsSegmentOption(1, stringResource(R.string.agclio_agy_plugins_partners)),
+                DsSegmentOption(2, installedLabel),
+            ),
+            selected = selectedSection,
+            onSelect = { selectedSection = it },
+            size = DsSlidingSelectorSize.Compact,
+        )
 
         if (busy) DsLoadingRow(
             label = installingPluginName?.let { stringResource(R.string.component_transfer_installing_named, it) }

@@ -91,7 +91,7 @@ fun DsActionItem(
     selected: Boolean? = null,
     leadingIconSize: Dp = DsRoundedIcons.popoverSize,
     modifier: Modifier = Modifier,
-    showSelectedFill: Boolean = true,
+    showSelectedFill: Boolean = false,
     onDwell: (() -> Unit)? = null,
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface

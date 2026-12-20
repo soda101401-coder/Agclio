@@ -24,8 +24,6 @@ import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -36,29 +34,17 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingState
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
-import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,19 +57,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class PlazaExtensionType { MCP, SKILLS, PLUGINS }
-private enum class McpPlazaSource { CURATED, REGISTRY, MODELSCOPE }
+internal enum class PlazaExtensionType { MCP, SKILLS, PLUGINS }
+internal enum class McpPlazaSource { CURATED, REGISTRY, MODELSCOPE }
 internal enum class McpAttrFilter { ALL, FREE, CN, GLOBAL }
 internal enum class SkillsPlazaSource { CURATED, TRENDING }
 internal enum class SkillsRegionFilter { ALL, CN, OFFICIAL }
@@ -531,197 +513,36 @@ internal fun UnifiedExtensionsPlaza(
             }
         )
 
-        // Keep the source trigger reachable when type tabs no longer fit on one line.
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                DsPresetChip(stringResource(R.string.ext_plaza_type_mcp), activeType == PlazaExtensionType.MCP, onClick = {
-                    activeType = PlazaExtensionType.MCP
-                    sourceMenuOpen = false
-                })
-                DsPresetChip(stringResource(R.string.ext_plaza_type_skill), activeType == PlazaExtensionType.SKILLS, onClick = {
-                    activeType = PlazaExtensionType.SKILLS
-                    sourceMenuOpen = false
-                })
-                DsPresetChip(stringResource(R.string.ext_plaza_type_plugin), activeType == PlazaExtensionType.PLUGINS, onClick = {
-                    activeType = PlazaExtensionType.PLUGINS
-                    sourceMenuOpen = false
-                })
-            }
-
-            Box {
-                Surface(
-                    shape = RoundedCornerShape(AgclioDesign.radii.pill),
-                    color = dsGroupedCardColor(),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(AgclioDesign.radii.pill))
-                        .clickable(role = Role.Button) { sourceMenuOpen = !sourceMenuOpen }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        if (activeFilterParts.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        }
-                        Text(
-                            text = triggerLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Icon(
-                            imageVector = DsRoundedIcons.Down,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-
-                DsAnchoredPopup(
-                    expanded = sourceMenuOpen,
-                    onDismissRequest = { sourceMenuOpen = false },
-                    maxMenuWidth = 256.dp,
-                    belowAnchor = true
-                ) {
-                    when (activeType) {
-                        PlazaExtensionType.MCP -> {
-                            PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_source_section))
-                            PlazaPopupCheckItem(
-                                label = stringResource(R.string.ext_plaza_source_curated),
-                                selected = mcpSource == McpPlazaSource.CURATED
-                            ) {
-                                mcpSource = McpPlazaSource.CURATED
-                                sourceMenuOpen = false
-                            }
-                            PlazaPopupCheckItem(
-                                label = stringResource(R.string.ext_plaza_filter_registry),
-                                selected = mcpSource == McpPlazaSource.REGISTRY
-                            ) {
-                                mcpSource = McpPlazaSource.REGISTRY
-                                sourceMenuOpen = false
-                            }
-                            PlazaPopupCheckItem(
-                                label = stringResource(R.string.ext_plaza_filter_modelscope),
-                                selected = mcpSource == McpPlazaSource.MODELSCOPE
-                            ) {
-                                mcpSource = McpPlazaSource.MODELSCOPE
-                                sourceMenuOpen = false
-                            }
-
-                            if (mcpSource == McpPlazaSource.CURATED) {
-                                DsHairlineDivider()
-                                PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_filter_section))
-                                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_attr_all), mcpAttr == McpAttrFilter.ALL) {
-                                    mcpAttr = McpAttrFilter.ALL
-                                    sourceMenuOpen = false
-                                }
-                                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_filter_free), mcpAttr == McpAttrFilter.FREE) {
-                                    mcpAttr = McpAttrFilter.FREE
-                                    sourceMenuOpen = false
-                                }
-                                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_region_cn), mcpAttr == McpAttrFilter.CN) {
-                                    mcpAttr = McpAttrFilter.CN
-                                    sourceMenuOpen = false
-                                }
-                                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_region_global), mcpAttr == McpAttrFilter.GLOBAL) {
-                                    mcpAttr = McpAttrFilter.GLOBAL
-                                    sourceMenuOpen = false
-                                }
-
-                                if (availableMcpCategories.isNotEmpty()) {
-                                    DsHairlineDivider()
-                                    PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_category_section))
-                                    PlazaPopupCheckItem(stringResource(R.string.ext_plaza_category_all), mcpCategory == null) {
-                                        mcpCategory = null
-                                        sourceMenuOpen = false
-                                    }
-                                    availableMcpCategories.forEach { cat ->
-                                        PlazaPopupCheckItem(cat, mcpCategory == cat) {
-                                            mcpCategory = cat
-                                            sourceMenuOpen = false
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        PlazaExtensionType.SKILLS -> {
-                            PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_source_section))
-                            PlazaPopupCheckItem(
-                                label = stringResource(R.string.ext_plaza_skills_filter_curated),
-                                selected = skillsSource == SkillsPlazaSource.CURATED
-                            ) {
-                                skillsSource = SkillsPlazaSource.CURATED
-                                sourceMenuOpen = false
-                            }
-                            PlazaPopupCheckItem(
-                                label = stringResource(R.string.ext_plaza_skills_filter_trending),
-                                selected = skillsSource == SkillsPlazaSource.TRENDING
-                            ) {
-                                skillsSource = SkillsPlazaSource.TRENDING
-                                sourceMenuOpen = false
-                            }
-                            if (skillsSource == SkillsPlazaSource.CURATED) {
-                                DsHairlineDivider()
-                                PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_filter_section))
-                                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_filter_all), skillsRegion == SkillsRegionFilter.ALL) {
-                                    skillsRegion = SkillsRegionFilter.ALL
-                                    sourceMenuOpen = false
-                                }
-                                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_skills_filter_cn), skillsRegion == SkillsRegionFilter.CN) {
-                                    skillsRegion = SkillsRegionFilter.CN
-                                    sourceMenuOpen = false
-                                }
-                                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_skills_filter_official), skillsRegion == SkillsRegionFilter.OFFICIAL) {
-                                    skillsRegion = SkillsRegionFilter.OFFICIAL
-                                    sourceMenuOpen = false
-                                }
-                            }
-                        }
-
-                        PlazaExtensionType.PLUGINS -> {
-                            PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_source_section))
-                            PlazaPopupCheckItem(stringResource(R.string.ext_plaza_claude_library), officialDirectory) {
-                                officialDirectory = true
-                                pluginAgentName = null
-                                sourceMenuOpen = false
-                            }
-                            PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_agent_section))
-                            PlazaPopupCheckItem(stringResource(R.string.ext_plaza_agent_all), !officialDirectory && pluginAgent == null) {
-                                officialDirectory = false
-                                pluginAgentName = null
-                                sourceMenuOpen = false
-                            }
-                            activePluginAgents.filterNot { it == AgentKind.CODEX }.forEach { agent ->
-                                PlazaPopupCheckItem(plazaAgentLabel(agent), pluginAgent == agent) {
-                                    officialDirectory = false
-                                    pluginAgentName = agent.name
-                                    sourceMenuOpen = false
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        PlazaFilterBar(
+            activeType = activeType,
+            onSelectType = { activeType = it },
+            triggerLabel = triggerLabel,
+            hasActiveFilter = activeFilterParts.isNotEmpty(),
+            sourceMenuOpen = sourceMenuOpen,
+            onSourceMenuOpenChange = { sourceMenuOpen = it },
+            mcpSource = mcpSource,
+            onSelectMcpSource = { mcpSource = it },
+            mcpAttr = mcpAttr,
+            onSelectMcpAttr = { mcpAttr = it },
+            mcpCategory = mcpCategory,
+            availableMcpCategories = availableMcpCategories,
+            onSelectMcpCategory = { mcpCategory = it },
+            skillsSource = skillsSource,
+            onSelectSkillsSource = { skillsSource = it },
+            skillsRegion = skillsRegion,
+            onSelectSkillsRegion = { skillsRegion = it },
+            officialDirectory = officialDirectory,
+            pluginAgent = pluginAgent,
+            activePluginAgents = activePluginAgents,
+            onSelectOfficialDirectory = {
+                officialDirectory = true
+                pluginAgentName = null
+            },
+            onSelectPluginAgent = { agent ->
+                officialDirectory = false
+                pluginAgentName = agent?.name
+            },
+        )
         if (activeFilterParts.isNotEmpty()) {
             DsGroupedCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -935,29 +756,4 @@ internal fun UnifiedExtensionsPlaza(
             )
         }
     }
-}
-
-@Composable
-private fun PlazaPopupSectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-    )
-}
-
-@Composable
-private fun PlazaPopupCheckItem(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    DsActionItem(
-        text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingIcon = if (selected) { { DsSelectionCheck() } } else null,
-        selected = selected,
-        onClick = onClick
-    )
 }

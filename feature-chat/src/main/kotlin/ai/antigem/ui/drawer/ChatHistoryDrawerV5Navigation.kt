@@ -203,7 +203,6 @@ internal fun ChatHistoryV5BottomEnginePill(
                 key(agent?.acpProviderId ?: agent?.native?.name ?: "ALL") {
                     DsActionItem(
                         selected = isSelected,
-                        showSelectedFill = false,
                         leadingIcon = {
                             HistoryV5AgentBadge(
                                 brand = agent?.acpBrand,

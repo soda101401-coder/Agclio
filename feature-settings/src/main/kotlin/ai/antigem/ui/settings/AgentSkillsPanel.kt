@@ -1,13 +1,11 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Icon
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsPresetChip
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -450,40 +448,44 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                     )
                 }
                 if (agent == null) {
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.xs),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        // The local Skills service does not support assigning to DSH.
-                        val targets = AgentKind.entries.filter { skillsTarget.remoteUrl != null || it != AgentKind.DSH }
-                        targets.forEach { target ->
-                            val enabled = AgentSkillsClient.agentId(target) in s.assigned
-                            val label = when (target) {
-                                AgentKind.CLAUDE -> "Claude Code"
-                                AgentKind.CODEX -> "Codex"
-                                AgentKind.AGY -> "Antigravity"
-                                AgentKind.OPENCODE -> "OpenCode"
-                                AgentKind.DSH -> "DeepSeek Harness"
-                            }
-                            DsPresetChip(
-                                label = label,
-                                selected = enabled,
-                                enabled = busy[s.id] == null,
-                                onClick = {
-                                    if (busy[s.id] == null) {
-                                        busy[s.id] = "assign"
-                                        scope.launch {
-                                            AgentSkillsClient.assignShared(target, s.id, !enabled, target = skillsTarget)
-                                                .onSuccess { reload(); onChanged() }
-                                                .onFailure { toast(it.message ?: "无法修改技能分配", ok = false) }
-                                            busy.remove(s.id)
-                                        }
-                                    }
-                                }
-                            )
+                    // The local Skills service does not support assigning to DSH.
+                    val targets = AgentKind.entries.filter { skillsTarget.remoteUrl != null || it != AgentKind.DSH }
+                    DsSettingsGroup(
+                        count = targets.size,
+                        modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
+                    ) { idx ->
+                        val target = targets[idx]
+                        val enabled = AgentSkillsClient.agentId(target) in s.assigned
+                        val label = when (target) {
+                            AgentKind.CLAUDE -> "Claude Code"
+                            AgentKind.CODEX -> "Codex"
+                            AgentKind.AGY -> "Antigravity"
+                            AgentKind.OPENCODE -> "OpenCode"
+                            AgentKind.DSH -> "DeepSeek Harness"
                         }
+                        val toggleAssign: () -> Unit = {
+                            if (busy[s.id] == null) {
+                                busy[s.id] = "assign"
+                                scope.launch {
+                                    AgentSkillsClient.assignShared(target, s.id, !enabled, target = skillsTarget)
+                                        .onSuccess { reload(); onChanged() }
+                                        .onFailure { toast(it.message ?: "无法修改技能分配", ok = false) }
+                                    busy.remove(s.id)
+                                }
+                            }
+                        }
+                        DsSettingsRow(
+                            title = label,
+                            enabled = busy[s.id] == null,
+                            trailing = {
+                                DsSwitch(
+                                    checked = enabled,
+                                    enabled = busy[s.id] == null,
+                                    onCheckedChange = { toggleAssign() }
+                                )
+                            },
+                            onClick = toggleAssign
+                        )
                     }
                 }
             }

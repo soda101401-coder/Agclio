@@ -14,16 +14,18 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +49,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun FileExplorerPathPill(
     folderName: String,
-    subtitle: String?,
     crumbs: List<Crumb>,
     currentPath: String,
     expanded: Boolean,
@@ -68,10 +69,7 @@ internal fun FileExplorerPathPill(
         animationSpec = AppMotion.Springs.disclosureFloat(reduced),
         label = "file_explorer_path_chevron",
     )
-    val parentCrumb = remember(crumbs) {
-        if (crumbs.size >= 2) crumbs[crumbs.lastIndex - 1] else null
-    }
-    val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() } ?: parentCrumb?.label
+    val reversedCrumbs = remember(crumbs) { crumbs.asReversed() }
     val triggerDescription = stringResource(R.string.explorer_components_places)
     val togglePathMenu = { onExpandedChange(!expanded) }
 
@@ -91,6 +89,7 @@ internal fun FileExplorerPathPill(
             Box(
                 modifier = Modifier
                     .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
+                    .heightIn(min = 40.dp)
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = interaction,
@@ -102,43 +101,29 @@ internal fun FileExplorerPathPill(
                         heading()
                         contentDescription = "$folderName, $triggerDescription"
                     }
-                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
+                    .padding(horizontal = AgclioDesign.spacing.md),
                 contentAlignment = if (fillMaxWidth) Alignment.CenterStart else Alignment.Center,
             ) {
-                Column(
-                    horizontalAlignment = if (fillMaxWidth) Alignment.Start else Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = folderName,
-                            style = AgclioDesign.typography.pageTitle,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Icon(
-                            imageVector = DsRoundedIcons.Down,
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .graphicsLayer { rotationZ = chevronRotation },
-                        )
-                    }
-                    if (!resolvedSubtitle.isNullOrBlank()) {
-                        Text(
-                            text = resolvedSubtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = folderName,
+                        style = AgclioDesign.typography.pageTitle,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(
+                        imageVector = DsRoundedIcons.Down,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { rotationZ = chevronRotation },
+                    )
                 }
             }
         }
@@ -146,33 +131,33 @@ internal fun FileExplorerPathPill(
         DsAnchoredPopup(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
-            maxMenuWidth = 300.dp,
+            maxMenuWidth = 280.dp,
             fitContent = false,
             scrollContent = true,
             belowAnchor = true,
         ) {
-            crumbs.forEachIndexed { index, crumb ->
-                val isCurrent = index == crumbs.lastIndex
-                val depthIndent = (index.coerceAtMost(6) * 12).dp
+            reversedCrumbs.forEachIndexed { index, crumb ->
+                val isCurrent = index == 0
+                val isLast = index == reversedCrumbs.lastIndex
                 DsActionItem(
                     text = {
                         Text(
                             text = crumb.label,
                             style = AgclioDesign.typography.rowTitle,
                             fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isCurrent) colors.primary else colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
                     leadingIcon = {
-                        Box(modifier = Modifier.padding(start = depthIndent)) {
-                            Icon(
-                                imageVector = crumb.icon ?: if (isCurrent) DsRoundedIcons.FolderOpen else DsRoundedIcons.Folder,
-                                contentDescription = null,
-                                tint = if (isCurrent) colors.primary else colors.onSurfaceVariant,
-                            )
-                        }
+                        PathRailNode(
+                            isFirst = isCurrent,
+                            isLast = isLast,
+                            isCurrent = isCurrent,
+                        )
                     },
+                    leadingIconSize = 36.dp,
                     selected = isCurrent,
                     onClick = {
                         onExpandedChange(false)
@@ -182,30 +167,8 @@ internal fun FileExplorerPathPill(
                     },
                 )
             }
-            if (crumbs.isNotEmpty()) {
+            if (reversedCrumbs.isNotEmpty()) {
                 DsHairlineDivider()
-            }
-            if (parentCrumb != null) {
-                DsActionItem(
-                    text = {
-                        Text(
-                            text = parentCrumb.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Up,
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                        )
-                    },
-                    onClick = {
-                        onExpandedChange(false)
-                        onSelectPath(parentCrumb.path)
-                    },
-                )
             }
             DsActionItem(
                 text = {
@@ -244,5 +207,44 @@ internal fun FileExplorerPathPill(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun PathRailNode(
+    isFirst: Boolean,
+    isLast: Boolean,
+    isCurrent: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val railColor = colors.outlineVariant.copy(alpha = 0.65f)
+    Box(
+        modifier = Modifier.size(width = 20.dp, height = 36.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!isFirst) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .width(1.5.dp)
+                    .height(14.dp)
+                    .background(railColor),
+            )
+        }
+        if (!isLast) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .width(1.5.dp)
+                    .height(14.dp)
+                    .background(railColor),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(if (isCurrent) 9.dp else 7.dp)
+                .clip(CircleShape)
+                .background(if (isCurrent) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.5f)),
+        )
     }
 }

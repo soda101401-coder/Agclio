@@ -6,7 +6,6 @@ import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -104,21 +103,15 @@ private fun AgyNativeCustomizationsScreen() {
         } else {
             SettingsPageBody {
                 if (projectPath != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                    ) {
-                        DsPresetChip(
-                            label = stringResource(R.string.agclio_agy_extension_global),
-                            selected = !workspaceScope,
-                            onClick = { workspaceScope = false }
-                        )
-                        DsPresetChip(
-                            label = stringResource(R.string.agclio_agy_extension_workspace),
-                            selected = workspaceScope,
-                            onClick = { workspaceScope = true }
-                        )
-                    }
+                    DsAdaptiveSlidingSelector(
+                        options = listOf(
+                            DsSegmentOption(false, stringResource(R.string.agclio_agy_extension_global)),
+                            DsSegmentOption(true, stringResource(R.string.agclio_agy_extension_workspace)),
+                        ),
+                        selected = workspaceScope,
+                        onSelect = { workspaceScope = it },
+                        size = DsSlidingSelectorSize.Compact,
+                    )
                 }
                 if (workspace != null) SettingsSectionFooter(workspace)
                 if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_extension_loading_directory))
@@ -251,21 +244,15 @@ private fun AgyNativeAgentDefinitionsScreen() {
         }
         SettingsPageBody {
             if (projectPath != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    DsPresetChip(
-                        label = stringResource(R.string.agclio_agy_extension_home),
-                        selected = !workspaceScope,
-                        onClick = { workspaceScope = false }
-                    )
-                    DsPresetChip(
-                        label = stringResource(R.string.agclio_agy_extension_workspace),
-                        selected = workspaceScope,
-                        onClick = { workspaceScope = true }
-                    )
-                }
+                DsAdaptiveSlidingSelector(
+                    options = listOf(
+                        DsSegmentOption(false, stringResource(R.string.agclio_agy_extension_home)),
+                        DsSegmentOption(true, stringResource(R.string.agclio_agy_extension_workspace)),
+                    ),
+                    selected = workspaceScope,
+                    onSelect = { workspaceScope = it },
+                    size = DsSlidingSelectorSize.Compact,
+                )
             }
             if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_extension_cli_reading))
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

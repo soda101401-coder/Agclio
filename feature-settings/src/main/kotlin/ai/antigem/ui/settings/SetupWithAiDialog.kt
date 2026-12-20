@@ -1,5 +1,10 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import ai.antigem.ui.designsystem.DsInsetBlock
@@ -12,8 +17,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -177,18 +179,21 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                 )
 
                 Spacer(Modifier.height(AgclioDesign.spacing.md))
-                Text(stringResource(R.string.setup_with_ai_dialog_install_it_for), style = AgclioDesign.typography.sectionTitle)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    AgentKind.entries.forEach { a ->
-                        DsPresetChip(selected = target == a, onClick = { target = a }, label = agentName(a))
-                    }
+                DsSettingsGroup(1) {
+                    DsOptionRow(
+                        title = stringResource(R.string.setup_with_ai_dialog_install_it_for),
+                        options = AgentKind.entries.map { a -> DsSegmentOption(a, agentName(a)) },
+                        selected = target,
+                        onSelect = { target = it },
+                    )
                 }
-                Text(stringResource(R.string.setup_with_ai_dialog_what_to_install), style = AgclioDesign.typography.sectionTitle, modifier = Modifier.padding(top = AgclioDesign.spacing.sm))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    RepoSetupKind.entries.forEach { k ->
-                        DsPresetChip(selected = kind == k, onClick = { kind = k }, label = k.label)
-                    }
-                }
+                Text(stringResource(R.string.setup_with_ai_dialog_what_to_install), style = AgclioDesign.typography.sectionTitle, modifier = Modifier.padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xs))
+                DsAdaptiveSlidingSelector(
+                    options = RepoSetupKind.entries.map { k -> DsSegmentOption(k, k.label) },
+                    selected = kind,
+                    onSelect = { kind = it },
+                    size = DsSlidingSelectorSize.Compact,
+                )
 
                 Spacer(Modifier.height(AgclioDesign.spacing.md))
                 Text(
