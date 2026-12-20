@@ -20,7 +20,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
@@ -276,15 +275,20 @@ internal fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
         append(raw.body)
         if (raw.truncated) append("\n$truncated")
     }
-    DsConfirmDialog(
+    SettingsSheet(
         title = stringResource(R.string.claude_providers_page_raw_response),
-        confirmLabel = stringResource(R.string.copy_text),
-        dismissLabel = stringResource(R.string.accounts_ui_close),
-        onConfirm = {
-            clipboard.setText(AnnotatedString(text))
-            AppToastHelper.showToast(context.getString(R.string.agclio_claude_provider_copied), ChatToastType.SUCCESS)
+        onDismiss = onDismiss,
+        footer = {
+            DsButton(
+                text = stringResource(R.string.copy_text),
+                kind = DsButtonKind.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    clipboard.setText(AnnotatedString(text))
+                    AppToastHelper.showToast(context.getString(R.string.agclio_claude_provider_copied), ChatToastType.SUCCESS)
+                },
+            )
         },
-        onDismiss = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(verdict, style = AgclioDesign.typography.rowTitle)
