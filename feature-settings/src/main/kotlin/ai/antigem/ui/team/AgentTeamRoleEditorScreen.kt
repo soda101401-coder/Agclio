@@ -27,6 +27,9 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.ui.text.input.ImeAction
+import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -213,53 +216,50 @@ internal fun AgentTeamRoleEditorScreen(
                 DsSectionHeader(title = stringResource(R.string.agent_team_editor_metadata_section))
 
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                    DsTextField(
-                        value = displayName,
-                        onValueChange = { next ->
-                            displayName = next
-                            if (isNew && !roleIdManuallyEdited) {
-                                roleIdInput = AgentTeamRepository.sanitizeRoleId(next)
-                            }
-                        },
-                        singleLine = true,
-                        label = stringResource(R.string.agent_team_editor_name_label),
-                        placeholder = stringResource(R.string.agent_team_editor_name_placeholder),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    DsTextField(
-                        value = roleIdInput,
-                        onValueChange = { next ->
-                            if (isNew) {
-                                roleIdManuallyEdited = true
-                                roleIdInput = next
-                            }
-                        },
-                        singleLine = true,
-                        readOnly = !isNew,
-                        enabled = isNew,
-                        label = stringResource(R.string.agent_team_editor_id_label),
-                        placeholder = stringResource(R.string.agent_team_editor_id_placeholder),
-                        isError = isNew && (roleIdInput.isNotBlank() || displayName.isNotBlank()) && !hasValidSlug,
-                        supportingText = when {
-                            !isNew -> stringResource(R.string.agent_team_editor_id_locked)
-                            hasValidSlug -> stringResource(R.string.agent_team_editor_id_supporting, resolvedFileName)
-                            else -> stringResource(R.string.agent_team_editor_id_invalid)
-                        },
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    DsTextField(
-                        value = summary,
-                        onValueChange = { summary = it },
-                        singleLine = true,
-                        label = stringResource(R.string.agent_team_editor_summary_label),
-                        placeholder = stringResource(R.string.agent_team_editor_summary_placeholder),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agent_team_editor_name_label),
+                            value = displayName,
+                            onValueChange = { next ->
+                                displayName = next
+                                if (isNew && !roleIdManuallyEdited) {
+                                    roleIdInput = AgentTeamRepository.sanitizeRoleId(next)
+                                }
+                            },
+                            placeholder = stringResource(R.string.agent_team_editor_name_placeholder),
+                            required = true,
+                            imeAction = ImeAction.Next,
+                            showDivider = true,
+                        )
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agent_team_editor_id_label),
+                            value = roleIdInput,
+                            onValueChange = { next ->
+                                if (isNew) {
+                                    roleIdManuallyEdited = true
+                                    roleIdInput = next
+                                }
+                            },
+                            placeholder = stringResource(R.string.agent_team_editor_id_placeholder),
+                            readOnly = !isNew,
+                            enabled = isNew,
+                            isError = isNew && (roleIdInput.isNotBlank() || displayName.isNotBlank()) && !hasValidSlug,
+                            supportingText = when {
+                                !isNew -> stringResource(R.string.agent_team_editor_id_locked)
+                                hasValidSlug -> stringResource(R.string.agent_team_editor_id_supporting, resolvedFileName)
+                                else -> stringResource(R.string.agent_team_editor_id_invalid)
+                            },
+                            imeAction = ImeAction.Next,
+                            showDivider = true,
+                        )
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agent_team_editor_summary_label),
+                            value = summary,
+                            onValueChange = { summary = it },
+                            placeholder = stringResource(R.string.agent_team_editor_summary_placeholder),
+                            showDivider = false,
+                        )
+                    }
 
                     DsSettingsGroup(count = 3) { index ->
                         when (index) {
@@ -313,15 +313,15 @@ internal fun AgentTeamRoleEditorScreen(
                         )
                     }
 
-                    DsTextField(
-                        value = modelId,
-                        onValueChange = { modelId = it },
-                        singleLine = true,
-                        label = stringResource(R.string.agent_team_editor_model_label),
-                        placeholder = stringResource(R.string.agent_team_editor_model_placeholder),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agent_team_editor_model_label),
+                            value = modelId,
+                            onValueChange = { modelId = it },
+                            placeholder = stringResource(R.string.agent_team_editor_model_placeholder),
+                            showDivider = false,
+                        )
+                    }
                 }
 
                 // Section 2: Independent Markdown Job Description Editor (岗位职责 .md)

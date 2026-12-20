@@ -18,6 +18,9 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.ui.text.input.ImeAction
+import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsFormFieldRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -307,17 +310,16 @@ internal fun AddEditMcpServerDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            DsSettingsGroup(1) {
-                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                    DsTextField(
-                        value = name,
-                        onValueChange = { name = it; validationError = null },
-                        label = stringResource(R.string.settings_dialog_server_name),
-                        placeholder = stringResource(R.string.ordinary_mcp_name_example),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.settings_dialog_server_name),
+                    value = name,
+                    onValueChange = { name = it; validationError = null },
+                    placeholder = stringResource(R.string.ordinary_mcp_name_example),
+                    required = true,
+                    imeAction = ImeAction.Next,
+                    showDivider = false,
+                )
             }
 
             DsSegmentedContent(
@@ -370,60 +372,68 @@ internal fun AddEditMcpServerDialog(
                             )
                         }
                     }
-                    McpEditMode.STDIO -> DsSettingsGroup(4) { index ->
-                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                            when (index) {
-                                0 -> DsTextField(
-                                    value = command,
-                                    onValueChange = { command = it; validationError = null },
-                                    label = stringResource(R.string.settings_dialog_command),
-                                    placeholder = stringResource(R.string.ordinary_mcp_command_example),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                1 -> DsTextField(
-                                    value = argsText,
-                                    onValueChange = { argsText = it },
-                                    label = stringResource(R.string.settings_dialog_arguments_space_separated),
-                                    placeholder = stringResource(R.string.settings_dialog_e_g_y_modelcontextprotocol_server_filesystem),
-                                    singleLine = false,
-                                    minLines = 2,
-                                    maxLines = 4,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                2 -> DsTextField(
-                                    value = cwdText,
-                                    onValueChange = { cwdText = it },
-                                    label = stringResource(R.string.settings_dialog_working_directory_optional),
-                                    placeholder = stringResource(R.string.settings_dialog_e_g_projects_my_app),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                else -> DsTextField(
-                                    value = envText,
-                                    onValueChange = { envText = it },
-                                    label = stringResource(R.string.settings_dialog_environment_variables_key_value_per_line),
-                                    placeholder = stringResource(R.string.settings_dialog_api_key_xyz_debug_true),
-                                    singleLine = false,
-                                    minLines = 2,
-                                    maxLines = 4,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                    McpEditMode.STDIO -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = stringResource(R.string.settings_dialog_command),
+                                value = command,
+                                onValueChange = { command = it; validationError = null },
+                                placeholder = stringResource(R.string.ordinary_mcp_command_example),
+                                required = true,
+                                imeAction = ImeAction.Next,
+                                showDivider = true,
+                            )
+                            DsFormFieldRow(
+                                label = stringResource(R.string.settings_dialog_working_directory_optional),
+                                value = cwdText,
+                                onValueChange = { cwdText = it },
+                                placeholder = stringResource(R.string.settings_dialog_e_g_projects_my_app),
+                                imeAction = ImeAction.Next,
+                                showDivider = false,
+                            )
+                        }
+                        DsSettingsGroup(2) { index ->
+                            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                                if (index == 0) {
+                                    DsTextField(
+                                        value = argsText,
+                                        onValueChange = { argsText = it },
+                                        label = stringResource(R.string.settings_dialog_arguments_space_separated),
+                                        placeholder = stringResource(R.string.settings_dialog_e_g_y_modelcontextprotocol_server_filesystem),
+                                        singleLine = false,
+                                        minLines = 2,
+                                        maxLines = 4,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    DsTextField(
+                                        value = envText,
+                                        onValueChange = { envText = it },
+                                        label = stringResource(R.string.settings_dialog_environment_variables_key_value_per_line),
+                                        placeholder = stringResource(R.string.settings_dialog_api_key_xyz_debug_true),
+                                        singleLine = false,
+                                        minLines = 2,
+                                        maxLines = 4,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
                         }
                     }
-                    McpEditMode.SSE -> DsSettingsGroup(2) { index ->
-                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                            if (index == 0) {
-                                DsTextField(
-                                    value = serverUrl,
-                                    onValueChange = { serverUrl = it; validationError = null },
-                                    label = stringResource(R.string.settings_dialog_sse_endpoint_url),
-                                    placeholder = stringResource(R.string.settings_dialog_e_g_https_stitch_googleapis_com_mcp),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
+                    McpEditMode.SSE -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = stringResource(R.string.settings_dialog_sse_endpoint_url),
+                                value = serverUrl,
+                                onValueChange = { serverUrl = it; validationError = null },
+                                placeholder = stringResource(R.string.settings_dialog_e_g_https_stitch_googleapis_com_mcp),
+                                isUrl = true,
+                                required = true,
+                                showDivider = false,
+                            )
+                        }
+                        DsSettingsGroup(1) {
+                            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                                 DsTextField(
                                     value = headersText,
                                     onValueChange = { headersText = it },

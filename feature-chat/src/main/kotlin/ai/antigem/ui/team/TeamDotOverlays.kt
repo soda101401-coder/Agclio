@@ -11,7 +11,10 @@ import ai.antigem.ui.designsystem.DsFloatingActionPopup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
-import androidx.compose.foundation.BorderStroke
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
+import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -134,7 +137,6 @@ internal fun TeamDotMentionCard(
     DsSolidFloatingSurface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(0.75.dp, borderColor),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -244,17 +246,10 @@ private fun TeamDotMentionRow(
             )
         }
         if (selected) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-            ) {
-                Text(
-                    text = stringResource(R.string.team_dot_mentioned_badge),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
+            DsStatusPill(
+                label = stringResource(R.string.team_dot_mentioned_badge),
+                tone = DsStatusTone.ACCENT,
+            )
         }
     }
 }
@@ -325,8 +320,8 @@ internal fun TeamDotMessageContextOverlay(
 ) {
     val dark = isAppInDarkTheme()
     val scrimColor = if (dark) Color.Black.copy(alpha = 0.56f) else Color.Black.copy(alpha = 0.34f)
-    val cardColor = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
-    val borderColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f)
+    val cardColor = dsElevatedFloatingSurfaceColor()
+    val cardBorder = dsFloatingControlBorder()
     val bubbleAlign = if (target.isUser) Alignment.End else Alignment.Start
 
     Dialog(
@@ -381,7 +376,7 @@ internal fun TeamDotMessageContextOverlay(
                         ),
                     shape = RoundedCornerShape(22.dp),
                     color = cardColor,
-                    border = BorderStroke(0.5.dp, borderColor),
+                    border = cardBorder,
                     shadowElevation = 14.dp,
                 ) {
                     Column(
@@ -404,7 +399,7 @@ internal fun TeamDotMessageContextOverlay(
                     modifier = Modifier.width(216.dp),
                     shape = RoundedCornerShape(22.dp),
                     color = cardColor,
-                    border = BorderStroke(0.5.dp, borderColor),
+                    border = cardBorder,
                     shadowElevation = 16.dp,
                 ) {
                     Column(

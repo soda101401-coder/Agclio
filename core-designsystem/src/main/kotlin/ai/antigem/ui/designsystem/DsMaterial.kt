@@ -309,9 +309,10 @@ internal fun Modifier.dsButtonInnerBevel(
 }
 
 /**
- * Restrained dual-layer edge thickness for floating circular buttons and top-bar capsules:
- * a whisper-light outer contour paired with an inset top-down inner specular bevel.
- * Intentionally toned down so it reads as optical glass thickness rather than a visible double ring.
+ * FlClash-calibrated 0.67dp directional outer hairline + restrained top-down inner specular bevel
+ * for floating circular buttons and top-bar capsules across LIQUID_GLASS, FROSTED, and SOLID modes.
+ * Light mode uses a 0.075 (top/bottom) -> 0.20 (left/right) black sweep matching prism_ui's
+ * kLine = 0.67dp directional edge darkening for crisp legibility on pale canvases.
  */
 @Composable
 internal fun Modifier.dsFloatingInnerRim(
@@ -320,15 +321,39 @@ internal fun Modifier.dsFloatingInnerRim(
 ): Modifier {
     if (!enabled) return this
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    val isSolid = ThemeManager.glassMaterialStyle == GlassMaterialStyle.SOLID
     return drawWithCache {
         if (size.width <= 0f || size.height <= 0f) {
             onDrawWithContent { drawContent() }
         } else {
             val outline = shape.createOutline(size, layoutDirection, this)
             val clipOutlinePath = Path().apply { addOutline(outline) }
-            val outerStroke = Stroke(width = (0.5.dp * 2f).toPx())
-            val outerColor = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.055f)
-            val insetPx = 0.55.dp.toPx()
+            val outerStroke = Stroke(width = (0.67.dp * 2f).toPx())
+            val center = Offset(size.width * 0.5f, size.height * 0.5f)
+            val outerBrush = if (isDark) {
+                val side = Color.Black.copy(alpha = 0.22f)
+                val pole = Color.White.copy(alpha = if (isSolid) 0.10f else 0.14f)
+                Brush.sweepGradient(
+                    0.00f to side,
+                    0.25f to pole,
+                    0.50f to side,
+                    0.75f to pole,
+                    1.00f to side,
+                    center = center,
+                )
+            } else {
+                val side = Color.Black.copy(alpha = if (isSolid) 0.15f else 0.19f)
+                val pole = Color.Black.copy(alpha = if (isSolid) 0.06f else 0.075f)
+                Brush.sweepGradient(
+                    0.00f to side,
+                    0.25f to pole,
+                    0.50f to side,
+                    0.75f to pole,
+                    1.00f to side,
+                    center = center,
+                )
+            }
+            val insetPx = 0.67.dp.toPx()
             val innerSize = androidx.compose.ui.geometry.Size(
                 (size.width - insetPx * 2f).coerceAtLeast(0f),
                 (size.height - insetPx * 2f).coerceAtLeast(0f),
@@ -337,17 +362,23 @@ internal fun Modifier.dsFloatingInnerRim(
                 shape.createOutline(innerSize, layoutDirection, this)
             } else null
             val innerStroke = Stroke(width = 0.55.dp.toPx())
+            val topAlpha = when {
+                isDark && isSolid -> 0.10f
+                isDark -> 0.20f
+                isSolid -> 0.32f
+                else -> 0.52f
+            }
             val innerBrush = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = if (isDark) 0.22f else 0.56f),
-                0.45f to Color.White.copy(alpha = if (isDark) 0.06f else 0.16f),
-                1.00f to Color.White.copy(alpha = if (isDark) 0.03f else 0.08f),
+                0.00f to Color.White.copy(alpha = topAlpha),
+                0.45f to Color.White.copy(alpha = topAlpha * 0.28f),
+                1.00f to Color.White.copy(alpha = topAlpha * 0.14f),
                 startY = 0f,
                 endY = innerSize.height.coerceAtLeast(1f),
             )
             onDrawWithContent {
                 drawContent()
                 clipPath(clipOutlinePath) {
-                    drawOutline(outline = outline, color = outerColor, style = outerStroke)
+                    drawOutline(outline = outline, brush = outerBrush, style = outerStroke)
                     if (innerOutline != null) {
                         inset(insetPx) {
                             drawOutline(outline = innerOutline, brush = innerBrush, style = innerStroke)

@@ -3,6 +3,11 @@ package ai.antigem.ui.team
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -15,23 +20,16 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsTextField
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -53,10 +51,12 @@ internal fun TeamDotGroupFilesContent(
         title = stringResource(R.string.team_dot_group_files_title),
         subtitle = stringResource(R.string.team_dot_group_files_subtitle),
         leading = {
-            DsIconButton(
+            DsCircleIconButton(
                 icon = DsRoundedIcons.Back,
-                label = stringResource(R.string.agent_approval_panel_back),
+                contentDescription = stringResource(R.string.agent_approval_panel_back),
                 onClick = onBack,
+                size = 34.dp,
+                iconSize = 18.dp,
             )
         },
         actions = {
@@ -79,14 +79,15 @@ internal fun TeamDotGroupFilesContent(
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
     ) {
         if (adding) {
-            DsTextField(
-                value = title,
-                onValueChange = { title = it.take(TeamDotPreferences.MAX_GROUP_FILE_TITLE_CHARS) },
-                label = stringResource(R.string.team_dot_group_file_title_label),
-                placeholder = stringResource(R.string.team_dot_group_file_title_placeholder),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_group_file_title_label),
+                    value = title,
+                    onValueChange = { title = it.take(TeamDotPreferences.MAX_GROUP_FILE_TITLE_CHARS) },
+                    placeholder = stringResource(R.string.team_dot_group_file_title_placeholder),
+                    showDivider = false,
+                )
+            }
             DsTextField(
                 value = content,
                 onValueChange = { content = it.take(TeamDotPreferences.MAX_GROUP_FILE_CONTENT_CHARS) },
@@ -116,11 +117,10 @@ internal fun TeamDotGroupFilesContent(
         }
 
         if (files.isEmpty() && !adding) {
-            Text(
-                text = stringResource(R.string.team_dot_group_files_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp),
+            DsEmptyState(
+                icon = DsRoundedIcons.File,
+                title = stringResource(R.string.team_dot_group_files_empty),
+                kind = DsEmptyStateKind.INLINE,
             )
         } else if (files.isNotEmpty()) {
             DsSectionHeader(title = stringResource(R.string.team_dot_group_files_list_header, files.size))
@@ -131,15 +131,12 @@ internal fun TeamDotGroupFilesContent(
                     subtitle = f.content.replace('\n', ' ').trim(),
                     icon = DsRoundedIcons.File,
                     trailing = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Delete,
-                            contentDescription = stringResource(R.string.team_dot_action_delete),
+                        DsIconButton(
+                            icon = DsRoundedIcons.Delete,
+                            label = stringResource(R.string.team_dot_action_delete),
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(AgclioDesign.radii.xs))
-                                .clickable { onRemoveFile(f.id) }
-                                .padding(4.dp)
-                                .size(18.dp),
+                            iconSize = 18.dp,
+                            onClick = { onRemoveFile(f.id) },
                         )
                     },
                 )

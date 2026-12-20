@@ -5,6 +5,9 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -170,14 +173,11 @@ internal fun TeamDotGroupBanners(
                         )
                     } else {
                         Box(modifier = Modifier.weight(1f))
-                        Text(
+                        DsButton(
                             text = stringResource(R.string.team_dot_action_edit),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(AgclioDesign.radii.xs))
-                                .clickable(onClick = onOpenAnnouncementEditor)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            onClick = onOpenAnnouncementEditor,
+                            kind = DsButtonKind.TEXT,
+                            size = DsButtonSize.COMPACT,
                         )
                     }
                 }
@@ -244,14 +244,11 @@ internal fun TeamDotGroupBanners(
                             numeric = true,
                         )
                     }
-                    Text(
+                    DsButton(
                         text = stringResource(R.string.team_dot_action_unpin),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(AgclioDesign.radii.xs))
-                            .clickable { onUnpinMessage(activePin.id) }
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        onClick = { onUnpinMessage(activePin.id) },
+                        kind = DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT,
                     )
                 }
             }

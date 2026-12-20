@@ -7,7 +7,8 @@ import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -244,22 +245,21 @@ internal fun TeamDotGroupInfoSheet(
                             // 3. Mode & Routing
                             TeamDotModeSelector(mode = state.mode, onSetMode = onSetMode)
 
-                            DsSettingsGroup(count = 1) {
-                                DsOptionRow(
-                                    title = stringResource(R.string.team_dot_group_routing_section),
-                                    options = listOf(
-                                        DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
-                                        DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
-                                        DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
-                                        DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
-                                    ),
-                                    selected = state.groupRoutingPolicy,
-                                    onSelect = onSetRoutingPolicy,
-                                )
-                            }
-                            DsExpandableContent(expanded = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY) {
-                                DsSettingsGroup(count = 1) {
-                                    DsOptionRow(
+                            val showMaxRelayRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY
+                            DsSettingsGroup(count = if (showMaxRelayRounds) 2 else 1) { index ->
+                                when (index) {
+                                    0 -> DsOptionRow(
+                                        title = stringResource(R.string.team_dot_group_routing_section),
+                                        options = listOf(
+                                            DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
+                                            DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
+                                            DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
+                                            DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
+                                        ),
+                                        selected = state.groupRoutingPolicy,
+                                        onSelect = onSetRoutingPolicy,
+                                    )
+                                    else -> DsOptionRow(
                                         title = stringResource(R.string.team_dot_group_max_rounds_section),
                                         options = (3..5).map {
                                             DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it))
@@ -634,38 +634,33 @@ internal fun TeamDotGroupProfileEditorSheet(
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsTextField(
-                value = name,
-                onValueChange = { name = it.take(TeamDotPreferences.MAX_GROUP_NAME_CHARS) },
-                label = stringResource(R.string.team_dot_group_name_label),
-                placeholder = stringResource(R.string.team_dot_group_default_name),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DsTextField(
-                value = groupAvatar,
-                onValueChange = { groupAvatar = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
-                label = stringResource(R.string.team_dot_group_avatar_label),
-                placeholder = stringResource(R.string.team_dot_avatar_symbol_placeholder),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DsTextField(
-                value = ownerName,
-                onValueChange = { ownerName = it.take(TeamDotPreferences.MAX_OWNER_NICKNAME_CHARS) },
-                label = stringResource(R.string.team_dot_owner_nickname_label),
-                placeholder = stringResource(R.string.team_dot_you),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DsTextField(
-                value = ownerAvatar,
-                onValueChange = { ownerAvatar = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
-                label = stringResource(R.string.team_dot_owner_avatar_label),
-                placeholder = stringResource(R.string.team_dot_avatar_symbol_placeholder),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_group_name_label),
+                    value = name,
+                    onValueChange = { name = it.take(TeamDotPreferences.MAX_GROUP_NAME_CHARS) },
+                    placeholder = stringResource(R.string.team_dot_group_default_name),
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_group_avatar_label),
+                    value = groupAvatar,
+                    onValueChange = { groupAvatar = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
+                    placeholder = stringResource(R.string.team_dot_avatar_symbol_placeholder),
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_owner_nickname_label),
+                    value = ownerName,
+                    onValueChange = { ownerName = it.take(TeamDotPreferences.MAX_OWNER_NICKNAME_CHARS) },
+                    placeholder = stringResource(R.string.team_dot_you),
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_owner_avatar_label),
+                    value = ownerAvatar,
+                    onValueChange = { ownerAvatar = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
+                    placeholder = stringResource(R.string.team_dot_avatar_symbol_placeholder),
+                    showDivider = false,
+                )
+            }
             DsActionPair(
                 secondaryLabel = stringResource(R.string.team_dot_clear_history_cancel),
                 primaryLabel = stringResource(R.string.team_dot_action_save),

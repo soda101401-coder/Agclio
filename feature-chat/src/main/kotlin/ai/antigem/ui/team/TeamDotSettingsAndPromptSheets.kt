@@ -10,6 +10,7 @@ import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -42,7 +43,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -310,16 +310,13 @@ internal fun DotSettingsPage(
                 )
             }
         }
-        DsSettingsGroup(count = 1) {
-            DsSettingsRow(
-                title = stringResource(R.string.team_dot_clear_history),
-                subtitle = stringResource(R.string.team_dot_clear_history_subtitle),
-                icon = DsRoundedIcons.Delete,
-                destructive = true,
-                enabled = state.timeline.isNotEmpty(),
-                onClick = onClearHistory,
-            )
-        }
+        DsDangerRow(
+            label = stringResource(R.string.team_dot_clear_history),
+            detail = stringResource(R.string.team_dot_clear_history_subtitle),
+            icon = DsRoundedIcons.Delete,
+            enabled = state.timeline.isNotEmpty(),
+            onClick = onClearHistory,
+        )
         Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
     }
 }
@@ -418,7 +415,6 @@ internal fun DotFlatSelectableRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TeamDotBuiltInPromptSheet(
     state: TeamDotUiState,

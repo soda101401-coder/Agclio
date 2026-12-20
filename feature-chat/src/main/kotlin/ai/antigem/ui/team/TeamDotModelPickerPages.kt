@@ -7,9 +7,11 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -29,7 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -483,13 +484,11 @@ internal fun DotProviderModelsPage(
             }
         }
 
-        Text(
+        DsSectionFooter(
             text = stringResource(R.string.team_dot_models_provider_merged_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(
                 horizontal = AgclioDesign.spacing.screenHorizontal,
-                vertical = AgclioDesign.spacing.md,
+                vertical = AgclioDesign.spacing.sm,
             ),
         )
     }
@@ -617,23 +616,16 @@ private fun DotPinActionButton(
     pinned: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = DsRoundedIcons.Pin,
-            contentDescription = stringResource(
-                if (pinned) R.string.team_dot_models_unpin_cd else R.string.team_dot_models_pin_cd
-            ),
-            tint = if (pinned) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-            modifier = Modifier.size(16.dp),
-        )
-    }
+    DsIconButton(
+        icon = DsRoundedIcons.Pin,
+        label = stringResource(
+            if (pinned) R.string.team_dot_models_unpin_cd else R.string.team_dot_models_pin_cd
+        ),
+        tint = if (pinned) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+        iconSize = 16.dp,
+        onClick = onClick,
+    )
 }
 
 @Composable

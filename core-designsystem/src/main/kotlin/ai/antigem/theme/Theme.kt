@@ -38,15 +38,6 @@ val LocalDarkWorkspaceUi = compositionLocalOf { false }
 /** Current 4-tier surface hierarchy level (Page -> Card -> Block -> Inset). */
 val LocalSurfaceLevel = compositionLocalOf { DsSurfaceLevel.Page }
 
-/** Scopes descendants to a specific surface hierarchy level. */
-@Composable
-fun DsSurfaceScope(
-    level: DsSurfaceLevel,
-    content: @Composable () -> Unit
-) {
-    CompositionLocalProvider(LocalSurfaceLevel provides level, content = content)
-}
-
 /**
  * Dark-only elevated surface scope (aligned with prism_ui ElevatedSurfaceTheme).
  * Lifts surface tokens up one rung in dark/OLED themes so modal sheets, dialogs, and overlays

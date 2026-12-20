@@ -355,6 +355,14 @@ object AppMotion {
         fun jellySearchMorph(): SpringSpec<Float> =
             spring(dampingRatio = 0.84f, stiffness = 420f, visibilityThreshold = 0.001f)
 
+        /** FlClash-matched focus/active search-field <-> trailing circular close button spring. */
+        fun searchCancelLink(): SpringSpec<Float> =
+            spring(dampingRatio = 0.75f, stiffness = 390f, visibilityThreshold = 0.001f)
+
+        /** Snappier return spring matching FlClash _searchCloseSpring. */
+        fun searchCancelClose(): SpringSpec<Float> =
+            spring(dampingRatio = 0.75f, stiffness = 600f, visibilityThreshold = 0.001f)
+
         internal fun collapseReboundX(style: PopupMotionStyle): SpringSpec<Float> =
             if (style == PopupMotionStyle.JELLY) {
                 spring(dampingRatio = 0.34f, stiffness = 330f, visibilityThreshold = 0.001f)

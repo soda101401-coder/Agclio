@@ -30,6 +30,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -462,7 +466,10 @@ fun DsSearchField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onSearch: (() -> Unit)? = null,
-    floating: Boolean = false
+    floating: Boolean = false,
+    showAdjacentClose: Boolean = false,
+    onAdjacentClose: (() -> Unit)? = null,
+    adjacentCloseGap: Dp = 12.dp
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
@@ -531,6 +538,7 @@ fun DsSearchField(
             .clip(CircleShape)
             .background(referenceFill)
             .dsSubtleSpecularHighlight(CircleShape, enabled = materialStyle != GlassMaterialStyle.SOLID)
+            .dsFloatingInnerRim(CircleShape, enabled = true)
     } else {
         Modifier.dsInsetMaterialSurface(
             shape = CircleShape,
@@ -540,69 +548,167 @@ fun DsSearchField(
         )
     }
 
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.dsTactilePointer(tactile, enabled = enabled),
-        enabled = enabled,
-        interactionSource = interaction,
-        singleLine = true,
-        textStyle = inputStyle,
-        cursorBrush = SolidColor(cursorColor),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
-        decorationBox = { innerTextField ->
-            Box(Modifier.fillMaxWidth().heightIn(min = 46.dp), contentAlignment = Alignment.Center) {
-                // The shell is draw-only: input coordinates, cursor, selection and buttons stay fixed.
-                Box(
-                    Modifier.matchParentSize()
-                        .dsTactileShell(tactile, CircleShape, enabled = enabled)
-                        .then(pillSurfaceModifier)
-                        .then(if (focusBorder == Color.Transparent) Modifier else Modifier.border(2.dp, focusBorder, CircleShape))
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                        .clip(CircleShape)
-                        .padding(start = 14.dp, end = if (value.isNotEmpty()) 4.dp else 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (focused && enabled) textColor else mutedColor
-                    )
+    val focusManager = LocalFocusManager.current
+    val layoutDirection = LocalLayoutDirection.current
+    val reducedMotion = AgclioDesign.reducedMotion
+    val adjacentActive = showAdjacentClose && (focused || value.isNotEmpty())
+    val adjacentProgress by animateFloatAsState(
+        targetValue = if (adjacentActive) 1f else 0f,
+        animationSpec = when {
+            reducedMotion -> snap()
+            adjacentActive -> AppMotion.Springs.searchCancelLink()
+            else -> AppMotion.Springs.searchCancelClose()
+        },
+        label = "dsSearchAdjacentClose",
+    )
+    val grown = adjacentProgress.coerceAtLeast(0f)
+    val slotSize = 46.dp
+    val fieldEndPadding = if (showAdjacentClose) (slotSize + adjacentCloseGap) * grown.coerceAtMost(1.06f) else 0.dp
+    val showInlineClear = value.isNotEmpty() && !showAdjacentClose
+    val pillField: @Composable (Modifier) -> Unit = { fieldMod ->
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = fieldMod.dsTactilePointer(tactile, enabled = enabled),
+            enabled = enabled,
+            interactionSource = interaction,
+            singleLine = true,
+            textStyle = inputStyle,
+            cursorBrush = SolidColor(cursorColor),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
+            decorationBox = { innerTextField ->
+                Box(Modifier.fillMaxWidth().heightIn(min = slotSize), contentAlignment = Alignment.Center) {
                     Box(
-                        modifier = Modifier.weight(1f).padding(vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart
+                        Modifier.matchParentSize()
+                            .dsTactileShell(tactile, CircleShape, enabled = enabled)
+                            .then(pillSurfaceModifier)
+                            .then(if (focusBorder == Color.Transparent) Modifier else Modifier.border(2.dp, focusBorder, CircleShape))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = slotSize)
+                            .clip(CircleShape)
+                            .padding(start = 14.dp, end = if (showInlineClear) 4.dp else 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (value.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                style = inputStyle,
-                                color = mutedColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = DsRoundedIcons.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = if (focused && enabled) textColor else mutedColor
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (value.isEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    style = inputStyle,
+                                    color = mutedColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                        if (showInlineClear) {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Close,
+                                label = clearDescription,
+                                onClick = { onValueChange("") },
+                                enabled = enabled,
+                                modifier = Modifier.size(38.dp),
+                                tint = mutedColor,
+                                iconSize = 18.dp
                             )
                         }
-                        innerTextField()
-                    }
-                    if (value.isNotEmpty()) {
-                        DsIconButton(
-                            icon = DsRoundedIcons.Close,
-                            label = clearDescription,
-                            onClick = { onValueChange("") },
-                            enabled = enabled,
-                            modifier = Modifier.size(38.dp),
-                            tint = mutedColor,
-                            iconSize = 18.dp
-                        )
                     }
                 }
             }
+        )
+    }
+    if (!showAdjacentClose) {
+        pillField(modifier)
+        return
+    }
+    val closeAlpha = ((adjacentProgress - 0.5f) / 0.4f).coerceIn(0f, 1f)
+    val closeTactile = rememberDsTactileState(DsTactilePreset.CAPSULE)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = slotSize)
+            .drawBehind {
+                if (!reducedMotion && adjacentProgress in 0.08f..0.92f) {
+                    val slotPx = slotSize.toPx()
+                    val gapPx = adjacentCloseGap.toPx()
+                    val r = slotPx * 0.5f
+                    val pillRight = size.width - (slotPx + gapPx) * grown.coerceAtMost(1.06f)
+                    val circleLeft = size.width - slotPx + (slotPx * 0.5f) * (1f - adjacentProgress)
+                    val dist = (circleLeft - pillRight).coerceAtLeast(0f)
+                    val maxBridge = slotPx * 0.48f
+                    if (dist < maxBridge) {
+                        val t = (1f - dist / maxBridge).coerceIn(0f, 1f)
+                        val pinch = r * (0.35f + 0.52f * t)
+                        val midX = (pillRight + circleLeft) * 0.5f
+                        val cy = size.height * 0.5f
+                        val neck = Path().apply {
+                            moveTo((pillRight - r * 0.55f).coerceAtLeast(0f), cy - r * 0.88f)
+                            quadraticTo(midX, cy - pinch, (circleLeft + r * 0.55f).coerceAtMost(size.width), cy - r * 0.88f)
+                            lineTo((circleLeft + r * 0.55f).coerceAtMost(size.width), cy + r * 0.88f)
+                            quadraticTo(midX, cy + pinch, (pillRight - r * 0.55f).coerceAtLeast(0f), cy + r * 0.88f)
+                            close()
+                        }
+                        drawPath(neck, color = referenceFill.copy(alpha = referenceFill.alpha * t))
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        pillField(Modifier.fillMaxWidth().padding(end = fieldEndPadding))
+        if (grown > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(slotSize)
+                    .graphicsLayer {
+                        val rtlSign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                        translationX = rtlSign * (slotSize.toPx() * 0.5f) * (1f - adjacentProgress)
+                        scaleX = grown
+                        scaleY = grown
+                        alpha = closeAlpha
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
+                    .then(if (!adjacentActive) Modifier.clearAndSetSemantics {} else Modifier)
+                    .dsTactilePointer(closeTactile, enabled = adjacentActive && enabled),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .dsTactileShell(closeTactile, CircleShape, enabled = adjacentActive && enabled)
+                        .then(pillSurfaceModifier)
+                )
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = clearDescription,
+                    onClick = {
+                        if (onAdjacentClose != null) {
+                            onAdjacentClose()
+                        } else {
+                            onValueChange("")
+                            focusManager.clearFocus()
+                        }
+                    },
+                    enabled = adjacentActive && enabled,
+                    modifier = Modifier.fillMaxSize(),
+                    tint = textColor,
+                    iconSize = 20.dp,
+                )
+            }
         }
-    )
+    }
 }
 
 /**

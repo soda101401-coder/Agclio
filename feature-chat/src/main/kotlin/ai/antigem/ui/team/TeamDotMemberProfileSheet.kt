@@ -6,6 +6,10 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsDangerRow
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -24,7 +28,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,33 +87,25 @@ internal fun TeamDotMemberProfileSheet(
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsTextField(
-                value = displayName,
-                onValueChange = { displayName = it.take(TeamDotPreferences.MAX_MEMBER_NAME_CHARS) },
-                label = stringResource(R.string.team_dot_member_nickname_label),
-                placeholder = member.displayName,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-            ) {
-                DsTextField(
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_member_nickname_label),
+                    value = displayName,
+                    onValueChange = { displayName = it.take(TeamDotPreferences.MAX_MEMBER_NAME_CHARS) },
+                    placeholder = member.displayName,
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_member_role_label),
                     value = roleTitle,
                     onValueChange = { roleTitle = it.take(TeamDotPreferences.MAX_MEMBER_ROLE_TITLE_CHARS) },
-                    label = stringResource(R.string.team_dot_member_role_label),
                     placeholder = stringResource(R.string.team_dot_member_role_placeholder),
-                    singleLine = true,
-                    modifier = Modifier.weight(1.4f),
                 )
-                DsTextField(
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_avatar_symbol_label),
                     value = avatarEmoji,
                     onValueChange = { avatarEmoji = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
-                    label = stringResource(R.string.team_dot_avatar_symbol_label),
                     placeholder = stringResource(R.string.team_dot_avatar_symbol_placeholder),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    showDivider = false,
                 )
             }
             FlowRow(
@@ -199,34 +194,27 @@ internal fun TeamDotAddMemberSheet(
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-            ) {
-                DsTextField(
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_member_nickname_optional),
                     value = customNickname,
                     onValueChange = { customNickname = it.take(TeamDotPreferences.MAX_MEMBER_NAME_CHARS) },
-                    label = stringResource(R.string.team_dot_member_nickname_optional),
                     placeholder = stringResource(R.string.team_dot_member_nickname_hint),
-                    singleLine = true,
-                    modifier = Modifier.weight(1.2f),
                 )
-                DsTextField(
+                DsFormFieldRow(
+                    label = stringResource(R.string.team_dot_member_role_label),
                     value = customRole,
                     onValueChange = { customRole = it.take(TeamDotPreferences.MAX_MEMBER_ROLE_TITLE_CHARS) },
-                    label = stringResource(R.string.team_dot_member_role_label),
                     placeholder = stringResource(R.string.team_dot_member_role_placeholder),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    showDivider = false,
                 )
             }
             DsSectionHeader(title = stringResource(R.string.team_dot_add_member_pick_model))
             if (options.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.team_dot_add_member_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp),
+                DsEmptyState(
+                    icon = DsRoundedIcons.Model,
+                    title = stringResource(R.string.team_dot_add_member_empty),
+                    kind = DsEmptyStateKind.INLINE,
                 )
             } else {
                 DsSettingsGroup(count = options.size) { index ->

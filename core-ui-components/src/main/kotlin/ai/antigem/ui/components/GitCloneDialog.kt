@@ -9,7 +9,9 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -46,6 +48,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -58,6 +61,18 @@ import ai.antigem.data.daemon.ProjectItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+
+
+private val GIT_ANSI_REGEX = Regex("\u001B\\[[;\\d]*m")
+private val GIT_PROGRESS_PERCENT_REGEX = Regex("^\\s*([^:\\r\\n]+?):\\s*(\\d{1,3})%\\b")
+private data class GitCloneProgress(val label: String, val fraction: Float)
+private fun parseGitCloneProgress(rawLine: String): GitCloneProgress? {
+    val clean = rawLine.replace(GIT_ANSI_REGEX, "").trim()
+    val match = GIT_PROGRESS_PERCENT_REGEX.find(clean) ?: return null
+    val phase = match.groupValues[1].trim()
+    val pct = match.groupValues[2].toIntOrNull()?.coerceIn(0, 100) ?: return null
+    return GitCloneProgress(label = phase, fraction = pct / 100f)
+}
 
 private const val CLONED_PATH_MARKER = "ANTIGEM_CLONED_PATH="
 
@@ -126,6 +141,7 @@ fun GitCloneDialog(
     var exitCode by remember { mutableStateOf<Int?>(null) }
     var runtimeUnavailable by remember { mutableStateOf(false) }
     var durationMs by remember { mutableStateOf(0L) }
+    var cloneProgress by remember { mutableStateOf<GitCloneProgress?>(null) }
     var executionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val listState = rememberLazyListState()
 
@@ -153,6 +169,7 @@ fun GitCloneDialog(
             isRunning = true
             exitCode = null
             runtimeUnavailable = false
+            cloneProgress = null
             logs.clear()
             logs.add(context.getString(R.string.workspace_guidance_clone_initializing))
             var clonedPath: String? = null
@@ -179,6 +196,7 @@ fun GitCloneDialog(
                     return@runClone
                 }
                 if (line.isBlank() || line.startsWith("ANTIGEM_EXIT=")) return@runClone
+                parseGitCloneProgress(line)?.let { cloneProgress = it }
                 // git redraws its progress ("Receiving objects:  45% (450/1000)"): keep one line per phase
                 val phase = line.substringBefore(':', "")
                 val prevPhase = logs.lastOrNull()?.substringBefore(':', "")
@@ -191,6 +209,7 @@ fun GitCloneDialog(
             exitCode = resultExit
             durationMs = resultDuration
             isRunning = false
+            cloneProgress = null
             val path = clonedPath
             if (resultExit == 0 && path != null) {
                 delay(800) // let the success line be seen before the chat comes back
@@ -361,6 +380,40 @@ fun GitCloneDialog(
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.70f)) {
+                    if (isRunning) {
+                        val progress = cloneProgress
+                        if (progress != null) {
+                            DsProgress(
+                                progress = progress.fraction,
+                                label = progress.label,
+                                showPercent = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                            ) {
+                                DsActivityIndicator(
+                                    diameter = 18.dp,
+                                    delayMillis = 0,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = logs.lastOrNull()?.replace(GIT_ANSI_REGEX, "")?.trim()
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(R.string.git_clone_dialog_cloning),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+                    }
                     // Terminal output container
                     Box(
                         modifier = Modifier
@@ -406,6 +459,7 @@ fun GitCloneDialog(
                                 onClick = {
                                     executionJob?.cancel()
                                     isRunning = false
+                                    cloneProgress = null
                                     exitCode = 130
                                     logs.add(context.getString(R.string.workspace_guidance_clone_cancelled))
                                 },

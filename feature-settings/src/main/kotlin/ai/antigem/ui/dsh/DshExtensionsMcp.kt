@@ -20,6 +20,9 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.ui.text.input.ImeAction
+import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
@@ -461,28 +464,32 @@ private fun DshMcpEditorExpandCard(
             label = "dsh_mcp_transport"
         ) { tab ->
             if (tab == 0) {
-                DsSettingsGroup(3) { index ->
-                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                        when (index) {
-                            0 -> DsTextField(
-                                value = name,
-                                onValueChange = { name = it; validationError = null },
-                                label = resources.getString(R.string.agclio_dsh_mcp_name),
-                                placeholder = resources.getString(R.string.agclio_dsh_mcp_name_hint),
-                                singleLine = true,
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            1 -> DsTextField(
-                                value = url,
-                                onValueChange = { url = it; validationError = null },
-                                label = resources.getString(R.string.agclio_dsh_mcp_server_url),
-                                placeholder = "https://example.com/mcp",
-                                singleLine = true,
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            else -> DsTextField(
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = resources.getString(R.string.agclio_dsh_mcp_name),
+                            value = name,
+                            onValueChange = { name = it; validationError = null },
+                            placeholder = resources.getString(R.string.agclio_dsh_mcp_name_hint),
+                            enabled = !busy,
+                            required = true,
+                            imeAction = ImeAction.Next,
+                            showDivider = true,
+                        )
+                        DsFormFieldRow(
+                            label = resources.getString(R.string.agclio_dsh_mcp_server_url),
+                            value = url,
+                            onValueChange = { url = it; validationError = null },
+                            placeholder = "https://example.com/mcp",
+                            enabled = !busy,
+                            isUrl = true,
+                            required = true,
+                            showDivider = false,
+                        )
+                    }
+                    DsSettingsGroup(1) {
+                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                            DsTextField(
                                 value = headersText,
                                 onValueChange = { headersText = it },
                                 label = resources.getString(R.string.agclio_dsh_mcp_headers),
@@ -495,45 +502,51 @@ private fun DshMcpEditorExpandCard(
                     }
                 }
             } else {
-                DsSettingsGroup(4) { index ->
-                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                        when (index) {
-                            0 -> DsTextField(
-                                value = name,
-                                onValueChange = { name = it; validationError = null },
-                                label = resources.getString(R.string.agclio_dsh_mcp_name),
-                                placeholder = resources.getString(R.string.agclio_dsh_mcp_name_hint),
-                                singleLine = true,
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            1 -> DsTextField(
-                                value = command,
-                                onValueChange = { command = it; validationError = null },
-                                label = resources.getString(R.string.agclio_dsh_mcp_command),
-                                placeholder = resources.getString(R.string.agclio_dsh_mcp_command_hint),
-                                singleLine = true,
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            2 -> DsTextField(
-                                value = argsText,
-                                onValueChange = { argsText = it },
-                                label = resources.getString(R.string.agclio_dsh_mcp_arguments),
-                                placeholder = "-y\n@modelcontextprotocol/server-github",
-                                singleLine = false,
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            else -> DsTextField(
-                                value = envText,
-                                onValueChange = { envText = it },
-                                label = resources.getString(R.string.agclio_dsh_mcp_env),
-                                placeholder = "GITHUB_TOKEN=\${credential:GITHUB_TOKEN}",
-                                singleLine = false,
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = resources.getString(R.string.agclio_dsh_mcp_name),
+                            value = name,
+                            onValueChange = { name = it; validationError = null },
+                            placeholder = resources.getString(R.string.agclio_dsh_mcp_name_hint),
+                            enabled = !busy,
+                            required = true,
+                            imeAction = ImeAction.Next,
+                            showDivider = true,
+                        )
+                        DsFormFieldRow(
+                            label = resources.getString(R.string.agclio_dsh_mcp_command),
+                            value = command,
+                            onValueChange = { command = it; validationError = null },
+                            placeholder = resources.getString(R.string.agclio_dsh_mcp_command_hint),
+                            enabled = !busy,
+                            required = true,
+                            showDivider = false,
+                        )
+                    }
+                    DsSettingsGroup(2) { index ->
+                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                            if (index == 0) {
+                                DsTextField(
+                                    value = argsText,
+                                    onValueChange = { argsText = it },
+                                    label = resources.getString(R.string.agclio_dsh_mcp_arguments),
+                                    placeholder = "-y\n@modelcontextprotocol/server-github",
+                                    singleLine = false,
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                DsTextField(
+                                    value = envText,
+                                    onValueChange = { envText = it },
+                                    label = resources.getString(R.string.agclio_dsh_mcp_env),
+                                    placeholder = "GITHUB_TOKEN=\${credential:GITHUB_TOKEN}",
+                                    singleLine = false,
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }

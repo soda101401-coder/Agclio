@@ -555,15 +555,6 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             }
             }
         }
-        var showSdkGuide by remember { mutableStateOf(false) }
-        DsDisclosureHeader(
-            title = stringResource(R.string.agclio_shared_tool_ui_sdk_note),
-            expanded = showSdkGuide,
-            onToggle = { showSdkGuide = !showSdkGuide },
-            compact = true,
-        )
-        DsExpandableContent(expanded = showSdkGuide) {
-            SettingsSectionFooter(text = stringResource(R.string.shared_tools_android_note))
-        }
+        SettingsSectionFooter(text = stringResource(R.string.shared_tools_android_note))
     }
 }
