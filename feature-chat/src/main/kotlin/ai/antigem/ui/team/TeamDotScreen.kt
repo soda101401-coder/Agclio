@@ -112,12 +112,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -165,6 +168,17 @@ internal fun TeamDotConversation(
     val state by controller.uiState.collectAsStateWithLifecycle()
     var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
     var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }
+    var replyFromSwipe by remember(state.activeThreadId) { mutableStateOf(false) }
+    fun selectReply(target: TeamDotMessageMenuTarget, fromSwipe: Boolean = false) {
+        replyFromSwipe = fromSwipe
+        replyTarget = TeamDotReplyRef(
+            messageId = target.messageId,
+            senderName = target.senderName,
+            snippet = buildReplySnippet(target.text),
+            groupMemberId = target.groupMemberId,
+            senderAgent = target.senderAgent,
+        )
+    }
     var contextTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var selectTextContent by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -435,7 +449,11 @@ internal fun TeamDotConversation(
                 draft = draft,
                 onDraftChange = { draft = it },
                 replyTo = replyTarget,
-                onClearReply = { replyTarget = null },
+                replyFromSwipe = replyFromSwipe,
+                onClearReply = {
+                    replyTarget = null
+                    replyFromSwipe = false
+                },
                 sendEnabled = sendEnabled,
                 inGroup = inGroup,
                 members = members,
@@ -456,6 +474,7 @@ internal fun TeamDotConversation(
                         val activeReply = replyTarget
                         draft = ""
                         replyTarget = null
+                        replyFromSwipe = false
                         controller.sendMessage(toSend, replyTo = activeReply)
                     }
                 },
@@ -492,7 +511,8 @@ internal fun TeamDotConversation(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize()
+                    .teamDotReplyBackdrop(active = replyFromSwipe),
                 contentPadding = PaddingValues(
                     top = headerHeight + AgclioDesign.spacing.md,
                     bottom = footerHeight + AgclioDesign.spacing.md,
@@ -515,44 +535,61 @@ internal fun TeamDotConversation(
                     val shouldAnimate = remember(stableKey) { stableKey !in animatedIds }
                     val itemModifier = dsObjectItemMotion().padding(top = topGap)
                     when (item) {
-                        is TeamDotThreadItem.UserBubble -> TeamDotUserBubble(
-                            item = item,
-                            animateEnter = shouldAnimate,
-                            onEnterFinished = { animatedIds.add(stableKey) },
-                            onLongPress = { text ->
-                                contextTarget = TeamDotMessageMenuTarget(
-                                    messageId = item.id,
-                                    senderName = selfSenderLabel,
-                                    text = text,
-                                    isUser = true,
+                        is TeamDotThreadItem.UserBubble -> {
+                            fun target(text: String) = TeamDotMessageMenuTarget(
+                                messageId = item.id,
+                                senderName = selfSenderLabel,
+                                text = text,
+                                isUser = true,
+                            )
+                            TeamDotSwipeReply(
+                                text = item.text,
+                                enabled = true,
+                                onReply = { selectReply(target(it), fromSwipe = true) },
+                            ) {
+                                TeamDotUserBubble(
+                                    item = item,
+                                    animateEnter = shouldAnimate,
+                                    onEnterFinished = { animatedIds.add(stableKey) },
+                                    onLongPress = { contextTarget = target(it) },
+                                    onOpenAttachment = openUserAttachment,
+                                    modifier = itemModifier,
                                 )
-                            },
-                            onOpenAttachment = openUserAttachment,
-                            modifier = itemModifier,
-                        )
-                        is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(
-                            item = item,
-                            memberConfig = item.groupMemberId?.let { membersById[it] },
-                            showSenderHeader = inGroup && !sameSenderAsPrev,
-                            animateEnter = shouldAnimate,
-                            onEnterFinished = { animatedIds.add(stableKey) },
-                            onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
-                            onLongPress = { text ->
-                                contextTarget = TeamDotMessageMenuTarget(
-                                    messageId = item.id,
-                                    senderName = item.senderName?.takeIf { it.isNotBlank() } ?: state.coordinatorDisplayName,
-                                    text = text,
-                                    isUser = false,
-                                    groupMemberId = item.groupMemberId,
-                                    senderAgent = item.senderAgent ?: state.coordinatorAgent,
+                            }
+                        }
+                        is TeamDotThreadItem.DotBubble -> {
+                            fun target(text: String) = TeamDotMessageMenuTarget(
+                                messageId = item.id,
+                                senderName = item.senderName?.takeIf { it.isNotBlank() } ?: state.coordinatorDisplayName,
+                                text = text,
+                                isUser = false,
+                                groupMemberId = item.groupMemberId,
+                                senderAgent = item.senderAgent ?: state.coordinatorAgent,
+                            )
+                            TeamDotSwipeReply(
+                                text = item.text,
+                                enabled = !item.failed && item.groupStatus != GroupBubbleStatus.FAILED &&
+                                    item.groupStatus != GroupBubbleStatus.STREAMING &&
+                                    item.groupStatus != GroupBubbleStatus.QUEUED &&
+                                    !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
+                                onReply = { selectReply(target(it), fromSwipe = true) },
+                            ) {
+                                TeamDotLeftBubble(
+                                    item = item,
+                                    memberConfig = item.groupMemberId?.let { membersById[it] },
+                                    showSenderHeader = inGroup && !sameSenderAsPrev,
+                                    animateEnter = shouldAnimate,
+                                    onEnterFinished = { animatedIds.add(stableKey) },
+                                    onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
+                                    onLongPress = { contextTarget = target(it) },
+                                    runtimeHomePath = runtimeHomePath,
+                                    onOpenOutputFile = openOutputFile,
+                                    onSaveOutputFile = saveOutputFile,
+                                    onShareOutputFile = shareOutputFile,
+                                    modifier = itemModifier,
                                 )
-                            },
-                            runtimeHomePath = runtimeHomePath,
-                            onOpenOutputFile = openOutputFile,
-                            onSaveOutputFile = saveOutputFile,
-                            onShareOutputFile = shareOutputFile,
-                            modifier = itemModifier,
-                        )
+                            }
+                        }
                         is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
                             modifier = itemModifier,
                         )
@@ -570,13 +607,7 @@ internal fun TeamDotConversation(
         TeamDotMessageContextOverlay(
             target = target,
             onReply = {
-                replyTarget = TeamDotReplyRef(
-                    messageId = target.messageId,
-                    senderName = target.senderName,
-                    snippet = buildReplySnippet(target.text),
-                    groupMemberId = target.groupMemberId,
-                    senderAgent = target.senderAgent,
-                )
+                selectReply(target)
                 contextTarget = null
             },
             onCopy = {
@@ -1173,6 +1204,7 @@ private fun TeamDotComposerFooter(
     draft: String,
     onDraftChange: (String) -> Unit,
     replyTo: TeamDotReplyRef?,
+    replyFromSwipe: Boolean,
     onClearReply: () -> Unit,
     sendEnabled: Boolean,
     inGroup: Boolean,
@@ -1186,6 +1218,14 @@ private fun TeamDotComposerFooter(
     onSend: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
 ) {
+    val replyFocusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(replyTo, replyFromSwipe) {
+        if (replyTo != null && replyFromSwipe) {
+            replyFocusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
     val hasReadyAttachments = pendingAttachments.any { !it.isUploading }
     val anyUploading = pendingAttachments.any { it.isUploading }
     val canSend = (draft.isNotBlank() || hasReadyAttachments) && !anyUploading && sendEnabled
@@ -1230,12 +1270,15 @@ private fun TeamDotComposerFooter(
                 },
             )
         }
-        DsExpandableContent(expanded = replyTo != null) {
-            replyTo?.let { quote ->
-                TeamDotReplyPreviewBar(
-                    replyTo = quote,
-                    onClear = onClearReply,
-                )
+        if (replyTo != null && replyFromSwipe) {
+            TeamDotReplyPreviewBar(
+                replyTo = replyTo,
+                onClear = onClearReply,
+                modifier = Modifier.dsAgentStatusEnter(animate = true, enterKey = replyTo.messageId),
+            )
+        } else {
+            DsExpandableContent(expanded = replyTo != null) {
+                replyTo?.let { TeamDotReplyPreviewBar(replyTo = it, onClear = onClearReply) }
             }
         }
         DsExpandableContent(expanded = pendingAttachments.isNotEmpty()) {
@@ -1273,6 +1316,7 @@ private fun TeamDotComposerFooter(
                     onValueChange = onDraftChange,
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(replyFocusRequester)
                         .padding(vertical = AgclioDesign.spacing.xs),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,
