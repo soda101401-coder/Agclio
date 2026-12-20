@@ -10,6 +10,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -309,8 +310,18 @@ class AgyNativePluginManager(context: Context) {
                 } else {
                     marketplace.source
                 }
-                run(listOf("plugin", "install", "$pluginName@$targetSource"), runtimeId)
-                list(runtimeId)
+                val target = "$pluginName@$targetSource"
+                run(listOf("plugin", "install", target), runtimeId)
+                val unconfirmed = "AGY 安装结果未确认（$target）。请先核对官方插件列表，不要直接重试。"
+                val after = try {
+                    list(runtimeId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    throw IllegalStateException(unconfirmed, failure)
+                }
+                check(after.plugins.any { it.qualifiedId == target }) { unconfirmed }
+                after
             }
         }
 
