@@ -366,13 +366,13 @@ private fun extractTargetObject(toolName: String, input: JsonObject, fallback: S
 
 internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): AgentRunSnapshot {
     val now = System.currentTimeMillis()
-    val allMsgs = messages.values.toList()
-    val lastUserIdx = allMsgs.indexOfLast { it.role == "user" }
-    val trailingSteps = if (lastUserIdx >= 0) {
-        allMsgs.drop(lastUserIdx + 1).filter { it.role == "assistant" }
-    } else {
-        allMsgs.filter { it.role == "assistant" }
-    }
+    // The reverse view can stop at the newest prompt without copying the history.
+    val trailingSteps = buildList {
+        for (message in messages.reversed().values) {
+            if (message.role == "user") break
+            if (message.role == "assistant") add(message)
+        }
+    }.asReversed()
 
     val counts = LinkedHashMap<ToolSemanticCategory, Int>()
     var activeSubagents = 0

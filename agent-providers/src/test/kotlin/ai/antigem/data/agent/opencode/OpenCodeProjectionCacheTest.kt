@@ -99,6 +99,43 @@ class OpenCodeProjectionCacheTest {
     }
 
     @Test
+    fun runSnapshotUsesLatestPromptTailInEncounterOrder() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(
+            obj("""{"id":"old","type":"assistant","time":{"created":1},"content":[
+                {"type":"tool","id":"old-tool","name":"read","state":{"status":"running"}}
+            ]}"""),
+            obj("""{"id":"prompt","type":"user","time":{"created":2},"text":"Next"}"""),
+            obj("""{"id":"first","type":"assistant","time":{"created":3},"content":[
+                {"type":"tool","id":"shell","name":"bash","state":{"status":"running","input":{"command":"echo first"}}}
+            ]}"""),
+            obj("""{"id":"latest","type":"assistant","time":{"created":4},"content":[
+                {"type":"tool","id":"file","name":"read","state":{"status":"running","input":{"filePath":"/tmp/latest.txt"}}}
+            ]}""")
+        ), true)
+        val snapshot = transcript.buildRunSnapshot("chat")
+        assertEquals(3L, snapshot.startedAtMs)
+        assertEquals("latest.txt", snapshot.targetObject)
+        assertEquals(listOf(1, 1), snapshot.operationCounts.map { it.count })
+
+        transcript.addLocalPrompt("next", "Waiting for the next reply", emptyList())
+        val next = transcript.buildRunSnapshot("chat")
+        assertNull(next.startedAtMs)
+        assertTrue(next.operationCounts.isEmpty())
+    }
+
+    @Test
+    fun runSnapshotWithoutPromptKeepsLoadedAssistantTail() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(
+            obj("""{"id":"a","type":"assistant","time":{"created":12},"content":[]}"""),
+            obj("""{"id":"summary","type":"summary","time":{"created":13}}"""),
+            obj("""{"id":"b","type":"assistant","time":{"created":14},"content":[]}""")
+        ), false)
+        assertEquals(12L, transcript.buildRunSnapshot("chat").startedAtMs)
+    }
+
+    @Test
     fun textBeforeToolIsIntermediateAndLastTextIsFinal() {
         val transcript = OpenCodeTranscript("chat")
         transcript.loadHistory(listOf(obj("""{"id":"a","type":"assistant","time":{"created":1,"completed":2},"content":[
