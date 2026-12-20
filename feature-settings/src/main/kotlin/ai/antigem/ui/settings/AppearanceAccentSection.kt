@@ -15,13 +15,11 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlider
-import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorSize
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsReadableForeground
 import androidx.compose.foundation.background
@@ -125,40 +123,25 @@ internal fun AppearanceAccentSection(
                 )
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Text(
-                    text = stringResource(R.string.prism_color_style_title),
-                    style = AgclioDesign.typography.rowTitle
-                )
-                val vividLabel = stringResource(R.string.prism_color_style_vivid)
-                val tintedLabel = stringResource(R.string.prism_color_style_tinted)
-                val softLabel = stringResource(R.string.prism_color_style_soft)
-                val monochromeLabel = stringResource(R.string.prism_color_style_monochrome)
-                val styleOptions = remember(vividLabel, tintedLabel, softLabel, monochromeLabel) {
-                    listOf(
-                        DsSegmentOption(ThemeColorStyle.VIVID, vividLabel),
-                        DsSegmentOption(ThemeColorStyle.TINTED, tintedLabel),
-                        DsSegmentOption(ThemeColorStyle.SOFT, softLabel),
-                        DsSegmentOption(ThemeColorStyle.MONOCHROME, monochromeLabel)
-                    )
-                }
-                DsSlidingSelector(
-                    options = styleOptions,
-                    selected = colorStyle,
-                    onSelect = { manager.updateColorStyle(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    equalWidth = true,
-                    size = DsSlidingSelectorSize.Standard,
-                    itemContentPadding = PaddingValues(
-                        horizontal = 2.dp,
-                        vertical = DsSlidingSelectorSize.Standard.verticalPadding
-                    )
+            val vividLabel = stringResource(R.string.prism_color_style_vivid)
+            val tintedLabel = stringResource(R.string.prism_color_style_tinted)
+            val softLabel = stringResource(R.string.prism_color_style_soft)
+            val monochromeLabel = stringResource(R.string.prism_color_style_monochrome)
+            val styleOptions = remember(vividLabel, tintedLabel, softLabel, monochromeLabel) {
+                listOf(
+                    DsSegmentOption(ThemeColorStyle.VIVID, vividLabel),
+                    DsSegmentOption(ThemeColorStyle.TINTED, tintedLabel),
+                    DsSegmentOption(ThemeColorStyle.SOFT, softLabel),
+                    DsSegmentOption(ThemeColorStyle.MONOCHROME, monochromeLabel)
                 )
             }
+            DsOptionRow(
+                title = stringResource(R.string.prism_color_style_title),
+                options = styleOptions,
+                selected = colorStyle,
+                onSelect = { manager.updateColorStyle(it) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 

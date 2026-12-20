@@ -13,18 +13,18 @@ import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import android.content.res.Resources
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class CodexContextField { WINDOW, COMPACT }
+
 @Composable
 internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String = backend.mcpSettingsTarget()) {
     val res = LocalResources.current
@@ -36,8 +36,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     var contextSettings by remember { mutableStateOf<CodexContextSettings?>(null) }
     var contextWindowInput by remember { mutableStateOf("") }
     var autoCompactInput by remember { mutableStateOf("") }
-    var expandWindow by remember { mutableStateOf(false) }
-    var expandCompact by remember { mutableStateOf(false) }
+    var editingContextField by remember { mutableStateOf<CodexContextField?>(null) }
     var contextMessage by remember { mutableStateOf<String?>(null) }
     var contextMessageTone by remember { mutableStateOf(DsStatusTone.SUCCESS) }
     val operation = rememberSettingsOperation(backend)
@@ -142,77 +141,53 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
             }
         }
 
+        val customLabel = res.getString(R.string.chat_palette_custom)
+        val customSentinel = "__custom__"
+        val windowOptions = windowPresets.map { (label, raw) -> DsSegmentOption(raw, label) } +
+            DsSegmentOption(customSentinel, customLabel)
+        val compactOptions = compactPresets.map { (label, raw) -> DsSegmentOption(raw, label) } +
+            DsSegmentOption(customSentinel, customLabel)
         SettingsSection(
             title = res.getString(R.string.codex_fx_context),
             footer = res.getString(R.string.codex_fx_defaults)
         ) {
             DsSettingsGroup(count = 2) { idx ->
                 if (idx == 0) {
-                    DsExpandableSettingsRow(
+                    DsOptionRow(
                         title = res.getString(R.string.codex_fx_limit),
-                        value = formatTokenPreset(contextWindowInput, windowPresets, defaultLabel),
-                        expanded = expandWindow,
-                        onToggle = { expandWindow = !expandWindow }
-                    ) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            windowPresets.forEach { (label, raw) ->
-                                DsPresetChip(
-                                    label = label,
-                                    selected = contextWindowInput == raw,
-                                    enabled = !busy,
-                                    onClick = { contextWindowInput = raw; contextMessage = null }
-                                )
+                        options = windowOptions,
+                        selected = if (windowPresets.any { it.second == contextWindowInput }) contextWindowInput else customSentinel,
+                        selectedLabel = formatTokenPreset(contextWindowInput, windowPresets, defaultLabel),
+                        enabled = !busy,
+                        onSelect = { raw ->
+                            if (raw == customSentinel) {
+                                editingContextField = CodexContextField.WINDOW
+                            } else {
+                                contextWindowInput = raw
+                                contextMessage = null
                             }
                         }
-                        DsTextField(
-                            value = contextWindowInput,
-                            onValueChange = { contextWindowInput = it.filter(Char::isDigit); contextMessage = null },
-                            label = res.getString(R.string.codex_fx_limit),
-                            placeholder = res.getString(R.string.codex_fx_example_context),
-                            singleLine = true,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    )
                 } else {
-                    DsExpandableSettingsRow(
+                    DsOptionRow(
                         title = res.getString(R.string.codex_fx_compact),
-                        value = formatTokenPreset(autoCompactInput, compactPresets, defaultLabel),
-                        expanded = expandCompact,
-                        onToggle = { expandCompact = !expandCompact }
-                    ) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            compactPresets.forEach { (label, raw) ->
-                                DsPresetChip(
-                                    label = label,
-                                    selected = autoCompactInput == raw,
-                                    enabled = !busy,
-                                    onClick = { autoCompactInput = raw; contextMessage = null }
-                                )
+                        options = compactOptions,
+                        selected = if (compactPresets.any { it.second == autoCompactInput }) autoCompactInput else customSentinel,
+                        selectedLabel = formatTokenPreset(autoCompactInput, compactPresets, defaultLabel),
+                        enabled = !busy,
+                        onSelect = { raw ->
+                            if (raw == customSentinel) {
+                                editingContextField = CodexContextField.COMPACT
+                            } else {
+                                autoCompactInput = raw
+                                contextMessage = null
                             }
                         }
-                        DsTextField(
-                            value = autoCompactInput,
-                            onValueChange = { autoCompactInput = it.filter(Char::isDigit); contextMessage = null },
-                            label = res.getString(R.string.codex_fx_compact),
-                            placeholder = res.getString(R.string.codex_fx_example_compact),
-                            singleLine = true,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    )
                 }
             }
             contextMessage?.let { DsHintBanner(text = it, tone = contextMessageTone) }
-            if (expandWindow || expandCompact || contextDirty) {
+            if (contextDirty || hasCustomContext) {
                 DsActionPair(
                     secondaryLabel = res.getString(R.string.codex_fx_reset),
                     primaryLabel = res.getString(R.string.codex_fx_save),
@@ -293,6 +268,36 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                     }
                 }
             })
+    }
+    editingContextField?.let { field ->
+        val isWindow = field == CodexContextField.WINDOW
+        val fieldLabel = res.getString(if (isWindow) R.string.codex_fx_limit else R.string.codex_fx_compact)
+        DsInputDialog(
+            title = fieldLabel,
+            initialValue = if (isWindow) contextWindowInput else autoCompactInput,
+            confirmLabel = res.getString(android.R.string.ok),
+            dismissLabel = res.getString(android.R.string.cancel),
+            label = fieldLabel,
+            placeholder = res.getString(if (isWindow) R.string.codex_fx_example_context else R.string.codex_fx_example_compact),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            validator = { raw ->
+                val trimmed = raw.trim()
+                when {
+                    trimmed.isEmpty() -> null
+                    trimmed.any { !it.isDigit() } || trimmed.toLongOrNull() == null ->
+                        res.getString(R.string.codex_fx_limit_out_of_range, fieldLabel)
+                    else -> null
+                }
+            },
+            onDismiss = { editingContextField = null },
+            onConfirm = { raw ->
+                val cleaned = raw.trim().filter(Char::isDigit)
+                if (isWindow) contextWindowInput = cleaned else autoCompactInput = cleaned
+                contextMessage = null
+                editingContextField = null
+            }
+        )
     }
 }
 

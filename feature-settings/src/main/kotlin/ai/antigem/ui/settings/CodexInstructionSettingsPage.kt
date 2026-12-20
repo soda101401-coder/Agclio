@@ -164,10 +164,15 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                 Text("用户配置" + if (field.userValue == null) " · 未显式设置" else "",
                     style = AgclioDesign.typography.rowTitle)
                 if (field.flag) {
-                    if (field.reported) SettingsSegments(
-                        options = listOf("true" to "开启", "false" to "关闭"),
+                    if (field.reported) DsOptionRow(
+                        title = instructionTitles[field.key] ?: field.key,
+                        options = listOf(
+                            DsSegmentOption("true", "开启"),
+                            DsSegmentOption("false", "关闭")
+                        ),
                         selected = draft,
-                        onSelect = { if (!busy) draft = it }
+                        onSelect = { if (!busy) draft = it },
+                        enabled = !busy
                     ) else Text("此版本未声明原生状态，暂不提供开关。", style = AgclioDesign.typography.rowSubtitle)
                 } else {
                     DsTextField(value = draft, onValueChange = { draft = it }, enabled = !busy,

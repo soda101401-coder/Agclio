@@ -50,10 +50,12 @@ internal fun ChatPaletteControls() {
     var role by remember { mutableStateOf(ChatColorRole.EXECUTION) }
     val presets = ChatPalettePreset.entries.map { it to presetLabel(it) }
     val selected = if (manager.custom) "custom" else manager.preset.name
-    SettingsSegments(
-        presets.map { it.first.name to it.second } + ("custom" to stringResource(R.string.chat_palette_custom)),
-        selected,
-        { choice ->
+    DsOptionRow(
+        title = stringResource(R.string.chat_palette_title),
+        options = (presets.map { it.first.name to it.second } + ("custom" to stringResource(R.string.chat_palette_custom)))
+            .map { (v, l) -> DsSegmentOption(v, l) },
+        selected = selected,
+        onSelect = { choice ->
             if (choice == "custom") manager.enableCustom()
             else manager.select(ChatPalettePreset.valueOf(choice))
         }
@@ -80,8 +82,12 @@ internal fun ChatPaletteControls() {
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
-            Text(stringResource(R.string.chat_palette_base), style = AgclioDesign.typography.rowTitle)
-            SettingsSegments(presets, manager.preset, manager::setBase)
+            DsOptionRow(
+                title = stringResource(R.string.chat_palette_base),
+                options = presets.map { (v, l) -> DsSegmentOption(v, l) },
+                selected = manager.preset,
+                onSelect = manager::setBase
+            )
             DsAnchoredChoiceRow(
                 stringResource(R.string.chat_palette_role),
                 ChatColorRole.entries.map { DsSegmentOption(it, roleLabel(it)) },

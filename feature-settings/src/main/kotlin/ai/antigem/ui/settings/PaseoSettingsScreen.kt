@@ -1,66 +1,52 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.components.openAgentSignInBrowser
-import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.Alignment
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import androidx.compose.foundation.layout.navigationBarsPadding
-import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.theme.AppColors
-import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
-import ai.antigem.ui.designsystem.DsChoiceMenuOption
-import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsIconButton
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.runtime.produceState
-
-import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalUriHandler
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.size
-import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsDisclosureHeader
-import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsSettingsSubPage
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.theme.AgclioDesign
-
-import ai.antigem.data.agent.paseo.PaseoAuthMode
 import ai.antigem.data.agent.paseo.PaseoChatBackend
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.data.agent.paseo.PaseoHostInput
+import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.data.agent.paseo.PaseoStartupPolicy
-import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.data.local.LocalCliSandboxAgent
+import ai.antigem.data.local.LocalCliSandboxPrefs
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.components.BrandLogo
+import ai.antigem.ui.components.BrandLogoSizes
+import ai.antigem.ui.components.BrandMarks
+import ai.antigem.ui.components.openAgentSignInBrowser
+import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsTextFieldColors
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,81 +56,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import java.net.URI
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.window.DialogProperties
-import ai.antigem.ui.designsystem.DsMorphingContent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 
 private enum class PaseoSettingsPage(val labelRes: Int) {
     CONNECTION(R.string.agclio_paseo_connection), MODELS(R.string.agclio_paseo_defaults)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-/**
- * Version choices for the local Paseo service.
- *
- * Few options with very short labels, so this is an anchored menu next to the row it changes —
- * not a page-sized picker that costs more to open than the choice itself.
- */
-/**
- * Version choices for the local Paseo service: few short labels, so it uses the shared
- * short-option menu instead of a page-sized picker.
- */
-@Composable
-private fun PaseoVersionMenu(
-    expanded: Boolean,
-    current: String?,
-    runtimeId: String?,
-    compatible: String,
-    installReady: Boolean,
-    backend: PaseoChatBackend,
-    onDismiss: () -> Unit,
-) {
-    var attempts by remember { mutableStateOf(0) }
-    val choices by produceState<Result<List<String>>?>(null, backend, attempts) {
-        value = null
-        value = runCatching { backend.localServiceVersions() }
-    }
-    var installed by remember(backend, runtimeId) { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(backend, runtimeId, expanded, attempts) {
-        if (expanded) {
-            installed = runCatching { backend.installedLocalServiceVersions() }.getOrElse { failure ->
-                if (failure is CancellationException) throw failure
-                emptyList()
-            }
-        }
-    }
-    val result = choices
-    val releases = remember(result, installed, compatible) {
-        (result?.getOrNull().orEmpty() + installed + compatible).distinct()
-    }
-    DsAnchoredChoiceMenu(
-        expanded = expanded,
-        options = releases.map { release ->
-            DsChoiceMenuOption(
-                id = release,
-                label = release,
-                subtitle = if (release in installed) stringResource(R.string.shared_tools_online_installed) else null,
-                enabled = installReady,
-            )
-        },
-        selectedId = current,
-        onSelect = { release -> backend.installLocalService(release) },
-        onDismissRequest = onDismiss,
-        loading = result == null,
-        loadingLabel = stringResource(R.string.shared_tools_loading),
-        errorText = result?.exceptionOrNull()?.message,
-        retryLabel = stringResource(R.string.shared_tools_retry),
-        onRetry = { attempts++ },
-    )
 }
 
 @Composable
@@ -311,19 +234,22 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             DsHintBanner(text = it, tone = DsStatusTone.DANGER)
         }
 
-        SettingsSection(
-            title = stringResource(R.string.agclio_paseo_startup_policy),
-            footer = if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
+        DsGroupedCard {
+            DsOptionRow(
+                title = stringResource(R.string.agclio_paseo_startup_policy),
+                options = listOf(
+                    DsSegmentOption(PaseoStartupPolicy.DISCOVERY_ONLY, stringResource(R.string.agclio_paseo_on_demand)),
+                    DsSegmentOption(PaseoStartupPolicy.MANAGED, stringResource(R.string.agclio_paseo_managed)),
+                ),
+                selected = saved.startupPolicy,
+                onSelect = backend::setStartupPolicy,
+            )
+        }
+        SettingsSectionFooter(
+            if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
                 stringResource(R.string.agclio_paseo_startup_managed)
             else stringResource(R.string.agclio_paseo_startup_demand)
-        ) {
-            SettingsContentCard {
-                SettingsSegments(
-                    listOf(PaseoStartupPolicy.DISCOVERY_ONLY to stringResource(R.string.agclio_paseo_on_demand), PaseoStartupPolicy.MANAGED to stringResource(R.string.agclio_paseo_managed)),
-                    saved.startupPolicy, backend::setStartupPolicy
-                )
-            }
-        }
+        )
         val paseoContext = androidx.compose.ui.platform.LocalContext.current
         val paseoSandboxEnabled by remember(paseoContext) {
             ai.antigem.data.local.LocalCliSandboxPrefs.observeEnabled(
@@ -621,10 +547,19 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
 
     if (showLocalEditor) {
         val invalidEndpointMessage = stringResource(R.string.agclio_paseo_invalid_endpoint)
-        SettingsEditor(
-            title = stringResource(R.string.agclio_paseo_edit_connection),
+        PaseoLocalConnectionEditor(
+            mode = mode,
+            endpoint = endpoint,
+            auth = auth,
+            dataDirectory = dataDirectory,
+            password = password,
+            localSaveError = localSaveError,
+            onModeChange = { mode = it },
+            onEndpointChange = { endpoint = it; localSaveError = null },
+            onAuthChange = { auth = it },
+            onDataDirectoryChange = { dataDirectory = it },
+            onPasswordChange = { password = it },
             onBack = { showLocalEditor = false },
-            canSave = mode == PaseoConnectionMode.AUTO || endpoint.isNotBlank(),
             onSave = {
                 localSaveError = if (mode == PaseoConnectionMode.MANUAL && !isValidWsEndpoint(endpoint)) {
                     invalidEndpointMessage
@@ -640,53 +575,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         ))
                     }.onSuccess { showLocalEditor = false }.onFailure { localSaveError = it.message }
                 }
-            }
-        ) {
-            DsSectionHeader(stringResource(R.string.agclio_paseo_connection_mode))
-            SettingsSegments(listOf(PaseoConnectionMode.AUTO to stringResource(R.string.agclio_paseo_auto), PaseoConnectionMode.MANUAL to stringResource(R.string.agclio_paseo_manual)), mode, { mode = it })
-            DsExpandableContent(expanded = mode == PaseoConnectionMode.MANUAL) {
-                DsTextField(
-                    value = endpoint,
-                    onValueChange = { endpoint = it; localSaveError = null },
-                    label = stringResource(R.string.agclio_paseo_endpoint),
-                    placeholder = "http://127.0.0.1:8787",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                )
-            }
-            DsSectionHeader(stringResource(R.string.agclio_paseo_auth_mode))
-            SettingsSegments(listOf(
-                PaseoAuthMode.LOCAL_CREDENTIAL to stringResource(R.string.agclio_paseo_local_credential),
-                PaseoAuthMode.PASSWORD to stringResource(R.string.agclio_paseo_password),
-                PaseoAuthMode.NONE to stringResource(R.string.agclio_paseo_no_auth)
-            ), auth, { auth = it })
-            val authOrder = listOf(PaseoAuthMode.LOCAL_CREDENTIAL, PaseoAuthMode.PASSWORD, PaseoAuthMode.NONE)
-            DsMorphingContent(
-                targetState = auth,
-                modifier = Modifier.fillMaxWidth(),
-                direction = { from, to -> authOrder.indexOf(to).compareTo(authOrder.indexOf(from)) },
-                label = "paseo_auth_mode_fields"
-            ) { selectedAuth ->
-                when (selectedAuth) {
-                    PaseoAuthMode.PASSWORD -> DsPasswordField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = stringResource(R.string.agclio_paseo_daemon_password),
-                        showDescription = stringResource(R.string.agclio_paseo_show_password),
-                        hideDescription = stringResource(R.string.agclio_paseo_hide_password)
-                    )
-                    PaseoAuthMode.LOCAL_CREDENTIAL -> DsTextField(
-                        value = dataDirectory,
-                        onValueChange = { dataDirectory = it },
-                        label = stringResource(R.string.agclio_paseo_data_directory),
-                        singleLine = true,
-                        placeholder = stringResource(R.string.agclio_paseo_ui_data_dir_example),
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                    )
-                    PaseoAuthMode.NONE -> {}
-                }
-            }
-            localSaveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        }
+            },
+        )
     }
 
     if (showHostDialog) {
@@ -710,8 +600,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 showHostDialog = false
             }
         ) {
-            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = stringResource(R.string.agclio_paseo_host_name), singleLine = true, placeholder = stringResource(R.string.agclio_paseo_ui_host_name_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = stringResource(R.string.agclio_paseo_host_address), singleLine = true, isError = hostFormError != null, supportingText = hostFormError, placeholder = stringResource(R.string.agclio_paseo_ui_host_address_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = stringResource(R.string.agclio_paseo_host_name), singleLine = true, placeholder = stringResource(R.string.agclio_paseo_ui_host_name_example), colors = dsTextFieldColors(dsGroupedCardColor()))
+            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = stringResource(R.string.agclio_paseo_host_address), singleLine = true, isError = hostFormError != null, supportingText = hostFormError, placeholder = stringResource(R.string.agclio_paseo_ui_host_address_example), colors = dsTextFieldColors(dsGroupedCardColor()))
         }
     }
 
@@ -731,150 +621,6 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     }
 
     if (showGuide) {
-        FeatureGuideDialog(title = stringResource(R.string.agclio_paseo_guide), onDismiss = { showGuide = false }) {
-            DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsSectionHeader(stringResource(R.string.agclio_paseo_guide_connection))
-                    Hint(stringResource(R.string.agclio_paseo_guide_auto))
-                    Hint(stringResource(R.string.agclio_paseo_guide_manual))
-                    Hint(stringResource(R.string.agclio_paseo_guide_test))
-                }
-            }
-            DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsSectionHeader(stringResource(R.string.agclio_paseo_guide_startup))
-                    Hint(stringResource(R.string.agclio_paseo_guide_demand))
-                    Hint(stringResource(R.string.agclio_paseo_guide_managed))
-                }
-            }
-            DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsSectionHeader(stringResource(R.string.agclio_paseo_guide_tools))
-                    Hint(stringResource(R.string.agclio_paseo_guide_tools_desc))
-                }
-            }
-        }
+        PaseoGuideDialog(onDismiss = { showGuide = false })
     }
-}
-
-@Composable
-private fun PaseoToolsSetting(backend: PaseoChatBackend, connected: Boolean) {
-    var enabled by remember { mutableStateOf<Boolean?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    val timeoutMessage = stringResource(R.string.agclio_paseo_tools_timeout)
-    val errorMessage = stringResource(R.string.agclio_paseo_tools_error)
-
-    suspend fun load(next: Boolean? = null) {
-        busy = true
-        failure = null
-        try {
-            enabled = backend.orchestrationEnabled(next)
-        } catch (_: TimeoutCancellationException) {
-            failure = timeoutMessage
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = error.message ?: errorMessage
-        } finally {
-            busy = false
-        }
-    }
-
-    LaunchedEffect(connected) {
-        enabled = null
-        if (connected) load()
-    }
-    DsSettingsGroup(1) {
-        DsSettingsRow(
-            title = stringResource(R.string.agclio_paseo_inject_tools),
-            subtitle = if (!connected) stringResource(R.string.agclio_paseo_connect_first) else if (busy) stringResource(R.string.agclio_paseo_tools_busy) else if (enabled == null) stringResource(R.string.agclio_paseo_tools_unknown) else stringResource(R.string.agclio_paseo_tools_description),
-            trailing = {
-                DsSwitch(checked = enabled == true, enabled = connected && enabled != null && !busy,
-                    onCheckedChange = { next -> scope.launch { load(next) } })
-            }
-        )
-    }
-    failure?.let {
-        DsHintBanner(
-            text = it,
-            icon = DsRoundedIcons.Error,
-            tone = DsStatusTone.DANGER,
-            actionLabel = if (connected && !busy) stringResource(R.string.agclio_paseo_retry_read) else null,
-            onAction = if (connected && !busy) { { scope.launch { load() } } } else null
-        )
-    }
-}
-
-private fun isValidWsEndpoint(endpoint: String): Boolean {
-    val uri = runCatching { URI(endpoint.trim()) }.getOrNull() ?: return false
-    return uri.scheme in setOf("ws", "wss") && !uri.host.isNullOrBlank()
-}
-
-/** The daemon supplies both the control definitions and their effective values. */
-@Composable
-private fun PaseoNativeProviderOptions(
-    backend: PaseoChatBackend,
-    provider: String,
-    model: String?,
-    cwd: String,
-    selection: ai.antigem.data.agent.paseo.PaseoSelectionState,
-    endpoint: String?
-) {
-    val result by produceState<Result<List<ai.antigem.data.agent.paseo.PaseoOptionControl>>?>(null, backend, provider, model, cwd, selection, endpoint) {
-        value = null
-        value = try {
-            Result.success(backend.readDefaultProviderControls(provider, model, cwd))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(failure)
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
-        DsSectionHeader(stringResource(R.string.agent_control_provider_options))
-        if (cwd.isNotBlank()) {
-            Text(
-                text = cwd,
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
-    }
-    val response = result?.getOrNull()
-    if (result == null) {
-        DsLoadingRow(stringResource(R.string.agclio_paseo_ui_loading_options))
-        return
-    }
-    result?.exceptionOrNull()?.let {
-        DsHintBanner(text = it.message ?: stringResource(R.string.agent_control_provider_options_failed), tone = DsStatusTone.WARNING)
-    }
-    if (response != null && response.isEmpty()) {
-        Text(stringResource(R.string.agent_control_provider_options_empty), style = AgclioDesign.typography.rowSubtitle)
-    }
-    if (!response.isNullOrEmpty()) {
-        val nativeById = response.associateBy { it.key }
-        ai.antigem.ui.components.AgentCapabilitySettings(
-            controls = response.mapNotNull { it.toAgentControl(ai.antigem.data.agent.AgentControlScope.GLOBAL) },
-            onSelect = { id, choice ->
-                nativeById[id]?.nativeChoiceValue(choice)?.let { value ->
-                    backend.setDefaultProviderOption(provider, model, id, value)
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun PaseoChoice(label: String, values: List<String>, selected: String, onSelected: (String) -> Unit) {
-    val options = remember(values) { values.map { DsSegmentOption(value = it, label = it) } }
-    DsAnchoredChoiceRow(
-        title = label,
-        options = options,
-        selected = selected,
-        onSelect = onSelected
-    )
 }

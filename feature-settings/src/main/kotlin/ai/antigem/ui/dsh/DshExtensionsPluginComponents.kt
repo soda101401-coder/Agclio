@@ -15,10 +15,10 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSearchField
@@ -329,16 +329,17 @@ internal fun DshInstallPluginDialog(
             label = resources.getString(R.string.agclio_dsh_plugin_component_source_label),
             placeholder = resources.getString(R.string.agclio_dsh_plugin_component_source_placeholder)
         )
-        Text(resources.getString(R.string.agclio_dsh_plugin_component_source_title), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DsAdaptiveSlidingSelector(
-            options = listOf(
-                DsSegmentOption(0, resources.getString(R.string.agclio_dsh_plugin_component_source_mirror)),
-                DsSegmentOption(1, resources.getString(R.string.agclio_dsh_plugin_component_source_npm)),
-                DsSegmentOption(2, resources.getString(R.string.agclio_dsh_plugin_component_source_default))
-            ),
-            selected = regTab,
-            onSelect = { regTab = it },
-            style = DsSlidingSelectorStyle.HighContrast
-        )
+        DsSettingsGroup(1) {
+            DsOptionRow(
+                title = resources.getString(R.string.agclio_dsh_plugin_component_source_title),
+                options = listOf(
+                    DsSegmentOption(0, resources.getString(R.string.agclio_dsh_plugin_component_source_mirror)),
+                    DsSegmentOption(1, resources.getString(R.string.agclio_dsh_plugin_component_source_npm)),
+                    DsSegmentOption(2, resources.getString(R.string.agclio_dsh_plugin_component_source_default))
+                ),
+                selected = regTab,
+                onSelect = { regTab = it }
+            )
+        }
     }
 }

@@ -29,12 +29,11 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -388,16 +387,15 @@ internal fun ProjectsBackupRestorePage(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                            DsSectionHeader(title = stringResource(R.string.agclio_ui_backup_packaging))
-                            DsAdaptiveSlidingSelector(
+                        DsSettingsGroup(1) {
+                            DsOptionRow(
+                                title = stringResource(R.string.agclio_ui_backup_packaging),
                                 options = listOf(
                                     DsSegmentOption("git", stringResource(R.string.agclio_ui_backup_clean)),
                                     DsSegmentOption("full", stringResource(R.string.agclio_ui_backup_full))
                                 ),
                                 selected = backupMode,
-                                onSelect = { backupMode = it },
-                                style = DsSlidingSelectorStyle.HighContrast
+                                onSelect = { backupMode = it }
                             )
                         }
 
@@ -633,16 +631,15 @@ internal fun ProjectsBackupRestorePage(
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                            DsSectionHeader(title = stringResource(R.string.agclio_ui_backup_conflict))
-                            DsAdaptiveSlidingSelector(
+                        DsSettingsGroup(1) {
+                            DsOptionRow(
+                                title = stringResource(R.string.agclio_ui_backup_conflict),
                                 options = listOf(
                                     DsSegmentOption("bak", stringResource(R.string.agclio_ui_backup_keep)),
                                     DsSegmentOption("overwrite", stringResource(R.string.agclio_ui_backup_overwrite))
                                 ),
                                 selected = conflictStrategy,
-                                onSelect = { conflictStrategy = it },
-                                style = DsSlidingSelectorStyle.HighContrast
+                                onSelect = { conflictStrategy = it }
                             )
                         }
                         DsSettingsGroup(1) {

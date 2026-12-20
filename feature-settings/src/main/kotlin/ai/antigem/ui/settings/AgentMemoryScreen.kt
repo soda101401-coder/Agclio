@@ -8,7 +8,6 @@ import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.label
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsContentSheet
@@ -18,6 +17,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -25,7 +25,6 @@ import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -213,24 +212,13 @@ private fun AgentMemoryScopedScreen(
                     kind in memWriteAgents -> AgentMemory.Permission.READ_WRITE
                     else -> AgentMemory.Permission.READ_ONLY
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    Text(
-                        text = kind.label(),
-                        style = AgclioDesign.typography.rowTitle
-                    )
-                    DsAdaptiveSlidingSelector(
-                        options = options,
-                        selected = permission,
-                        onSelect = { AgentMemory.setAgentPermission(kind, it) },
-                        style = DsSlidingSelectorStyle.HighContrast,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                DsOptionRow(
+                    title = kind.label(),
+                    options = options,
+                    selected = permission,
+                    onSelect = { AgentMemory.setAgentPermission(kind, it) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
         }

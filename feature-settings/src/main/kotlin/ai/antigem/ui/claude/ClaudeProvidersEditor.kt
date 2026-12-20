@@ -10,17 +10,16 @@ import ai.antigem.data.agent.claude.ClaudeProviderTestResult
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.components.AppToastHelper
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -254,15 +253,14 @@ internal fun ProviderEditor(
                 supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
                 modifier = Modifier.fillMaxWidth()
             )
-            Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), style = AgclioDesign.typography.rowSubtitle, color = muted)
-            DsAdaptiveSlidingSelector(
+            DsOptionRow(
+                title = stringResource(R.string.claude_providers_page_how_the_key_is_sent),
                 options = listOf(
                     DsSegmentOption("bearer", stringResource(R.string.agclio_claude_provider_bearer)),
                     DsSegmentOption("x-api-key", stringResource(R.string.agclio_claude_provider_x_api_key))
                 ),
                 selected = authMode,
                 onSelect = { authMode = it },
-                style = DsSlidingSelectorStyle.HighContrast,
                 modifier = Modifier.fillMaxWidth()
             )
             Text(

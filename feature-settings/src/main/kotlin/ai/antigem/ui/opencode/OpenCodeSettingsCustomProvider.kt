@@ -8,17 +8,16 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.BrandMarks
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsContentCard
@@ -53,11 +52,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** Which of a provider's models the list shows. */
@@ -220,7 +217,8 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                 placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
                                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                             )
-                            DsAdaptiveSlidingSelector(
+                            DsOptionRow(
+                                title = stringResource(R.string.agclio_dsh_models_protocol),
                                 options = listOf(
                                     DsSegmentOption("openai", stringResource(R.string.open_code_custom_provider_openai_compatible)),
                                     DsSegmentOption("anthropic", "Anthropic")
@@ -231,12 +229,7 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                         kind = it
                                         invalidateDiscovery()
                                     }
-                                },
-                                style = DsSlidingSelectorStyle.Surface,
-                                textStyle = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                }
                             )
                             DsTextField(
                                 value = baseUrl,

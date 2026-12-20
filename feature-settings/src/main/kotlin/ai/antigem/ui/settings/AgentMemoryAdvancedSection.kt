@@ -14,8 +14,10 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -99,12 +101,8 @@ internal fun AgentMemoryAdvancedSection(
             Column(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                 // --- Background Auto-Extraction (OpenCode / Cloud / Local) ---
                 val extractModeOrder = listOf("off", "opencode", "cloud", "local")
-                Text(
-                    stringResource(R.string.memory_manage_extract_mode),
-                    style = AgclioDesign.typography.rowTitle
-                )
-                Spacer(Modifier.height(6.dp))
-                DsAdaptiveSlidingSelector(
+                DsOptionRow(
+                    title = stringResource(R.string.memory_manage_extract_mode),
                     options = listOf(
                         DsSegmentOption("off", stringResource(R.string.memory_manage_extract_off)),
                         DsSegmentOption("opencode", stringResource(R.string.memory_manage_extract_opencode)),
@@ -113,16 +111,9 @@ internal fun AgentMemoryAdvancedSection(
                     ),
                     selected = extractMode,
                     onSelect = { AgentMemory.setExtractMode(it); testExtractResult = null },
-                    style = DsSlidingSelectorStyle.HighContrast,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                Text(
-                    stringResource(R.string.memory_manage_extract_detail),
-                    modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = muted
-                )
+                DsSectionFooter(stringResource(R.string.memory_manage_extract_detail))
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
 
                 DsMorphingContent(
@@ -172,9 +163,8 @@ internal fun AgentMemoryAdvancedSection(
                             DsSwitch(checked = opencodeFallback, onCheckedChange = { AgentMemory.setOpencodeFallback(it) })
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text(stringResource(R.string.agclio_memory_advanced_extract_interval), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                        Spacer(Modifier.height(6.dp))
-                        DsAdaptiveSlidingSelector(
+                        DsOptionRow(
+                            title = stringResource(R.string.agclio_memory_advanced_extract_interval),
                             options = listOf(
                                 DsSegmentOption(1, stringResource(R.string.agclio_memory_advanced_every_turn)),
                                 DsSegmentOption(3, stringResource(R.string.agclio_memory_advanced_three_turns)),
@@ -182,7 +172,6 @@ internal fun AgentMemoryAdvancedSection(
                             ),
                             selected = extractInterval,
                             onSelect = { AgentMemory.setExtractIntervalTurns(it) },
-                            style = DsSlidingSelectorStyle.HighContrast,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(10.dp))
@@ -266,9 +255,8 @@ internal fun AgentMemoryAdvancedSection(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(10.dp))
-                        Text(stringResource(R.string.agclio_memory_advanced_extract_interval), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                        Spacer(Modifier.height(6.dp))
-                        DsAdaptiveSlidingSelector(
+                        DsOptionRow(
+                            title = stringResource(R.string.agclio_memory_advanced_extract_interval),
                             options = listOf(
                                 DsSegmentOption(1, stringResource(R.string.agclio_memory_advanced_every_turn)),
                                 DsSegmentOption(3, stringResource(R.string.agclio_memory_advanced_three_turns)),
@@ -276,7 +264,6 @@ internal fun AgentMemoryAdvancedSection(
                             ),
                             selected = extractInterval,
                             onSelect = { AgentMemory.setExtractIntervalTurns(it) },
-                            style = DsSlidingSelectorStyle.HighContrast,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(8.dp))
@@ -358,15 +345,13 @@ internal fun AgentMemoryAdvancedSection(
 
                 // --- Index Limit, MCP & Native Memory ---
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.agclio_memory_advanced_memory_limit), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                Spacer(Modifier.height(6.dp))
-                DsAdaptiveSlidingSelector(
+                DsOptionRow(
+                    title = stringResource(R.string.agclio_memory_advanced_memory_limit),
                     options = listOf(5, 10, 20, 30).map { limit ->
                         DsSegmentOption(limit, stringResource(R.string.agclio_memory_advanced_entries_count, limit))
                     },
                     selected = memLimit,
                     onSelect = { AgentMemory.setListLimit(it) },
-                    style = DsSlidingSelectorStyle.HighContrast,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(12.dp))

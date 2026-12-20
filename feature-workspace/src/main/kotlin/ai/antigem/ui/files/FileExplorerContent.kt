@@ -7,18 +7,14 @@ import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedContent
 import ai.antigem.ui.components.bounceWhenNotScrollable
 import ai.antigem.ui.components.rememberStoragePermission
-import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsProgressRing
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,18 +24,11 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.Dp
@@ -170,18 +159,8 @@ internal fun FileExplorerContent(
                                 )
                             }
                             else -> Box(Modifier.fillMaxSize()) {
-                                // iOS bounce at both ends, also when the folder fits on screen. Pull-to-refresh rides on it:
-                                // pulling down past the top only bounces, until the pull passes refreshPullPx; letting go then refreshes.
+                                // iOS bounce at both ends, also when the folder fits on screen.
                                 val listBounce = ai.antigem.ui.components.rememberBouncyOverscrollEffect()
-                                val refreshPullPx = with(LocalDensity.current) { 72.dp.toPx() }
-                                val currentRefreshing by rememberUpdatedState(state.refreshing)
-                                val currentReload by rememberUpdatedState { state.reload(silent = false) }
-                                DisposableEffect(listBounce, refreshPullPx, isCurrentPath) {
-                                    if (isCurrentPath) {
-                                        listBounce.onPullReleased = { dy -> if (dy >= refreshPullPx && !currentRefreshing) currentReload() }
-                                    }
-                                    onDispose { listBounce.onPullReleased = null }
-                                }
                                 val (folders, bytes) = remember(paneVisible) {
                                     var folderCount = 0
                                     var fileBytes = 0L
@@ -258,74 +237,9 @@ internal fun FileExplorerContent(
                                     }
                                 }
 
-                                // Refresh indicator isolated in its own child composable so pull-frame offsetY reads never recompose the list.
-                                if (isCurrentPath) {
-                                    PullRefreshIndicator(
-                                        listBounce = listBounce,
-                                        refreshPullPx = refreshPullPx,
-                                        refreshing = state.refreshing,
-                                        modifier = Modifier
-                                            .align(Alignment.TopCenter)
-                                            .padding(top = topOverlayPadding)
-                                    )
-                                }
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PullRefreshIndicator(
-    listBounce: ai.antigem.ui.components.BouncyOverscrollEffect,
-    refreshPullPx: Float,
-    refreshing: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val showIndicator by remember(listBounce, refreshing) {
-        derivedStateOf { refreshing || listBounce.offsetY > 1f }
-    }
-    val pullArmed by remember(listBounce, refreshPullPx) {
-        derivedStateOf { listBounce.offsetY >= refreshPullPx }
-    }
-    val haptics = LocalHapticFeedback.current
-    LaunchedEffect(pullArmed) {
-        if (pullArmed) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    }
-
-    if (showIndicator) {
-        val pullFraction by remember(listBounce, refreshPullPx) {
-            derivedStateOf { (listBounce.offsetY / refreshPullPx).coerceIn(0f, 1f) }
-        }
-        Box(
-            modifier = modifier
-                .graphicsLayer {
-                    val size = 36.dp.toPx()
-                    val centered = (listBounce.offsetY - size) / 2f
-                    translationY = if (refreshing) maxOf(12.dp.toPx(), centered) else centered
-                    val shown = if (refreshing) 1f else pullFraction
-                    alpha = shown
-                    scaleX = 0.6f + 0.4f * shown
-                    scaleY = 0.6f + 0.4f * shown
-                }
-                .size(36.dp)
-                .shadow(3.dp, CircleShape)
-                .clip(CircleShape)
-                .background(dsGroupedCardColor())
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (refreshing) {
-                    DsActivityIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
-                } else {
-                    DsProgressRing(
-                        progress = pullFraction,
-                        diameter = 20.dp,
-                        strokeWidth = 2.5.dp,
-                        color = if (pullArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

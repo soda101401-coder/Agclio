@@ -40,7 +40,6 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
     var error by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<OpenCodePtyInfo?>(null) }
     var renaming by remember { mutableStateOf<OpenCodePtyInfo?>(null) }
-    var title by remember { mutableStateOf("") }
     val failed = stringResource(R.string.open_code_pty_unconfirmed)
 
     suspend fun load() {
@@ -139,7 +138,6 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                                 leadingIcon = { Icon(DsRoundedIcons.Edit, contentDescription = null) },
                                 onClick = {
                                     ptyMenuOpen = false
-                                    title = item.title
                                     renaming = item
                                 }
                             )
@@ -179,25 +177,33 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
     }
 
     renaming?.let { item ->
-        DsConfirmDialog(title = stringResource(R.string.open_code_pty_rename),
+        DsInputDialog(
+            title = stringResource(R.string.open_code_pty_rename),
+            initialValue = item.title,
             confirmLabel = stringResource(R.string.open_code_pty_rename),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            confirmEnabled = !loading && manager != null && title.isNotBlank() && title.length <= 128 &&
-                title.none(Char::isISOControl),
-            onDismiss = { renaming = null }, onConfirm = {
+            label = stringResource(R.string.open_code_pty_rename),
+            placeholder = "输入终端会话名称",
+            singleLine = true,
+            validator = { nextTitle ->
+                when {
+                    loading || manager == null -> failed
+                    nextTitle.isBlank() -> "名称不能为空"
+                    nextTitle.length > 128 -> "名称不能超过 128 个字符"
+                    nextTitle.any(Char::isISOControl) -> "名称不能包含控制字符"
+                    else -> null
+                }
+            },
+            onDismiss = { renaming = null },
+            onConfirm = { nextTitle ->
                 val current = manager
-                val nextTitle = title
                 renaming = null
                 if (current != null) operation {
                     current.rename(item, nextTitle)
                     entries = current.list()
                 }
-            }, content = {
-                DsTextField(value = title, onValueChange = { title = it },
-                    label = stringResource(R.string.open_code_pty_rename), singleLine = true,
-                        placeholder = "输入终端会话名称",
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-            })
+            }
+        )
     }
     selected?.let { item ->
         DsConfirmDialog(title = stringResource(R.string.open_code_pty_remove),

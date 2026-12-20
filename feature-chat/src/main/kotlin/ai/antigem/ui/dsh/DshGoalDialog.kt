@@ -1,14 +1,11 @@
 package ai.antigem.ui.dsh
 
 import ai.antigem.ui.designsystem.DsJoinedActionPair
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -18,9 +15,9 @@ import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -53,6 +50,21 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    val current = goal?.takeIf { it.isVisible }
+    val submitEdit: () -> Unit = {
+        val trimmed = editDraft.trim()
+        if (trimmed.isNotEmpty() && !busy) {
+            scope.launch {
+                busy = true
+                errorMsg = null
+                backend.editGoal(trimmed)
+                    .onSuccess { editing = false }
+                    .onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_save_failed) }
+                busy = false
+            }
+        }
+    }
+
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(
             modifier = Modifier
@@ -62,9 +74,21 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsSheetHeader(title = stringResource(R.string.agclio_dsh_current_goal))
+            DsSheetHeader(
+                title = stringResource(R.string.agclio_dsh_current_goal),
+                actions = if (current != null && editing) {
+                    {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Check,
+                            contentDescription = stringResource(R.string.agclio_dsh_goal_save),
+                            enabled = !busy && editDraft.isNotBlank(),
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            onClick = submitEdit,
+                        )
+                    }
+                } else null,
+            )
 
-            val current = goal?.takeIf { it.isVisible }
             if (current == null) {
                 DsGroupedCard {
                     Text(
@@ -125,80 +149,46 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                     }
                 }
 
-                DsMorphingContent(
-                    targetState = editing,
-                    modifier = Modifier.fillMaxWidth(),
-                    direction = { from, to ->
-                        if (!from && to) 1
-                        else if (from && !to) -1
-                        else 0
-                    },
-                    label = "dsh_goal_actions",
-                ) { isEditing ->
-                    if (isEditing) {
-                        DsActionPair(
-                            secondaryLabel = stringResource(android.R.string.cancel),
-                            primaryLabel = stringResource(R.string.agclio_dsh_goal_save),
-                            secondaryEnabled = !busy,
-                            primaryEnabled = !busy && editDraft.isNotBlank(),
-                            onSecondary = {
-                                editing = false
-                                errorMsg = null
-                            },
-                            onPrimary = {
-                                val trimmed = editDraft.trim()
-                                if (trimmed.isEmpty()) return@DsActionPair
-                                scope.launch {
-                                    busy = true
-                                    errorMsg = null
-                                    backend.editGoal(trimmed)
-                                        .onSuccess { editing = false }
-                                        .onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_save_failed) }
-                                    busy = false
-                                }
-                            }
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-                        ) {
-                            val isPaused = current.phase == "paused"
-                            DsJoinedActionPair(
-                                first = DsAction(
-                                    label = if (isPaused) stringResource(R.string.agclio_dsh_goal_resume) else stringResource(R.string.agclio_dsh_goal_pause),
-                                    leadingIcon = if (isPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
-                                    enabled = !busy,
-                                    onClick = {
-                                        scope.launch {
-                                            busy = true
-                                            errorMsg = null
-                                            val res = if (isPaused) backend.resumeGoal() else backend.pauseGoal()
-                                            res.onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_action_failed) }
-                                            busy = false
-                                        }
-                                    }
-                                ),
-                                second = DsAction(
-                                    label = stringResource(R.string.agclio_dsh_goal_edit),
-                                    leadingIcon = DsRoundedIcons.Edit,
-                                    enabled = !busy,
-                                    onClick = {
-                                        editDraft = current.objective
-                                        editing = true
-                                        errorMsg = null
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            DsDangerRow(
-                                label = stringResource(R.string.agclio_dsh_goal_clear_title),
-                                detail = stringResource(R.string.agclio_dsh_goal_clear_detail),
+                if (!editing) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                    ) {
+                        val isPaused = current.phase == "paused"
+                        DsJoinedActionPair(
+                            first = DsAction(
+                                label = if (isPaused) stringResource(R.string.agclio_dsh_goal_resume) else stringResource(R.string.agclio_dsh_goal_pause),
+                                leadingIcon = if (isPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
                                 enabled = !busy,
-                                onClick = { confirmClear = true },
-                            )
-                        }
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        errorMsg = null
+                                        val res = if (isPaused) backend.resumeGoal() else backend.pauseGoal()
+                                        res.onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_action_failed) }
+                                        busy = false
+                                    }
+                                }
+                            ),
+                            second = DsAction(
+                                label = stringResource(R.string.agclio_dsh_goal_edit),
+                                leadingIcon = DsRoundedIcons.Edit,
+                                enabled = !busy,
+                                onClick = {
+                                    editDraft = current.objective
+                                    editing = true
+                                    errorMsg = null
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        DsDangerRow(
+                            label = stringResource(R.string.agclio_dsh_goal_clear_title),
+                            detail = stringResource(R.string.agclio_dsh_goal_clear_detail),
+                            enabled = !busy,
+                            onClick = { confirmClear = true },
+                        )
                     }
                 }
             }

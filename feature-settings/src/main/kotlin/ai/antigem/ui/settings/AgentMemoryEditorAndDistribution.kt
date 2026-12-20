@@ -12,10 +12,13 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -29,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import ai.antigem.ui.designsystem.DsMorphingContent
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -147,35 +149,31 @@ internal fun MemoryEditor(
                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             Spacer(Modifier.height(14.dp))
-            Text(stringResource(R.string.agent_memory_screen_mode), style = MaterialTheme.typography.titleSmall)
-            SettingsSegments(
-                listOf(true to stringResource(R.string.agclio_memory_always), false to stringResource(R.string.agclio_memory_passive)),
-                always, { always = it }
-            )
-            DsMorphingContent(
-                targetState = always,
-                modifier = Modifier.fillMaxWidth(),
-                direction = { from, to -> (if (to) 0 else 1).compareTo(if (from) 0 else 1) },
-                label = "agent_memory_mode_desc"
-            ) { isAlways ->
-                Text(stringResource(if (isAlways) R.string.agclio_memory_always_desc else R.string.agclio_memory_passive_desc),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DsGroupedCard {
+                DsOptionRow(
+                    title = stringResource(R.string.agent_memory_screen_mode),
+                    subtitle = stringResource(if (always) R.string.agclio_memory_always_desc else R.string.agclio_memory_passive_desc),
+                    options = listOf(
+                        DsSegmentOption(true, stringResource(R.string.agclio_memory_always)),
+                        DsSegmentOption(false, stringResource(R.string.agclio_memory_passive))
+                    ),
+                    selected = always,
+                    onSelect = { always = it }
+                )
             }
             Spacer(Modifier.height(10.dp))
             if (!isDotNamespace) {
-                Text(stringResource(R.string.agent_memory_screen_scope), style = MaterialTheme.typography.titleSmall)
-                SettingsSegments(
-                    listOf(false to stringResource(R.string.agclio_memory_all), true to stringResource(R.string.agclio_memory_project)),
-                    oneProject, { oneProject = it }
-                )
-                DsMorphingContent(
-                    targetState = oneProject,
-                    modifier = Modifier.fillMaxWidth(),
-                    direction = { from, to -> (if (to) 1 else 0).compareTo(if (from) 1 else 0) },
-                    label = "agent_memory_scope_desc"
-                ) { isOneProject ->
-                    Text(stringResource(if (isOneProject) R.string.agclio_memory_project_desc else R.string.agclio_memory_all_desc),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DsGroupedCard {
+                    DsOptionRow(
+                        title = stringResource(R.string.agent_memory_screen_scope),
+                        subtitle = stringResource(if (oneProject) R.string.agclio_memory_project_desc else R.string.agclio_memory_all_desc),
+                        options = listOf(
+                            DsSegmentOption(false, stringResource(R.string.agclio_memory_all)),
+                            DsSegmentOption(true, stringResource(R.string.agclio_memory_project))
+                        ),
+                        selected = oneProject,
+                        onSelect = { oneProject = it }
+                    )
                 }
                 DsExpandableContent(expanded = oneProject) {
                     Spacer(Modifier.height(6.dp))

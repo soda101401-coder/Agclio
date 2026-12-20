@@ -20,15 +20,16 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.AgentCliPath
-import ai.antigem.ui.settings.AgentModeSetting
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
@@ -340,9 +341,15 @@ internal fun DefaultsPage(deps: ClaudeSettingsDeps) {
             )?.options.orEmpty().filter { it.supported }.map { it.id }
     }
     if (permissionModes.isNotEmpty()) {
-        SectionTitle(stringResource(R.string.claude_settings_screen_default_permission_mode))
-        AgentModeSetting(permissionModes, mode,
-            { permissionModeLabel(it) }, { permissionModeDescription(it) }, { deps.config.setDefaultMode(it) })
+        DsGroupedCard {
+            DsOptionRow(
+                title = stringResource(R.string.claude_settings_screen_default_permission_mode),
+                subtitle = permissionModeDescription(mode).takeIf { it.isNotBlank() },
+                options = permissionModes.map { DsSegmentOption(it, permissionModeLabel(it)) },
+                selected = mode,
+                onSelect = { deps.config.setDefaultMode(it) }
+            )
+        }
     }
 }
 
@@ -445,14 +452,15 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(6.dp))
-                ai.antigem.ui.settings.SettingsSegments(
-                    listOf(
-                        "allow" to stringResource(R.string.settings_dialog_allow),
-                        "ask" to stringResource(R.string.settings_dialog_ask),
-                        "deny" to stringResource(R.string.settings_dialog_deny)
+                DsOptionRow(
+                    title = stringResource(R.string.claude_settings_screen_add_a_rule),
+                    options = listOf(
+                        DsSegmentOption("allow", stringResource(R.string.settings_dialog_allow)),
+                        DsSegmentOption("ask", stringResource(R.string.settings_dialog_ask)),
+                        DsSegmentOption("deny", stringResource(R.string.settings_dialog_deny))
                     ),
-                    behavior,
-                    { behavior = it }
+                    selected = behavior,
+                    onSelect = { behavior = it }
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     DsButton(

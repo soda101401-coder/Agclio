@@ -7,16 +7,15 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
-import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -74,15 +73,21 @@ internal fun ShellSettingsEditor(
     val isDirty = available && (timeoutTrimmed != savedTimeout || maxOutputTrimmed != savedMaxOutput)
     val isInvalid = timeoutInvalid || maxOutputInvalid
 
-    EditorStatusRow(
-        subtitle = stringResource(R.string.agclio_dsh_engine_shell_description),
-        badge = when {
-            !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
-            !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
-            isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
-            else -> null
+    val shellBadge: Pair<String, DsStatusTone>? = when {
+        !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+        !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+        isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
+        else -> null
+    }
+    shellBadge?.let { (label, tone) ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DsStatusPill(label = label, tone = tone)
         }
-    )
+    }
 
     if (!available) {
         Text(
@@ -166,15 +171,21 @@ internal fun AgentLoopSettingsEditor(
     val invalid = trimmed.isNotEmpty() && (parsed == null || parsed < 1)
     val isDirty = available && trimmed != savedMaxParallel
 
-    EditorStatusRow(
-        subtitle = stringResource(R.string.agclio_dsh_engine_loop_description),
-        badge = when {
-            !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
-            !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
-            isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
-            else -> null
+    val loopBadge: Pair<String, DsStatusTone>? = when {
+        !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+        !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+        isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
+        else -> null
+    }
+    loopBadge?.let { (label, tone) ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DsStatusPill(label = label, tone = tone)
         }
-    )
+    }
 
     if (!available) {
         Text(
@@ -243,36 +254,21 @@ internal fun DefaultPermissionPresetCard(
     } ?: resolvedOptions.last()
     SettingsSection(
         title = stringResource(R.string.dsh_preset_title),
-        footer = stringResource(R.string.dsh_preset_scope)
+        footer = "${activeOption.third}\n${stringResource(R.string.dsh_preset_scope)}"
     ) {
-        SettingsContentCard {
-            DsAdaptiveSlidingSelector(
+        DsSettingsGroup(1) {
+            DsOptionRow(
+                title = stringResource(R.string.dsh_preset_title),
                 options = segmentOptions,
                 selected = activeOption.first,
                 enabled = !saving,
                 onSelect = { presetId ->
-                    val target = resolvedOptions.firstOrNull { it.first == presetId } ?: return@DsAdaptiveSlidingSelector
+                    val target = resolvedOptions.firstOrNull { it.first == presetId } ?: return@DsOptionRow
                     if (!selectedPreset.equals(presetId, ignoreCase = true)) {
                         onSelect(target.first, target.second)
                     }
                 }
             )
-            DsMorphingContent(
-                targetState = activeOption,
-                modifier = Modifier.fillMaxWidth(),
-                direction = { from, to ->
-                    resolvedOptions.indexOfFirst { it.first == to.first }
-                        .compareTo(resolvedOptions.indexOfFirst { it.first == from.first })
-                },
-                contentKey = { it.first },
-                label = "dsh_preset_description"
-            ) { (_, _, desc) ->
-                Text(
-                    text = desc,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
     }
 }

@@ -65,7 +65,6 @@ private fun AgyNativeCustomizationsScreen() {
         var selected by remember(workspace) { mutableStateOf<AgyNativeConfigTarget?>(null) }
         var adding by remember(workspace) { mutableStateOf<Kind?>(null) }
         var createMenuOpen by remember(workspace) { mutableStateOf(false) }
-        var name by remember(workspace) { mutableStateOf("") }
         var inventory by remember(workspace) { mutableStateOf<Map<Kind, List<String>>>(emptyMap()) }
         var errors by remember(workspace) { mutableStateOf<Map<Kind, String>>(emptyMap()) }
         var busy by remember(workspace) { mutableStateOf(true) }
@@ -170,7 +169,6 @@ private fun AgyNativeCustomizationsScreen() {
                                 onClick = {
                                     createMenuOpen = false
                                     adding = kind
-                                    name = ""
                                 }
                             )
                         }
@@ -193,34 +191,30 @@ private fun AgyNativeCustomizationsScreen() {
             }
         }
         adding?.let { kind ->
-            val value = name.trim()
-            val valid = AgyNativeConfigTarget.validName(value) &&
-                (!kind.skill || value.matches(Regex("[a-z0-9][a-z0-9-]{0,127}"))) &&
-                inventory[kind]?.contains(value) == false
-            DsConfirmDialog(
+            val invalidNameMessage = stringResource(R.string.agclio_agy_extension_invalid_format)
+            DsInputDialog(
                 title = when {
                     kind.skill -> stringResource(R.string.agclio_agy_extension_new_skill)
                     kind.agentDefinition -> stringResource(R.string.agclio_agy_extension_new_agent)
                     else -> stringResource(R.string.agclio_agy_extension_new_rule)
                 },
-                message = stringResource(R.string.agclio_agy_extension_create_file),
+                initialValue = "",
                 confirmLabel = stringResource(R.string.agclio_agy_extension_edit),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                confirmEnabled = valid,
-                onDismiss = { adding = null },
-                onConfirm = {
-                    adding = null
-                    selected = AgyNativeConfigTarget(kind, value, workspace)
+                label = stringResource(R.string.agclio_agy_extension_file_name),
+                placeholder = "code-review",
+                validator = { raw ->
+                    val value = raw.trim()
+                    val valid = AgyNativeConfigTarget.validName(value) &&
+                        (!kind.skill || value.matches(Regex("[a-z0-9][a-z0-9-]{0,127}"))) &&
+                        inventory[kind]?.contains(value) == false
+                    if (valid) null else invalidNameMessage
                 },
-                content = {
-                    DsTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = stringResource(R.string.agclio_agy_extension_file_name),
-                        placeholder = "code-review",
-                        colors = dsTextFieldColors(dsGroupedCardColor())
-                    )
-                }
+                onDismiss = { adding = null },
+                onConfirm = { raw ->
+                    adding = null
+                    selected = AgyNativeConfigTarget(kind, raw.trim(), workspace)
+                },
             )
         }
     }

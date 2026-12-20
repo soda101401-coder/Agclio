@@ -1,8 +1,9 @@
 package ai.antigem.ui.checkpoint
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsExpandableSettingsRow
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentOption
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.GroupedSettingsSurface
@@ -11,7 +12,6 @@ import ai.antigem.ui.settings.SettingsDetailRow
 import ai.antigem.ui.settings.SettingsRadioGroup
 import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.SettingsSectionTitle
-import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsTopBar
 import ai.antigem.ui.settings.SettingsSwitch
 import ai.antigem.ui.settings.SettingsDesign
@@ -106,7 +106,6 @@ private fun ProjectCheckpointsScopedScreen(
     var projectsError by remember { mutableStateOf<String?>(null) }
     var settingsLoading by remember { mutableStateOf(true) }
     var managing by remember { mutableStateOf(false) }
-    var storageLimitsExpanded by remember { mutableStateOf(false) }
     var historyFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var cleanFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var deleteAllFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
@@ -272,38 +271,70 @@ private fun ProjectCheckpointsScopedScreen(
 
                 if (!managing && s != null) {
                     SectionLabel(stringResource(R.string.settings_checkpoint_retention))
-                    val projectLimitOptions = listOf(200 to "200 MB", 500 to "500 MB", 1024 to "1 GB", 2048 to "2 GB", 0 to "不限制")
-                    val fileLimitOptions = listOf(5 to "5 MB", 20 to "20 MB", 50 to "50 MB", 100 to "100 MB")
-                    val maxProjectLabel = projectLimitOptions.firstOrNull { it.first == s.maxProjectMb }?.second
+                    val durationOptions = listOf(
+                        DsSegmentOption(7, "7 天"),
+                        DsSegmentOption(30, "30 天"),
+                        DsSegmentOption(90, "90 天"),
+                        DsSegmentOption(0, "从不")
+                    )
+                    val perChatOptions = listOf(
+                        DsSegmentOption(50, "50"),
+                        DsSegmentOption(100, "100"),
+                        DsSegmentOption(200, "200"),
+                        DsSegmentOption(0, "不限制")
+                    )
+                    val projectLimitOptions = listOf(
+                        DsSegmentOption(200, "200 MB"),
+                        DsSegmentOption(500, "500 MB"),
+                        DsSegmentOption(1024, "1 GB"),
+                        DsSegmentOption(2048, "2 GB"),
+                        DsSegmentOption(0, "不限制")
+                    )
+                    val fileLimitOptions = listOf(
+                        DsSegmentOption(5, "5 MB"),
+                        DsSegmentOption(20, "20 MB"),
+                        DsSegmentOption(50, "50 MB"),
+                        DsSegmentOption(100, "100 MB")
+                    )
+                    val maxProjectLabel = projectLimitOptions.firstOrNull { it.value == s.maxProjectMb }?.label
                         ?: if (s.maxProjectMb <= 0) "不限制" else "${s.maxProjectMb} MB"
-                    val maxFileLabel = fileLimitOptions.firstOrNull { it.first == s.maxFileMb }?.second
+                    val maxFileLabel = fileLimitOptions.firstOrNull { it.value == s.maxFileMb }?.label
                         ?: "${s.maxFileMb} MB"
                     SettingsGroupCard {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            ChoiceRow(stringResource(R.string.settings_checkpoint_duration), s.retentionDays, listOf(7 to "7 天", 30 to "30 天", 90 to "90 天", 0 to "从不")) {
-                                scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it, storage = storage).onFailure(::toastError) }
-                            }
+                        Column(Modifier.padding(vertical = 2.dp)) {
+                            DsOptionRow(
+                                title = stringResource(R.string.settings_checkpoint_duration),
+                                options = durationOptions,
+                                selected = s.retentionDays,
+                                onSelect = { if (it != s.retentionDays) scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it, storage = storage).onFailure(::toastError) } }
+                            )
                             DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
-                            ChoiceRow(stringResource(R.string.settings_checkpoint_per_chat), s.maxPerChat, listOf(50 to "50", 100 to "100", 200 to "200", 0 to "不限制")) {
-                                scope.launch { ProjectCheckpoints.updateSettings(maxPerChat = it, storage = storage).onFailure(::toastError) }
-                            }
+                            DsOptionRow(
+                                title = stringResource(R.string.settings_checkpoint_per_chat),
+                                options = perChatOptions,
+                                selected = s.maxPerChat,
+                                onSelect = { if (it != s.maxPerChat) scope.launch { ProjectCheckpoints.updateSettings(maxPerChat = it, storage = storage).onFailure(::toastError) } }
+                            )
+                        }
+                    }
+                    SectionLabel(stringResource(R.string.settings_checkpoint_storage))
+                    SettingsGroupCard {
+                        Column(Modifier.padding(vertical = 2.dp)) {
+                            DsOptionRow(
+                                title = "每个项目占用空间",
+                                options = projectLimitOptions,
+                                selected = s.maxProjectMb,
+                                selectedLabel = maxProjectLabel,
+                                onSelect = { if (it != s.maxProjectMb) scope.launch { ProjectCheckpoints.updateSettings(maxProjectMb = it, storage = storage).onFailure(::toastError) } }
+                            )
                             DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
-                            DsExpandableSettingsRow(
-                                title = stringResource(R.string.settings_checkpoint_storage),
-                                value = "$maxProjectLabel · $maxFileLabel",
-                                expanded = storageLimitsExpanded,
-                                onToggle = { storageLimitsExpanded = !storageLimitsExpanded },
-                                editorPadding = PaddingValues(vertical = 4.dp),
-                                verticalSpacing = 0.dp
-                            ) {
-                                ChoiceRow("每个项目占用空间", s.maxProjectMb, projectLimitOptions) {
-                                    scope.launch { ProjectCheckpoints.updateSettings(maxProjectMb = it, storage = storage).onFailure(::toastError) }
-                                }
-                                DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
-                                ChoiceRow("跳过大于此大小的文件", s.maxFileMb, fileLimitOptions) {
-                                    scope.launch { ProjectCheckpoints.updateSettings(maxFileMb = it, storage = storage).onFailure(::toastError) }
-                                }
-                            }
+                            DsOptionRow(
+                                title = "跳过大于此大小的文件",
+                                options = fileLimitOptions,
+                                selected = s.maxFileMb,
+                                selectedLabel = maxFileLabel,
+                                onSelect = { if (it != s.maxFileMb) scope.launch { ProjectCheckpoints.updateSettings(maxFileMb = it, storage = storage).onFailure(::toastError) } }
+                            )
                         }
                     }
                 }
@@ -407,23 +438,6 @@ private fun SectionLabel(text: String) {
     Spacer(Modifier.height(SettingsDesign.GroupSpacing))
     SettingsSectionTitle(text)
     Spacer(Modifier.height(10.dp))
-}
-
-@Composable
-private fun ChoiceRow(title: String, current: Int, options: List<Pair<Int, String>>, onPick: (Int) -> Unit) {
-    Column(
-        Modifier.padding(horizontal = AgclioDesign.spacing.cardPadding, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-    ) {
-        Text(
-            title,
-            style = AgclioDesign.typography.rowTitle,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        SettingsSegments(options, selected = current) { if (it != current) onPick(it) }
-    }
 }
 
 @Composable
@@ -552,13 +566,13 @@ private fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onPi
         onDismiss = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
+            DsOptionRow(
+                title = stringResource(R.string.settings_checkpoint_duration),
                 options = listOf(1 to "1 天", 3 to "3 天", 7 to "7 天", 30 to "30 天").map { (d, label) ->
-                    ai.antigem.ui.designsystem.DsSegmentOption(d, label)
+                    DsSegmentOption(d, label)
                 },
                 selected = days,
-                onSelect = { days = it },
-                style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast
+                onSelect = { days = it }
             )
             Text(stringResource(R.string.project_checkpoints_screen_newer_checkpoints_stay_and_keep_working), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

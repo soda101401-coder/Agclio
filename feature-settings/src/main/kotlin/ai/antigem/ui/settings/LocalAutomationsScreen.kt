@@ -13,8 +13,6 @@ import ai.antigem.data.automation.LocalAutomationRun
 import ai.antigem.data.automation.LocalAutomationScheduler
 import ai.antigem.data.automation.LocalAutomationTask
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -27,13 +25,10 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -108,6 +103,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
     var showEditor by remember { mutableStateOf(false) }
     var showCreateCard by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<LocalAutomationTask?>(null) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     var expandedRunId by remember { mutableStateOf<String?>(null) }
 
     val missingPermIndices = remember(permStatus) {
@@ -247,7 +243,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
                         DsButton(
                             text = stringResource(R.string.local_automations_clear_history),
                             kind = DsButtonKind.TEXT,
-                            onClick = { LocalAutomationScheduler.clearRuns(context) }
+                            onClick = { confirmClearHistory = true }
                         )
                     }
                 )
@@ -316,6 +312,21 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
                 confirmDelete = null
             },
             onDismiss = { confirmDelete = null }
+        )
+    }
+
+    if (confirmClearHistory) {
+        DsConfirmDialog(
+            title = stringResource(R.string.local_automations_history_title),
+            message = stringResource(R.string.local_automations_clear_history),
+            confirmLabel = stringResource(R.string.local_automations_clear_history),
+            dismissLabel = stringResource(R.string.local_automations_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmClearHistory = false
+                LocalAutomationScheduler.clearRuns(context)
+            },
+            onDismiss = { confirmClearHistory = false }
         )
     }
 }

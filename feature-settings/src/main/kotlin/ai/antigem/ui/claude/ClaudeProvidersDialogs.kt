@@ -13,7 +13,6 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsButton
@@ -25,10 +24,10 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsInsetBlock
@@ -125,9 +124,9 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
                 placeholder = if (provider.default_max_output > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_max_output)).toString()) else stringResource(R.string.claude_providers_page_e_g_8k),
                 modifier = Modifier.fillMaxWidth()
             )
-            Text(stringResource(R.string.claude_chat_controls_thinking), style = AgclioDesign.typography.rowTitle)
-            if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), style = AgclioDesign.typography.rowSubtitle, color = muted)
-            DsAdaptiveSlidingSelector(
+            DsOptionRow(
+                title = stringResource(R.string.claude_chat_controls_thinking),
+                subtitle = stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this).takeIf { model.can_think },
                 options = listOf(
                     DsSegmentOption("", stringResource(R.string.agclio_claude_provider_inherit)),
                     DsSegmentOption("off", stringResource(R.string.agclio_claude_provider_never_send)),
@@ -135,7 +134,6 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
                 ),
                 selected = thinkMode,
                 onSelect = { thinkMode = it },
-                style = DsSlidingSelectorStyle.HighContrast,
                 modifier = Modifier.fillMaxWidth()
             )
             val thinkOrder = listOf("", "off", "budget")

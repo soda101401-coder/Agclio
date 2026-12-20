@@ -2,7 +2,7 @@ package ai.antigem.ui.agents
 
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsRefreshStatusBanner
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -25,13 +25,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
@@ -192,7 +189,10 @@ fun AgyAccountsCard(
                         .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
-                    if (busy) DsActivityIndicator(diameter = 14.dp)
+                    DsRefreshStatusBanner(
+                        visible = busy && st != null,
+                        label = stringResource(R.string.upgrade_201_loading)
+                    )
                     if (listError == null && st != null) {
                         val warning = when {
                             st.saveBlocked -> R.string.agy_saved_account_conflict

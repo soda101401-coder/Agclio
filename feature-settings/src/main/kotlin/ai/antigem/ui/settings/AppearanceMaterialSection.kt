@@ -9,7 +9,7 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -54,41 +54,23 @@ internal fun AppearanceMaterialSection(cardBg: Color) {
     }
     DsSettingsGroup(rowCount, containerColor = cardBg) { index ->
         when {
-            index == 0 -> DsSpacedColumn(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                verticalSpacing = AgclioDesign.spacing.sm
-            ) {
+            index == 0 -> {
                 val materialStyleOptions = listOf(
-                    DsSegmentOption(GlassMaterialStyle.SOLID, stringResource(R.string.agclio_material_solid)),
-                    DsSegmentOption(GlassMaterialStyle.FROSTED, stringResource(R.string.agclio_material_frosted)),
-                    DsSegmentOption(GlassMaterialStyle.LIQUID_GLASS, stringResource(R.string.agclio_material_liquid))
-                )
-                DsSlidingSelector(
+                    GlassMaterialStyle.SOLID to stringResource(R.string.agclio_material_solid),
+                    GlassMaterialStyle.FROSTED to stringResource(R.string.agclio_material_frosted),
+                    GlassMaterialStyle.LIQUID_GLASS to stringResource(R.string.agclio_material_liquid)
+                ).map { (v, l) -> DsSegmentOption(v, l) }
+                DsOptionRow(
+                    title = stringResource(R.string.agclio_material_title),
+                    subtitle = stringResource(when (manager.glassMaterialStyle) {
+                        GlassMaterialStyle.SOLID -> R.string.agclio_material_solid_detail
+                        GlassMaterialStyle.FROSTED -> R.string.agclio_material_frosted_detail
+                        GlassMaterialStyle.LIQUID_GLASS -> R.string.agclio_material_liquid_detail
+                    }),
                     options = materialStyleOptions,
                     selected = manager.glassMaterialStyle,
-                    onSelect = { manager.updateGlassMaterialStyle(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    equalWidth = true,
-                    size = DsSlidingSelectorSize.Standard
+                    onSelect = { manager.updateGlassMaterialStyle(it) }
                 )
-                DsMorphingContent(
-                    targetState = manager.glassMaterialStyle,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "appearance_glass_desc"
-                ) { style ->
-                    Text(
-                        text = stringResource(when (style) {
-                            GlassMaterialStyle.SOLID -> R.string.agclio_material_solid_detail
-                            GlassMaterialStyle.FROSTED -> R.string.agclio_material_frosted_detail
-                            GlassMaterialStyle.LIQUID_GLASS -> R.string.agclio_material_liquid_detail
-                        }),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
             isLiquidGlass && index == 1 -> DsSettingsRow(
                 title = stringResource(R.string.agclio_material_liquid_plus),
@@ -111,48 +93,25 @@ internal fun AppearanceMaterialSection(cardBg: Color) {
                     }
                 }
             )
-            isLiquidGlass && index == 2 -> DsSpacedColumn(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                verticalSpacing = AgclioDesign.spacing.sm
-            ) {
+            isLiquidGlass && index == 2 -> {
                 val prismLabel = stringResource(R.string.agclio_sliding_glass_style_prism)
                 val dropletLabel = stringResource(R.string.agclio_sliding_glass_style_droplet)
                 val slidingStyleOptions = remember(prismLabel, dropletLabel) {
                     listOf(
-                        DsSegmentOption(SlidingGlassStyle.PRISM, prismLabel),
-                        DsSegmentOption(SlidingGlassStyle.DROPLET, dropletLabel)
-                    )
+                        SlidingGlassStyle.PRISM to prismLabel,
+                        SlidingGlassStyle.DROPLET to dropletLabel
+                    ).map { (v, l) -> DsSegmentOption(v, l) }
                 }
-                Text(
-                    text = stringResource(R.string.agclio_sliding_glass_style_title),
-                    style = AgclioDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                DsSlidingSelector(
+                DsOptionRow(
+                    title = stringResource(R.string.agclio_sliding_glass_style_title),
+                    subtitle = when (manager.slidingGlassStyle) {
+                        SlidingGlassStyle.PRISM -> stringResource(R.string.agclio_sliding_glass_style_prism_detail)
+                        SlidingGlassStyle.DROPLET -> stringResource(R.string.agclio_sliding_glass_style_droplet_detail)
+                    },
                     options = slidingStyleOptions,
                     selected = manager.slidingGlassStyle,
-                    onSelect = { manager.updateSlidingGlassStyle(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    equalWidth = true,
-                    size = DsSlidingSelectorSize.Standard
+                    onSelect = { manager.updateSlidingGlassStyle(it) }
                 )
-                DsMorphingContent(
-                    targetState = manager.slidingGlassStyle,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "appearance_sliding_glass_style_desc"
-                ) { style ->
-                    Text(
-                        text = when (style) {
-                            SlidingGlassStyle.PRISM -> stringResource(R.string.agclio_sliding_glass_style_prism_detail)
-                            SlidingGlassStyle.DROPLET -> stringResource(R.string.agclio_sliding_glass_style_droplet_detail)
-                        },
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
             index == (if (isLiquidGlass) 3 else 1) -> DsSpacedColumn(
                 Modifier

@@ -3,7 +3,6 @@ package ai.antigem.ui.opencode
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -15,6 +14,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsLoadingState
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRefreshStatusBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -22,7 +22,6 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -511,20 +510,19 @@ private fun OpenCodeMcpExpandCard(
         else stringResource(R.string.claude_providers_page_edit, displayInitial.name),
         label = "opencode_mcp_expand_card"
     ) {
-        DsAdaptiveSlidingSelector(
-            style = DsSlidingSelectorStyle.HighContrast,
-            options = listOf(
-                DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
-                DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
-            ),
-            selected = d.remote,
-            onSelect = { next -> if (!saving) d = d.copy(remote = next) },
-            enabled = !saving,
-            modifier = Modifier.fillMaxWidth()
-        )
-        DsSettingsGroup(2) { index ->
-            if (index == 0) {
-                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+        DsSettingsGroup(3) { index ->
+            when (index) {
+                0 -> DsOptionRow(
+                    title = stringResource(R.string.ordinary_mcp_transport),
+                    options = listOf(
+                        DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
+                        DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
+                    ),
+                    selected = d.remote,
+                    onSelect = { next -> if (!saving) d = d.copy(remote = next) },
+                    enabled = !saving
+                )
+                1 -> Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                     DsTextField(
                         value = d.name,
                         onValueChange = { d = d.copy(name = it) },
@@ -536,19 +534,20 @@ private fun OpenCodeMcpExpandCard(
                         placeholder = "例如 filesystem 或 github"
                     )
                 }
-            } else {
-                val disabled = d.disabled ?: false
-                DsSettingsRow(
-                    title = "配置中启用",
-                    subtitle = "与当前连接状态独立，重启后仍生效",
-                    trailing = {
-                        DsSwitch(
-                            checked = !disabled,
-                            enabled = !saving,
-                            onCheckedChange = { d = d.copy(disabled = !it) }
-                        )
-                    }
-                )
+                else -> {
+                    val disabled = d.disabled ?: false
+                    DsSettingsRow(
+                        title = "配置中启用",
+                        subtitle = "与当前连接状态独立，重启后仍生效",
+                        trailing = {
+                            DsSwitch(
+                                checked = !disabled,
+                                enabled = !saving,
+                                onCheckedChange = { d = d.copy(disabled = !it) }
+                            )
+                        }
+                    )
+                }
             }
         }
         DsSegmentedContent(

@@ -98,20 +98,22 @@ internal fun AgyNativePermissionsPanel(
         if (!modeEditable) {
             DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
         } else {
-            SettingsContentCard {
-                SettingsSegments(
+            DsGroupedCard {
+                DsOptionRow(
+                    title = stringResource(R.string.agclio_agy_permissions_execution_mode),
                     options = listOf(
                         "" to stringResource(R.string.agclio_agy_permissions_default),
                         "auto" to stringResource(R.string.agclio_agy_permissions_auto),
                         "accept-edits" to stringResource(R.string.agclio_agy_permissions_edit_files),
                         "plan" to stringResource(R.string.agclio_agy_permissions_plan)
-                    ),
+                    ).map { (v, l) -> DsSegmentOption(v, l) },
                     selected = selectedMode,
                     onSelect = { next ->
                         if (enabled && next != rawMode) {
                             onPatch(listOf("agentMode"), if (next.isEmpty()) null else JsonPrimitive(next))
                         }
-                    }
+                    },
+                    enabled = enabled
                 )
             }
         }
@@ -138,20 +140,22 @@ internal fun AgyNativePermissionsPanel(
         if (!toolPermEditable) {
             DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
         } else {
-            SettingsContentCard {
-                SettingsSegments(
+            DsGroupedCard {
+                DsOptionRow(
+                    title = stringResource(R.string.agclio_agy_permissions_tool_policy),
                     options = listOf(
                         "request-review" to stringResource(R.string.agclio_agy_permissions_ask),
                         "proceed-in-sandbox" to stringResource(R.string.agclio_agy_permissions_sandbox),
                         "strict" to stringResource(R.string.agclio_agy_permissions_strict),
                         "always-proceed" to stringResource(R.string.agclio_agy_permissions_allow_always)
-                    ),
+                    ).map { (v, l) -> DsSegmentOption(v, l) },
                     selected = selectedToolPerm,
                     onSelect = { next ->
                         if (enabled && next != rawToolPerm) {
                             onPatch(listOf("toolPermission"), JsonPrimitive(next))
                         }
-                    }
+                    },
+                    enabled = enabled
                 )
             }
         }
@@ -177,19 +181,21 @@ internal fun AgyNativePermissionsPanel(
         if (!artifactEditable) {
             DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
         } else {
-            SettingsContentCard {
-                SettingsSegments(
+            DsGroupedCard {
+                DsOptionRow(
+                    title = stringResource(R.string.agclio_agy_permissions_artifact_review),
                     options = listOf(
                         "asks-for-review" to stringResource(R.string.agclio_agy_permissions_ask_always),
                         "agent-decides" to stringResource(R.string.agclio_agy_permissions_review_agent_decides),
                         "always-proceed" to stringResource(R.string.agclio_agy_permissions_auto)
-                    ),
+                    ).map { (v, l) -> DsSegmentOption(v, l) },
                     selected = selectedArtifact,
                     onSelect = { next ->
                         if (enabled && next != rawArtifact) {
                             onPatch(listOf("artifactReviewPolicy"), JsonPrimitive(next))
                         }
-                    }
+                    },
+                    enabled = enabled
                 )
             }
         }
@@ -370,8 +376,13 @@ private fun AgyNativeRulesSubPage(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    SettingsSegments(
-                        options = listOf("allow" to stringResource(R.string.agclio_agy_permissions_allow), "ask" to stringResource(R.string.agclio_agy_permissions_ask), "deny" to stringResource(R.string.agclio_agy_permissions_deny)),
+                    DsOptionRow(
+                        title = stringResource(R.string.agclio_agy_permissions_tool_policy),
+                        options = listOf(
+                            "allow" to stringResource(R.string.agclio_agy_permissions_allow),
+                            "ask" to stringResource(R.string.agclio_agy_permissions_ask),
+                            "deny" to stringResource(R.string.agclio_agy_permissions_deny)
+                        ).map { (v, l) -> DsSegmentOption(v, l) },
                         selected = decision,
                         onSelect = { decision = it }
                     )

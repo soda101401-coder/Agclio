@@ -4,9 +4,8 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -691,55 +690,41 @@ internal fun ViewOptionsContent(
                 style = AgclioDesign.typography.rowTitle,
                 modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm))
         }
-        Text(stringResource(R.string.explorer_dialogs_sort_by),
-            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            DsAdaptiveSlidingSelector(
-                options = SortBy.entries.map { sort ->
-                    DsSegmentOption(
-                        sort,
-                        stringResource(when (sort) {
-                            SortBy.NAME -> R.string.browser_screen_name
-                            SortBy.DATE -> R.string.workspace_file_sort_date
-                            SortBy.SIZE -> R.string.agclio_explorer_size_count
-                            SortBy.TYPE -> R.string.file_details_dialog_type
-                        })
-                    )
-                },
-                selected = settings.sortBy,
-                onSelect = { sort -> onChange { it.copy(sortBy = sort) } },
-                modifier = Modifier.fillMaxWidth(),
-                style = DsSlidingSelectorStyle.HighContrast
-            )
-        }
+        DsOptionRow(
+            title = stringResource(R.string.explorer_dialogs_sort_by),
+            options = SortBy.entries.map { sort ->
+                DsSegmentOption(
+                    sort,
+                    stringResource(when (sort) {
+                        SortBy.NAME -> R.string.browser_screen_name
+                        SortBy.DATE -> R.string.workspace_file_sort_date
+                        SortBy.SIZE -> R.string.agclio_explorer_size_count
+                        SortBy.TYPE -> R.string.file_details_dialog_type
+                    })
+                )
+            },
+            selected = settings.sortBy,
+            onSelect = { sort -> onChange { it.copy(sortBy = sort) } },
+        )
         DsHairlineDivider()
-        Column(Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Text(stringResource(R.string.agclio_explorer_sort_direction),
-                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
-                    DsSegmentOption(true, stringResource(R.string.explorer_dialogs_descending))
-                ), selected = settings.descending, onSelect = { desc -> onChange { it.copy(descending = desc) } },
-                modifier = Modifier.fillMaxWidth(), style = DsSlidingSelectorStyle.HighContrast
-            )
-            Text(stringResource(R.string.explorer_dialogs_layout),
-                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),
-                    DsSegmentOption(true, stringResource(R.string.explorer_dialogs_grid))
-                ), selected = settings.grid, onSelect = { grid -> onChange { it.copy(grid = grid) } },
-                modifier = Modifier.fillMaxWidth(), style = DsSlidingSelectorStyle.HighContrast
-            )
-        }
+        DsOptionRow(
+            title = stringResource(R.string.agclio_explorer_sort_direction),
+            options = listOf(
+                DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
+                DsSegmentOption(true, stringResource(R.string.explorer_dialogs_descending))
+            ),
+            selected = settings.descending,
+            onSelect = { desc -> onChange { it.copy(descending = desc) } },
+        )
+        DsOptionRow(
+            title = stringResource(R.string.explorer_dialogs_layout),
+            options = listOf(
+                DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),
+                DsSegmentOption(true, stringResource(R.string.explorer_dialogs_grid))
+            ),
+            selected = settings.grid,
+            onSelect = { grid -> onChange { it.copy(grid = grid) } },
+        )
         DsHairlineDivider()
         DsActionItem(
             text = { Text(stringResource(R.string.workspace_file_folders_first)) },

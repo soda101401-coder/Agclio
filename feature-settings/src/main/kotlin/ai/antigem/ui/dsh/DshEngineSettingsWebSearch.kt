@@ -5,7 +5,6 @@ import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
@@ -13,11 +12,12 @@ import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -154,7 +154,6 @@ internal fun WebSearchSettingsSheet(
                         )
                     } else {
                         // Search provider
-                        Text(stringResource(R.string.agclio_dsh_engine_search_provider), style = MaterialTheme.typography.labelLarge)
                         val automatic = stringResource(R.string.agclio_dsh_engine_automatic)
                         val searchOptions = remember(searchProvider, automatic) {
                             buildList {
@@ -165,12 +164,15 @@ internal fun WebSearchSettingsSheet(
                                 }
                             }
                         }
-                        DsAdaptiveSlidingSelector(
-                            options = searchOptions,
-                            selected = searchProvider,
-                            onSelect = { if (!disabled) searchProvider = it },
-                            style = DsSlidingSelectorStyle.HighContrast
-                        )
+                        DsSettingsGroup(1) {
+                            DsOptionRow(
+                                title = stringResource(R.string.agclio_dsh_engine_search_provider),
+                                options = searchOptions,
+                                selected = searchProvider,
+                                enabled = !disabled,
+                                onSelect = { if (!disabled) searchProvider = it }
+                            )
+                        }
                         DsMorphingContent(
                             targetState = searchProvider,
                             modifier = Modifier.fillMaxWidth(),
@@ -221,7 +223,6 @@ internal fun WebSearchSettingsSheet(
                         DsHairlineDivider()
 
                         // Fetch provider
-                        Text(stringResource(R.string.agclio_dsh_engine_fetch_provider), style = MaterialTheme.typography.labelLarge)
                         val localFetch = stringResource(R.string.agclio_dsh_engine_local_fetch)
                         val fetchOptions = remember(fetchProvider, automatic, localFetch) {
                             buildList {
@@ -236,12 +237,15 @@ internal fun WebSearchSettingsSheet(
                                 }
                             }
                         }
-                        DsAdaptiveSlidingSelector(
-                            options = fetchOptions,
-                            selected = fetchProvider,
-                            onSelect = { if (!disabled) fetchProvider = it },
-                            style = DsSlidingSelectorStyle.HighContrast
-                        )
+                        DsSettingsGroup(1) {
+                            DsOptionRow(
+                                title = stringResource(R.string.agclio_dsh_engine_fetch_provider),
+                                options = fetchOptions,
+                                selected = fetchProvider,
+                                enabled = !disabled,
+                                onSelect = { if (!disabled) fetchProvider = it }
+                            )
+                        }
                         DsMorphingContent(
                             targetState = fetchProvider,
                             modifier = Modifier.fillMaxWidth(),
@@ -357,7 +361,19 @@ private fun BillingSelector(
     onSelect: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        DsSettingsGroup(1) {
+            DsOptionRow(
+                title = label,
+                options = listOf(
+                    DsSegmentOption("auto", stringResource(R.string.agclio_dsh_engine_automatic)),
+                    DsSegmentOption("account", stringResource(R.string.agclio_dsh_engine_account_billing)),
+                    DsSegmentOption("api-key", "API Key")
+                ),
+                selected = selected,
+                enabled = enabled,
+                onSelect = { if (enabled) onSelect(it) }
+            )
+        }
         if (advancedOverrides.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.agclio_dsh_engine_overrides, advancedOverrides.joinToString()),
@@ -365,16 +381,6 @@ private fun BillingSelector(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DsAdaptiveSlidingSelector(
-            options = listOf(
-                DsSegmentOption("auto", stringResource(R.string.agclio_dsh_engine_automatic)),
-                DsSegmentOption("account", stringResource(R.string.agclio_dsh_engine_account_billing)),
-                DsSegmentOption("api-key", "API Key")
-            ),
-            selected = selected,
-            onSelect = { if (enabled) onSelect(it) },
-            style = DsSlidingSelectorStyle.HighContrast
-        )
         Text(
             text = when (selected) {
                 "account" -> stringResource(R.string.agclio_dsh_engine_account_billing_help)

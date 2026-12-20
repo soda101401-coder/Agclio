@@ -5,7 +5,6 @@ import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsExpandableSettingsRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -49,8 +48,8 @@ private const val NS_SESSION_LOG_DEEPSEEK = "session-log-deepseek"
  * Covers the official DSH engine settings groups:
  * 1. Web search & fetch (`web`, `web-deepseek-api`) — compact row opening a modal bottom sheet
  * 2. Subagent limits & model selection (`subagent`, `subagent-model-selection-settings`) — sub-page
- * 3. Shell executor timeout & output cap (`bash-sandbox` / `pwsh-sandbox`) — inline expandable row
- * 4. Agent loop parallel tool call limit (`agent-loop`) — inline expandable row
+ * 3. Shell executor timeout & output cap (`bash-sandbox` / `pwsh-sandbox`) — flat section
+ * 4. Agent loop parallel tool call limit (`agent-loop`) — flat section
  * 5. Data & privacy (`session-log-deepseek`)
  * 6. Collapsed Diagnostics / Advanced block for raw engine namespace internals
  */
@@ -163,7 +162,6 @@ fun DshEngineSettingsPage(
             return@SettingsPageBody
         }
 
-        var expandedSection by remember { mutableStateOf<String?>(null) }
         var showWebSearchSheet by remember { mutableStateOf(false) }
         var showSubagentSubPage by remember { mutableStateOf(false) }
 
@@ -175,15 +173,10 @@ fun DshEngineSettingsPage(
             limitsNs?.value.intField("maxActiveSubagents")?.let { stringResource(R.string.agclio_dsh_engine_parallel_value, it) }
         ).joinToString(" · ").ifBlank { stringResource(R.string.agclio_dsh_engine_subagents_default) }
         val shellNs = namespaces[NS_BASH_SANDBOX] ?: namespaces[NS_PWSH_SANDBOX]
-        val shellSummary = listOfNotNull(
-            shellNs?.value.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_timeout_value, it / 1000) },
-            shellNs?.value.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_output_value, it / 1024) }
-        ).joinToString(" · ").ifBlank { stringResource(R.string.agclio_dsh_engine_shell_default) }
         val loopNs = namespaces[NS_AGENT_LOOP]
-        val loopSummary = loopNs?.value.intField("maxParallelToolCalls")?.let { stringResource(R.string.agclio_dsh_engine_per_step, it) } ?: stringResource(R.string.agclio_dsh_engine_loop_default)
 
         SettingsSection(title = stringResource(R.string.agclio_dsh_engine_runtime)) {
-            DsSettingsGroup(4) { idx ->
+            DsSettingsGroup(2) { idx ->
                 when (idx) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_web),
@@ -191,71 +184,69 @@ fun DshEngineSettingsPage(
                         icon = DsRoundedIcons.Search,
                         showChevron = true,
                         onClick = {
-                    webSaveError = null
-                    showWebSearchSheet = true
-                }
+                            webSaveError = null
+                            showWebSearchSheet = true
+                        }
                     )
-                    1 -> DsSettingsRow(
+                    else -> DsSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_subagents),
                         subtitle = subagentSummary,
                         icon = DsRoundedIcons.Agent,
                         showChevron = true,
                         onClick = { showSubagentSubPage = true }
                     )
-                    2 -> DsExpandableSettingsRow(
-                        title = stringResource(R.string.agclio_dsh_engine_shell),
-                        subtitle = shellSummary,
-                        icon = DsRoundedIcons.Terminal,
-                        expanded = expandedSection == "shell",
-                        onToggle = { expandedSection = if (expandedSection == "shell") null else "shell" }
-                    ) {
-                        ShellSettingsEditor(
-                            shellNs = shellNs,
-                            saving = savingSection == "shell",
-                            anySaving = savingSection != null,
-                            onSave = { targetNs, ops ->
-                                scope.launch {
-                                    savingSection = "shell"
-                                    feedback = null
-                                    applyMutation(targetNs.ns, ops, targetNs.revision)
-                                        .onSuccess {
-                                            feedback = context.getString(R.string.agclio_dsh_engine_shell_saved) to true
-                                            expandedSection = null
-                                        }
-                                        .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_shell_failed)) to false }
-                                    savingSection = null
-                                }
-                            }
-                        )
-                    }
-                    else -> DsExpandableSettingsRow(
-                        title = stringResource(R.string.agclio_dsh_engine_loop),
-                        subtitle = loopSummary,
-                        icon = DsRoundedIcons.Runtime,
-                        expanded = expandedSection == "agent-loop",
-                        onToggle = { expandedSection = if (expandedSection == "agent-loop") null else "agent-loop" }
-                    ) {
-                        AgentLoopSettingsEditor(
-                            loopNs = loopNs,
-                            saving = savingSection == "agent-loop",
-                            anySaving = savingSection != null,
-                            onSave = { targetNs, ops ->
-                                scope.launch {
-                                    savingSection = "agent-loop"
-                                    feedback = null
-                                    applyMutation(targetNs.ns, ops, targetNs.revision)
-                                        .onSuccess {
-                                            feedback = context.getString(R.string.agclio_dsh_engine_loop_saved) to true
-                                            expandedSection = null
-                                        }
-                                        .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_loop_failed)) to false }
-                                    savingSection = null
-                                }
-                            }
-                        )
-                    }
                 }
             }
+        }
+
+        SettingsSection(
+            title = stringResource(R.string.agclio_dsh_engine_shell),
+            footer = stringResource(R.string.agclio_dsh_engine_shell_description)
+        ) {
+            ShellSettingsEditor(
+                shellNs = shellNs,
+                saving = savingSection == "shell",
+                anySaving = savingSection != null,
+                onSave = { targetNs, ops ->
+                    scope.launch {
+                        savingSection = "shell"
+                        feedback = null
+                        applyMutation(targetNs.ns, ops, targetNs.revision)
+                            .onSuccess {
+                                feedback = context.getString(R.string.agclio_dsh_engine_shell_saved) to true
+                            }
+                            .onFailure {
+                                feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_shell_failed)) to false
+                            }
+                        savingSection = null
+                    }
+                }
+            )
+        }
+
+        SettingsSection(
+            title = stringResource(R.string.agclio_dsh_engine_loop),
+            footer = stringResource(R.string.agclio_dsh_engine_loop_description)
+        ) {
+            AgentLoopSettingsEditor(
+                loopNs = loopNs,
+                saving = savingSection == "agent-loop",
+                anySaving = savingSection != null,
+                onSave = { targetNs, ops ->
+                    scope.launch {
+                        savingSection = "agent-loop"
+                        feedback = null
+                        applyMutation(targetNs.ns, ops, targetNs.revision)
+                            .onSuccess {
+                                feedback = context.getString(R.string.agclio_dsh_engine_loop_saved) to true
+                            }
+                            .onFailure {
+                                feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_loop_failed)) to false
+                            }
+                        savingSection = null
+                    }
+                }
+            )
         }
 
         // Data & privacy (single toggle directly on hub)

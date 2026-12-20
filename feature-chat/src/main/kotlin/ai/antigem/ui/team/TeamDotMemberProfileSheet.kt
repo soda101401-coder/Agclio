@@ -14,7 +14,7 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
@@ -135,16 +135,18 @@ internal fun TeamDotMemberProfileSheet(
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
             )
-            DsSectionHeader(title = stringResource(R.string.team_dot_member_activity_title))
-            DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(MemberActivityLevel.LURKER, stringResource(R.string.team_dot_activity_lurker)),
-                    DsSegmentOption(MemberActivityLevel.MODERATE, stringResource(R.string.team_dot_activity_moderate)),
-                    DsSegmentOption(MemberActivityLevel.CHATTY, stringResource(R.string.team_dot_activity_chatty)),
-                ),
-                selected = activityLevel,
-                onSelect = { activityLevel = it },
-            )
+            DsSettingsGroup(count = 1) {
+                DsOptionRow(
+                    title = stringResource(R.string.team_dot_member_activity_title),
+                    options = listOf(
+                        DsSegmentOption(MemberActivityLevel.LURKER, stringResource(R.string.team_dot_activity_lurker)),
+                        DsSegmentOption(MemberActivityLevel.MODERATE, stringResource(R.string.team_dot_activity_moderate)),
+                        DsSegmentOption(MemberActivityLevel.CHATTY, stringResource(R.string.team_dot_activity_chatty)),
+                    ),
+                    selected = activityLevel,
+                    onSelect = { activityLevel = it },
+                )
+            }
             DsSectionFooter(text = stringResource(R.string.team_dot_member_activity_subtitle))
             DsActionPair(
                 secondaryLabel = stringResource(R.string.team_dot_clear_history_cancel),

@@ -58,6 +58,7 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSwitch
@@ -348,23 +349,20 @@ fun CloudProjectsDialog(
     }
 
     renaming?.let { p ->
-        var name by remember(p.id) { mutableStateOf(p.name) }
-        DsConfirmDialog(
+        DsInputDialog(
             title = stringResource(R.string.agy_cloud_ui_rename_project),
+            initialValue = p.name,
             confirmLabel = stringResource(R.string.agy_cloud_ui_rename),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            confirmEnabled = name.isNotBlank(),
+            label = stringResource(R.string.browser_screen_name), placeholder = "输入名称",
+            validator = { if (it.isNotBlank()) null else "输入名称" },
             onDismiss = { renaming = null },
-            onConfirm = {
-                scope.launch {
-                    actionError = null
-                    AgyCloud.rename(p.id, name).onFailure { actionError = "无法重命名：${it.message ?: "未知错误"}" }
-                    renaming = null
-                }
-            }
-        ) {
-            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = "输入名称", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-        }
+            onConfirm = { name -> scope.launch {
+                actionError = null
+                AgyCloud.rename(p.id, name).onFailure { actionError = "无法重命名：${it.message ?: "未知错误"}" }
+                renaming = null
+            } },
+        )
     }
 
     deleting?.let { p ->

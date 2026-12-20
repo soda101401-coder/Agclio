@@ -10,6 +10,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -92,21 +93,19 @@ internal fun TerminalSettingsScreen(
                         showChevron = false
                     )
                 } else {
-                    Column(
-                        Modifier.padding(AgclioDesign.spacing.cardPadding),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                    ) {
-                        Text(stringResource(R.string.agclio_terminal_connection_mode),
-                            style = AgclioDesign.typography.rowTitle)
-                        SettingsSegments(listOf(
+                    DsOptionRow(
+                        title = stringResource(R.string.agclio_terminal_connection_mode),
+                        options = listOf(
                             false to stringResource(R.string.agclio_terminal_local),
                             true to "SSH"
-                        ), useSshTerminal) { enabled ->
+                        ).map { (v, l) -> DsSegmentOption(v, l) },
+                        selected = useSshTerminal,
+                        onSelect = { enabled ->
                             if (enabled != useSshTerminal) settingsWriteScope.launch {
                                 authPrefs.setUseSshTerminal(enabled)
                             }
                         }
-                    }
+                    )
                 }
             }
         }
@@ -238,18 +237,12 @@ internal fun TerminalSettingsScreen(
                         }
                     }
                     1 -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(AgclioDesign.spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.settings_dialog_cursor_style),
-                                style = AgclioDesign.typography.rowTitle
-                            )
-                            SettingsSegments(cursorOptions, cursorStyleState, terminalDisplay::setCursorStyle)
-                        }
+                        DsOptionRow(
+                            title = stringResource(R.string.settings_dialog_cursor_style),
+                            options = cursorOptions.map { (v, l) -> DsSegmentOption(v, l) },
+                            selected = cursorStyleState,
+                            onSelect = terminalDisplay::setCursorStyle
+                        )
                     }
                     else -> {
                         DsAnchoredChoiceRow(

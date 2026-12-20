@@ -7,6 +7,7 @@ import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
@@ -46,26 +47,12 @@ fun AgentCapabilitySettings(
                     )
                 else Column {
                         if (choices.size in 2..4) {
-                            Column(
-                                modifier = Modifier.padding(
-                                    horizontal = ai.antigem.theme.AgclioDesign.spacing.lg,
-                                    vertical = ai.antigem.theme.AgclioDesign.spacing.md
-                                ),
-                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(
-                                    ai.antigem.theme.AgclioDesign.spacing.sm
-                                )
-                            ) {
-                                Text(
-                                    text = control.label,
-                                    style = ai.antigem.theme.AgclioDesign.typography.rowTitle,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
-                                    options = choices.map { DsSegmentOption(value = it.id, label = it.displayLabel) },
-                                    selected = control.selectedId ?: choices.first().id,
-                                    onSelect = { value -> if (choices.any { it.id == value }) onSelect(control.id, value) }
-                                )
-                            }
+                            DsOptionRow(
+                                title = control.label,
+                                options = choices.map { DsSegmentOption(value = it.id, label = it.displayLabel) },
+                                selected = control.selectedId ?: choices.first().id,
+                                onSelect = { value -> if (choices.any { it.id == value }) onSelect(control.id, value) }
+                            )
                         } else {
                             DsAnchoredChoiceRow(
                                 title = control.label,

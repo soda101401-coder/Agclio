@@ -21,6 +21,7 @@ import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -165,30 +166,23 @@ internal fun RuntimeFormCard(content: @Composable () -> Unit) {
 @Composable
 private fun RuntimePathField(title: String, value: String, default: String, onChange: (String) -> Unit) {
     var editing by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
     DsSettingsRow(
         title = title,
         icon = DsRoundedIcons.Terminal,
         trailingText = if (value.isBlank() || value == default) stringResource(R.string.agclio_server_subpage_default) else stringResource(R.string.agclio_server_subpage_custom),
         showChevron = true,
-        onClick = { draft = value; editing = true }
+        onClick = { editing = true }
     )
-    if (editing) DsConfirmDialog(
+    if (editing) DsInputDialog(
         title = title,
+        initialValue = value,
         confirmLabel = stringResource(R.string.agclio_server_subpage_ok),
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = { onChange(draft.trim()); editing = false },
-        onDismiss = { editing = false }
-    ) {
-        DsTextField(
-            value = draft,
-            onValueChange = { draft = it },
-            label = stringResource(R.string.agclio_server_subpage_binary_path),
-            placeholder = default,
-            modifier = Modifier.fillMaxWidth(),
-            supportingText = stringResource(R.string.agclio_server_subpage_default_help)
-        )
-    }
+        label = stringResource(R.string.agclio_server_subpage_binary_path),
+        placeholder = default,
+        onConfirm = { onChange(it.trim()); editing = false },
+        onDismiss = { editing = false },
+    )
 }
 
 @Composable

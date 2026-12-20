@@ -293,19 +293,19 @@ def _has_native_exemption(lines: list[str], start_line: int, end_line: int) -> b
 EXPANDABLE_SELECTOR_DEPRECATED = re.compile(r"\bChatExpandableSelectorRow\s*\(")
 EXPANDABLE_SETTINGS_ROW = re.compile(r"\bDsExpandableSettingsRow\s*\(")
 SINGLE_CHOICE_CONTROL = re.compile(
-    r"\b(?:DsAdaptiveSlidingSelector|DsSlidingSelector|SettingsSegments|AgentModeSetting|DsAnchoredChoiceRow|DsRadioButton)\s*\("
+    r"\b(?:DsAdaptiveSlidingSelector|DsSlidingSelector|SettingsSegments|AgentModeSetting|DsAnchoredChoiceRow|DsOptionRow|DsSelectionSheet|DsRadioButton)\s*\("
 )
 DS_RADIO_BUTTON = re.compile(r"\bDsRadioButton\s*\(")
 SLIDING_SELECTOR_CALL = re.compile(r"\b(?:DsAdaptiveSlidingSelector|DsSlidingSelector)\s*\(")
 SLIDER_SEPARATOR = re.compile(
-    r"\b(?:Text|DsSectionHeader|SettingsSection|DsHairlineDivider|DsInsetDivider|DsSettingsDivider|DsToggleRow|DsSwitch|DsTextField|DsAnchoredChoiceRow|DsSettingsRow)\s*\("
+    r"\b(?:Text|DsSectionHeader|SettingsSection|DsHairlineDivider|DsInsetDivider|DsSettingsDivider|DsToggleRow|DsSwitch|DsTextField|DsAnchoredChoiceRow|DsOptionRow|DsSettingsRow)\s*\("
 )
 FLOW_ROW_START = re.compile(r"\bFlowRow\s*(?:\(|\{)")
 DS_PRESET_CHIP = re.compile(r"\bDsPresetChip\s*\(")
 
 
 def single_choice_findings(path: str, source: str) -> list[tuple[str, str, int]]:
-    """Enforce the two-control single-choice standard (2-4 slider, >=5 anchored choice)."""
+    """Enforce the FlClash-aligned single-choice standard (2-5 DsOptionRow / anchored menu, >=6 DsSelectionSheet)."""
     if source_kind(path) != "ui" or path.startswith("core-designsystem/"):
         return []
     code_lines = kotlin_code(source).splitlines()
@@ -407,14 +407,12 @@ CONFIRM_DIALOG_CALL = re.compile(r"\bDsConfirmDialog\s*\(")
 CONFIRM_FORM_CONTROL = re.compile(
     r"\b(?:DsTextField|DsPasswordField|DsStateTextField|DsFormFieldRow|DsPasswordFormFieldRow|"
     r"DsSearchField|DsCompactSearchField|DsAdaptiveSlidingSelector|DsSlidingSelector|"
-    r"DsAnchoredChoiceRow|DsCheckbox|DsSwitch|DsSlider|DsNumberPicker)\s*\("
+    r"DsAnchoredChoiceRow|DsOptionRow|DsCheckbox|DsSwitch|DsSlider|DsNumberPicker)\s*\("
 )
 ANY_SHEET_CALL = re.compile(
-    r"\b(?:DsBottomSheet|SettingsSheet|DsContentSheet|DsSnapBottomSheet|SettingsFormDialog)\s*\("
+    r"\b(?:DsBottomSheet|SettingsSheet|DsContentSheet|DsSnapBottomSheet|DsSelectionSheet|SettingsFormDialog)\s*\("
 )
 EXPANDABLE_CALL = re.compile(r"\b(?:DsExpandableContent|DsExpandableSettingsRow)\s*\(")
-ANCHORED_CHOICE_ROW_CALL = re.compile(r"\bDsAnchoredChoiceRow\s*\(")
-STATIC_LIST_OF_OPTIONS = re.compile(r"\boptions\s*=\s*listOf\s*(?:<[^\n>]+>)?\s*\(")
 NAMED_CONTENT_LAMBDA = re.compile(r"\bcontent\s*=\s*\{")
 
 
@@ -533,24 +531,8 @@ def hierarchy_findings(path: str, source: str) -> list[tuple[str, str, int]]:
             reported_expandables.add(abs_pos)
             hits.append(("expandable:nested", lines[inner_line - 1].strip(), inner_line))
 
-    # 4. L0 vs L1: DsAnchoredChoiceRow with 2-4 static options must use DsAdaptiveSlidingSelector.
-    for match in ANCHORED_CHOICE_ROW_CALL.finditer(code):
-        open_paren = match.end() - 1
-        args, close_paren = _extract_call_args(code, open_paren)
-        list_match = STATIC_LIST_OF_OPTIONS.search(args)
-        if not list_match:
-            continue
-        list_open = list_match.end() - 1
-        list_body, list_close = _extract_call_args(args, list_open)
-        after = args[list_close + 1:].lstrip()
-        if after.startswith((".", "+")):
-            continue
-        items = _split_top_level_args(list_body)
-        if 2 <= len(items) <= 4:
-            start_line = code.count("\n", 0, match.start()) + 1
-            end_line = code.count("\n", 0, close_paren) + 1
-            if not _has_native_exemption(lines, start_line, end_line):
-                hits.append(("choice:anchored-row-few-options", lines[start_line - 1].strip(), start_line))
+    # Note: Former rule 4 (choice:anchored-row-few-options) is retired under the FlClash-aligned
+    # interaction grammar where 2-5 settings enums use DsOptionRow / anchored menus.
 
     return hits
 
@@ -879,12 +861,19 @@ def self_test() -> None:
     assert not findings(path, 'DsExpandableContent(expanded = a) {\n    Text("x")\n}')
     assert not findings(path, 'DsExpandableContent(expanded = a) {\n    // ui-native: dynamic nested preview\n    DsExpandableContent(expanded = b) { Text("x") }\n}')
     few_anchored = 'DsAnchoredChoiceRow(title = t, options = listOf(DsSegmentOption("a", "A"), DsSegmentOption("b", "B"), DsSegmentOption("c", "C")), selected = s, onSelect = set)'
-    assert findings(settings_path, few_anchored)[0][0] == "choice:anchored-row-few-options"
+    assert not findings(settings_path, few_anchored)
     five_anchored = 'DsAnchoredChoiceRow(title = t, options = listOf(DsSegmentOption("a", "A"), DsSegmentOption("b", "B"), DsSegmentOption("c", "C"), DsSegmentOption("d", "D"), DsSegmentOption("e", "E")), selected = s, onSelect = set)'
     assert not findings(settings_path, five_anchored)
     dynamic_anchored = 'DsAnchoredChoiceRow(title = t, options = items.map { DsSegmentOption(it, it) }, selected = s, onSelect = set)'
     assert not findings(settings_path, dynamic_anchored)
-    assert not findings(settings_path, "// ui-native: long option labels\n" + few_anchored)
+    option_row = 'DsOptionRow(title = t, selectedLabel = "A", options = listOf(DsOptionItem("a", "A"), DsOptionItem("b", "B"), DsOptionItem("c", "C")), selected = s, onSelect = set)'
+    assert not findings(settings_path, option_row)
+    assert findings(settings_path, "DsExpandableSettingsRow(title = t) {\n    " + option_row + "\n}")[0][0] == "choice:accordion-selector"
+    assert not findings(settings_path, 'Column {\n    DsAdaptiveSlidingSelector(items = a)\n    ' + option_row + '\n    DsAdaptiveSlidingSelector(items = b)\n}')
+    confirm_with_option_row = 'DsConfirmDialog(title = t, onConfirm = ok, onDismiss = close) {\n    DsTextField(value = a, onValueChange = setA)\n    DsOptionRow(title = t, selectedLabel = "A", options = opts, selected = s, onSelect = set)\n}'
+    assert findings(path, confirm_with_option_row)[0][0] == "confirm:form-content"
+    assert findings(settings_path, "DsExpandableSettingsRow(title = t) {\n    DsSelectionSheet(title = t, items = items, onSelect = set, onDismiss = close)\n}")[0][0] == "choice:accordion-selector"
+    assert findings(path, 'DsBottomSheet(onDismissRequest = close) {\n    DsSelectionSheet(title = t, items = items, onSelect = set, onDismiss = close2)\n}')[0][0] == "sheet:nested-sheet"
     print("UI check self-tests passed")
 
 

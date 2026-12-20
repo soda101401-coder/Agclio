@@ -23,22 +23,19 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.ProjectPickerDialog
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -143,27 +140,16 @@ private fun ProjectDraftSelection(
                 onClick = { picking = true }
             )
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Text(
-                    text = stringResource(R.string.local_project_review_select_agent),
-                    style = AgclioDesign.typography.rowTitle
-                )
-                DsAdaptiveSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption(LOCAL_REVIEW, stringResource(R.string.local_project_review_builtin)),
-                        DsSegmentOption(checkNotNull(codexId), codexLabel)
-                    ),
-                    selected = agentId,
-                    onSelect = { agentId = it },
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            DsOptionRow(
+                title = stringResource(R.string.local_project_review_select_agent),
+                options = listOf(
+                    DsSegmentOption(LOCAL_REVIEW, stringResource(R.string.local_project_review_builtin)),
+                    DsSegmentOption(checkNotNull(codexId), codexLabel)
+                ),
+                selected = agentId,
+                onSelect = { agentId = it },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
     if (picking) {
@@ -205,29 +191,18 @@ private fun InspectionActions(cardBg: Color, target: DraftTarget) {
     var invalid by remember { mutableStateOf(false) }
     DsSettingsGroup(count = 2, containerColor = cardBg) { index ->
         if (index == 0) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Text(
-                    text = stringResource(R.string.local_project_review_frequency),
-                    style = AgclioDesign.typography.rowTitle
-                )
-                DsAdaptiveSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption(0, stringResource(R.string.local_automations_run_now)),
-                        DsSegmentOption(60, stringResource(R.string.local_project_review_hourly)),
-                        DsSegmentOption(360, stringResource(R.string.local_project_review_six_hours)),
-                        DsSegmentOption(1440, stringResource(R.string.local_project_review_day))
-                    ),
-                    selected = minutes,
-                    onSelect = { minutes = it },
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            DsOptionRow(
+                title = stringResource(R.string.local_project_review_frequency),
+                options = listOf(
+                    DsSegmentOption(0, stringResource(R.string.local_automations_run_now)),
+                    DsSegmentOption(60, stringResource(R.string.local_project_review_hourly)),
+                    DsSegmentOption(360, stringResource(R.string.local_project_review_six_hours)),
+                    DsSegmentOption(1440, stringResource(R.string.local_project_review_day))
+                ),
+                selected = minutes,
+                onSelect = { minutes = it },
+                modifier = Modifier.fillMaxWidth()
+            )
         } else {
             val action = when {
                 busy -> R.string.local_automations_stop

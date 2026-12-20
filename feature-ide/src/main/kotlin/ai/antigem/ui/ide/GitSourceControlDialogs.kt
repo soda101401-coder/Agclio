@@ -5,7 +5,6 @@ import ai.antigem.data.daemon.GitStatusResponse
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.components.AppToastHelper
@@ -15,14 +14,16 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSheetHeightCap
@@ -140,15 +141,9 @@ internal fun GitConfigDialog(
                 )
 
                 // pull.rebase strategy
-                Column {
-                    Text(
-                        stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    DsAdaptiveSlidingSelector(
+                DsSettingsGroup(count = 1) {
+                    DsOptionRow(
+                        title = stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase),
                         options = listOf(
                             DsSegmentOption("false", stringResource(R.string.git_source_control_view_merge_default_false)),
                             DsSegmentOption("true", stringResource(R.string.git_source_control_view_rebase_true)),
@@ -159,9 +154,7 @@ internal fun GitConfigDialog(
                             "merges" -> "merges"
                             else -> "false"
                         },
-                        onSelect = onConfigPullRebaseChange,
-                        style = DsSlidingSelectorStyle.HighContrast,
-                        modifier = Modifier.fillMaxWidth()
+                        onSelect = onConfigPullRebaseChange
                     )
                 }
 
@@ -387,24 +380,19 @@ internal fun GitNewBranchDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    DsConfirmDialog(
+    DsInputDialog(
         title = stringResource(R.string.git_source_control_view_create_checkout_branch),
+        initialValue = newBranchName,
         confirmLabel = stringResource(R.string.workspace_folder_browser_dialog_create),
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = newBranchName.trim().isNotBlank(),
-        onConfirm = onConfirm,
+        placeholder = stringResource(R.string.git_source_control_view_branch_name_e_g_feature_login),
+        validator = { if (it.trim().isBlank()) "" else null },
+        onConfirm = { value ->
+            onNewBranchNameChange(value)
+            onConfirm()
+        },
         onDismiss = onDismiss
-    ) {
-        DsTextField(
-            value = newBranchName,
-            onValueChange = onNewBranchNameChange,
-            placeholder = stringResource(R.string.git_source_control_view_branch_name_e_g_feature_login),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (newBranchName.trim().isNotBlank()) onConfirm() }),
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
+    )
 }
 
 @Composable
@@ -414,23 +402,18 @@ internal fun GitStashDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    DsConfirmDialog(
+    DsInputDialog(
         title = stringResource(R.string.git_source_control_view_stash_changes_2),
+        initialValue = stashMessage,
         confirmLabel = stringResource(R.string.git_source_control_view_stash),
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = onConfirm,
+        placeholder = stringResource(R.string.git_source_control_view_stash_message_optional),
+        onConfirm = { value ->
+            onStashMessageChange(value)
+            onConfirm()
+        },
         onDismiss = onDismiss
-    ) {
-        DsTextField(
-            value = stashMessage,
-            onValueChange = onStashMessageChange,
-            placeholder = stringResource(R.string.git_source_control_view_stash_message_optional),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onConfirm() }),
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
+    )
 }
 
 @Composable

@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSegmentedContent
 
@@ -290,21 +291,14 @@ internal fun LinuxExecutorQuickSection(
             else -> stringResource(R.string.linux_executor_explicit_description)
         }
         DsGroupedCard(containerColor = cardBg) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                DsAdaptiveSlidingSelector(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                DsOptionRow(
+                    title = stringResource(R.string.linux_executor_title),
+                    subtitle = statusText,
                     options = options,
                     selected = preference,
                     onSelect = { requestSwitch(it) },
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = statusText,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    enabled = !busy && !savingExecutor
                 )
             }
         }

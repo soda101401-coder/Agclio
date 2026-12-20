@@ -18,7 +18,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -293,14 +293,9 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     }
                 )
                 DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
-                Text(
-                    text = stringResource(R.string.voice_call_thinking_tier_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.onSurface,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                DsAdaptiveSlidingSelector(
+                DsOptionRow(
+                    title = stringResource(R.string.voice_call_thinking_tier_title),
+                    subtitle = stringResource(R.string.voice_call_thinking_tier_desc),
                     options = listOf(
                         DsSegmentOption(VoiceCallThinkingTier.OFF, stringResource(R.string.voice_call_thinking_tier_off)),
                         DsSegmentOption(VoiceCallThinkingTier.LOW, stringResource(R.string.voice_call_thinking_tier_low))
@@ -308,12 +303,6 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     selected = settings.voiceCallThinkingTier,
                     onSelect = { tier -> VoicePreferences.update(context) { it.copy(voiceCallThinkingTier = tier) } },
                     modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = stringResource(R.string.voice_call_thinking_tier_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.onSurfaceVariant,
-                    modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
                 )
                 DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
                 VoiceSwitchRow(
@@ -445,13 +434,8 @@ private fun VoiceExternalApiCard(
             }
 
             Spacer(Modifier.height(AgclioDesign.spacing.sm))
-            Text(
-                text = stringResource(R.string.voice_ext_stt_mode_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = c.onSurface
-            )
-            Spacer(Modifier.height(AgclioDesign.spacing.xs))
-            DsAdaptiveSlidingSelector(
+            DsOptionRow(
+                title = stringResource(R.string.voice_ext_stt_mode_label),
                 options = sttOptions,
                 selected = selectedSttMode,
                 onSelect = { chosen ->
@@ -576,13 +560,8 @@ private fun VoiceExternalApiCard(
 
             DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
 
-            Text(
-                text = stringResource(R.string.voice_ext_tts_mode_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = c.onSurface
-            )
-            Spacer(Modifier.height(AgclioDesign.spacing.xs))
-            DsAdaptiveSlidingSelector(
+            DsOptionRow(
+                title = stringResource(R.string.voice_ext_tts_mode_label),
                 options = ttsOptions,
                 selected = settings.ttsProvider,
                 onSelect = { chosen ->

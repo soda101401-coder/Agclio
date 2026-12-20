@@ -208,12 +208,12 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
             val isStandardAction = normalizedAction.isBlank() || standardActions.any { it.value == normalizedAction }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isStandardAction) {
-                    DsAdaptiveSlidingSelector(
+                    DsOptionRow(
+                        title = stringResource(R.string.open_code_saved_rules_action),
                         options = standardActions,
                         selected = normalizedAction.ifBlank { "allow" },
                         onSelect = { selectedAction -> editAction = selectedAction },
                         enabled = !busy,
-                        style = DsSlidingSelectorStyle.Surface,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {

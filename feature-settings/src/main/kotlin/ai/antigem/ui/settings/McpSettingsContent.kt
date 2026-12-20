@@ -12,6 +12,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -440,6 +441,11 @@ private fun McpServerDetailSheet(
                 DsStatusPill(label = statusLabel, tone = statusTone)
             }
 
+            DsRefreshStatusBanner(
+                visible = isThisRefreshing,
+                label = stringResource(R.string.settings_dialog_testing)
+            )
+
             val metaRows = buildList {
                 add(DsKeyValueItem(stringResource(R.string.ordinary_mcp_transport), transportLabel))
                 server.serverVersion?.takeIf { it.isNotBlank() }?.let {
@@ -518,6 +524,9 @@ private fun McpServerDetailSheet(
                     0 -> DsSettingsRow(
                         title = if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh),
                         icon = DsRoundedIcons.Refresh,
+                        trailing = if (isThisRefreshing) {
+                            { DsActivityIndicator(diameter = 16.dp) }
+                        } else null,
                         enabled = !isRefreshing && !isLoading,
                         onClick = onRefreshServer
                     )

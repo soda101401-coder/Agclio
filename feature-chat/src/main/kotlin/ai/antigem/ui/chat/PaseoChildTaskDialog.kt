@@ -5,23 +5,27 @@ import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoWorkspace
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,6 +91,28 @@ fun PaseoChildTaskDialog(
     }
     val draft = PaseoChildTaskDraft(title, prompt, workspaceId, selectedProvider?.id.orEmpty(), modelId, profileId, idempotencyKey)
 
+    val submit: () -> Unit = {
+        attempted = true
+        if (draft.validationError() == null && !creating) {
+            creating = true
+            failure = null
+            scope.launch {
+                try {
+                    onCreate(draft)
+                    onDismiss()
+                } catch (_: TimeoutCancellationException) {
+                    failure = "Paseo 创建确认超时，可重试同一任务。"
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failure = error.message ?: "Paseo 创建子任务失败。"
+                } finally {
+                    creating = false
+                }
+            }
+        }
+    }
+
     DsBottomSheet(
         onDismiss = { if (!creating) onDismiss() },
         skipPartiallyExpanded = true,
@@ -101,7 +127,24 @@ fun PaseoChildTaskDialog(
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            DsSheetHeader(title = "委派任务")
+            DsSheetHeader(
+                title = "委派任务",
+                actions = {
+                    if (creating) {
+                        Box(Modifier.padding(end = AgclioDesign.spacing.xs)) {
+                            DsActivityIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                    } else {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Check,
+                            contentDescription = "创建并发送",
+                            enabled = !creating,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            onClick = submit,
+                        )
+                    }
+                }
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,35 +197,6 @@ fun PaseoChildTaskDialog(
                     message?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                 }
             }
-            DsActionPair(
-                secondaryLabel = "取消",
-                primaryLabel = if (creating) "正在委派…" else "创建并发送",
-                onSecondary = { if (!creating) onDismiss() },
-                onPrimary = {
-                    attempted = true
-                    if (draft.validationError() != null) return@DsActionPair
-                    creating = true
-                    failure = null
-                    scope.launch {
-                        try {
-                            onCreate(draft)
-                            onDismiss()
-                        } catch (_: TimeoutCancellationException) {
-                            failure = "Paseo 创建确认超时，可重试同一任务。"
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            failure = error.message ?: "Paseo 创建子任务失败。"
-                        } finally {
-                            creating = false
-                        }
-                    }
-                },
-                primaryEnabled = !creating,
-                secondaryEnabled = !creating,
-                primaryLoading = creating,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

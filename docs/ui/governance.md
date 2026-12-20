@@ -46,13 +46,17 @@
 - **全胶囊悬浮顶/底栏（聊天主舞台，对齐 Telegram 聊天页）**：当顶部/底部所有控件均已由悬浮毛玻璃胶囊承载时，背景仅铺轻透渐变面纱（`dsFloatingChromeEdgeScrim`，顶部/底部柔和衰减），不对整条区域叠全宽模糊，让消息内容在胶囊周围保持清晰通透。
 - **原生画布例外（`// ui-native:`）**：仅当全屏页面内容为 WebView、画布、PTY 终端或 IDE 编辑器等交互表面、叠层顶栏会遮挡首行交互区域时，允许使用 `DsPageFrame(overlayHeader = false)` 配合 `DsTopBar`，且必须在调用处显式标注 `// ui-native: 具体原因`。
 
-## 单选控件二元收口规则（全端铁律）
+## FlClash 统一交互语法与单选收口规则（全端铁律）
 
-除对话内 Agent 问答与带多列复杂元数据的多选/对象列表外，全端单选交互只允许两种形态，严禁在业务页自创第三套交互：
+除聊天主舞台（消息气泡、工具调用卡、思考折叠、Diff 与输入栏）外，全端设置、管理、表单与选择场景统一收口到 FlClash 交互语法，严禁在业务页自创额外变体：
 
-- **2–4 个固定选项 → 滑块分段选择器**：统一使用 `DsAdaptiveSlidingSelector` / `SettingsSegments` / `AgentModeSetting`，说明文案放在下方以 `DsMorphingContent` 随选项平滑切换。
-- **≥5 个选项或动态长列表 → 锚点弹出选择行**：统一使用 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`；超长且需搜索时改用标准 Sheet + `DsSearchField`。
-- **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏单选、禁止 2–4 项固定选项使用 `DsAnchoredChoiceRow`、禁止整页手写 `DsRadioButton` / `DsSelectionCheck` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 替代常规单选、禁止把多选项拆成两排堆叠滑块。
+- **2–5 项设置枚举单选 → 锚定弹出菜单行（`DsOptionRow`）**：统一使用 `DsOptionRow`（右侧胶囊触发 `DsAnchoredChoiceMenu`），单行零副标题，解释性说明统一落到卡片外 `DsSectionFooter` / `SettingsSection(footer = ...)`。
+- **2–3 项平级视图/Tab 切换或 2 项面板模式头 → 滑块分段器（`DsSlidingSelector` / `DsAdaptiveSlidingSelector`）**：仅用于平级视图切换（如页面 Tab / 筛选器）或 2 项面板模式头（如「跟随系统 / 自定义」），禁止把多个设置枚举堆叠成一排排滑块。
+- **≥6 项 / 分组 / 带副标题或需搜索的单选 → 统一选择抽屉（`DsSelectionSheet`）**：条目 `≥10` 时自动开启搜索栏；`DsCheckbox` 仅用于多选实体列表。
+- **单字段输入弹窗 → `DsInputDialog`**：居中单字段输入（支持密文小眼睛、校验提示、取消→重置按钮切换）；≥2 字段表单一律进底部 `FormSheet`（左标签右无框输入、顶栏 `✕`/`✓`、移动端 0 底部悬浮按钮栏、顶部单条 `ErrorBanner`）。
+- **确认与破坏性操作 → 居中 `DsConfirmDialog`**：最多 2 个按钮（破坏性动作使用红字浅底），纯告知 1 个按钮；禁止用底部 Sheet 做破坏性确认。
+- **异步进度与零禁用清单**：统一非阻塞顶部进度条 + 行内锁定 + 顶部浮层提示（`DsNotificationHost`），零阻塞 Loading 弹窗；全端 **0 FAB、0 侧滑删除、0 下拉刷新、0 底部 SnackBar/Toast**；单行最多 4 槽位且仅 1 个主控件，移动 Sheet 顶栏 ≤3 个动作槽位。
+- **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏设置单选、禁止整页手写 `DsRadioButton` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 替代常规单选、禁止把多选项拆成两排堆叠滑块。
 
 ## 分组说明与提示文案下沉规则（Telegram 式卡片外 Footer）
 

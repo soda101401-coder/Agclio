@@ -6,6 +6,9 @@ import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.automation.AutomationControl.Mode
 import ai.antigem.data.automation.AutomationControl.State
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -27,12 +30,13 @@ internal fun PhoneAutomationSettings(
     val ready = shizuku == ShizukuAutomation.Status.READY
     var prompt by remember { mutableStateOf<Int?>(null) }
 
-    DsSectionHeader(stringResource(R.string.phone_policy))
-    SettingsContentCard {
-        SettingsSegments(
+    DsGroupedCard {
+        DsOptionRow(
+            title = stringResource(R.string.phone_policy),
+            subtitle = stringResource(if (status.mode == Mode.AUTO) R.string.phone_auto_note else R.string.phone_safe_note),
             options = listOf(
-                Mode.CONFIRM_RISK to stringResource(R.string.phone_safe),
-                Mode.AUTO to stringResource(R.string.phone_auto)
+                DsSegmentOption(Mode.CONFIRM_RISK, stringResource(R.string.phone_safe)),
+                DsSegmentOption(Mode.AUTO, stringResource(R.string.phone_auto))
             ),
             selected = status.mode,
             onSelect = { mode ->
@@ -43,7 +47,6 @@ internal fun PhoneAutomationSettings(
             }
         )
     }
-    SettingsSectionFooter(stringResource(if (status.mode == Mode.AUTO) R.string.phone_auto_note else R.string.phone_safe_note))
     SettingsSectionFooter(stringResource(R.string.phone_models_auto_note))
 
     val canToggle = status.shell || ready || shizuku == ShizukuAutomation.Status.UNAUTHORIZED

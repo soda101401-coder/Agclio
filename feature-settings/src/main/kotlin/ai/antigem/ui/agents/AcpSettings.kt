@@ -16,16 +16,15 @@ import ai.antigem.data.local.SharedTools
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.ComponentTransferProgress
 import ai.antigem.ui.settings.SettingsContentCard
@@ -151,14 +150,9 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
     }
 
     DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(
-            text = stringResource(R.string.agclio_acp_overview_transport),
-            style = AgclioDesign.typography.rowTitle,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(8.dp))
-        DsAdaptiveSlidingSelector(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        DsOptionRow(
+            title = stringResource(R.string.agclio_acp_overview_transport),
             options = options.map { (id, label) -> DsSegmentOption(id, label) },
             selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
             onSelect = { id ->
@@ -166,20 +160,20 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
                 selected = id
                 if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
             },
-            style = DsSlidingSelectorStyle.HighContrast,
         )
         val guide = builtInAcpDownloadInfo(agent)
         val showMissingNotice = selected == "acp" && builtInInstalled == false &&
             !(agent == AgentKind.AGY && managedAgy) && guide != null
         DsExpandableContent(expanded = showMissingNotice) {
             if (guide != null) {
-                Spacer(Modifier.height(8.dp))
-                ai.antigem.ui.designsystem.DsConnectionNotice(
-                    title = stringResource(R.string.agclio_connection_disconnected),
-                    detail = stringResource(R.string.agclio_connection_missing_service, guide.binary),
-                    actionLabel = stringResource(R.string.agclio_connection_install_guide),
-                    onAction = { runCatching { uriHandler.openUri(guide.url) } }
-                )
+                Box(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                    ai.antigem.ui.designsystem.DsConnectionNotice(
+                        title = stringResource(R.string.agclio_connection_disconnected),
+                        detail = stringResource(R.string.agclio_connection_missing_service, guide.binary),
+                        actionLabel = stringResource(R.string.agclio_connection_install_guide),
+                        onAction = { runCatching { uriHandler.openUri(guide.url) } }
+                    )
+                }
             }
         }
     }

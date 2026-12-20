@@ -249,17 +249,6 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         border = null
                     )
                 }
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.ide_git_close_commit),
-                    onClick = onDismiss,
-                    size = 36.dp,
-                    iconSize = AgclioDesign.iconSizes.sm,
-                    containerColor = cardColor,
-                    contentColor = scheme.onSurfaceVariant,
-                    shadowElevation = 0.dp,
-                    border = null
-                )
             }
 
             DsHairlineDivider()

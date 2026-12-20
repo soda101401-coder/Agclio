@@ -3,15 +3,13 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AppRuntimeStrategyPreferences
 import ai.antigem.domain.AppRuntimeStrategy
-import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsSubPage
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,17 +30,16 @@ internal fun AppRuntimeStrategySettings() {
     DsSettingsSubPage {
         SettingsSection(footer = "$detail\n\n$protected") {
             DsSettingsGroup(count = 1) {
-                Box(Modifier.padding(AgclioDesign.spacing.md)) {
-                    SettingsSegments(
-                        options = listOf(
-                            AppRuntimeStrategy.MEMORY to stringResource(R.string.settings_app_runtime_strategy_memory),
-                            AppRuntimeStrategy.BALANCED to stringResource(R.string.settings_app_runtime_strategy_balanced),
-                            AppRuntimeStrategy.FAST to stringResource(R.string.settings_app_runtime_strategy_fast),
-                        ),
-                        selected = selected,
-                        onSelect = { AppRuntimeStrategyPreferences.setStrategy(context, it) },
-                    )
-                }
+                DsOptionRow(
+                    title = stringResource(R.string.settings_app_runtime_strategy),
+                    options = listOf(
+                        AppRuntimeStrategy.MEMORY to stringResource(R.string.settings_app_runtime_strategy_memory),
+                        AppRuntimeStrategy.BALANCED to stringResource(R.string.settings_app_runtime_strategy_balanced),
+                        AppRuntimeStrategy.FAST to stringResource(R.string.settings_app_runtime_strategy_fast),
+                    ).map { (v, l) -> DsSegmentOption(v, l) },
+                    selected = selected,
+                    onSelect = { AppRuntimeStrategyPreferences.setStrategy(context, it) },
+                )
             }
         }
     }

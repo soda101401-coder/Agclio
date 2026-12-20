@@ -10,7 +10,6 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -20,17 +19,14 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
-import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -58,7 +54,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,7 +68,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
@@ -394,184 +388,6 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     }
 }
 
-@Composable
-private fun ClaudeAddMcpExpandCard(
-    expanded: Boolean,
-    initial: ClaudeMcpAddRequest,
-    cwd: String?,
-    error: String?,
-    onDismiss: () -> Unit,
-    onAdd: (ClaudeMcpAddRequest) -> Unit
-) {
-    val scrollToTop = LocalDsScrollToTop.current
-    var lastInitial by remember { mutableStateOf(initial) }
-    var name by remember { mutableStateOf(initial.name) }
-    var transport by remember { mutableStateOf(initial.transport) }
-    var scope by remember { mutableStateOf(initial.scope) }
-    var command by remember { mutableStateOf((listOf(initial.command) + initial.args).filter { it.isNotBlank() }.joinToString(" ")) }
-    var url by remember { mutableStateOf(initial.url) }
-    var pairs by remember {
-        mutableStateOf(
-            if (initial.transport == "stdio") initial.env.entries.joinToString("\n") { "${it.key}=${it.value}" }
-            else initial.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-        )
-    }
-
-    LaunchedEffect(expanded, initial) {
-        if (!expanded) return@LaunchedEffect
-        val switchedWhileOpen = lastInitial != initial
-        lastInitial = initial
-        name = initial.name
-        transport = initial.transport
-        scope = initial.scope
-        command = (listOf(initial.command) + initial.args).filter { it.isNotBlank() }.joinToString(" ")
-        url = initial.url
-        pairs = if (initial.transport == "stdio") {
-            initial.env.entries.joinToString("\n") { "${it.key}=${it.value}" }
-        } else {
-            initial.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-        }
-        if (switchedWhileOpen) scrollToTop?.invoke()
-    }
-
-    val displayInitial = if (expanded) initial else lastInitial
-    val scopeOptions = remember(cwd) {
-        listOf(
-            DsSegmentOption("user", "所有项目"),
-            DsSegmentOption("local", "本项目（仅我）"),
-            DsSegmentOption("project", "本项目（.mcp.json）")
-        ).filter { it.value == "user" || cwd != null }
-    }
-    val canSave = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank())
-
-    DsTopBarExpandCard(
-        expanded = expanded,
-        title = if (displayInitial.name.isBlank()) {
-            stringResource(R.string.claude_settings_screen_add_mcp_server)
-        } else {
-            stringResource(R.string.claude_providers_page_add, displayInitial.name)
-        },
-        label = "claude_mcp_add_card"
-    ) {
-        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-
-        DsAdaptiveSlidingSelector(
-            options = listOf(
-                DsSegmentOption("stdio", "Stdio"),
-                DsSegmentOption("http", "HTTP"),
-                DsSegmentOption("sse", "SSE")
-            ),
-            selected = transport,
-            onSelect = { transport = it },
-            style = DsSlidingSelectorStyle.HighContrast,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (scopeOptions.size > 1) {
-            DsAdaptiveSlidingSelector(
-                options = scopeOptions,
-                selected = scope,
-                onSelect = { scope = it },
-                style = DsSlidingSelectorStyle.Soft,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        DsSegmentedContent(
-            selected = transport,
-            indexOf = { when (it) { "stdio" -> 0; "http" -> 1; else -> 2 } },
-            contentKey = { it == "stdio" },
-            modifier = Modifier.fillMaxWidth(),
-            label = "claude_mcp_transport"
-        ) { selectedTransport ->
-            DsSettingsGroup(3) { index ->
-                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                    when (index) {
-                        0 -> DsTextField(
-                            value = name,
-                            onValueChange = { name = it.trim() },
-                            label = stringResource(R.string.browser_screen_name),
-                            placeholder = "例如 filesystem 或 github",
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        1 -> if (selectedTransport == "stdio") {
-                            DsTextField(
-                                value = command,
-                                onValueChange = { command = it },
-                                label = stringResource(R.string.claude_settings_screen_command_and_arguments),
-                                placeholder = "npx -y @modelcontextprotocol/server-filesystem /sdcard",
-                                singleLine = false,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            DsTextField(
-                                value = url,
-                                onValueChange = { url = it.trim() },
-                                label = "URL",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = "https://example.com/mcp"
-                            )
-                        }
-                        else -> if (selectedTransport == "stdio") {
-                            DsTextField(
-                                value = pairs,
-                                onValueChange = { pairs = it },
-                                label = stringResource(R.string.claude_settings_screen_environment_key_value_per_line),
-                                singleLine = false,
-                                minLines = 2,
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = "API_KEY=your_value"
-                            )
-                        } else {
-                            DsTextField(
-                                value = pairs,
-                                onValueChange = { pairs = it },
-                                label = stringResource(R.string.claude_settings_screen_headers_name_value_per_line),
-                                singleLine = false,
-                                minLines = 2,
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = "Authorization: Bearer ..."
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.browser_screen_add),
-            onSecondary = onDismiss,
-            primaryEnabled = canSave,
-            onPrimary = submit@{
-                if (!canSave) return@submit
-                val parts = command.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                val sep = if (transport == "stdio") "=" else ":"
-                val map = pairs.lines().mapNotNull { line ->
-                    val i = line.indexOf(sep)
-                    if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
-                }.toMap()
-                onAdd(
-                    ClaudeMcpAddRequest(
-                        name = name,
-                        scope = scope,
-                        transport = transport,
-                        command = parts.firstOrNull().orEmpty(),
-                        args = parts.drop(1),
-                        env = if (transport == "stdio") map else emptyMap(),
-                        url = url,
-                        headers = if (transport != "stdio") map else emptyMap(),
-                        cwd = cwd.orEmpty()
-                    )
-                )
-            }
-        )
-    }
-}
-
 private data class ClaudeMcpPreset(
     val name: String,
     val subtitle: String,
@@ -621,10 +437,21 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
                 native == null -> if (settingsError != null) DsHintBanner(text = settingsError.orEmpty(), tone = DsStatusTone.DANGER)
                     else DsLoadingRow("正在读取 Claude 配置…")
                 selected == null -> Hint("原生字段格式未知，请在 CLI 配置中检查。")
-                else -> ai.antigem.ui.settings.SettingsSegments(
-                    listOf("inherit" to "继承默认", "true" to "启用", "false" to "停用"),
-                    selected, { next -> deps.config.setValue("autoMemoryEnabled",
-                        if (next == "inherit") null else JsonPrimitive(next == "true")) })
+                else -> DsOptionRow(
+                    title = "自动记忆",
+                    options = listOf(
+                        DsSegmentOption("inherit", "继承默认"),
+                        DsSegmentOption("true", "启用"),
+                        DsSegmentOption("false", "停用")
+                    ),
+                    selected = selected,
+                    onSelect = { next ->
+                        deps.config.setValue(
+                            "autoMemoryEnabled",
+                            if (next == "inherit") null else JsonPrimitive(next == "true")
+                        )
+                    }
+                )
             }
         }
     }
@@ -698,15 +525,21 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
         title = stringResource(R.string.claude_settings_screen_instructions_claude_md),
     ) {
         SettingsContentCard {
-            ai.antigem.ui.settings.SettingsSegments(
-                listOf("user" to stringResource(R.string.claude_settings_screen_all_projects), "project" to projectName),
-                scope, { next ->
+            DsOptionRow(
+                title = "作用域",
+                options = listOf(
+                    DsSegmentOption("user", stringResource(R.string.claude_settings_screen_all_projects)),
+                    DsSegmentOption("project", projectName)
+                ),
+                selected = scope,
+                onSelect = { next ->
                     if (next != scope) {
                         text = ""
                         deps.config.loadMemory(next, if (next == "project") cwd else null)
                         scope = next
                     }
-                })
+                }
+            )
             Spacer(Modifier.height(8.dp))
             val m = memory
             val memoryEditorState = Triple(scope, m == null, memoryError != null)

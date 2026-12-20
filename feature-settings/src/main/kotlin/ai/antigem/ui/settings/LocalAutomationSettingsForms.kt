@@ -6,12 +6,12 @@ import ai.antigem.data.automation.AutomationScheduleType
 import ai.antigem.data.automation.LocalAutomationTask
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsNumberPicker
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
@@ -90,11 +90,11 @@ internal fun LocalAutomationCreateCard(
             placeholder = stringResource(R.string.local_automations_field_name_hint),
             singleLine = true
         )
-        DsAdaptiveSlidingSelector(
+        DsOptionRow(
+            title = stringResource(R.string.local_automations_field_engine),
             options = engineOptions,
             selected = engine,
             onSelect = { engine = it },
-            style = DsSlidingSelectorStyle.Surface,
             modifier = Modifier.fillMaxWidth()
         )
         DsTextField(
@@ -106,11 +106,11 @@ internal fun LocalAutomationCreateCard(
             minLines = 3,
             maxLines = 6
         )
-        DsAdaptiveSlidingSelector(
+        DsOptionRow(
+            title = stringResource(R.string.local_automations_field_schedule),
             options = scheduleOptions,
             selected = scheduleType,
             onSelect = { scheduleType = it },
-            style = DsSlidingSelectorStyle.Surface,
             modifier = Modifier.fillMaxWidth()
         )
         DsSegmentedContent(
@@ -269,16 +269,12 @@ internal fun LocalAutomationEditorDialog(
                 singleLine = true
             )
 
-            Text(
-                text = stringResource(R.string.local_automations_field_engine),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            DsAdaptiveSlidingSelector(
+            DsOptionRow(
+                title = stringResource(R.string.local_automations_field_engine),
                 options = AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION }.map { DsSegmentOption(it, it.displayName) },
                 selected = engine,
                 onSelect = { engine = it },
-                style = DsSlidingSelectorStyle.Soft
+                modifier = Modifier.fillMaxWidth()
             )
 
             DsTextField(
@@ -293,12 +289,8 @@ internal fun LocalAutomationEditorDialog(
                 maxLines = 6
             )
 
-            Text(
-                text = stringResource(R.string.local_automations_field_schedule),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            DsAdaptiveSlidingSelector(
+            DsOptionRow(
+                title = stringResource(R.string.local_automations_field_schedule),
                 options = listOf(
                     DsSegmentOption(AutomationScheduleType.INTERVAL, stringResource(R.string.local_automations_sched_interval)),
                     DsSegmentOption(AutomationScheduleType.DAILY, stringResource(R.string.local_automations_sched_daily)),
@@ -306,7 +298,7 @@ internal fun LocalAutomationEditorDialog(
                 ),
                 selected = scheduleType,
                 onSelect = { scheduleType = it },
-                style = DsSlidingSelectorStyle.Soft
+                modifier = Modifier.fillMaxWidth()
             )
 
             if (scheduleType == AutomationScheduleType.DAILY) {
@@ -333,9 +325,9 @@ internal fun LocalAutomationEditorDialog(
             )
             DsSettingsRow(
                 title = stringResource(R.string.local_automations_opt_quiet),
-                subtitle = stringResource(R.string.local_automations_opt_quiet_desc),
                 trailing = { DsSwitch(checked = notifyOnlyOnIssue, onCheckedChange = { notifyOnlyOnIssue = it }) }
             )
+            DsSectionFooter(stringResource(R.string.local_automations_opt_quiet_desc))
         }
     }
 }

@@ -45,6 +45,7 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -487,17 +488,18 @@ internal fun CommandEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text(stringResource(R.string.run_screen_save_to), style = AgclioDesign.typography.sectionTitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                DsAdaptiveSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption(value = false, label = "本项目", enabled = canSaveToProject),
-                        DsSegmentOption(value = true, label = "全局（任何文件夹）")
-                    ),
-                    selected = global,
-                    onSelect = { if (it || canSaveToProject) global = it },
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                DsGroupedCard {
+                    DsOptionRow(
+                        title = stringResource(R.string.run_screen_save_to),
+                        options = listOf(
+                            DsSegmentOption(value = false, label = "本项目", enabled = canSaveToProject),
+                            DsSegmentOption(value = true, label = "全局（任何文件夹）")
+                        ),
+                        selected = global,
+                        onSelect = { if (it || canSaveToProject) global = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 DsMorphingContent(
                     targetState = global,
                     modifier = Modifier.fillMaxWidth(),

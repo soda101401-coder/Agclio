@@ -9,9 +9,9 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -65,16 +65,18 @@ private fun TeamDotDiscussionPaceSetting() {
     val prefs = TeamDotPreferences.get(LocalContext.current)
     val paceFlow = remember(prefs) { prefs.config.map { it.autonomousChatPace }.distinctUntilChanged() }
     val pace by paceFlow.collectAsStateWithLifecycle(initialValue = prefs.config.value.autonomousChatPace)
-    DsSectionHeader(title = stringResource(R.string.team_dot_discussion_pace))
-    DsAdaptiveSlidingSelector(
-        options = listOf(
-            DsSegmentOption(AutonomousChatPace.QUIET, stringResource(R.string.team_dot_discussion_pace_quiet)),
-            DsSegmentOption(AutonomousChatPace.BALANCED, stringResource(R.string.team_dot_discussion_pace_balanced)),
-            DsSegmentOption(AutonomousChatPace.LIVELY, stringResource(R.string.team_dot_discussion_pace_lively)),
-        ),
-        selected = pace,
-        onSelect = { next -> prefs.update { it.copy(autonomousChatPace = next) } },
-    )
+    DsSettingsGroup(count = 1) {
+        DsOptionRow(
+            title = stringResource(R.string.team_dot_discussion_pace),
+            options = listOf(
+                DsSegmentOption(AutonomousChatPace.QUIET, stringResource(R.string.team_dot_discussion_pace_quiet)),
+                DsSegmentOption(AutonomousChatPace.BALANCED, stringResource(R.string.team_dot_discussion_pace_balanced)),
+                DsSegmentOption(AutonomousChatPace.LIVELY, stringResource(R.string.team_dot_discussion_pace_lively)),
+            ),
+            selected = pace,
+            onSelect = { next -> prefs.update { it.copy(autonomousChatPace = next) } },
+        )
+    }
     DsSectionFooter(text = stringResource(R.string.team_dot_discussion_pace_hint))
 }
 
@@ -242,21 +244,23 @@ internal fun TeamDotGroupInfoSheet(
                             // 3. Mode & Routing
                             TeamDotModeSelector(mode = state.mode, onSetMode = onSetMode)
 
-                            DsSectionHeader(title = stringResource(R.string.team_dot_group_routing_section))
-                            DsAdaptiveSlidingSelector(
-                                options = listOf(
-                                    DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
-                                    DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
-                                    DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
-                                    DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
-                                ),
-                                selected = state.groupRoutingPolicy,
-                                onSelect = onSetRoutingPolicy,
-                            )
+                            DsSettingsGroup(count = 1) {
+                                DsOptionRow(
+                                    title = stringResource(R.string.team_dot_group_routing_section),
+                                    options = listOf(
+                                        DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
+                                        DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
+                                        DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
+                                        DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
+                                    ),
+                                    selected = state.groupRoutingPolicy,
+                                    onSelect = onSetRoutingPolicy,
+                                )
+                            }
                             DsExpandableContent(expanded = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY) {
-                                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                                    DsSectionHeader(title = stringResource(R.string.team_dot_group_max_rounds_section))
-                                    DsAdaptiveSlidingSelector(
+                                DsSettingsGroup(count = 1) {
+                                    DsOptionRow(
+                                        title = stringResource(R.string.team_dot_group_max_rounds_section),
                                         options = (3..5).map {
                                             DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it))
                                         },

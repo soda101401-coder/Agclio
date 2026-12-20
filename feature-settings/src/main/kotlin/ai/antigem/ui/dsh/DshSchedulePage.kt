@@ -20,11 +20,11 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -466,13 +466,14 @@ private fun DshScheduleCreateCard(
             placeholder = stringResource(R.string.agclio_dsh_schedule_prompt_example),
             singleLine = false
         )
-        DsAdaptiveSlidingSelector(
-            options = kinds,
-            selected = kind,
-            onSelect = { kind = it },
-            style = DsSlidingSelectorStyle.Surface,
-            modifier = Modifier.fillMaxWidth()
-        )
+        DsSettingsGroup(1) {
+            DsOptionRow(
+                title = stringResource(R.string.local_automations_field_schedule),
+                options = kinds,
+                selected = kind,
+                onSelect = { kind = it }
+            )
+        }
         DsSegmentedContent(
             selected = kind,
             indexOf = { k -> kinds.indexOfFirst { it.value == k } },

@@ -58,7 +58,9 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -441,16 +443,16 @@ internal fun EntryEditor(
             placeholder = if (isProject) stringResource(R.string.agclio_context_ui_project_context_placeholder) else stringResource(R.string.agclio_context_ui_context_placeholder),
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Text(stringResource(R.string.global_context_screen_when_to_send), style = MaterialTheme.typography.titleSmall)
-            SettingsSegments(
-                listOf("first" to stringResource(R.string.agclio_context_first), "every" to stringResource(R.string.agclio_context_every)),
-                if (everyMessage) "every" else "first",
-                { everyMessage = it == "every" }
-            )
-            Text(
-                stringResource(if (everyMessage) R.string.agclio_context_every_desc else R.string.agclio_context_first_desc),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        DsGroupedCard {
+            DsOptionRow(
+                title = stringResource(R.string.global_context_screen_when_to_send),
+                subtitle = stringResource(if (everyMessage) R.string.agclio_context_every_desc else R.string.agclio_context_first_desc),
+                options = listOf(
+                    DsSegmentOption("first", stringResource(R.string.agclio_context_first)),
+                    DsSegmentOption("every", stringResource(R.string.agclio_context_every))
+                ),
+                selected = if (everyMessage) "every" else "first",
+                onSelect = { everyMessage = it == "every" }
             )
         }
         if (!isNew) {

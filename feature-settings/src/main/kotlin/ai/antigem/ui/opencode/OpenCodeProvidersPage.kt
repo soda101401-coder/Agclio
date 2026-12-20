@@ -11,14 +11,7 @@ import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.settings.SettingsSubPage
 import ai.antigem.ui.settings.SettingsTopBarActions
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
-import ai.antigem.data.agent.opencode.OpenCodeCustomModel
-import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
 import androidx.compose.ui.window.DialogProperties
 
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -67,7 +60,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -79,12 +71,11 @@ import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSelectionSheet
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -102,7 +93,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -483,140 +473,6 @@ private fun OpenCodeProvidersContent(backend: OpenCodeChatBackend, onCustomProvi
     }
 }
 
-@Composable
-private fun OpenCodeCustomProviderExpandCard(
-    expanded: Boolean,
-    backend: OpenCodeChatBackend,
-    onDismiss: () -> Unit,
-    onSaved: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    var name by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf("openai") }
-    var baseUrl by remember { mutableStateOf("") }
-    var apiKey by remember { mutableStateOf("") }
-    var modelInput by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
-    var saveError by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(expanded) {
-        if (expanded) saveError = null
-    }
-
-    val parsedModels = remember(modelInput) {
-        modelInput.split(',', '\n')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .map { OpenCodeCustomModel(it) }
-    }
-    val canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && parsedModels.isNotEmpty()
-
-    DsTopBarExpandCard(
-        expanded = expanded,
-        title = stringResource(R.string.open_code_custom_provider_add_title),
-        label = "opencode_add_custom_provider_card"
-    ) {
-        DsAdaptiveSlidingSelector(
-            options = listOf(
-                DsSegmentOption("openai", stringResource(R.string.open_code_custom_provider_openai_compatible)),
-                DsSegmentOption("anthropic", "Anthropic")
-            ),
-            selected = kind,
-            onSelect = { if (!saving) kind = it },
-            style = DsSlidingSelectorStyle.HighContrast,
-            enabled = !saving,
-            modifier = Modifier.fillMaxWidth()
-        )
-        DsSettingsGroup(4) { index ->
-            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                when (index) {
-                    0 -> DsTextField(
-                        value = name,
-                        onValueChange = { name = it; saveError = null },
-                        label = stringResource(R.string.open_code_custom_provider_name),
-                        placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
-                        singleLine = true,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    1 -> DsTextField(
-                        value = baseUrl,
-                        onValueChange = { baseUrl = it; saveError = null },
-                        label = stringResource(R.string.claude_providers_page_base_url),
-                        placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        singleLine = true,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    2 -> DsPasswordField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it; saveError = null },
-                        label = stringResource(R.string.open_code_custom_provider_api_key),
-                        supportingText = stringResource(R.string.open_code_custom_provider_local_key_hint),
-                        showDescription = stringResource(R.string.open_code_custom_provider_show_key),
-                        hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    else -> DsTextField(
-                        value = modelInput,
-                        onValueChange = { modelInput = it; saveError = null },
-                        label = stringResource(R.string.open_code_custom_provider_model_id),
-                        placeholder = stringResource(R.string.open_code_custom_provider_model_example),
-                        singleLine = true,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-        saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.browser_screen_add),
-            onSecondary = { if (!saving) onDismiss() },
-            secondaryEnabled = !saving,
-            primaryEnabled = canSave,
-            primaryLoading = saving,
-            onPrimary = {
-                if (!canSave) return@DsActionPair
-                saving = true
-                saveError = null
-                scope.launch {
-                    try {
-                        backend.client.saveCustomProvider(
-                            OpenCodeCustomProvider(
-                                name = name.trim(),
-                                kind = kind,
-                                base_url = baseUrl.trim(),
-                                api_key = apiKey.trim().ifBlank { null },
-                                models = parsedModels
-                            )
-                        ).onSuccess { saved ->
-                            showOpenCodeProviderToast(context.getString(R.string.open_code_custom_provider_saved, saved.name))
-                            name = ""
-                            baseUrl = ""
-                            apiKey = ""
-                            modelInput = ""
-                            onSaved()
-                        }.onFailure { failure ->
-                            saveError = failure.message?.takeIf(String::isNotBlank)
-                                ?: context.getString(R.string.open_code_custom_provider_save_failed)
-                        }
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } finally {
-                        saving = false
-                    }
-                }
-            }
-        )
-    }
-}
-
 /**
  * Every provider that has models (connected accounts, OpenCode's free models, custom endpoints), each with a switch
  * for the whole provider and, opened, a switch per model. Turned-off ones are left out of the model picker; this is
@@ -731,65 +587,36 @@ private fun ModelsCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: () -> Unit, onPick: (OpenCodeAuth.Integration) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    SettingsSubPage(
+    val connectedLabel = stringResource(R.string.open_code_providers_page_connected)
+    val apiKeyLabel = stringResource(R.string.agclio_opencode_auth_api_key)
+    val serverLoginLabel = stringResource(R.string.agclio_opencode_auth_server_login)
+    val signInLabel = stringResource(R.string.agclio_opencode_auth_sign_in)
+    DsSelectionSheet(
         title = stringResource(R.string.open_code_providers_page_connect_a_provider),
-        onBack = onDismiss,
-        scrollContent = false
-    ) {
-        DsSearchField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = stringResource(R.string.open_code_providers_page_search_providers, list.size.toString()),
-            clearDescription = stringResource(R.string.accounts_ui_close),
-            modifier = Modifier.fillMaxWidth()
-        )
-        val shown = list.filter { query.isBlank() || it.name.contains(query, true) || it.id.contains(query, true) }
-        DsGroupedCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(AgclioDesign.spacing.sm)
-            ) {
-                items(shown, key = { it.id }) { integ ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onPick(integ) }
-                            .padding(AgclioDesign.spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                    ) {
-                        ProviderIconTile(integ.id, integ.name)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                integ.name,
-                                style = AgclioDesign.typography.rowTitle,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                integ.signInMethods.map { method ->
-                                    stringResource(when {
-                                        method.isKey -> R.string.agclio_opencode_auth_api_key
-                                        method.isExternal -> R.string.agclio_opencode_auth_server_login
-                                        else -> R.string.agclio_opencode_auth_sign_in
-                                    })
-                                }.distinct().joinToString(" · "),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (integ.connected) DsStatusPill(label = stringResource(R.string.open_code_providers_page_connected), tone = DsStatusTone.SUCCESS)
-                    }
+        items = list,
+        selectedItem = null,
+        itemLabel = { it.name },
+        itemSubtitle = { integ ->
+            integ.signInMethods.map { method ->
+                when {
+                    method.isKey -> apiKeyLabel
+                    method.isExternal -> serverLoginLabel
+                    else -> signInLabel
                 }
-            }
-        }
-    }
+            }.distinct().joinToString(" · ")
+        },
+        itemBadge = { integ -> if (integ.connected) connectedLabel else null },
+        itemIcon = { DsRoundedIcons.Cloud },
+        itemKey = { it.id },
+        searchPlaceholder = stringResource(R.string.open_code_providers_page_search_providers, list.size.toString()),
+        clearSearchDescription = stringResource(R.string.accounts_ui_close),
+        searchMinItemCount = 1,
+        searchPredicate = { integ, query ->
+            integ.name.contains(query, ignoreCase = true) || integ.id.contains(query, ignoreCase = true)
+        },
+        onSelect = onPick,
+        onDismiss = onDismiss
+    )
 }

@@ -8,6 +8,7 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsFloatingAction
 import ai.antigem.ui.designsystem.DsFloatingActionPopup
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import androidx.compose.foundation.BorderStroke
@@ -32,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -155,7 +155,7 @@ internal fun TeamDotMentionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 )
             }
-            HorizontalDivider(thickness = 0.5.dp, color = borderColor)
+            DsHairlineDivider(color = borderColor)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

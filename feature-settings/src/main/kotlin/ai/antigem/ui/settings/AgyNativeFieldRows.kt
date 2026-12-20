@@ -33,7 +33,6 @@ internal fun AgyNativeMcpFieldRows(snapshot: AgyNativeConfigSnapshot, server: St
     var tool by remember(snapshot, server) { mutableStateOf<String?>(null) }
     var manualTool by remember(snapshot, server) { mutableStateOf<String?>(null) }
     var specify by remember(snapshot, server) { mutableStateOf(false) }
-    var name by remember(snapshot, server) { mutableStateOf("") }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AgyNativeFieldRows(fields, enabled, onEdit)
         DsSectionHeader(stringResource(R.string.agclio_agy_extension_tool_config))
@@ -46,7 +45,7 @@ internal fun AgyNativeMcpFieldRows(snapshot: AgyNativeConfigSnapshot, server: St
         }
         DsSettingsGroup(1) {
             DsSettingsRow(title = stringResource(R.string.agclio_agy_extension_specify_tool), icon = DsRoundedIcons.Add, enabled = enabled,
-                onClick = { name = ""; specify = true })
+                onClick = { specify = true })
         }
     }
     tool?.let { activeTool ->
@@ -60,16 +59,28 @@ internal fun AgyNativeMcpFieldRows(snapshot: AgyNativeConfigSnapshot, server: St
             }
         }
     }
-    if (specify) DsConfirmDialog(title = stringResource(R.string.agclio_agy_extension_tool_loading),
-        message = stringResource(R.string.agclio_agy_extension_tool_warning),
-        confirmLabel = stringResource(R.string.agclio_agy_extension_view_config), dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = name.isNotBlank() && name.length <= 256 && name.none(Char::isISOControl),
-        onDismiss = { specify = false }, onConfirm = {
-            specify = false
-            val target = name.trim()
-            manualTool = target
-            tool = target
-        }, content = { DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agclio_agy_extension_tool_name), placeholder = "read_file", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) })
+    if (specify) {
+        val invalidToolMessage = stringResource(R.string.agclio_agy_extension_invalid_format)
+        DsInputDialog(
+            title = stringResource(R.string.agclio_agy_extension_tool_loading),
+            initialValue = "",
+            confirmLabel = stringResource(R.string.agclio_agy_extension_view_config),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            label = stringResource(R.string.agclio_agy_extension_tool_name),
+            placeholder = "read_file",
+            validator = { value ->
+                if (value.isNotBlank() && value.length <= 256 && value.none(Char::isISOControl)) null
+                else invalidToolMessage
+            },
+            onDismiss = { specify = false },
+            onConfirm = { input ->
+                specify = false
+                val target = input.trim()
+                manualTool = target
+                tool = target
+            },
+        )
+    }
 }
 
 @Composable

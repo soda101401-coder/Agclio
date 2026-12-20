@@ -12,6 +12,7 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -226,35 +227,13 @@ private fun <T> ChatInlineSelectorRow(
     onSelect: (T) -> Unit,
     subtitle: String? = null
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = AgclioDesign.spacing.lg,
-                vertical = AgclioDesign.spacing.md
-            ),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        DsAdaptiveSlidingSelector(
-            options = options,
-            selected = selected,
-            onSelect = onSelect,
-            modifier = Modifier.fillMaxWidth(),
-            style = DsSlidingSelectorStyle.HighContrast
-        )
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    DsOptionRow(
+        title = title,
+        options = options,
+        selected = selected,
+        onSelect = onSelect,
+        subtitle = subtitle
+    )
 }
 
 /** 通知与反馈分组：可在聊天设置内联展示，也兼容直接深链到通知页。 */

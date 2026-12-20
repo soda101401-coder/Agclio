@@ -3,13 +3,12 @@ import androidx.compose.foundation.layout.Box
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
@@ -336,20 +335,19 @@ private fun CodexMcpExpandCard(
         else stringResource(R.string.claude_providers_page_edit, displayInitial.name),
         label = "codex_mcp_expand_card"
     ) {
-        DsAdaptiveSlidingSelector(
-            style = DsSlidingSelectorStyle.HighContrast,
-            options = listOf(
-                DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
-                DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
-            ),
-            selected = d.remote,
-            onSelect = { next -> if (!saving) d = d.copy(remote = next) },
-            enabled = !saving,
-            modifier = Modifier.fillMaxWidth()
-        )
-        DsSettingsGroup(2) { index ->
-            if (index == 0) {
-                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+        DsSettingsGroup(3) { index ->
+            when (index) {
+                0 -> DsOptionRow(
+                    title = stringResource(R.string.ordinary_mcp_transport),
+                    options = listOf(
+                        DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
+                        DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
+                    ),
+                    selected = d.remote,
+                    onSelect = { next -> if (!saving) d = d.copy(remote = next) },
+                    enabled = !saving
+                )
+                1 -> Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                     DsTextField(
                         value = d.name,
                         onValueChange = { d = d.copy(name = it) },
@@ -361,19 +359,20 @@ private fun CodexMcpExpandCard(
                         placeholder = stringResource(R.string.codex_mcp_page_name_example)
                     )
                 }
-            } else {
-                val disabled = d.disabled ?: false
-                DsSettingsRow(
-                    title = stringResource(R.string.codex_mcp_page_config_enabled),
-                    subtitle = stringResource(R.string.codex_mcp_page_config_enabled_desc),
-                    trailing = {
-                        DsSwitch(
-                            checked = !disabled,
-                            enabled = !saving,
-                            onCheckedChange = { d = d.copy(disabled = !it) }
-                        )
-                    }
-                )
+                else -> {
+                    val disabled = d.disabled ?: false
+                    DsSettingsRow(
+                        title = stringResource(R.string.codex_mcp_page_config_enabled),
+                        subtitle = stringResource(R.string.codex_mcp_page_config_enabled_desc),
+                        trailing = {
+                            DsSwitch(
+                                checked = !disabled,
+                                enabled = !saving,
+                                onCheckedChange = { d = d.copy(disabled = !it) }
+                            )
+                        }
+                    )
+                }
             }
         }
         DsSegmentedContent(

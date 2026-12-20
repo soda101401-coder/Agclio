@@ -324,6 +324,10 @@ fun SettingsSubPage(
     }
 }
 
+/**
+ * Segmented selector helper retained for existing callers.
+ * For new flat inline settings enum rows, prefer [ai.antigem.ui.designsystem.DsOptionRow].
+ */
 @Composable
 internal fun <T> SettingsSegments(
     options: List<Pair<T, String>>,

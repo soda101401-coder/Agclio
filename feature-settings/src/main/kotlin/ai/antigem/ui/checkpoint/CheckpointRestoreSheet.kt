@@ -1,5 +1,6 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -102,6 +103,8 @@ fun CheckpointRestoreSheet(
     }
     val mode = if (onRestoreChat == null) RestoreMode.FILES else selectedMode
     var reload by remember(projectPath, checkpoint.id, boundStorage) { mutableIntStateOf(0) }
+    var confirmDelete by remember(projectPath, checkpoint.id, boundStorage) { mutableStateOf(false) }
+    var confirmRestorePreview by remember(projectPath, checkpoint.id, boundStorage) { mutableStateOf<CheckpointPreview?>(null) }
     LaunchedEffect(projectPath, checkpoint.id, boundStorage, reload) {
         state = SheetState.Loading
         val result = ProjectCheckpoints.preview(projectPath, checkpoint.id, boundStorage)
@@ -136,11 +139,11 @@ fun CheckpointRestoreSheet(
                 is SheetState.Failed -> {
                     Notice(DsRoundedIcons.Error, AppColors.danger, s.message)
                     Spacer(Modifier.height(14.dp))
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.accounts_ui_close),
-                        primaryLabel = stringResource(R.string.chat_screen_retry),
-                        onSecondary = onDismiss,
-                        onPrimary = { reload++ }
+                    DsButton(
+                        text = stringResource(R.string.chat_screen_retry),
+                        onClick = { reload++ },
+                        kind = DsButtonKind.PRIMARY,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 is SheetState.Ready -> {
@@ -181,46 +184,29 @@ fun CheckpointRestoreSheet(
                         DsDangerRow(
                             label = stringResource(R.string.browser_screen_delete),
                             icon = DsRoundedIcons.Delete,
-                            onClick = onDelete,
+                            onClick = { confirmDelete = true },
                         )
                         Spacer(Modifier.height(10.dp))
                     }
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                        primaryLabel = when (mode) {
-                            RestoreMode.CHAT_AND_FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_chat_files)
-                            RestoreMode.FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_files)
-                            RestoreMode.CHAT -> stringResource(R.string.checkpoint_restore_sheet_restore_chat)
-                        },
-                        onSecondary = onDismiss,
-                        primaryEnabled = !agentBusy && (!mode.files || otherRunningChats == 0) && !nothingToRestore,
-                        onPrimary = {
-                            if (state !is SheetState.Ready || agentBusy) return@DsActionPair
+                    val restoreLabel = when (mode) {
+                        RestoreMode.CHAT_AND_FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_chat_files)
+                        RestoreMode.FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_files)
+                        RestoreMode.CHAT -> stringResource(R.string.checkpoint_restore_sheet_restore_chat)
+                    }
+                    DsButton(
+                        text = restoreLabel,
+                        kind = DsButtonKind.DANGER,
+                        enabled = !agentBusy && (!mode.files || otherRunningChats == 0) && !nothingToRestore,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (state !is SheetState.Ready || agentBusy) return@DsButton
                             val chosen = if (latestChatRestore == null) RestoreMode.FILES else mode
-                            if (chosen.files && (otherRunningChats > 0 || (!chosen.chat && pv.files.isEmpty()))) return@DsActionPair
+                            if (chosen.files && (otherRunningChats > 0 || (!chosen.chat && pv.files.isEmpty()))) return@DsButton
                             if (!ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(boundStorage)) {
                                 state = SheetState.Failed("检查点所属环境已切换，请重新打开。")
-                                return@DsActionPair
+                                return@DsButton
                             }
-                            if (!chosen.files) {
-                                latestChatRestore?.invoke()
-                                onDismiss()
-                                return@DsActionPair
-                            }
-                            state = SheetState.Working
-                            scope.launch {
-                                ProjectCheckpoints.restore(projectPath, checkpoint.id, boundStorage).fold(
-                                    onSuccess = { res ->
-                                        val chatRestore = latestChatRestore.takeIf {
-                                            chosen.chat && res.errors.isEmpty() && ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(boundStorage)
-                                        }
-                                        chatRestore?.invoke()
-                                        // Partial file restore never implies successful chat rollback.
-                                        state = SheetState.Done(res, if (chatRestore == null) RestoreMode.FILES else chosen)
-                                    },
-                                    onFailure = { state = SheetState.Failed(it.message ?: "还原未确认完成，请刷新检查点历史确认状态。") }
-                                )
-                            }
+                            confirmRestorePreview = pv
                         }
                     )
                 }
@@ -236,6 +222,73 @@ fun CheckpointRestoreSheet(
             }
             }
         }
+    }
+
+    confirmRestorePreview?.let { pv ->
+        val chosen = if (latestChatRestore == null) RestoreMode.FILES else mode
+        val restoreLabel = when (chosen) {
+            RestoreMode.CHAT_AND_FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_chat_files)
+            RestoreMode.FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_files)
+            RestoreMode.CHAT -> stringResource(R.string.checkpoint_restore_sheet_restore_chat)
+        }
+        val confirmMessage = buildString {
+            if (chosen.files && pv.files.isNotEmpty()) append("将覆盖 ${pv.files.size} 个项目文件。")
+            else if (chosen.files) append("将项目文件恢复到该检查点。")
+            if (chosen.chat) {
+                if (isNotEmpty()) append(" ")
+                append("对话将回退到此消息之前。")
+            }
+        }
+        DsConfirmDialog(
+            title = restoreLabel,
+            message = confirmMessage,
+            confirmLabel = restoreLabel,
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { confirmRestorePreview = null },
+            onConfirm = {
+                confirmRestorePreview = null
+                if (state !is SheetState.Ready || agentBusy) return@DsConfirmDialog
+                if (!ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(boundStorage)) {
+                    state = SheetState.Failed("检查点所属环境已切换，请重新打开。")
+                    return@DsConfirmDialog
+                }
+                if (!chosen.files) {
+                    latestChatRestore?.invoke()
+                    onDismiss()
+                    return@DsConfirmDialog
+                }
+                state = SheetState.Working
+                scope.launch {
+                    ProjectCheckpoints.restore(projectPath, checkpoint.id, boundStorage).fold(
+                        onSuccess = { res ->
+                            val chatRestore = latestChatRestore.takeIf {
+                                chosen.chat && res.errors.isEmpty() && ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(boundStorage)
+                            }
+                            chatRestore?.invoke()
+                            // Partial file restore never implies successful chat rollback.
+                            state = SheetState.Done(res, if (chatRestore == null) RestoreMode.FILES else chosen)
+                        },
+                        onFailure = { state = SheetState.Failed(it.message ?: "还原未确认完成，请刷新检查点历史确认状态。") }
+                    )
+                }
+            }
+        )
+    }
+
+    if (confirmDelete && onDelete != null) {
+        DsConfirmDialog(
+            title = stringResource(R.string.browser_screen_delete),
+            message = "删除后无法恢复此检查点记录。",
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            }
+        )
     }
 }
 

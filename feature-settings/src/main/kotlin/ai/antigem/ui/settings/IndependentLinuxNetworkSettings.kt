@@ -4,19 +4,18 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -111,50 +110,36 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
         val displayedMode = if (manualExpanded) LinuxDnsMode.MANUAL else s.mode
         DsGroupedCard(containerColor = cardBg) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(AgclioDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    DsAdaptiveSlidingSelector(
-                        options = dnsOptions,
-                        selected = displayedMode,
-                        onSelect = { mode ->
-                            when (mode) {
-                                LinuxDnsMode.AUTO -> {
-                                    manualExpanded = false
-                                    action = DnsAction.AUTO
-                                }
-                                LinuxDnsMode.MANUAL -> {
-                                    if (!manualExpanded) {
-                                        manual = s.requestedServers.joinToString(", ")
-                                    }
-                                    manualExpanded = true
-                                }
-                                LinuxDnsMode.GUEST -> {
-                                    manualExpanded = false
-                                    apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.useGuestDns(context, target) } }
-                                }
-                                LinuxDnsMode.ANDROID -> {
-                                    manualExpanded = false
-                                    action = DnsAction.ANDROID
-                                }
-                                LinuxDnsMode.UNAVAILABLE -> Unit
+                DsOptionRow(
+                    title = stringResource(R.string.linux_guide_dns_modes),
+                    subtitle = if (!manualExpanded) activeManualSummary else null,
+                    options = dnsOptions,
+                    selected = displayedMode,
+                    enabled = !busy,
+                    onSelect = { mode ->
+                        when (mode) {
+                            LinuxDnsMode.AUTO -> {
+                                manualExpanded = false
+                                action = DnsAction.AUTO
                             }
-                        },
-                        style = DsSlidingSelectorStyle.HighContrast,
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (!manualExpanded && activeManualSummary != null) {
-                        Text(
-                            text = activeManualSummary,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                            LinuxDnsMode.MANUAL -> {
+                                if (!manualExpanded) {
+                                    manual = s.requestedServers.joinToString(", ")
+                                }
+                                manualExpanded = true
+                            }
+                            LinuxDnsMode.GUEST -> {
+                                manualExpanded = false
+                                apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.useGuestDns(context, target) } }
+                            }
+                            LinuxDnsMode.ANDROID -> {
+                                manualExpanded = false
+                                action = DnsAction.ANDROID
+                            }
+                            LinuxDnsMode.UNAVAILABLE -> Unit
+                        }
                     }
-                }
+                )
                 DsExpandableContent(expanded = manualExpanded) {
                     DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
                     DsSpacedColumn(

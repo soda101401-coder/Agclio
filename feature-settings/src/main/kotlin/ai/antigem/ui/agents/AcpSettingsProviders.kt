@@ -20,7 +20,6 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -28,10 +27,10 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.settings.SettingsContentCard
@@ -83,14 +82,15 @@ internal fun AcpBuiltInModesCard(
     val uriHandler = LocalUriHandler.current
 
     DsGroupedCard {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(vertical = 16.dp)) {
             Text(
                 text = stringResource(R.string.agclio_acp_providers_connection_modes),
                 style = AgclioDesign.typography.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
             Spacer(Modifier.height(12.dp))
-            DsHairlineDivider()
+            DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
 
             val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
                 .collectAsState(initial = RuntimeEnvironments.current(context))
@@ -124,7 +124,7 @@ internal fun AcpBuiltInModesCard(
 
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AgentBrandLogo(
@@ -161,8 +161,9 @@ internal fun AcpBuiltInModesCard(
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    DsAdaptiveSlidingSelector(
+                    Spacer(Modifier.height(4.dp))
+                    DsOptionRow(
+                        title = stringResource(R.string.agclio_acp_overview_transport),
                         options = options.map { (id, label) -> DsSegmentOption(id, label) },
                         selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
                         onSelect = { id ->
@@ -170,7 +171,6 @@ internal fun AcpBuiltInModesCard(
                             selected = id
                             if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
                         },
-                        style = DsSlidingSelectorStyle.HighContrast,
                     )
 
                     val guide = builtInAcpDownloadInfo(agent)
@@ -178,19 +178,20 @@ internal fun AcpBuiltInModesCard(
                         !(agent == AgentKind.AGY && managedAgy) && guide != null
                     DsExpandableContent(expanded = showMissingNotice) {
                         if (guide != null) {
-                            Spacer(Modifier.height(8.dp))
-                            ai.antigem.ui.designsystem.DsConnectionNotice(
-                                title = stringResource(R.string.agclio_connection_disconnected),
-                                detail = stringResource(R.string.agclio_connection_missing_service, guide.binary),
-                                actionLabel = stringResource(R.string.agclio_connection_install_guide),
-                                onAction = { runCatching { uriHandler.openUri(guide.url) } }
-                            )
+                            Box(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                                ai.antigem.ui.designsystem.DsConnectionNotice(
+                                    title = stringResource(R.string.agclio_connection_disconnected),
+                                    detail = stringResource(R.string.agclio_connection_missing_service, guide.binary),
+                                    actionLabel = stringResource(R.string.agclio_connection_install_guide),
+                                    onAction = { runCatching { uriHandler.openUri(guide.url) } }
+                                )
+                            }
                         }
                     }
                 }
 
                 if (index < enabledList.lastIndex) {
-                    DsHairlineDivider()
+                    DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                 }
             }
         }
