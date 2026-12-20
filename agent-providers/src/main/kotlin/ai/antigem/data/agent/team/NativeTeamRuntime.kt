@@ -246,6 +246,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val bindingEpoch: String,
         val canDispatch: () -> Boolean,
         val deliver: suspend (String, TeamDeliveryMode) -> Boolean,
+        val isIdleForRetirement: (suspend () -> Boolean)?,
     )
 
     private data class Child(
@@ -421,11 +422,12 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         enrollment: Enrollment,
         binding: TeamRuntimeBinding,
         canDispatch: () -> Boolean,
+        isIdleForRetirement: (suspend () -> Boolean)? = null,
         deliver: suspend (String, TeamDeliveryMode) -> Boolean,
     ) = rootLifecycleMutex.withLock {
         check(binding.live() && ready.value === enrollment.host) { "Team runtime changed during native setup" }
         val bindingEpoch = UUID.randomUUID().toString()
-        check(roots.putIfAbsent(id, Root(enrollment, binding, bindingEpoch, canDispatch, deliver)) == null) { "Team root already registered" }
+        check(roots.putIfAbsent(id, Root(enrollment, binding, bindingEpoch, canDispatch, deliver, isIdleForRetirement)) == null) { "Team root already registered" }
         orchestrator.registerRootSession(id, kind, model, title,
             receiptScope = teamReceiptScope(binding.profile, binding.runtime.id, binding.workspace, id),
             bindingEpoch = bindingEpoch)
@@ -453,10 +455,34 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
     }
 
-    private suspend fun retireRoot(id: String, root: Root, hostExited: Boolean = true) =
+    private suspend fun mayRetire(id: String, root: Root): Boolean {
+        if (ready.value !== root.enrollment.host || !root.binding.live() ||
+            id in _unconfirmedWakeRoots.value || id in pendingWakeRecipients ||
+            id in inFlightWakeRecipients || orchestrator.hasActiveDescendants(id)
+        ) return false
+        if (sessions.value.any {
+                it.rootSessionId == id && it.parentSessionId != null && it.bindingEpoch == root.bindingEpoch &&
+                    (it.status == TeamSessionStatus.UNCONFIRMED || it.unconfirmedReceipt != null)
+            }) return false
+        val snapshot = controlChannel.snapshot.value
+        return !snapshot.pendingWakeups.any { it.parentSessionId == id } &&
+            !snapshot.mailbox.any { it.recipientSessionId == id &&
+                it.status != ai.antigem.data.local.TeamControlMailboxStatus.DELIVERED &&
+                it.status != ai.antigem.data.local.TeamControlMailboxStatus.CANCELLED }
+    }
+
+    internal suspend fun retireIdleDotRoot(id: String): Boolean {
+        // Dot only stores this slot after root registration. An absent root was already retired.
+        val root = roots[id] ?: return true
+        if (!mayRetire(id, root) || root.isIdleForRetirement?.invoke() != true) return false
+        return retireRoot(id, root, hostExited = false, automatic = true)
+    }
+
+    private suspend fun retireRoot(id: String, root: Root, hostExited: Boolean = true, automatic: Boolean = false): Boolean =
         rootLifecycleMutex.withLock {
+            if (automatic && !mayRetire(id, root)) return@withLock false
             // A delayed shutdown cannot take down a replacement binding for the same chat.
-            if (!roots.remove(id, root)) return@withLock
+            if (!roots.remove(id, root)) return@withLock false
             try {
                 revoke(root.enrollment)
                 for ((childId, child) in children.entries) {
@@ -475,6 +501,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     orchestrator.closeRoot(id, includeChildren = hostExited)
                 }
             }
+            true
         }
 
     suspend fun cancelChild(rootId: String, childId: String): Boolean = withContext(Dispatchers.IO) {

@@ -48,6 +48,7 @@ class DotGroupRuntime internal constructor(
         val effort: String?,
         val pureChat: Boolean,
         val cwd: String,
+        val nativeRoot: Boolean,
         var lastActiveMs: Long = System.currentTimeMillis(),
         var turnCount: Int = 0,
         var estimatedChars: Int = 0,
@@ -73,33 +74,42 @@ class DotGroupRuntime internal constructor(
         }
     }
 
-    private suspend fun closeSession(slot: MemberSlot) {
-        val child = slot.session?.child ?: return
+    private suspend fun closeSession(slot: MemberSlot, automatic: Boolean = false): Boolean {
+        val session = slot.session ?: return true
+        val child = session.child
+        if (automatic && session.nativeRoot && !team.retireIdleDotRoot(child.id)) return false
         slot.session = null
         withContext(NonCancellable) {
             runCatching { withTimeoutOrNull(4_000L) { child.cancel() } }
             runCatching { withTimeoutOrNull(4_000L) { child.close() } }
         }
+        return true
     }
 
     internal fun retireUnavailableBindings() {
         if (members.isEmpty()) return
-        evictSessions(
-            System.currentTimeMillis(),
-            RuntimeEnvironments.current(app).id,
-            AgentPersistentStorage.activeProfile(app),
-            remote = AuthPreferences.isRemoteEndpoint(),
-        )
+        scope.launch {
+            evictSessions(
+                System.currentTimeMillis(),
+                RuntimeEnvironments.current(app).id,
+                AgentPersistentStorage.activeProfile(app),
+                remote = AuthPreferences.isRemoteEndpoint(),
+            )
+        }
     }
 
-    private fun evictSessions(now: Long, runtimeId: String, profileId: String, remote: Boolean = false) {
+    private suspend fun evictSessions(now: Long, runtimeId: String, profileId: String, remote: Boolean = false) {
         members.forEach { (key, slot) ->
             if (slot.lock.tryLock()) {
                 try {
                     val session = slot.session
-                    if (session != null && (remote || session.runtimeId != runtimeId || session.profileId != profileId ||
-                        now - session.lastActiveMs > SESSION_IDLE_MS)) {
-                        retire(key, slot)
+                    if (session != null) {
+                        if (remote || session.runtimeId != runtimeId || session.profileId != profileId) {
+                            retire(key, slot)
+                        } else if (now - session.lastActiveMs > SESSION_IDLE_MS &&
+                            closeSession(slot, automatic = true)) {
+                            members.remove(key, slot)
+                        }
                     }
                 } finally {
                     slot.lock.unlock()
@@ -168,11 +178,18 @@ class DotGroupRuntime internal constructor(
             }
             try {
                 val cached = slot.session
-                val existing = cached?.takeIf {
-                    it.runtimeId == runtime.id && it.profileId == profileId && it.modelId == modelId &&
-                        it.effort == effort && it.pureChat == pureChat && it.cwd == cwd && it.turnCount < MAX_TURNS &&
-                        it.estimatedChars + roomPrompt.length <= MAX_CONTEXT_CHARS
+                val sameConfig = cached != null && cached.runtimeId == runtime.id && cached.profileId == profileId &&
+                    cached.modelId == modelId && cached.effort == effort && cached.pureChat == pureChat &&
+                    cached.cwd == cwd && cached.nativeRoot == nativeRoot
+                if (!sameConfig && !closeSession(slot, automatic = true)) {
+                    return@withLock DotGroupTurnResult.Failed(cached?.child?.id,
+                        "The current team is still working or its state is unconfirmed. Try the new settings after it finishes.")
                 }
+                if (sameConfig && cached != null && (cached.turnCount >= MAX_TURNS ||
+                        cached.estimatedChars + roomPrompt.length > MAX_CONTEXT_CHARS)) {
+                    closeSession(slot, automatic = true)
+                }
+                val existing = slot.session
                 val session: MemberSession
                 val promptSize: Int
                 val outcome: NativeTeamOutcome?
@@ -186,7 +203,6 @@ class DotGroupRuntime internal constructor(
                     // attempted, a missing receipt or result cannot authorize another launch.
                     outcome = if (attachments.isEmpty()) session.child.queueAndObserveTurn(roomPrompt, stream) else session.child.queueAndObserveTurnWithAttachments(roomPrompt, attachments, stream)
                 } else {
-                    closeSession(slot)
                     val available = provider.profiles(binding, kind).filter { it.available }
                     val resolved = resolveGroupProfile(available, modelId, displayName)
                         ?: return@withLock DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
@@ -208,7 +224,7 @@ class DotGroupRuntime internal constructor(
                     } else provider.prepare(binding, request)
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)
-                    session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat, cwd)
+                    session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat, cwd, nativeRoot)
                     slot.session = session
                     if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length

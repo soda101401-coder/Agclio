@@ -131,10 +131,6 @@ internal class TeamDotController(
     fun selectModel(option: TeamDotModelOption) {
         prefs.setDotModel(option.agentKind, option.modelId)
         coordinatorAgent.value = option.agentKind
-        val threadId = convStore.activeThreadId.value
-        if (threadId.isNotBlank() && activeMode() == TeamDotMode.COORDINATOR) {
-            cancelSoloTurn(closeRoomThreadId = threadId)
-        }
     }
 
     fun selectReasoningTier(optionId: String, choiceId: String) {
@@ -153,7 +149,6 @@ internal class TeamDotController(
     fun setMode(mode: TeamDotMode) {
         if (mode == activeMode()) return
         if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
-        cancelSoloTurn()
         convStore.switchToMode(mode)
     }
 
@@ -255,9 +250,7 @@ internal class TeamDotController(
         if (prefs.config.value.dotWorkProfile == profile) return
         prefs.setDotWorkProfile(profile)
         val threadId = convStore.activeThreadId.value
-        if (activeMode() == TeamDotMode.COORDINATOR) {
-            cancelSoloTurn(closeRoomThreadId = threadId.ifBlank { null })
-        } else if (threadId.isNotBlank()) {
+        if (activeMode() == TeamDotMode.GROUP_CHAT && threadId.isNotBlank()) {
             group.onTopicReset(threadId)
         }
     }
@@ -599,9 +592,6 @@ internal class TeamDotController(
                 )
             )
             return
-        }
-        if (shouldRotate) {
-            viewModel.teamRuntime.dotGroup.closeRoom(threadId)
         }
         clearPendingAttachments(discardBlobs = false)
         if (snapshotPayloads.isNotEmpty()) {

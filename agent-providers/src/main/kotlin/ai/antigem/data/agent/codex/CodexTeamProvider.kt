@@ -188,7 +188,8 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 client.rpc("thread/queue/list", buildJsonObject { put("threadId", threadId) }, binding = codexBinding).getOrThrow()
                 child.recordRootSettings(response, fromSettings = false)
                 team.registerRoot(threadId, AgentKind.CODEX, model.orEmpty(), request.title, enrollment, binding,
-                    canDispatch = child::canDispatchAsRoot, deliver = child::deliverToRoot)
+                    canDispatch = child::canDispatchAsRoot, deliver = child::deliverToRoot,
+                    isIdleForRetirement = child::isIdleForRetirement)
                 registered = true
             }
             return child
@@ -245,6 +246,27 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             val team = rootTeam ?: return@withLock false
             if (canceled || !binding.isLive()) return@withLock false
             deliverCodexTeamRoot(app, client, team, codexBinding, id, text, textInput(text), mode, isRunning = { running })
+        }
+
+        suspend fun isIdleForRetirement(): Boolean = sendMutex.withLock {
+            if (running || canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
+                return@withLock false
+            }
+            suspend fun read(method: String) = client.rpcEnvelope(
+                method, buildJsonObject { put("threadId", id) }, timeoutMs = 2_000L,
+                binding = codexBinding, allowLocalStart = false,
+            ).getOrThrow().result.obj()
+            try {
+                val queue = read("thread/queue/list") ?: return@withLock false
+                val thread = read("thread/read").o("thread")
+                queue.a("data")?.isEmpty() == true && queue.str("nextCursor").isNullOrBlank() &&
+                    thread.str("id") == id && thread.o("status").str("type") == "idle" &&
+                    !running && binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
         }
 
         override suspend fun close() {
