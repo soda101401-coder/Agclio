@@ -288,12 +288,12 @@ fun OpenCodeSettingsScreen(
             var showAdvancedOps by remember(settingsRuntime.id, settingsRemote) { mutableStateOf(false) }
             DsSettingsGroup(count = 1) {
                 DsSettingsRow(
-                    title = "高级与诊断",
+                    title = stringResource(R.string.open_code_settings_advanced_diagnostics),
                     subtitle = listOf(
                         stringResource(R.string.agclio_opencode_ui_open_web),
                         "Shell",
                         "PTY",
-                        "会话导入"
+                        stringResource(R.string.open_code_native_import_short)
                     ).joinToString(" · "),
                     icon = DsRoundedIcons.Terminal,
                     expanded = showAdvancedOps,

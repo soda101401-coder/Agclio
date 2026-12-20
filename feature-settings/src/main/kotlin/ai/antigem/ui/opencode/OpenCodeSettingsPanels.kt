@@ -284,7 +284,7 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
                 try {
                     val text = withContext(Dispatchers.IO) {
                         val limit = 16 * 1024 * 1024
-                        val stream = context.contentResolver.openInputStream(uri) ?: error("无法打开归档文件。")
+                        val stream = context.contentResolver.openInputStream(uri) ?: error(context.getString(R.string.open_code_native_import_open_failed))
                         stream.use { input ->
                             val output = java.io.ByteArrayOutputStream()
                             val buffer = ByteArray(8192)
@@ -292,7 +292,7 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
                                 currentCoroutineContext().ensureActive()
                                 val count = input.read(buffer)
                                 if (count < 0) break
-                                require(output.size() + count <= limit) { "归档超过 16 MiB 上限。" }
+                                require(output.size() + count <= limit) { context.getString(R.string.open_code_native_import_too_large) }
                                 output.write(buffer, 0, count)
                             }
                             output.toByteArray().toString(Charsets.UTF_8)
@@ -301,7 +301,7 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
                     nativeImportReview = backend.prepareNativeImport(text).getOrThrow()
                 } catch (failure: Exception) {
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
-                    openCodeSettingsToast(failure.message ?: "无法读取 OpenCode 归档。", ok = false)
+                    openCodeSettingsToast(failure.message ?: context.getString(R.string.open_code_native_import_read_failed), ok = false)
                 } finally {
                     nativeImportBusy = false
                 }
@@ -311,12 +311,15 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
 
     nativeImportReview?.let { review ->
         DsConfirmDialog(
-            title = "导入 OpenCode 原生会话",
-            message = "目标项目：${review.directory}\n会话：${review.title.ifBlank { review.id }}\n消息记录：${review.messageCount}" +
-                (review.parentId?.let { "\n需要先导入父会话：$it" } ?: "") +
-                (if (review.carriesPermissions) "\n归档含会话权限配置，仅导入可信来源。" else "") +
-                "\n脱敏文本无法还原，工作区文件及快照不随会话恢复。已有同 ID 会话不会覆盖。",
-            confirmLabel = "导入",
+            title = stringResource(R.string.open_code_native_import_title),
+            message = listOfNotNull(
+                stringResource(R.string.open_code_native_import_target, review.directory,
+                    review.title.ifBlank { review.id }, review.messageCount),
+                review.parentId?.let { stringResource(R.string.open_code_native_import_parent, it) },
+                if (review.carriesPermissions) stringResource(R.string.open_code_native_import_permissions) else null,
+                stringResource(R.string.open_code_native_import_limits)
+            ).joinToString("\n"),
+            confirmLabel = stringResource(R.string.open_code_native_import_confirm),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = !nativeImportBusy,
             onDismiss = { nativeImportReview = null },
@@ -327,10 +330,10 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
                     scope.launch {
                         try {
                             backend.confirmNativeImport(review).getOrThrow()
-                            openCodeSettingsToast("原生会话已导入，正在刷新历史。")
+                            openCodeSettingsToast(context.getString(R.string.open_code_native_import_success))
                         } catch (failure: Exception) {
                             if (failure is kotlinx.coroutines.CancellationException) throw failure
-                            openCodeSettingsToast("导入未确认：${failure.message}。请检查历史，不会自动重试。", ok = false)
+                            openCodeSettingsToast(context.getString(R.string.open_code_native_import_unconfirmed, failure.message.orEmpty()), ok = false)
                         } finally {
                             nativeImportBusy = false
                         }
@@ -341,12 +344,12 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
     }
 
     SettingsSection(
-        title = "导入原生会话",
-        footer = "从 OpenCode 导出的 JSON 归档文件导入历史会话，不覆盖已有同 ID 会话。"
+        title = stringResource(R.string.open_code_native_import_section),
+        footer = stringResource(R.string.open_code_native_import_footer)
     ) {
         DsGroupedCard {
             AgentSettingAction(
-                title = "导入 OpenCode 会话",
+                title = stringResource(R.string.open_code_native_import_action),
                 icon = DsRoundedIcons.Upload,
                 enabled = !nativeImportBusy && nativeImportReview == null,
                 busy = nativeImportBusy
