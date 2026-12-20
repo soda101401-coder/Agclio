@@ -9,6 +9,8 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
 
+private const val RETAINED_JOURNAL_RECORDS = 64
+
 /** Small bounded metadata history. No argv, environment or output is stored.
  * A prior owner generation never establishes a live execution. */
 internal class RuntimeHostJournal(context: Context) {
@@ -40,22 +42,26 @@ internal class RuntimeHostJournal(context: Context) {
             Files.move(temp, path, ATOMIC_MOVE, REPLACE_EXISTING)
         } finally { Files.deleteIfExists(temp) }
         // Retention only of service metadata, never of Rust execution/lease evidence.
-        records().drop(64).forEach { candidate ->
+        records(skipAtMost = RETAINED_JOURNAL_RECORDS).drop(RETAINED_JOURNAL_RECORDS).forEach { candidate ->
             val old = read(candidate)
             if (old != null && (old.generation != session.generation || !old.phase.active))
                 Files.deleteIfExists(candidate.toPath())
         }
     }
 
-    private fun records(): List<File> = dir.listFiles()?.mapNotNull { file ->
-        if (!file.name.endsWith(".json") ||
-            !RuntimeHostProtocol.validId(file.name.removeSuffix(".json"))) return@mapNotNull null
-        val attrs = runCatching {
-            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-        }.getOrNull() ?: return@mapNotNull null
-        if (!attrs.isRegularFile || attrs.size() !in 1L..8192L) return@mapNotNull null
-        file to attrs.lastModifiedTime()
-    }?.sortedByDescending { it.second }?.map { it.first }.orEmpty()
+    private fun records(skipAtMost: Int = 0): List<File> {
+        val files = dir.listFiles() ?: return emptyList()
+        if (files.size <= skipAtMost) return emptyList()
+        return files.mapNotNull { file ->
+            if (!file.name.endsWith(".json") ||
+                !RuntimeHostProtocol.validId(file.name.removeSuffix(".json"))) return@mapNotNull null
+            val attrs = runCatching {
+                Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            }.getOrNull() ?: return@mapNotNull null
+            if (!attrs.isRegularFile || attrs.size() !in 1L..8192L) return@mapNotNull null
+            file to attrs.lastModifiedTime()
+        }.sortedByDescending { it.second }.map { it.first }
+    }
 
     private fun read(file: File): RuntimeHostSession? = runCatching {
         val value = JSONObject(Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).use {
@@ -79,7 +85,7 @@ internal class RuntimeHostJournal(context: Context) {
 
     fun previous(generation: String): List<RuntimeHostSession> = synchronized(lock) {
         ensureDirectory()
-        records().take(64).mapNotNull(::read).filter { it.generation != generation }.map {
+        records().take(RETAINED_JOURNAL_RECORDS).mapNotNull(::read).filter { it.generation != generation }.map {
             if (it.phase.active) it.copy(phase = RuntimeHostPhase.LOST, detail = "Previous service generation; cleanup unconfirmed")
             else it
         }
