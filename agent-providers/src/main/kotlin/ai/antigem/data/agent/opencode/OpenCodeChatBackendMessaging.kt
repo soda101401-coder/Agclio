@@ -31,6 +31,8 @@ import ai.antigem.data.agent.opencode.OpenCodeChatBackend.Companion.TAG
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend.Companion.newId
 
 internal fun OpenCodeChatBackend.startNewChatImpl() {
+    conversationLoadJob?.cancel()
+    conversationLoadJob = null
     childInteractionRefresh.cancel()
     _childInteractions.value = emptyList()
     clearNativeInbox()
@@ -86,6 +88,7 @@ internal fun OpenCodeChatBackend.setWorkspaceOfNewChatImpl(path: String) {
 }
 
 internal fun OpenCodeChatBackend.selectConversationImpl(id: String) {
+    conversationLoadJob?.cancel()
     childInteractionRefresh.cancel()
     _childInteractions.value = emptyList()
     clearNativeInbox()
@@ -107,13 +110,15 @@ internal fun OpenCodeChatBackend.selectConversationImpl(id: String) {
     _contextState.value = ContextWindowState.EMPTY
     _sessionUsage.value = SessionUsageSummary.EMPTY
     _messages.value = emptyList()
-    backendScope.launch(worker) {
-        attachedId = id
-        permissionScope = null
-        formScope = null
-        transcript.reset(id)
-        reload(id)
-        _isLoadingConversation.value = false
+    conversationLoadJob = backendScope.launch {
+        withContext(worker) {
+            attachedId = id
+            permissionScope = null
+            formScope = null
+            transcript.reset(id)
+            reload(id)
+        }
+        if (isCurrentNativeSession(id)) _isLoadingConversation.value = false
     }
 }
 

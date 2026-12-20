@@ -317,6 +317,7 @@ class OpenCodeChatBackend(
     internal val nativeControlLane = OpenCodeNativeControlLane()
     internal val draftControlRevision = java.util.concurrent.atomic.AtomicLong()
     internal var revertRefreshJob: Job? = null
+    internal var conversationLoadJob: Job? = null
 
     /** Settle only the boundary the user reviewed. Never clear another client's
      * staged revert in response to a transport error or a failed stage. */

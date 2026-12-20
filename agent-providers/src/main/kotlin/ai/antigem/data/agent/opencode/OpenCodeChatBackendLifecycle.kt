@@ -236,6 +236,8 @@ internal fun OpenCodeChatBackend.stopImpl() {
 
 /** Leaves the chat on screen (another agent's chat opens). */
 internal fun OpenCodeChatBackend.detachImpl() {
+    conversationLoadJob?.cancel()
+    conversationLoadJob = null
     childInteractionRefresh.cancel()
     clearNativeInbox()
     _nativeRevert.value = null
