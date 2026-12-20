@@ -316,7 +316,7 @@ fun Modifier.dsEdgeMaterial(
     val transparencyRatio = if (isLiquidGlass) 0f else (ThemeManager.cardTransparency / 100f).coerceIn(0f, 0.60f)
     val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)
     val liquidBackdrop = if (backdrop) LocalLiquidBackdrop.current else null
-    val useProgressiveBlur = liquidBackdrop != null && !isLiquidGlass && ThemeManager.frostedGlassEnabled
+    val useProgressiveBlur = liquidBackdrop != null && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
     val midAlpha = if (useProgressiveBlur) 0.54f else 0.64f
     val fade = remember(base, edge, clampedSolid, alphaScale, midAlpha) {
         when (edge) {
@@ -359,7 +359,7 @@ fun Modifier.dsEdgeMaterial(
         return dsDrawProgressiveEdgeBackdrop(
             backdrop = liquidBackdrop,
             edge = edge,
-            blurRadius = frostedBackdropRadius(),
+            blurRadius = if (isLiquidGlass) 12.dp else frostedBackdropRadius(),
             fadeBrush = fade,
         )
     }

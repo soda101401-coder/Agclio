@@ -16,8 +16,6 @@ import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.dsEdgeMaterial
-import ai.antigem.ui.designsystem.dsFloatingChromeEdgeScrim
-import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsCircleIconButton
@@ -172,18 +170,6 @@ internal fun ChatScreenScaffold(
     val drawerFullyOpen = drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning
     val materialVisible = LocalMaterialPageActive.current ?: isVisible
     DsMaterialHost(enabled = materialVisible && dialogs.settingsRequest == null && !drawerFullyOpen) {
-        val chromeBase = MaterialTheme.colorScheme.background
-        val floatingChrome = dsMaterialHasBackdrop()
-        val topChromeEdge = if (floatingChrome) {
-            Modifier.dsFloatingChromeEdgeScrim(chromeBase, DsEdge.Top)
-        } else {
-            Modifier.dsEdgeMaterial(chromeBase, DsEdge.Top, backdrop = false, solidFraction = 0.24f)
-        }
-        val bottomChromeEdge = if (floatingChrome) {
-            Modifier.dsFloatingChromeEdgeScrim(chromeBase, DsEdge.Bottom)
-        } else {
-            Modifier.dsEdgeMaterial(chromeBase, DsEdge.Bottom, backdrop = false, solidFraction = 0.24f)
-        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -198,7 +184,12 @@ internal fun ChatScreenScaffold(
                                 Box(
                                     Modifier
                                         .matchParentSize()
-                                        .then(topChromeEdge)
+                                        .dsEdgeMaterial(
+                                            base = MaterialTheme.colorScheme.background,
+                                            edge = DsEdge.Top,
+                                            backdrop = materialVisible,
+                                            solidFraction = 0.24f
+                                        )
                                 )
                             }
                             ChatTopBar(
@@ -429,7 +420,12 @@ internal fun ChatScreenScaffold(
                                     modifier = Modifier
                                         .matchParentSize()
                                         .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
-                                        .then(bottomChromeEdge)
+                                        .dsEdgeMaterial(
+                                            base = MaterialTheme.colorScheme.background,
+                                            edge = DsEdge.Bottom,
+                                            backdrop = materialVisible,
+                                            solidFraction = 0.24f
+                                        )
                                 )
                             }
                             Column(
