@@ -1,6 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.LocalReducedMotion
 import android.view.View
 import android.window.BackEvent
@@ -164,7 +165,11 @@ fun DsPredictiveBackOverlay(
                             animate(
                                 initialValue = startVisual,
                                 targetValue = 0f,
-                                animationSpec = AppMotion.Springs.predictiveBackCancel()
+                                animationSpec = if (preset == DsPredictiveBackPreset.IOS_PARALLAX) {
+                                    Ios27Motion.dragBackReleaseSpring(reducedMotion)
+                                } else {
+                                    AppMotion.Springs.predictiveBackCancel()
+                                }
                             ) { value, _ ->
                                 if (gestureToken[0] != token || !latestEnabled || reducedMotion) {
                                     throw CancellationException("Back cancel ended")

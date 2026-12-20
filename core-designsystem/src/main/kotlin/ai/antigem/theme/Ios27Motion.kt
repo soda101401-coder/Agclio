@@ -65,6 +65,28 @@ object Ios27Motion {
     const val ElasticPressReleaseStiffness = 420f
     const val ElasticPressReleaseDampingRatio = 0.72f
 
+    // Interactive DragBack (prism_ui/lib/drag_back.dart)
+    // _followSpring: 80ms, bounce 0.15 => k = (2*PI/0.08)^2 = 6168.5028, zeta = 0.85
+    // _releaseSpring: 300ms, bounce 0.15 => k = (2*PI/0.30)^2 = 438.6491, zeta = 0.85
+    const val DragBackFollowStiffness = 6168.5028f
+    const val DragBackFollowDampingRatio = 0.85f
+    const val DragBackReleaseStiffness = 438.6491f
+    const val DragBackReleaseDampingRatio = 0.85f
+    const val DragBackPopReach = 0.4665f
+    const val DragBackPopLeadSeconds = 0.35f
+    const val DragBackFlickRampStart = 1.0f
+    const val DragBackFlickSpeed = 1.5f
+    const val DragBackFlickBoost = 4.25f
+    const val DragBackRubberCoefficient = 0.55f
+    const val DragBackRubberReach = 0.5f
+
+    // TopBar Glass Item Presence (prism_ui/lib/bar_item_presence.dart)
+    // _presenceSpring: 416ms, bounce 0.25 => k = (2*PI/0.416)^2 = 228.1204, zeta = 0.75
+    const val BarItemPresenceStiffness = 228.1204f
+    const val BarItemPresenceDampingRatio = 0.75f
+    const val BarItemAbsentScale = 1.2f
+    const val BarItemSwappedGlyphScale = 0.2f
+
     /**
      * Analytical critically damped spring sampled over [seconds] with initial velocity [launchSpeed]
      * (in normalized distance units per second). Linearly removes any tiny residual at t = [seconds]
@@ -182,6 +204,57 @@ object Ios27Motion {
         spring(
             dampingRatio = ElasticPressReleaseDampingRatio,
             stiffness = ElasticPressReleaseStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    /** True when displacement + 0.35s velocity projection reaches 46.65% of container width. */
+    fun dragBackShouldPop(translationPx: Float, velocityPxPerSec: Float, widthPx: Float): Boolean {
+        if (widthPx <= 0f) return false
+        return translationPx + DragBackPopLeadSeconds * velocityPxPerSec >= DragBackPopReach * widthPx
+    }
+
+    /** Applies iOS 27 flick ramp (1.0 -> 1.5 widths/s boosts release velocity up to 4.25x). */
+    fun dragBackReleaseSpeed(widthsPerSecond: Float): Float {
+        val boost = ((widthsPerSecond - DragBackFlickRampStart) /
+            (DragBackFlickSpeed - DragBackFlickRampStart)).coerceIn(0f, 1f)
+        return widthsPerSecond * (1f + (DragBackFlickBoost - 1f) * boost)
+    }
+
+    /** Maps raw horizontal drag delta into target px (forward clamped to [0, width], reverse rubber-banded). */
+    fun dragBackTargetPx(rawTranslationPx: Float, widthPx: Float): Float {
+        if (widthPx <= 0f) return 0f
+        return if (rawTranslationPx >= 0f) {
+            rawTranslationPx.coerceAtMost(widthPx)
+        } else {
+            rubberBand(
+                overshoot = rawTranslationPx,
+                limit = DragBackRubberReach * widthPx,
+                coefficient = DragBackRubberCoefficient,
+            )
+        }
+    }
+
+    fun dragBackFollowSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = DragBackFollowDampingRatio,
+            stiffness = DragBackFollowStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun dragBackReleaseSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = DragBackReleaseDampingRatio,
+            stiffness = DragBackReleaseStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun barItemPresenceSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = BarItemPresenceDampingRatio,
+            stiffness = BarItemPresenceStiffness,
             visibilityThreshold = 0.001f,
         )
 }

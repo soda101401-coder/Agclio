@@ -40,11 +40,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -114,10 +117,23 @@ fun DsBottomSheet(
             }
         }
     }
+    var sheetHasFocus by remember { mutableStateOf(false) }
     val resolvedInsets: @Composable () -> WindowInsets = remember(contentWindowInsets, imePadding) {
         contentWindowInsets ?: {
-            if (imePadding) BottomSheetDefaults.windowInsets.union(WindowInsets.ime)
-            else BottomSheetDefaults.windowInsets
+            if (imePadding) {
+                val departureBottomPx = rememberDsKeyboardDepartureBottomPx(
+                    hasFocus = sheetHasFocus,
+                    enabled = !AgclioDesign.reducedMotion,
+                )
+                val imeInsets = if (departureBottomPx != null) {
+                    WindowInsets(bottom = departureBottomPx)
+                } else {
+                    WindowInsets.ime
+                }
+                BottomSheetDefaults.windowInsets.union(imeInsets)
+            } else {
+                BottomSheetDefaults.windowInsets
+            }
         }
     }
     val isDark = isAppInDarkTheme()
@@ -144,7 +160,7 @@ fun DsBottomSheet(
     }
     ModalBottomSheet(
         onDismissRequest = { if (currentDismissible) currentOnDismiss() },
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { sheetHasFocus = it.hasFocus },
         sheetState = resolvedSheetState,
         sheetMaxWidth = sheetMaxWidth,
         sheetGesturesEnabled = dismissible,

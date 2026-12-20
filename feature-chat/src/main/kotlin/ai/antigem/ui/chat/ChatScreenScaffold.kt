@@ -13,6 +13,7 @@ import ai.antigem.theme.AppMotion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import ai.antigem.ui.designsystem.DsEdge
+import ai.antigem.ui.designsystem.dsHeldImePadding
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.dsEdgeMaterial
@@ -419,7 +420,7 @@ internal fun ChatScreenScaffold(
                                 Box(
                                     modifier = Modifier
                                         .matchParentSize()
-                                        .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+                                        .dsHeldImePadding()
                                         .dsEdgeMaterial(
                                             base = MaterialTheme.colorScheme.background,
                                             edge = DsEdge.Bottom,
@@ -432,7 +433,7 @@ internal fun ChatScreenScaffold(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
-                                    .imePadding()
+                                    .dsHeldImePadding()
                                     .onSizeChanged { composerContentHeight = it.height }
                             ) {
                                 if (!isReadOnlyChat) {

@@ -412,7 +412,7 @@ fun DsCompactPopoverMotion(
         } else {
             modifier.graphicsLayer {
                 val progress = visibility.value
-                alpha = progress
+                alpha = progress.coerceIn(0f, 1f)
                 translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
                 val target = morphTarget?.value
                 if (target != null && usesJellyPopupMotion(motionStyle, reducedMotion)) {

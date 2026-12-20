@@ -22,10 +22,6 @@ import ai.antigem.ui.drawer.countNeedsYouSessions
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -478,10 +474,8 @@ internal fun ChatTopBar(
                 AnimatedContent(
                     targetState = showTopWorkspaceButton && workspacePicker != null,
                     transitionSpec = {
-                        (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleIn(initialScale = 0.88f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) togetherWith
-                            (fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
-                                scaleOut(targetScale = 0.88f, animationSpec = AppMotion.Springs.snappy(reducedMotion)))
+                        AppMotion.Transitions.barItemPresenceEnter(reducedMotion) togetherWith
+                            AppMotion.Transitions.barItemPresenceExit(reducedMotion)
                     },
                     contentAlignment = Alignment.Center,
                     label = "topbar_right_action_morph"

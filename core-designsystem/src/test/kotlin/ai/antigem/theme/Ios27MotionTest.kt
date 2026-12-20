@@ -4,6 +4,9 @@ import ai.antigem.ui.designsystem.DsElasticPressPhysics
 import ai.antigem.ui.designsystem.DsPopupSlideController
 import ai.antigem.ui.designsystem.DsPopupCarryState
 import ai.antigem.ui.designsystem.DsPopupSlideItem
+import ai.antigem.ui.designsystem.DsDepartureGlide
+import ai.antigem.ui.designsystem.DsKeyboardDepartureMath
+import ai.antigem.ui.designsystem.DsKeyboardDepartureState
 import ai.antigem.ui.designsystem.resolveHeldImeBottomPx
 import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.VectorConverter
@@ -14,6 +17,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 
 class Ios27MotionTest {
@@ -199,5 +205,105 @@ class Ios27MotionTest {
         carry.detach(controller)
         carry.onCarryRelease(commitHovered = true)
         assertEquals(1, clicked)
+    }
+
+    @Test
+    fun dragBackPhysicsMatchesIos27ThresholdsAndVelocityRamp() {
+        val expectedFollowK = ((2.0 * PI) / 0.08).let { it * it }.toFloat()
+        val expectedReleaseK = ((2.0 * PI) / 0.30).let { it * it }.toFloat()
+        assertEquals(expectedFollowK, Ios27Motion.DragBackFollowStiffness, 0.05f)
+        assertEquals(expectedReleaseK, Ios27Motion.DragBackReleaseStiffness, 0.05f)
+
+        val follow = TargetBasedAnimation(Ios27Motion.dragBackFollowSpring(false), Float.VectorConverter, 0f, 1f)
+        val release = TargetBasedAnimation(Ios27Motion.dragBackReleaseSpring(false), Float.VectorConverter, 0f, 1f)
+        assertTrue(follow.durationNanos < release.durationNanos)
+        assertEquals(0L, TargetBasedAnimation(Ios27Motion.dragBackFollowSpring(true), Float.VectorConverter, 0f, 1f).durationNanos)
+        assertEquals(0L, TargetBasedAnimation(Ios27Motion.dragBackReleaseSpring(true), Float.VectorConverter, 0f, 1f).durationNanos)
+
+        assertFalse(Ios27Motion.dragBackShouldPop(466.4f, 0f, 1000f))
+        assertTrue(Ios27Motion.dragBackShouldPop(466.5f, 0f, 1000f))
+        assertTrue(Ios27Motion.dragBackShouldPop(200f, 800f, 1000f))
+        assertFalse(Ios27Motion.dragBackShouldPop(480f, -100f, 1000f))
+        assertFalse(Ios27Motion.dragBackShouldPop(500f, 1000f, 0f))
+
+        assertEquals(0.8f, Ios27Motion.dragBackReleaseSpeed(0.8f), 0.0001f)
+        assertEquals(1.0f, Ios27Motion.dragBackReleaseSpeed(1.0f), 0.0001f)
+        assertEquals(1.25f * 2.625f, Ios27Motion.dragBackReleaseSpeed(1.25f), 0.001f)
+        assertEquals(1.5f * 4.25f, Ios27Motion.dragBackReleaseSpeed(1.5f), 0.001f)
+        assertEquals(3.0f * 4.25f, Ios27Motion.dragBackReleaseSpeed(3.0f), 0.001f)
+
+        assertEquals(250f, Ios27Motion.dragBackTargetPx(250f, 1000f), 0.001f)
+        assertEquals(1000f, Ios27Motion.dragBackTargetPx(1400f, 1000f), 0.001f)
+        val rev = Ios27Motion.dragBackTargetPx(-200f, 1000f)
+        assertTrue(rev < 0f && rev > -500f)
+        assertEquals(-Ios27Motion.rubberBand(200f, 500f, 0.55f), rev, 0.001f)
+    }
+
+    @Test
+    fun barItemPresenceAndSheetSpringsRespectPhysicsAndReducedMotion() {
+        val bar = TargetBasedAnimation(Ios27Motion.barItemPresenceSpring(false), Float.VectorConverter, 1.2f, 1f)
+        assertTrue(bar.durationNanos > 250_000_000L)
+        assertEquals(0L, TargetBasedAnimation(Ios27Motion.barItemPresenceSpring(true), Float.VectorConverter, 1.2f, 1f).durationNanos)
+
+        val sheet = TargetBasedAnimation(AppMotion.Sheet.presentationSpec(false), Float.VectorConverter, 0f, 1f)
+        assertTrue(sheet.durationNanos > 350_000_000L)
+        for (step in 1..40) {
+            val v = sheet.getValueFromNanos(sheet.durationNanos * step / 40)
+            assertTrue("Sheet spring must be critically damped (got $v)", v <= 1.0005f)
+        }
+        assertEquals(0L, TargetBasedAnimation(AppMotion.Sheet.presentationSpec(true), Float.VectorConverter, 0f, 1f).durationNanos)
+
+        // popoverReveal drives opacity and CRISP reveal: must be critically damped (no overshoot outside [0, 1]).
+        val revealOpen = TargetBasedAnimation(AppMotion.popoverReveal(open = true, reducedMotion = false), Float.VectorConverter, 0f, 1f)
+        val revealClose = TargetBasedAnimation(AppMotion.popoverReveal(open = false, reducedMotion = false), Float.VectorConverter, 1f, 0f)
+        for (step in 1..40) {
+            val vo = revealOpen.getValueFromNanos(revealOpen.durationNanos * step / 40)
+            val vc = revealClose.getValueFromNanos(revealClose.durationNanos * step / 40)
+            assertTrue("popoverReveal open must stay within [0, 1] (got $vo)", vo in -0.0005f..1.0005f)
+            assertTrue("popoverReveal close must stay within [0, 1] (got $vc)", vc in -0.0005f..1.0005f)
+        }
+        assertEquals(0L, TargetBasedAnimation(AppMotion.popoverReveal(open = true, reducedMotion = true), Float.VectorConverter, 0f, 1f).durationNanos)
+    }
+
+    @Test
+    fun keyboardDepartureStateAndGlideTrackEarlyDismissalAndRetarget() {
+        val state = DsKeyboardDepartureState()
+        assertFalse(state.isLeaving)
+        state.onTypingChanged(true)
+        state.onKeyboardInset(600f)
+        assertTrue(state.onTypingChanged(false))
+        assertTrue(state.isLeaving)
+        assertEquals(600f, state.leavingFromPx)
+
+        // Partial IME drop keeps leaving active.
+        assertFalse(state.onKeyboardInset(350f))
+        assertTrue(state.isLeaving)
+
+        // IME rising above leavingFrom cancels departure.
+        assertTrue(state.onKeyboardInset(650f))
+        assertFalse(state.isLeaving)
+
+        // Re-enter leaving and finish when IME reaches 0.
+        state.onTypingChanged(true)
+        state.onTypingChanged(false)
+        assertTrue(state.isLeaving)
+        assertTrue(state.onKeyboardInset(0f))
+        assertFalse(state.isLeaving)
+
+        // Glide math & mid-flight retarget continuity.
+        val glide = DsDepartureGlide()
+        val t0 = 1_000_000_000L
+        glide.begin(600f)
+        assertEquals(600f, glide.at(0f, t0), 0.001f)
+        val t100 = t0 + 100_000_000L
+        val expected100 = (600.0 * (1.0 + DsKeyboardDepartureMath.OMEGA * 0.1) * exp(-DsKeyboardDepartureMath.OMEGA * 0.1)).toFloat()
+        val v100 = glide.at(0f, t100)
+        assertTrue(abs(v100 - expected100) < 0.01f)
+        assertTrue(v100 in 1f..599f)
+        // Retarget at t100 must be continuous from v100 with zero jump.
+        assertEquals(v100, glide.at(200f, t100), 0.001f)
+        // Arrives within tolerance by 600ms.
+        glide.at(200f, t100 + 600_000_000L)
+        assertTrue(glide.isAt(200f))
     }
 }

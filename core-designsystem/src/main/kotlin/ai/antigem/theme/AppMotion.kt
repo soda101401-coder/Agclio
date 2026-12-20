@@ -4,6 +4,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.RepeatMode
+import ai.antigem.ui.designsystem.LocalRouteMotionActive
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -109,8 +110,16 @@ object AppMotion {
     }
 
     internal object LiquidGlassControls {
-        val switchLift = tween<Float>(durationMillis = 120)
-        val sliderLift = tween<Float>(durationMillis = 110)
+        val switchLift = spring<Float>(
+            dampingRatio = Ios27Motion.ElasticPressInDampingRatio,
+            stiffness = Ios27Motion.ElasticPressInStiffness,
+            visibilityThreshold = 0.001f,
+        )
+        val sliderLift = spring<Float>(
+            dampingRatio = Ios27Motion.ElasticPressInDampingRatio,
+            stiffness = Ios27Motion.ElasticPressInStiffness,
+            visibilityThreshold = 0.001f,
+        )
         val liftReturn = spring<Float>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
         val switchSettle = spring<Float>(dampingRatio = 0.68f, stiffness = 420f)
     }
@@ -200,7 +209,7 @@ object AppMotion {
 
         fun <T> enterSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
-            else tween(durationMillis = ENTER_DURATION_MS, easing = Easings.SheetEnter)
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = SPRING_STIFFNESS)
 
         fun <T> exitSpec(remainingFraction: Float = 1f, reducedMotion: Boolean = false): FiniteAnimationSpec<T> {
             if (reducedMotion) return snap()
@@ -468,7 +477,7 @@ object AppMotion {
         easing: Easing = LinearEasing,
         repeatMode: RepeatMode = RepeatMode.Restart
     ): androidx.compose.runtime.State<Float>? {
-        if (!active || LocalReducedMotion.current) return null
+        if (!active || LocalReducedMotion.current || LocalRouteMotionActive.current) return null
         return rememberInfiniteTransition(label = label).animateFloat(
             initialValue = initialValue,
             targetValue = targetValue,
@@ -485,7 +494,7 @@ object AppMotion {
     /** Status dots share a single breathing rhythm; semantic opacity remains caller-owned. */
     @Composable
     fun statusPulseAlpha(active: Boolean, minimumAlpha: Float = 0.4f): androidx.compose.runtime.State<Float>? {
-        if (!active || LocalReducedMotion.current) return null
+        if (!active || LocalReducedMotion.current || LocalRouteMotionActive.current) return null
         return rememberInfiniteTransition(label = "status_pulse").animateFloat(
             1f, minimumAlpha,
             infiniteRepeatable(tween(Durations.STATUS_PULSE_HALF_CYCLE), RepeatMode.Reverse),
@@ -495,8 +504,8 @@ object AppMotion {
 
     /** Bottom-anchored compact cards share reveal timing and displacement. */
     const val PopoverRevealOffsetDp = 8
-    fun popoverReveal(open: Boolean, reducedMotion: Boolean = false): TweenSpec<Float> =
-        standardTween(if (open) Durations.FAST else Durations.MICRO, reducedMotion)
+    fun popoverReveal(open: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        Ios27Motion.popupAlphaSpring(open = open, reducedMotion = reducedMotion)
 
     // Shared by NavDisplay and retained full-screen surfaces driven by system Back progress.
     // Follows Android Predictive Back guidelines: 90% min scale, 8dp opposite-edge gap, decelerated progress.
@@ -560,6 +569,23 @@ object AppMotion {
             else fadeOut(standardTween(Durations.MICRO, reduced)) +
                 scaleOut(targetScale = 0.72f, animationSpec = Springs.snappy(reduced))
 
+        /** iOS 27 TopBar glass item presence (prism_ui/lib/bar_item_presence.dart): 1.2x spring settle. */
+        fun barItemPresenceEnter(reducedMotion: Boolean = false): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else fadeIn(standardTween(Durations.FAST)) +
+                scaleIn(
+                    initialScale = Ios27Motion.BarItemAbsentScale,
+                    animationSpec = Ios27Motion.barItemPresenceSpring(reducedMotion),
+                )
+
+        fun barItemPresenceExit(reducedMotion: Boolean = false): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else fadeOut(standardTween(Durations.MICRO)) +
+                scaleOut(
+                    targetScale = Ios27Motion.BarItemAbsentScale,
+                    animationSpec = Ios27Motion.barItemPresenceSpring(reducedMotion),
+                )
+
         fun capsuleContent(reducedMotion: Boolean): ContentTransform =
             if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
             else (fadeIn(standardTween(Durations.FAST)) +
@@ -568,26 +594,33 @@ object AppMotion {
 
         fun searchBarSwitch(toSearch: Boolean, reducedMotion: Boolean): ContentTransform =
             if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
-            else if (toSearch) {
-                (fadeIn(standardTween(Durations.FAST)) +
-                    slideInHorizontally(standardTween(Durations.NORMAL)) { it / 8 } +
-                    scaleIn(
-                        initialScale = 0.96f,
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f),
-                        animationSpec = Springs.snappy()
-                    )) togetherWith
-                    (fadeOut(standardTween(Durations.MICRO)) +
-                        slideOutHorizontally(standardTween(Durations.FAST)) { -it / 12 })
-            } else {
-                (fadeIn(standardTween(Durations.FAST)) +
-                    slideInHorizontally(standardTween(Durations.NORMAL)) { -it / 12 }) togetherWith
-                    (fadeOut(standardTween(Durations.MICRO)) +
-                        slideOutHorizontally(standardTween(Durations.FAST)) { it / 10 } +
-                        scaleOut(
-                            targetScale = 0.96f,
+            else {
+                val slideSpec = spring<IntOffset>(
+                    dampingRatio = 0.88f,
+                    stiffness = 520f,
+                    visibilityThreshold = IntOffset.VisibilityThreshold,
+                )
+                if (toSearch) {
+                    (fadeIn(standardTween(Durations.FAST)) +
+                        slideInHorizontally(slideSpec) { it / 8 } +
+                        scaleIn(
+                            initialScale = 0.96f,
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f),
-                            animationSpec = standardTween(Durations.FAST)
-                        ))
+                            animationSpec = Springs.snappy()
+                        )) togetherWith
+                        (fadeOut(standardTween(Durations.MICRO)) +
+                            slideOutHorizontally(slideSpec) { -it / 12 })
+                } else {
+                    (fadeIn(standardTween(Durations.FAST)) +
+                        slideInHorizontally(slideSpec) { -it / 12 }) togetherWith
+                        (fadeOut(standardTween(Durations.MICRO)) +
+                            slideOutHorizontally(slideSpec) { it / 10 } +
+                            scaleOut(
+                                targetScale = 0.96f,
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f),
+                                animationSpec = Ios27Motion.popupCloseSpring(reducedMotion)
+                            ))
+                }
             }
 
         fun selectionEnter(reducedMotion: Boolean): EnterTransition =
@@ -609,12 +642,24 @@ object AppMotion {
 
         fun sidePanelEnter(reducedMotion: Boolean, fade: Boolean = true): EnterTransition =
             if (reducedMotion) EnterTransition.None
-            else slideInHorizontally(standardTween(Durations.EMPHASIZED)) { it } +
+            else slideInHorizontally(
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Sheet.SPRING_STIFFNESS,
+                    visibilityThreshold = IntOffset.VisibilityThreshold,
+                )
+            ) { it } +
                 (if (fade) sidePanelScrimEnter(false) else EnterTransition.None)
 
         fun sidePanelExit(reducedMotion: Boolean, fade: Boolean = true): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else slideOutHorizontally(standardTween(Durations.NORMAL)) { it } +
+            else slideOutHorizontally(
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Sheet.SPRING_STIFFNESS,
+                    visibilityThreshold = IntOffset.VisibilityThreshold,
+                )
+            ) { it } +
                 (if (fade) sidePanelScrimExit(false) else ExitTransition.None)
 
         fun pageSwitch(reducedMotion: Boolean = false): ContentTransform {
@@ -622,7 +667,7 @@ object AppMotion {
                 return EnterTransition.None togetherWith ExitTransition.None
             }
             return (fadeIn(tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)) +
-                scaleIn(initialScale = 0.985f, animationSpec = tween(Durations.NORMAL, easing = Easings.Standard))) togetherWith
+                scaleIn(initialScale = 0.985f, animationSpec = Ios27Motion.alertSpring(reducedMotion))) togetherWith
                 fadeOut(tween(Durations.MICRO, easing = Easings.EmphasizedAccelerate))
         }
 
@@ -751,7 +796,7 @@ object AppMotion {
             ) + fadeOut(standardTween(Durations.FAST)) + scaleOut(
                 targetScale = 0.96f,
                 transformOrigin = transformOrigin,
-                animationSpec = standardTween(Durations.FAST)
+                animationSpec = Springs.topBarExpandCardExit()
             )
             else -> shrinkVertically(
                 animationSpec = AppPopupLanding.finish(style),
@@ -799,11 +844,23 @@ object AppMotion {
 
         fun selectionBarEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None
-            else slideInVertically(standardTween(Durations.NORMAL)) { it / 2 } + fadeIn(standardTween(Durations.FAST))
+            else slideInVertically(
+                spring(
+                    dampingRatio = 0.88f,
+                    stiffness = 560f,
+                    visibilityThreshold = IntOffset.VisibilityThreshold,
+                )
+            ) { it / 2 } + fadeIn(standardTween(Durations.FAST))
 
         fun selectionBarExit(reducedMotion: Boolean = false): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else slideOutVertically(standardTween(Durations.FAST)) { it / 2 } + fadeOut(standardTween(Durations.MICRO))
+            else slideOutVertically(
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 560f,
+                    visibilityThreshold = IntOffset.VisibilityThreshold,
+                )
+            ) { it / 2 } + fadeOut(standardTween(Durations.MICRO))
 
         fun modalEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None
@@ -812,7 +869,8 @@ object AppMotion {
 
         fun modalExit(reducedMotion: Boolean = false): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else fadeOut(standardTween(Durations.MICRO)) + scaleOut(targetScale = 0.97f, animationSpec = standardTween(Durations.MICRO))
+            else fadeOut(standardTween(Durations.MICRO)) +
+                scaleOut(targetScale = 0.97f, animationSpec = Ios27Motion.alertSpring(reducedMotion))
 
         const val PopoverClosedScale = 0.82f
 
@@ -825,7 +883,7 @@ object AppMotion {
         fun popoverScale(open: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> = when {
             reducedMotion -> snap()
             open -> Springs.snappy()
-            else -> tween(Durations.FAST, easing = Easings.EmphasizedAccelerate)
+            else -> Ios27Motion.popupCloseSpring(reducedMotion)
         }
 
         fun popoverScaleX(
@@ -865,8 +923,8 @@ object AppMotion {
             reducedMotion: Boolean = false
         ): FiniteAnimationSpec<Float> = when {
             reducedMotion -> snap()
-            open -> tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)
-            style == PopupMotionStyle.CRISP -> standardTween(Durations.MICRO)
+            style == PopupMotionStyle.CRISP -> Ios27Motion.popupAlphaSpring(open, reducedMotion)
+            open -> Ios27Motion.popupAlphaSpring(open = true, reducedMotion = reducedMotion)
             else -> AppPopupLanding.finish(style)
         }
 

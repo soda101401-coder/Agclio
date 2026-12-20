@@ -4,17 +4,22 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.BackTransitionStylePrefs
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.ui.designsystem.DsKeyboardInsetHold
+import ai.antigem.ui.designsystem.DsRouteMotionHold
 import androidx.activity.BackEventCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
+import kotlinx.coroutines.delay
 
 /**
  * Shared full-page navigation motion. Navigation 3 owns the predictive gesture,
@@ -33,7 +38,28 @@ fun <T : Any> AppPageNavDisplay(
     val backStyle by BackTransitionStylePrefs.style.collectAsState()
     val reducedMotion = LocalReducedMotion.current
     val latestContent by rememberUpdatedState(content)
-    val latestTopRoute by rememberUpdatedState(backStack.lastOrNull())
+    val currentTopRoute = backStack.lastOrNull()
+    val latestTopRoute by rememberUpdatedState(currentTopRoute)
+    val latestReducedMotion by rememberUpdatedState(reducedMotion)
+    var routeTransitionActive by remember { mutableStateOf(false) }
+    var lastRouteSignature by remember { mutableStateOf<Pair<Int, T?>?>(null) }
+
+    LaunchedEffect(backStack.size, currentTopRoute) {
+        val nextSignature = backStack.size to currentTopRoute
+        val previous = lastRouteSignature
+        lastRouteSignature = nextSignature
+        if (previous == null || previous == nextSignature || latestReducedMotion) {
+            routeTransitionActive = false
+            return@LaunchedEffect
+        }
+        routeTransitionActive = true
+        delay(AppMotion.Durations.EMPHASIZED.toLong())
+        routeTransitionActive = false
+    }
+    LaunchedEffect(latestReducedMotion) {
+        if (latestReducedMotion) routeTransitionActive = false
+    }
+
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
@@ -49,13 +75,16 @@ fun <T : Any> AppPageNavDisplay(
         },
         entryProvider = { route ->
             NavEntry(route) {
+                val isTopRoute = latestTopRoute == route
                 // Plan C: avoid per-frame rounded-corner offscreen clipping during horizontal slide transitions.
-                // Hold bottom IME inset on background routes so pushing a keyboard route doesn't relayout underneath.
-                DsKeyboardInsetHold(
-                    isActive = latestTopRoute == route,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    latestContent(route)
+                // Pause decorative loops during active transitions or while covered, and hold background IME insets.
+                DsRouteMotionHold(isMoving = routeTransitionActive || !isTopRoute) {
+                    DsKeyboardInsetHold(
+                        isActive = isTopRoute,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        latestContent(route)
+                    }
                 }
             }
         }
