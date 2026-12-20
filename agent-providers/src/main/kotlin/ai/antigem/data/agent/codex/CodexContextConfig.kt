@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.local.RustCodexRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -21,7 +22,14 @@ data class CodexContextSettings(
 suspend fun CodexChatBackend.readContextSettings(
     settingsTarget: String = mcpSettingsTarget(),
 ): Result<CodexContextSettings> = runCatching {
-    val binding = mcpBinding(null, settingsTarget)
+    readContextSettings(mcpBinding(null, settingsTarget), settingsTarget)
+}.onFailure { if (it is CancellationException) throw it }
+
+private suspend fun CodexChatBackend.readContextSettings(
+    binding: RustCodexRuntime.Binding?,
+    settingsTarget: String,
+): CodexContextSettings {
+    checkMcpSettingsBinding(binding, settingsTarget)
     val response = client.rpc(
         "config/read",
         buildJsonObject { put("includeLayers", false) },
@@ -29,11 +37,12 @@ suspend fun CodexChatBackend.readContextSettings(
     ).getOrThrow()
     val config = (response as? JsonObject)?.get("config") as? JsonObject
         ?: error("Codex did not return an effective config.")
-    CodexContextSettings(
+    checkMcpSettingsBinding(binding, settingsTarget)
+    return CodexContextSettings(
         modelContextWindow = (config["model_context_window"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L },
         autoCompactTokenLimit = (config["model_auto_compact_token_limit"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L },
     )
-}.onFailure { if (it is CancellationException) throw it }
+}
 
 suspend fun CodexChatBackend.writeContextSettings(
     modelContextWindow: Long?,
@@ -70,5 +79,5 @@ suspend fun CodexChatBackend.writeContextSettings(
     check(status == "ok" || status == "okOverridden") {
         "Codex 配置写入状态异常，请刷新后重试。"
     }
-    readContextSettings(settingsTarget).getOrThrow()
+    readContextSettings(binding, settingsTarget)
 }.onFailure { if (it is CancellationException) throw it }

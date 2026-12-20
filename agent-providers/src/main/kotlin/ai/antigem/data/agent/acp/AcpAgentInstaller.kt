@@ -120,14 +120,25 @@ object AcpAgentInstaller {
         scope.launch {
             val installDir = provider.managedInstallDir
             if (!installDir.isNullOrBlank() && isManagedInstallPath(installDir)) {
-                val runtime = RuntimeEnvironments.current(app)
-                val hostDir = resolveManagedHostDir(app, runtime, installDir)
-                if (hostDir != null && hostDir.exists()) {
-                    runCatching { hostDir.deleteRecursively() }
-                } else if (runtime.isInstalled && runtime.supportsStdio) {
-                    runCatching {
-                        runtime.executeArgv(listOf("rm", "-rf", installDir), timeoutSeconds = 30)
+                val removed = try {
+                    val runtime = RuntimeEnvironments.current(app)
+                    val hostDir = resolveManagedHostDir(app, runtime, installDir)
+                    when {
+                        hostDir != null && hostDir.exists() -> hostDir.deleteRecursively()
+                        runtime.isInstalled && runtime.supportsStdio ->
+                            runtime.executeArgv(listOf("rm", "-rf", installDir), timeoutSeconds = 30).exitCode == 0
+                        else -> true
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (!removed) {
+                    updateState(key) { prev ->
+                        AcpInstallState(error = app.getString(R.string.agclio_acp_uninstall_incomplete), revision = prev.revision + 1)
+                    }
+                    return@launch
                 }
             }
             AcpPreferences.get(app).remove(provider.id)

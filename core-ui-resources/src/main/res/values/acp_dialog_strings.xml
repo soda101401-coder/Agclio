@@ -33,4 +33,5 @@
     <string name="agclio_acp_dialog_signing_out">Signing out…</string>
     <string name="agclio_acp_dialog_verify_return">Back and verify sign-in</string>
     <string name="agclio_acp_dialog_env_format">One NAME=value entry per line.</string>
+    <string name="agclio_acp_uninstall_incomplete">Uninstall incomplete. The agent settings were kept. Check the runtime and try again.</string>
 </resources>

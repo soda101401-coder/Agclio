@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -148,11 +149,11 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
     try {
         client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(conv.id))))
     } catch (timeout: TimeoutCancellationException) {
-        reportSubscriptionError(conv.id, "Paseo 已创建 Agent，但订阅聊天记录超时。")
+        reportConversationError(conv.id, "Paseo 已创建 Agent，但订阅聊天记录超时。")
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
-        reportSubscriptionError(conv.id, error.message ?: "Paseo 已创建 Agent，但未能订阅聊天记录。")
+        reportConversationError(conv.id, error.message ?: "Paseo 已创建 Agent，但未能订阅聊天记录。")
     }
     refreshTimeline(conv.id)
     return conv
@@ -219,7 +220,7 @@ internal fun PaseoChatBackend.refreshSlashCommandsImpl() {
     }
 }
 
-private fun PaseoChatBackend.reportSubscriptionError(id: String, message: String) {
+private fun PaseoChatBackend.reportConversationError(id: String, message: String?) {
     val focused = store.currentConversation.value
     if (currentId == id && focused?.paseo == true && focused.id == id) _error.value = message
 }
@@ -234,11 +235,11 @@ internal fun PaseoChatBackend.selectConversationImpl(id: String) {
             client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(id))))
             refreshTimeline(id)
         } catch (timeout: TimeoutCancellationException) {
-            reportSubscriptionError(id, "读取 Paseo 会话超时。")
+            reportConversationError(id, "读取 Paseo 会话超时。")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            reportSubscriptionError(id, error.message ?: "读取 Paseo 会话失败")
+            reportConversationError(id, error.message ?: "读取 Paseo 会话失败")
         }
     }
 }
@@ -274,7 +275,7 @@ internal fun PaseoChatBackend.sendMessageImpl(
     scope.launch {
         var agentId = conv.id
         try {
-            _error.value = null
+            reportConversationError(conv.id, null)
             val server = originServer
             fun requireOrigin() {
                 check(client.connected && client.serverId == server && client.activeConnection == originConnection) {
@@ -344,14 +345,12 @@ internal fun PaseoChatBackend.sendMessageImpl(
                 if (timelineReplicas[agentId]?.let { synchronized(it) { it.position } } == null) legacyTimelineRefreshes.trySend(agentId)
             }
         } catch (timeout: TimeoutCancellationException) {
-            finishSubmission(submission.id, failed = true)
-            _error.value = "Paseo 发送确认超时，请检查会话后再重试。"
+            failSendSubmission(submission.id, originServer, "Paseo 发送确认超时，请检查会话后再重试。")
         } catch (cancelled: CancellationException) {
-            finishSubmission(submission.id, failed = false)
+            finishSubmission(submission.id)
             throw cancelled
         } catch (error: Exception) {
-            finishSubmission(submission.id, failed = true)
-            _error.value = error.message ?: "发送给 Paseo 失败"
+            failSendSubmission(submission.id, originServer, error.message ?: "发送给 Paseo 失败")
         }
     }
     return true
@@ -427,7 +426,7 @@ internal fun PaseoChatBackend.changeQueuedMessage(id: String, promote: Boolean) 
                 val latest = current[id] ?: return@update current
                 current + (id to latest.copy(queued = false, queueOperation = false))
             } else {
-                finishSubmission(id, failed = false)
+                finishSubmission(id)
                 item.serverId?.let { server ->
                     withContext(Dispatchers.IO) { releaseAttachments(server, item.conversationId, item.id) }
                 }
@@ -446,13 +445,19 @@ internal fun PaseoChatBackend.changeQueuedMessage(id: String, promote: Boolean) 
     }
 }
 
-internal fun PaseoChatBackend.finishSubmission(id: String, failed: Boolean) {
-    _submissions.update { current ->
-        val submission = current[id] ?: return@update current
-        if (!failed) current - id
-        else if (submission.accepted && !submission.initial) current
+private fun PaseoChatBackend.finishSubmission(id: String) {
+    _submissions.update { it - id }
+}
+
+private fun PaseoChatBackend.failSendSubmission(id: String, originServer: String, message: String) {
+    val failed = _submissions.updateAndGet { current ->
+        val submission = current[id] ?: return@updateAndGet current
+        // An observed native echo can confirm a send before the RPC returns.
+        // Initial agent creation alone is not that confirmation.
+        if (submission.accepted && !submission.initial) current
         else current + (id to submission.copy(failed = true))
-    }
+    }[id]?.takeIf { it.failed } ?: return
+    if (client.serverId == originServer) reportConversationError(failed.conversationId, message)
 }
 
 internal fun PaseoChatBackend.dismissSubmissionImpl(id: String) {

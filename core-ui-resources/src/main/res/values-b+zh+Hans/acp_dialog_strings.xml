@@ -33,4 +33,5 @@
     <string name="agclio_acp_dialog_signing_out">正在退出登录…</string>
     <string name="agclio_acp_dialog_verify_return">返回并验证登录</string>
     <string name="agclio_acp_dialog_env_format">每行填写一个 NAME=value。</string>
+    <string name="agclio_acp_uninstall_incomplete">卸载未完成，智能体设置已保留。请检查运行环境后重试。</string>
 </resources>
