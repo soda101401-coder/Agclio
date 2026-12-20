@@ -127,6 +127,9 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
         }
         val cwd = resolveValidatedTeamCwd(binding, request.worktreePath)
         val childId = UUID.randomUUID().toString()
+        if (request.isolatedDotBranch || request.dotImMode) {
+            ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(childId)
+        }
         val spawn = BridgeConfigFrame(
             cwd = cwd,
             model = request.profile.modelId.ifBlank { "default" },

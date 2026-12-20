@@ -251,7 +251,13 @@ class CodexChatBackend(
     internal val created = java.util.Collections.synchronizedSet(HashSet<String>())
     internal val running = HashSet<String>()
     internal val directoryPreferences = application.getSharedPreferences("codex_working_directories", android.content.Context.MODE_PRIVATE)
-    internal val conversationCatalog = NativeConversationCatalog(_conversations, store, running, projectLocalRunning = true)
+    internal val conversationCatalog = NativeConversationCatalog(
+        _conversations,
+        store,
+        running,
+        projectLocalRunning = true,
+        exclude = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application)::isIsolated,
+    )
     internal val pendingAll = LinkedHashMap<String, CodexPending>()
     internal val _answeringRequests = MutableStateFlow<Set<String>>(emptySet())
     val answeringRequests = _answeringRequests.asStateFlow()

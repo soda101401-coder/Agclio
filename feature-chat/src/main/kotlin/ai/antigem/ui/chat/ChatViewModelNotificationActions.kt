@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
  */
 internal fun ChatViewModel.stopConversationFromNotificationImpl(conversationId: String) {
     viewModelScope.launch(Dispatchers.Main) {
-        val target = allConversations.value.firstOrNull { it.id == conversationId }
+        if (dotIsolatedRegistry.contains(conversationId)) return@launch
+        val target = conversations.value.firstOrNull { it.id == conversationId }
             ?: store.currentConversation.value?.takeIf { it.id == conversationId }
             ?: return@launch
         cancelPendingAcpFirstSend(conversationId = target.id)

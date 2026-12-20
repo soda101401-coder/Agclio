@@ -135,6 +135,7 @@ data class TeamChildSpawnRequest(
     val worktreePath: String? = null,
     val readOnly: Boolean = false,
     val dotImMode: Boolean = false,
+    val isolatedDotBranch: Boolean = false,
     val reasoningEffort: String? = null,
     val attemptId: String? = null,
     internal val bindingEpoch: String? = null,

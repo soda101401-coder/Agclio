@@ -96,6 +96,9 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
         val scope = backend.client.catalogLocation(expectedRuntimeId = binding.runtime.id)
         check(scope.native) { "OpenCode native runtime scope is unavailable." }
         val childId = OpenCodeChatBackend.newId("ses", descending = true)
+        if (request.isolatedDotBranch || request.dotImMode) {
+            ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(childId)
+        }
         return Child(
             backend = backend,
             childId = childId,

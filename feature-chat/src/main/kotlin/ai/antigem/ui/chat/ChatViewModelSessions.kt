@@ -404,7 +404,9 @@ internal suspend fun ChatViewModel.handoffConversationToEngineImpl(
 
 
 internal fun ChatViewModel.selectConversationImpl(id: String) {
+    if (dotIsolatedRegistry.contains(id)) return
     val target = requireConversation(id) ?: return
+    if (dotIsolatedRegistry.isIsolated(target)) return
     val owner = backendRegistry.ownerOf(target)
     val acpConversation = if (owner == AgentBackendRegistry.Owner.ACP) {
         acpBackend.sessions.value[id]?.transcript?.conversation ?: return

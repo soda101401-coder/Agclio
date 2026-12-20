@@ -144,8 +144,12 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         val rawPath = binding.workspace.removePrefix("file://").ifBlank { binding.cwd }
         val mappedPath = RuntimeEnvironments.projectPathForRuntime(app, binding.runtime, rawPath)
         val workspaceUri = if (mappedPath.isNotBlank()) "file://$mappedPath" else ""
+        val cascadeId = UUID.randomUUID().toString()
+        if (request.isolatedDotBranch || request.dotImMode) {
+            ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(cascadeId)
+        }
         return Child(
-            cascadeId = UUID.randomUUID().toString(),
+            cascadeId = cascadeId,
             modelId = request.profile.modelId,
             workspaceUri = workspaceUri,
             binding = binding,

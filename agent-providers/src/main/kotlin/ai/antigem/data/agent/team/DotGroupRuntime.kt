@@ -147,7 +147,7 @@ class DotGroupRuntime internal constructor(
         val provider = providers.firstOrNull { it.supports(requested) }
             ?: return@withContext DotGroupTurnResult.Failed(null, "${kind.name} provider is unavailable")
         val nativeRoot = soloWork && !pureChat && provider is CodexTeamProvider
-        val cwd = if ((pureChat && useFixedGroupWorkspace) || nativeRoot) {
+        val cwd = if (pureChat || nativeRoot) {
             try {
                 AgentPersistentStorage.dotGroupWorkspace(app, runtime, profileId)
             } catch (cancelled: CancellationException) {
@@ -216,6 +216,7 @@ class DotGroupRuntime internal constructor(
                         title = displayName,
                         prompt = prompt,
                         dotImMode = pureChat,
+                        isolatedDotBranch = true,
                         readOnly = false,
                         reasoningEffort = effort,
                     )

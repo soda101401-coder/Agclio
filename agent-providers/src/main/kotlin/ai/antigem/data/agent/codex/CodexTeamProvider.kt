@@ -181,6 +181,9 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             val threadId = response.o("thread").str("id")?.takeIf { it.isNotBlank() }
                 ?: error("Codex thread/start did not return a thread id.")
             attachedId = threadId
+            if (request.isolatedDotBranch || request.dotImMode) {
+                ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(threadId)
+            }
             client.rememberThreadBinding(threadId, codexBinding)
             val normalizedEffort = request.reasoningEffort?.lowercase()?.takeIf { it in setOf("low", "medium", "high") }
             val child = Child(threadId, codexBinding, cwd, model, normalizedEffort, binding, team, enrollment)

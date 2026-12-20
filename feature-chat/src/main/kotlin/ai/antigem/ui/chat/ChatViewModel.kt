@@ -664,11 +664,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         else if (runtimeHidden.isEmpty()) storeHidden
         else storeHidden + runtimeHidden
     }
+    internal val dotIsolatedRegistry = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application)
     val conversations: StateFlow<List<Conversation>> = combine(allConversations, dotHiddenConversationIds) { all, hidden ->
-        if (hidden.isEmpty()) all else all.filterNot {
-            it.id in hidden || (it.sessionId.isNotBlank() && it.sessionId in hidden)
+        all.filterNot {
+            dotIsolatedRegistry.isIsolated(it) ||
+                it.id in hidden ||
+                (it.sessionId.isNotBlank() && it.sessionId in hidden)
         }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, allConversations.value)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     override val currentConversation: StateFlow<Conversation?> = store.currentConversation.asStateFlow()
 

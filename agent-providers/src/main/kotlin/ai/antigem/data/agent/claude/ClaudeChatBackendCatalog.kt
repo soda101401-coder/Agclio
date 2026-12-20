@@ -553,7 +553,8 @@ internal suspend fun ClaudeChatBackend.refreshSessionsImpl() {
         }
         val openId = store.currentConversation.value?.id
         val openRunning = _isTurnActive.value
-        _conversations.value = mergeAgentConversations(locals, fromBridge)
+        val dotRegistry = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application)
+        _conversations.value = dotRegistry.filterMainBranch(mergeAgentConversations(locals, fromBridge))
             .map { if (it.id == openId) it.copy(isRunning = it.isRunning || openRunning) else it }
         val cur = store.currentConversation.value
         if (cur != null && cur.agent == AgentKind.CLAUDE) {
@@ -569,9 +570,11 @@ internal suspend fun ClaudeChatBackend.refreshSessionsImpl() {
 }
 
 internal fun ClaudeChatBackend.upsertLocal(conv: Conversation) {
+    val dotRegistry = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application)
+    if (dotRegistry.isIsolated(conv)) return
     val inBridge = _conversations.value.any { it.id == conv.id }
     if (!inBridge) synchronized(localConversations) { localConversations[conv.id] = conv }
-    _conversations.value = mergeAgentConversations(listOf(conv), _conversations.value)
+    _conversations.value = dotRegistry.filterMainBranch(mergeAgentConversations(listOf(conv), _conversations.value))
 }
 
 

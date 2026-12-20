@@ -337,14 +337,19 @@ internal fun AgyChatBackend.syncCloudConversations(force: Boolean) {
                                 knownDaemonCascadeIds.remove(id)
                             }
                         }
+                        val dotRegistry = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application)
                         for (c in update.updated) {
+                            if (dotRegistry.isIsolated(c)) {
+                                map.remove(c.id)
+                                continue
+                            }
                             val preservedModel = c.modelId.takeIf { it.isNotBlank() }
                                 ?: chatModels[c.id]?.takeIf { it.isNotBlank() }
                                 ?: map[c.id]?.modelId.orEmpty()
                             map[c.id] = if (preservedModel != c.modelId) c.copy(modelId = preservedModel) else c
                             knownDaemonCascadeIds.add(c.id)
                         }
-                        _conversations.value = map.values.sortedByDescending { it.updatedAt }
+                        _conversations.value = dotRegistry.filterMainBranch(map.values.sortedByDescending { it.updatedAt })
                         map
                     }
                     // the open cloud chat follows its title and running state
@@ -417,8 +422,13 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                             }
                         }
 
+                        val dotRegistry = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application)
                         // Add or update valid conversations
                         for (conv in update.updated) {
+                            if (dotRegistry.isIsolated(conv)) {
+                                currentMap.remove(conv.id)
+                                continue
+                            }
                             // a cloud chat the hub lists itself, while cloud agents are off in Settings
                             if (conv.isCloud && !AgyCloud.enabled.value && conv.id != activeId) continue
                             if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
@@ -430,7 +440,7 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                             knownDaemonCascadeIds.add(conv.id)
                         }
 
-                        val sortedConvs = currentMap.values.sortedByDescending { it.updatedAt }
+                        val sortedConvs = dotRegistry.filterMainBranch(currentMap.values.sortedByDescending { it.updatedAt })
                         _conversations.value = sortedConvs
                         currentMap to sortedConvs
                     }

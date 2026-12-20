@@ -678,6 +678,7 @@ class DshChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        if (ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).contains(id)) return
         attached = true
         service.selectSession(id)
         service.currentConversation.value?.let(onCurrentConversationChanged)

@@ -127,6 +127,9 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         val dotMinimalPreset = if (request.dotImMode && backend.service.agentPresets.value.any { it.id == "minimal" }) "minimal" else null
         val childId = rpc.createSession(cwd = cwd, agentPreset = dotMinimalPreset).sessionId
         check(childId.isNotBlank()) { "DSH did not return a child session ID." }
+        if (request.isolatedDotBranch || request.dotImMode) {
+            ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(childId)
+        }
         val permission = if (request.readOnly || request.dotImMode) "read-only" else "workspace-write"
         try {
             confirmDshTeamSelections(targetModel, permission,

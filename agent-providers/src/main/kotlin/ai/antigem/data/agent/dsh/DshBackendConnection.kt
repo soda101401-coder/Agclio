@@ -68,7 +68,8 @@ internal fun DshBackendService.restoreBootCache() {
         }
     }
     if (_conversations.value.isEmpty()) {
-        val cachedSessions = bootCache.loadConversations(origin)
+        val cachedSessions = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(context)
+            .filterMainBranch(bootCache.loadConversations(origin))
         if (cachedSessions.isNotEmpty()) {
             _conversations.value = cachedSessions
         }

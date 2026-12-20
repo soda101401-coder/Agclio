@@ -9,6 +9,7 @@ internal class NativeConversationCatalog(
     private val store: ChatSessionStore,
     private val running: Set<String>,
     private val projectLocalRunning: Boolean,
+    private val exclude: ((Conversation) -> Boolean)? = null,
 ) {
     val localRows = LinkedHashMap<String, Conversation>()
     var nativeRows: List<Conversation> = emptyList()
@@ -21,7 +22,9 @@ internal class NativeConversationCatalog(
     fun publish(serverList: List<Conversation>? = null) {
         if (serverList != null) nativeRows = serverList
         val local = if (projectLocalRunning) localRows.values.map(::projectRunning) else localRows.values
-        rows.value = mergeAgentConversations(local, nativeRows.map(::projectRunning))
+        val merged = mergeAgentConversations(local, nativeRows.map(::projectRunning))
+        val predicate = exclude
+        rows.value = if (predicate == null) merged else merged.filterNot(predicate)
     }
 
     /** A native detail response supersedes the optimistic local row. */

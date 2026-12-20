@@ -336,7 +336,13 @@ class OpenCodeChatBackend(
     internal val transcript = OpenCodeTranscript(attachmentContext = application)
     internal var attachedId: String? = null
     internal val running = HashSet<String>()
-    internal val conversationCatalog = NativeConversationCatalog(_conversations, store, running, projectLocalRunning = false)
+    internal val conversationCatalog = NativeConversationCatalog(
+        _conversations,
+        store,
+        running,
+        projectLocalRunning = false,
+        exclude = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application)::isIsolated,
+    )
     internal var loopJob: Job? = null
     internal var eventsJob: Job? = null
     internal val foregroundReconnectRevision = MutableStateFlow(0L)
