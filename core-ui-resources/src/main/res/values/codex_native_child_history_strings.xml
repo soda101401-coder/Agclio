@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="codex_native_children_title">Native subagents</string>
+    <string name="codex_native_child_session">Subagent session</string>
+    <string name="codex_native_children_readonly">Read-only official session records. Updates follow native activity. Subagents are not taken over or restarted.</string>
+    <string name="codex_native_children_back_to_list">Back to list</string>
+    <string name="codex_native_children_read_failed">Could not read native subagents</string>
+    <string name="codex_native_child_history_read_failed">Could not read native subagent history</string>
+    <string name="codex_native_children_truncated">The query limit was reached. There may be more subagent sessions.</string>
+    <string name="codex_native_children_empty">No confirmed subagents found.</string>
+    <string name="codex_native_child_history_truncated">Only the latest 120 turns are shown.</string>
+    <string name="codex_native_child_history_empty">No readable history.</string>
+    <string name="codex_native_child_task">Task</string>
+    <string name="codex_native_child_not_loaded">Not loaded</string>
+</resources>
