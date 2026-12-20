@@ -27,7 +27,8 @@ suspend fun CodexChatBackend.readContextSettings(
         buildJsonObject { put("includeLayers", false) },
         binding = binding,
     ).getOrThrow()
-    val config = (response as? JsonObject)?.get("config") as? JsonObject ?: JsonObject(emptyMap())
+    val config = (response as? JsonObject)?.get("config") as? JsonObject
+        ?: error("Codex did not return an effective config.")
     CodexContextSettings(
         modelContextWindow = (config["model_context_window"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L },
         autoCompactTokenLimit = (config["model_auto_compact_token_limit"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L },

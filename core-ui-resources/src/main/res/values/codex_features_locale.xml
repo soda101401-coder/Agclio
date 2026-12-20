@@ -63,6 +63,7 @@
     <string name="codex_fx_reset_ok">Model defaults restored.</string>
     <string name="codex_fx_reset_failed">Could not reset limits.</string>
     <string name="codex_fx_save_ok">Context limits saved.</string>
+    <string name="codex_fx_context_not_applied">Changes were saved, but Codex reports different effective limits.</string>
     <string name="codex_fx_limit_out_of_range">%1$s is too large. Neither limit was changed.</string>
     <string name="codex_fx_save_failed">Could not save limits.</string>
     <string name="codex_fx_experiments">Experimental features</string>

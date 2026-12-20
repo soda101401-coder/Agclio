@@ -45,6 +45,36 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
     var pending by remember { mutableStateOf<CodexChatBackend.NativeFeature?>(null) }
+    fun showContextSettings(settings: CodexContextSettings) {
+        contextSettings = settings
+        contextWindowInput = settings.modelContextWindow?.toString().orEmpty()
+        autoCompactInput = settings.autoCompactTokenLimit?.toString().orEmpty()
+    }
+    fun submitContextSettings(requested: CodexContextSettings, reset: Boolean) {
+        scope.launch {
+            operation.run {
+                backend.writeContextSettings(
+                    requested.modelContextWindow,
+                    requested.autoCompactTokenLimit,
+                    settingsTarget,
+                ).onSuccess { saved ->
+                    showContextSettings(saved)
+                    contextDetail = null
+                    val confirmed = saved == requested
+                    contextMessageTone = if (confirmed) DsStatusTone.SUCCESS else DsStatusTone.WARNING
+                    contextMessage = res.getString(when {
+                        !confirmed -> R.string.codex_fx_context_not_applied
+                        reset -> R.string.codex_fx_reset_ok
+                        else -> R.string.codex_fx_save_ok
+                    })
+                }.onFailure { err ->
+                    contextMessageTone = DsStatusTone.DANGER
+                    contextDetail = err.message
+                    contextMessage = res.getString(if (reset) R.string.codex_fx_reset_failed else R.string.codex_fx_save_failed)
+                }
+            }
+        }
+    }
     suspend fun reload() = operation.run {
         failureDetail = null
         notice = null
@@ -60,9 +90,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
             if (notice == null) notice = res.getString(R.string.codex_fx_policy_failed)
         }
         backend.readContextSettings(settingsTarget = settingsTarget).onSuccess { loaded ->
-            contextSettings = loaded
-            contextWindowInput = loaded.modelContextWindow?.toString().orEmpty()
-            autoCompactInput = loaded.autoCompactTokenLimit?.toString().orEmpty()
+            showContextSettings(loaded)
         }.onFailure {
             contextDetail = it.message
             contextMessageTone = DsStatusTone.DANGER
@@ -191,24 +219,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                     secondaryEnabled = !busy && hasCustomContext,
                     primaryEnabled = !busy,
                     onSecondary = {
-                        scope.launch {
-                            operation.run {
-                                backend.writeContextSettings(null, null, settingsTarget)
-                                    .onSuccess { saved ->
-                                        contextSettings = saved
-                                        contextWindowInput = ""
-                                        autoCompactInput = ""
-                                        contextDetail = null
-                                        contextMessageTone = DsStatusTone.SUCCESS
-                                        contextMessage = res.getString(R.string.codex_fx_reset_ok)
-                                    }
-                                    .onFailure { err ->
-                                        contextMessageTone = DsStatusTone.DANGER
-                                        contextDetail = err.message
-                                        contextMessage = res.getString(R.string.codex_fx_reset_failed)
-                                    }
-                            }
-                        }
+                        submitContextSettings(CodexContextSettings(), reset = true)
                     },
                     onPrimary = save@{
                         val windowVal = contextWindowInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
@@ -223,24 +234,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                             contextMessage = res.getString(R.string.codex_fx_limit_out_of_range, res.getString(invalidField))
                             return@save
                         }
-                        scope.launch {
-                            operation.run {
-                                backend.writeContextSettings(windowVal, compactVal, settingsTarget)
-                                    .onSuccess { saved ->
-                                        contextSettings = saved
-                                        contextWindowInput = saved.modelContextWindow?.toString().orEmpty()
-                                        autoCompactInput = saved.autoCompactTokenLimit?.toString().orEmpty()
-                                        contextDetail = null
-                                        contextMessageTone = DsStatusTone.SUCCESS
-                                        contextMessage = res.getString(R.string.codex_fx_save_ok)
-                                    }
-                                    .onFailure { err ->
-                                        contextMessageTone = DsStatusTone.DANGER
-                                        contextDetail = err.message
-                                        contextMessage = res.getString(R.string.codex_fx_save_failed)
-                                    }
-                            }
-                        }
+                        submitContextSettings(CodexContextSettings(windowVal, compactVal), reset = false)
                     },
                 )
             }
