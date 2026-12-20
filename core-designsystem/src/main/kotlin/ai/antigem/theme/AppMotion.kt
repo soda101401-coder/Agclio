@@ -163,7 +163,7 @@ object AppMotion {
         val RunCompletionPop: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
         // Android / Material 3 predictive back decelerate curve (BackProgressInterpolator).
         val PredictiveBackScale: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-        val PagePush: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+        val PagePush: Easing = Ios27Motion.PagePushEasing
         /** Unified bottom-sheet entrance: effortless fast lift with velvety zero-bounce landing. */
         val SheetEnter: Easing = CubicBezierEasing(0.18f, 0.96f, 0.28f, 1f)
         /** Unified bottom-sheet dismissal: crisp accelerated exit. */
@@ -533,23 +533,15 @@ object AppMotion {
     object Transitions {
         fun notificationEnter(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None
-            else fadeIn(standardTween(Durations.FAST)) +
-                scaleIn(
-                    initialScale = 0.72f,
-                    transformOrigin = TransformOrigin(0.5f, 0f),
-                    animationSpec = Springs.snappy()
-                ) +
-                slideInVertically(animationSpec = Springs.snappy()) { -it / 2 }
+            else fadeIn(tween(Durations.MICRO, easing = LinearEasing)) +
+                slideInVertically(animationSpec = Ios27Motion.bannerDropSpring(reducedMotion)) { -it }
 
         fun notificationExit(reducedMotion: Boolean): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else scaleOut(
-                targetScale = 0.76f,
-                transformOrigin = TransformOrigin(0.5f, 0f),
-                animationSpec = standardTween(Durations.FAST)
-            ) +
-                slideOutVertically(standardTween(Durations.FAST)) { -it / 2 } +
-                fadeOut(standardTween(Durations.MICRO))
+            else slideOutVertically(
+                tween(Ios27Motion.BannerExitDurationMs, easing = Easings.EmphasizedAccelerate)
+            ) { -it } +
+                fadeOut(tween(Ios27Motion.BannerExitDurationMs, easing = LinearEasing))
 
         /** 小型角标 / 状态圆点统一弹入与退出（缩放 0.72f + 淡入淡出）。 */
         fun badgePopEnter(reduced: Boolean = false): EnterTransition =
