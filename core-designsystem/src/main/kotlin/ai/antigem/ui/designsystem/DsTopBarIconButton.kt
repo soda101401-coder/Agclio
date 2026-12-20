@@ -42,7 +42,7 @@ fun DsTopBarIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        val tactileEnabled = enabled && !dsMaterialHasBackdrop() && !AgclioDesign.reducedMotion
+        val tactileEnabled = enabled && !dsMaterialHandlesOwnPress() && !AgclioDesign.reducedMotion
         val tactile = rememberDsTactileState(DsTactilePreset.CAPSULE)
         Box(
             modifier = Modifier

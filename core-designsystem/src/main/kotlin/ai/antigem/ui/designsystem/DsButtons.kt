@@ -123,6 +123,7 @@ fun DsButton(
                 .matchParentSize()
                 .dsTactileShell(tactile, CircleShape, enabled = tactileEnabled)
                 .background(paintedFill, CircleShape)
+                .dsButtonInnerBevel(shape = CircleShape, fillColor = paintedFill, enabled = enabled && paintedFill.alpha > 0.01f)
         )
         CompositionLocalProvider(LocalContentColor provides tint) {
             Row(

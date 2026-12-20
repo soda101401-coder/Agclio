@@ -89,8 +89,8 @@ fun Modifier.dsFloatingControlElevation(
     elevation = if (isDark) 2.dp else 6.dp,
     shape = shape,
     clip = false,
-    ambientColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.34f else 0.06f),
-    spotColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.42f else 0.09f),
+    ambientColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.34f else 0.07f),
+    spotColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.42f else 0.11f),
 )
 
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
@@ -124,13 +124,17 @@ fun DsCircleIconButton(
         enabled = useLiquidCapsulePress,
     )
     val backdropMod = when {
-        glass -> Modifier.dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
-        useLiquidCapsulePress -> Modifier.dsSubtleSpecularHighlight(CircleShape)
+        glass -> Modifier
+            .dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
+            .dsFloatingInnerRim(CircleShape, enabled = true)
+        useLiquidCapsulePress -> Modifier
+            .dsSubtleSpecularHighlight(CircleShape)
+            .dsFloatingInnerRim(CircleShape, enabled = true)
         else -> Modifier
     }
     val interaction = remember { MutableInteractionSource() }
     val reducedMotion = LocalReducedMotion.current
-    val tactileCapsule = useLiquidCapsulePress && !glass && animatePress && !reducedMotion
+    val tactileCapsule = useLiquidCapsulePress && !(glass && dsMaterialHandlesOwnPress()) && animatePress && !reducedMotion
     val tactileState = rememberDsTactileState(DsTactilePreset.CAPSULE)
     val opacityPressMod = if (!useLiquidCapsulePress && animatePress) {
         Modifier.dsOpacityPressFeedback(enabled = true)
@@ -254,8 +258,12 @@ fun DsTopBarCapsuleSurface(
         enabled = hasFloatingSurface,
     )
     val backdropMod = when {
-        glass && backdropBase != null -> Modifier.dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
-        hasFloatingSurface -> Modifier.dsSubtleSpecularHighlight(CircleShape)
+        glass && backdropBase != null -> Modifier
+            .dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
+            .dsFloatingInnerRim(CircleShape, enabled = true)
+        hasFloatingSurface -> Modifier
+            .dsSubtleSpecularHighlight(CircleShape)
+            .dsFloatingInnerRim(CircleShape, enabled = true)
         else -> Modifier
     }
     Surface(
@@ -811,11 +819,14 @@ fun DsIconButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val canClick = enabled && !loading
+    val tactileEnabled = canClick && !LocalReducedMotion.current
+    val tactile = rememberDsTactileState(DsTactilePreset.BUTTON)
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = AgclioDesign.sizes.touchTarget, minHeight = AgclioDesign.sizes.touchTarget)
             .semantics { contentDescription = label }
-            .dsOpacityPressFeedback(enabled = canClick)
+            .then(if (!tactileEnabled) Modifier.dsOpacityPressFeedback(enabled = canClick) else Modifier)
+            .dsTactilePointer(tactile, enabled = tactileEnabled)
             .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
@@ -826,10 +837,12 @@ fun DsIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (loading) {
-            DsActivityIndicator(modifier = Modifier.size(loadingIndicatorSize), color = tint)
-        } else {
-            Icon(icon, contentDescription = null, tint = if (canClick || loading) tint else tint.copy(alpha = minOf(tint.alpha, AgclioDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
+        Box(modifier = Modifier.dsTactileContent(tactile, enabled = tactileEnabled), contentAlignment = Alignment.Center) {
+            if (loading) {
+                DsActivityIndicator(modifier = Modifier.size(loadingIndicatorSize), color = tint)
+            } else {
+                Icon(icon, contentDescription = null, tint = if (canClick || loading) tint else tint.copy(alpha = minOf(tint.alpha, AgclioDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
+            }
         }
     }
 }

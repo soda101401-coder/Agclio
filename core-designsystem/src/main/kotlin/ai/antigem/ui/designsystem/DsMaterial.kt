@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -151,6 +153,10 @@ fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
 fun dsMaterialHasBackdrop(): Boolean =
     LocalLiquidBackdrop.current != null
 
+@Composable
+internal fun dsMaterialHandlesOwnPress(): Boolean =
+    LocalLiquidBackdrop.current != null && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+
 /** In-route cards only tint their own background; do not sample a source containing themselves. */
 @Composable
 fun dsMaterialCardColor(base: Color): Color =
@@ -226,6 +232,127 @@ fun Modifier.dsSubtleSpecularHighlight(
                         style = rimStroke,
                         blendMode = BlendMode.Screen,
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Restrained chamfered inner bevel for filled capsule buttons (especially dark/black primary pills).
+ * Uses a finer 0.55dp top-to-bottom specular gradient rather than a uniform high-alpha white ring
+ * so the button gains sculpted depth without showing an overt double-circle edge.
+ */
+@Composable
+internal fun Modifier.dsButtonInnerBevel(
+    shape: Shape,
+    fillColor: Color,
+    enabled: Boolean = true,
+): Modifier {
+    if (!enabled || fillColor.alpha <= 0.01f) return this
+    val isDarkTheme = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    val isDarkFill = fillColor.luminance() < 0.35f
+    return drawWithCache {
+        if (size.width <= 0f || size.height <= 0f) {
+            onDrawWithContent { drawContent() }
+        } else {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val clipOutlinePath = Path().apply { addOutline(outline) }
+            val bevelStrokePx = (0.55.dp * 2f).toPx()
+            val bevelStroke = Stroke(width = bevelStrokePx)
+            if (isDarkFill) {
+                val rimBrush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.22f else 0.24f),
+                    0.42f to Color.White.copy(alpha = 0.09f),
+                    1.00f to Color.White.copy(alpha = 0.05f),
+                    startY = 0f,
+                    endY = size.height,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    clipPath(clipOutlinePath) {
+                        drawOutline(outline = outline, brush = rimBrush, style = bevelStroke)
+                    }
+                }
+            } else {
+                val outerStrokePx = (0.5.dp * 2f).toPx()
+                val outerColor = Color.Black.copy(alpha = if (isDarkTheme) 0.12f else 0.045f)
+                val insetPx = 0.55.dp.toPx()
+                val innerSize = androidx.compose.ui.geometry.Size(
+                    (size.width - insetPx * 2f).coerceAtLeast(0f),
+                    (size.height - insetPx * 2f).coerceAtLeast(0f),
+                )
+                val innerOutline = if (innerSize.width > 0f && innerSize.height > 0f) {
+                    shape.createOutline(innerSize, layoutDirection, this)
+                } else null
+                val innerBrush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.18f else 0.42f),
+                    0.45f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.14f),
+                    1.00f to Color.White.copy(alpha = 0.05f),
+                    startY = 0f,
+                    endY = innerSize.height.coerceAtLeast(1f),
+                )
+                onDrawWithContent {
+                    drawContent()
+                    clipPath(clipOutlinePath) {
+                        drawOutline(outline = outline, color = outerColor, style = Stroke(width = outerStrokePx))
+                        if (innerOutline != null) {
+                            inset(insetPx) {
+                                drawOutline(outline = innerOutline, brush = innerBrush, style = Stroke(width = 0.55.dp.toPx()))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Restrained dual-layer edge thickness for floating circular buttons and top-bar capsules:
+ * a whisper-light outer contour paired with an inset top-down inner specular bevel.
+ * Intentionally toned down so it reads as optical glass thickness rather than a visible double ring.
+ */
+@Composable
+internal fun Modifier.dsFloatingInnerRim(
+    shape: Shape,
+    enabled: Boolean = true,
+): Modifier {
+    if (!enabled) return this
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    return drawWithCache {
+        if (size.width <= 0f || size.height <= 0f) {
+            onDrawWithContent { drawContent() }
+        } else {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val clipOutlinePath = Path().apply { addOutline(outline) }
+            val outerStroke = Stroke(width = (0.5.dp * 2f).toPx())
+            val outerColor = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.055f)
+            val insetPx = 0.55.dp.toPx()
+            val innerSize = androidx.compose.ui.geometry.Size(
+                (size.width - insetPx * 2f).coerceAtLeast(0f),
+                (size.height - insetPx * 2f).coerceAtLeast(0f),
+            )
+            val innerOutline = if (innerSize.width > 0f && innerSize.height > 0f) {
+                shape.createOutline(innerSize, layoutDirection, this)
+            } else null
+            val innerStroke = Stroke(width = 0.55.dp.toPx())
+            val innerBrush = Brush.verticalGradient(
+                0.00f to Color.White.copy(alpha = if (isDark) 0.22f else 0.56f),
+                0.45f to Color.White.copy(alpha = if (isDark) 0.06f else 0.16f),
+                1.00f to Color.White.copy(alpha = if (isDark) 0.03f else 0.08f),
+                startY = 0f,
+                endY = innerSize.height.coerceAtLeast(1f),
+            )
+            onDrawWithContent {
+                drawContent()
+                clipPath(clipOutlinePath) {
+                    drawOutline(outline = outline, color = outerColor, style = outerStroke)
+                    if (innerOutline != null) {
+                        inset(insetPx) {
+                            drawOutline(outline = innerOutline, brush = innerBrush, style = innerStroke)
+                        }
+                    }
                 }
             }
         }
