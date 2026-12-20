@@ -7,6 +7,7 @@ import ai.antigem.data.webpreview.PickedElementInfo
 import ai.antigem.data.webpreview.WebPreviewBridge
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -133,7 +134,7 @@ internal fun AgentActionCanvasOverlay(
     val ringColor = AppColors.current.info
     LaunchedEffect(action.ts) {
         progress.snapTo(0f)
-        progress.animateTo(1f, animationSpec = tween(durationMillis = 750))
+        progress.animateTo(1f, animationSpec = tween(durationMillis = AppMotion.Durations.WEB_PREVIEW_ACTION_RIPPLE))
     }
     Canvas(modifier = modifier.fillMaxSize()) {
         val sx = size.width / action.vw.coerceAtLeast(1f)

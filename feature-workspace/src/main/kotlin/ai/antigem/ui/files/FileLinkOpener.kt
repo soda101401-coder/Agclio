@@ -14,10 +14,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.core.content.FileProvider
 import ai.antigem.data.files.ExplorerEntry
 import ai.antigem.data.files.ExplorerPrefs
@@ -39,6 +35,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsTopStatusPopup
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -318,62 +315,51 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
 
 @Composable
 private fun BusyDialog(label: String, progress: Float?, onCancel: () -> Unit) {
-    val density = LocalDensity.current
-    val statusBarTop = WindowInsets.statusBars.getTop(density)
-    val topOffsetPx = statusBarTop + with(density) { 64.dp.roundToPx() }
-    Popup(
-        alignment = Alignment.TopCenter,
-        offset = IntOffset(0, topOffsetPx),
-        properties = PopupProperties(
-            focusable = false,
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false
-        )
+    DsTopStatusPopup(
+        topOffsetDp = 64.dp,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = dsGroupedCardColor(),
+        border = null,
+        shadowElevation = AgclioDesign.elevation.floating,
+        tonalElevation = 2.dp,
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .widthIn(min = 240.dp, max = 380.dp),
     ) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = dsGroupedCardColor(),
-            shadowElevation = AgclioDesign.elevation.floating,
-            tonalElevation = 2.dp,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .widthIn(min = 240.dp, max = 380.dp)
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DsMorphingContent(
-                    targetState = progress == null,
-                    modifier = Modifier.weight(1f),
-                    label = "busy_dialog_progress"
-                ) { indeterminate ->
-                    val p = progress
-                    if (indeterminate || p == null) {
-                        DsLoadingRow(label = label)
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                label,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis
-                            )
-                            DsProgress(
-                                progress = p,
-                                label = stringResource(R.string.file_link_opener_copying_to_this_phone, ((p * 100).toInt()).toString())
-                            )
-                        }
+            DsMorphingContent(
+                targetState = progress == null,
+                modifier = Modifier.weight(1f),
+                label = "busy_dialog_progress"
+            ) { indeterminate ->
+                val p = progress
+                if (indeterminate || p == null) {
+                    DsLoadingRow(label = label)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            label,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis
+                        )
+                        DsProgress(
+                            progress = p,
+                            label = stringResource(R.string.file_link_opener_copying_to_this_phone, ((p * 100).toInt()).toString())
+                        )
                     }
                 }
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    onClick = onCancel,
-                    kind = DsButtonKind.TEXT
-                )
             }
+            DsButton(
+                text = stringResource(R.string.accounts_ui_cancel),
+                onClick = onCancel,
+                kind = DsButtonKind.TEXT
+            )
         }
     }
 }

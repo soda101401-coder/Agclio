@@ -141,19 +141,22 @@ internal fun DshPluginMarketTab(
                             Text(desc, style = AgclioDesign.typography.rowSubtitle)
                         }
                     }
-                    if (!isInstalled) {
+                    if (!isInstalled || updateTarget != null) {
+                        val buttonText = if (!isInstalled) {
+                            if (isBusy) resources.getString(R.string.agclio_dsh_plugin_component_installing)
+                            else resources.getString(R.string.agclio_dsh_plugin_component_install)
+                        } else {
+                            if (isBusy) resources.getString(R.string.agclio_dsh_plugin_component_updating)
+                            else resources.getString(R.string.agclio_dsh_plugin_component_update_version, updateTarget!!)
+                        }
                         DsButton(
-                            text = if (isBusy) resources.getString(R.string.agclio_dsh_plugin_component_installing) else resources.getString(R.string.agclio_dsh_plugin_component_install),
-                            leadingIcon = DsRoundedIcons.Download,
+                            text = buttonText,
+                            leadingIcon = if (!isInstalled) DsRoundedIcons.Download else DsRoundedIcons.Refresh,
                             enabled = !isBusy && plugin.compatible,
-                            onClick = { onInstallPlugin(plugin) }
-                        )
-                    } else if (updateTarget != null) {
-                        DsButton(
-                            text = if (isBusy) resources.getString(R.string.agclio_dsh_plugin_component_updating) else resources.getString(R.string.agclio_dsh_plugin_component_update_version, updateTarget),
-                            leadingIcon = DsRoundedIcons.Refresh,
-                            enabled = !isBusy && plugin.compatible,
-                            onClick = { onUpdatePlugin(plugin, updateTarget) }
+                            onClick = {
+                                if (!isInstalled) onInstallPlugin(plugin)
+                                else onUpdatePlugin(plugin, updateTarget!!)
+                            },
                         )
                     }
                 }

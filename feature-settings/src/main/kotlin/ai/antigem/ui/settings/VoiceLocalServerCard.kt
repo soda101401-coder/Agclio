@@ -12,6 +12,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -19,7 +20,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
@@ -158,23 +157,13 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 size = DsButtonSize.COMPACT
                             )
                         }
-                        state.phase == LocalVoiceServerPhase.RUNNING -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!isActiveSttEndpoint) {
-                                    DsButton(
-                                        text = stringResource(R.string.voice_local_srv_use),
-                                        onClick = ::applyAsDictation,
-                                        kind = DsButtonKind.PRIMARY,
-                                        size = DsButtonSize.COMPACT
-                                    )
-                                }
-                                DsButton(
-                                    text = stringResource(R.string.voice_local_srv_stop),
-                                    onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.stop(context, it) } } },
-                                    kind = DsButtonKind.SECONDARY,
-                                    size = DsButtonSize.COMPACT
-                                )
-                            }
+                        state.phase == LocalVoiceServerPhase.RUNNING && !isActiveSttEndpoint -> {
+                            DsButton(
+                                text = stringResource(R.string.voice_local_srv_use),
+                                onClick = ::applyAsDictation,
+                                kind = DsButtonKind.PRIMARY,
+                                size = DsButtonSize.COMPACT
+                            )
                         }
                     }
                 }
@@ -215,29 +204,26 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 size = DsButtonSize.COMPACT
                             )
                         }
-                        state.phase == LocalVoiceServerPhase.RUNNING -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!isActiveTtsEndpoint) {
-                                    DsButton(
-                                        text = stringResource(R.string.voice_local_tts_use),
-                                        onClick = ::applyAsTts,
-                                        kind = DsButtonKind.PRIMARY,
-                                        size = DsButtonSize.COMPACT
-                                    )
-                                }
-                                if (!state.hasModel) {
-                                    DsButton(
-                                        text = stringResource(R.string.voice_local_srv_stop),
-                                        onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.stop(context, it) } } },
-                                        kind = DsButtonKind.SECONDARY,
-                                        size = DsButtonSize.COMPACT
-                                    )
-                                }
-                            }
+                        state.phase == LocalVoiceServerPhase.RUNNING && !isActiveTtsEndpoint -> {
+                            DsButton(
+                                text = stringResource(R.string.voice_local_tts_use),
+                                onClick = ::applyAsTts,
+                                kind = DsButtonKind.PRIMARY,
+                                size = DsButtonSize.COMPACT
+                            )
                         }
                     }
                 }
             )
+        }
+        if (showServiceActions && state.phase == LocalVoiceServerPhase.RUNNING) {
+            add {
+                DsSettingsRow(
+                    title = stringResource(R.string.voice_local_srv_stop),
+                    icon = DsRoundedIcons.Stop,
+                    onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.stop(context, it) } } }
+                )
+            }
         }
         if (runtimeId != null && (!state.hasModel || !state.hasTtsModel)) {
             add {

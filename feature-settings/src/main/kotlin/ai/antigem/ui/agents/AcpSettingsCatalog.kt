@@ -224,51 +224,35 @@ internal fun AcpOfficialCatalogSection(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                when {
-                                    busy -> DsButton(
-                                        text = stringResource(R.string.shared_tools_cancel),
-                                        kind = DsButtonKind.SECONDARY,
-                                        size = DsButtonSize.COMPACT,
-                                        minHeight = 34.dp,
-                                        onClick = { AcpAgentInstaller.cancel(entry.id) }
-                                    )
-                                    !entry.supportedOnArm64 || needsGlibcOnly -> DsButton(
-                                        text = stringResource(R.string.agclio_acp_catalog_unavailable),
-                                        kind = DsButtonKind.TEXT,
-                                        size = DsButtonSize.COMPACT,
-                                        minHeight = 34.dp,
-                                        enabled = false,
-                                        onClick = {}
-                                    )
-                                    retry -> DsButton(
-                                        text = stringResource(R.string.shared_tools_retry),
-                                        kind = DsButtonKind.PRIMARY,
-                                        size = DsButtonSize.COMPACT,
-                                        minHeight = 34.dp,
-                                        onClick = { AcpAgentInstaller.install(context, entry) }
-                                    )
-                                    installedProvider == null -> DsButton(
-                                        text = stringResource(R.string.shared_tools_install),
-                                        kind = DsButtonKind.PRIMARY,
-                                        size = DsButtonSize.COMPACT,
-                                        minHeight = 34.dp,
-                                        onClick = { AcpAgentInstaller.install(context, entry) }
-                                    )
-                                    hasUpdate -> DsButton(
-                                        text = stringResource(R.string.agclio_acp_providers_update),
-                                        kind = DsButtonKind.PRIMARY,
-                                        size = DsButtonSize.COMPACT,
-                                        minHeight = 34.dp,
-                                        onClick = { AcpAgentInstaller.install(context, entry) }
-                                    )
-                                    else -> DsButton(
-                                        text = stringResource(R.string.agclio_acp_catalog_account),
-                                        kind = DsButtonKind.TEXT,
-                                        size = DsButtonSize.COMPACT,
-                                        minHeight = 34.dp,
-                                        onClick = { onOpenAccount(installedProvider) }
-                                    )
+                                val actionLabel = when {
+                                    busy -> stringResource(R.string.shared_tools_cancel)
+                                    !entry.supportedOnArm64 || needsGlibcOnly -> stringResource(R.string.agclio_acp_catalog_unavailable)
+                                    retry -> stringResource(R.string.shared_tools_retry)
+                                    installedProvider == null -> stringResource(R.string.shared_tools_install)
+                                    hasUpdate -> stringResource(R.string.agclio_acp_providers_update)
+                                    else -> stringResource(R.string.agclio_acp_catalog_account)
                                 }
+                                val actionKind = when {
+                                    busy -> DsButtonKind.SECONDARY
+                                    !entry.supportedOnArm64 || needsGlibcOnly -> DsButtonKind.TEXT
+                                    retry || installedProvider == null || hasUpdate -> DsButtonKind.PRIMARY
+                                    else -> DsButtonKind.TEXT
+                                }
+                                val actionEnabled = busy || (entry.supportedOnArm64 && !needsGlibcOnly)
+                                val actionClick: () -> Unit = when {
+                                    busy -> { { AcpAgentInstaller.cancel(entry.id) } }
+                                    !entry.supportedOnArm64 || needsGlibcOnly -> { {} }
+                                    retry || installedProvider == null || hasUpdate -> { { AcpAgentInstaller.install(context, entry) } }
+                                    else -> { { onOpenAccount(installedProvider) } }
+                                }
+                                DsButton(
+                                    text = actionLabel,
+                                    kind = actionKind,
+                                    size = DsButtonSize.COMPACT,
+                                    minHeight = 34.dp,
+                                    enabled = actionEnabled,
+                                    onClick = actionClick,
+                                )
 
                                 if (!busy && (installedProvider != null || entry.website != null)) {
                                     Box {

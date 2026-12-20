@@ -17,28 +17,25 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTopStatusPopup
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSectionFooter
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -50,17 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 
 private data class AgentOption(val agent: AgentKind, val title: String, @androidx.annotation.StringRes val description: Int)
 
@@ -359,59 +352,40 @@ fun AgentsSettingsPage(
 /** Shown while the server stops before the app restarts for a new agent selection. */
 @Composable
 fun AgentsApplyingDialog() {
-    val density = LocalDensity.current
-    val statusBarTop = WindowInsets.statusBars.getTop(density)
-    val topOffsetPx = statusBarTop + with(density) { 12.dp.roundToPx() }
-    val shape = RoundedCornerShape(AgclioDesign.radii.lg)
-
-    Popup(
-        alignment = Alignment.TopCenter,
-        offset = IntOffset(0, topOffsetPx),
-        properties = PopupProperties(
-            focusable = false,
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false
-        )
+    DsTopStatusPopup(
+        topOffsetDp = 12.dp,
+        shape = RoundedCornerShape(AgclioDesign.radii.lg),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .padding(horizontal = AgclioDesign.spacing.lg)
+            .widthIn(max = 420.dp),
     ) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .widthIn(max = 420.dp),
-            shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-            border = BorderStroke(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        Row(
+            modifier = Modifier.padding(
+                horizontal = AgclioDesign.spacing.lg,
+                vertical = AgclioDesign.spacing.md
             ),
-            shadowElevation = 6.dp
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = AgclioDesign.spacing.lg,
-                    vertical = AgclioDesign.spacing.md
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                DsActivityIndicator(
-                    diameter = 18.dp,
-                    color = MaterialTheme.colorScheme.primary
+            DsActivityIndicator(
+                diameter = 18.dp,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    text = stringResource(R.string.agents_setup_ui_applying_agents),
+                    style = AgclioDesign.typography.rowTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = stringResource(R.string.agents_setup_ui_applying_agents),
-                        style = AgclioDesign.typography.rowTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

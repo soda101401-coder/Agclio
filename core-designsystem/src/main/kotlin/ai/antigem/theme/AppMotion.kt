@@ -153,6 +153,7 @@ object AppMotion {
         const val RUN_COMPLETION_MORPH = 520.0
         const val RUN_COMPLETION_POP_LEAD = 110.0
         const val RUN_COMPLETION_POP = 230.0
+        const val WEB_PREVIEW_ACTION_RIPPLE = 750
         const val CRASH_BOB_HALF_CYCLE = 1400
         const val CRASH_STAR_CYCLE = 2600
         const val CRASH_BLINK_CYCLE = 3400

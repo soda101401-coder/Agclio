@@ -21,10 +21,10 @@ import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
  * Group owner's Member Profile sheet: edit nickname, role title, custom avatar symbol,
  * persona instructions, lurker ("mention-only") toggle, or remove member from group.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TeamDotMemberProfileSheet(
     member: GroupMemberConfig,
@@ -108,9 +107,11 @@ internal fun TeamDotMemberProfileSheet(
                     showDivider = false,
                 )
             }
-            FlowRow(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
                 presetRoles.forEach { preset ->
                     DsPresetChip(

@@ -9,6 +9,7 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsFloatingAction
 import ai.antigem.ui.designsystem.DsFloatingActionPopup
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
@@ -55,7 +56,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 internal data class TeamDotMessageMenuTarget(
@@ -330,7 +330,7 @@ internal fun TeamDotMessageContextOverlay(
     val cardBorder = dsFloatingControlBorder()
     val bubbleAlign = if (target.isUser) Alignment.End else Alignment.Start
 
-    Dialog(
+    DsModalDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,

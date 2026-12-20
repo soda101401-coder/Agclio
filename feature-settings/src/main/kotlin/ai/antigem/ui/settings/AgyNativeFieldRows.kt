@@ -5,15 +5,11 @@ import androidx.compose.ui.res.stringResource
 import ai.antigem.data.agent.agy.*
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
 import ai.antigem.theme.AgclioDesign
-import androidx.compose.material3.Text
-import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun AgyNativeFieldRows(fields: List<AgyNativeField>, enabled: Boolean, onEdit: (AgyNativeField) -> Unit) {
@@ -90,40 +86,69 @@ internal fun AgyNativeFieldDialog(field: AgyNativeField, onDismiss: () -> Unit, 
     val parsed = remember(field, text) { runCatching { field.parse(text) } }
     val permission = field.path.first() == "permissions" || field.path.first() in
         setOf("agentMode", "toolPermission", "enableTerminalSandbox", "allowNonWorkspaceAccess", "artifactReviewPolicy")
-    DsConfirmDialog(title = field.label,
-        message = field.detail.ifBlank { stringResource(R.string.agclio_agy_extension_field_scope) },
-        confirmLabel = stringResource(R.string.agclio_agy_native_save), dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = field.structuredEditable && ((unset && !field.required) || (!unset && parsed.isSuccess)),
-        onDismiss = onDismiss, onConfirm = { onSave(if (unset) null else parsed.getOrThrow()) },
-        content = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!field.required) DsSettingsRow(title = stringResource(R.string.agclio_agy_extension_restore_default), trailing = {
-                    DsSwitch(checked = unset, onCheckedChange = { unset = it })
-                })
-                if (!unset) {
-                    val control = field.choiceControl(text)
-                    if (control != null) {
-                        ai.antigem.ui.components.AgentCapabilitySettings(listOf(control)) { _, choice -> text = choice }
-                    } else if (field.type == AgyFieldType.BOOLEAN || field.type == AgyFieldType.CHOICE) {
-                        DsHintBanner(text = stringResource(R.string.agclio_agy_extension_unmatched), tone = DsStatusTone.WARNING)
-                    } else DsTextField(value = text, onValueChange = { text = it }, singleLine = false,
-                        isError = parsed.isFailure, supportingText = if (parsed.isFailure) stringResource(R.string.agclio_agy_extension_invalid_format) else null,
-                        minLines = 1, maxLines = 8, label = when (field.type) {
+    val canSave = field.structuredEditable && ((unset && !field.required) || (!unset && parsed.isSuccess))
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+        DsSheetHeader(
+            title = field.label,
+            subtitle = field.detail.ifBlank { stringResource(R.string.agclio_agy_extension_field_scope) },
+        )
+        DsSheetScrollColumn(
+            contentPadding = PaddingValues(
+                horizontal = AgclioDesign.spacing.screenHorizontal,
+                vertical = AgclioDesign.spacing.md,
+            ),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            if (!field.required) {
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agclio_agy_extension_restore_default),
+                        trailing = { DsSwitch(checked = unset, onCheckedChange = { unset = it }) },
+                    )
+                }
+            }
+            if (!unset) {
+                val control = field.choiceControl(text)
+                if (control != null) {
+                    ai.antigem.ui.components.AgentCapabilitySettings(listOf(control)) { _, choice -> text = choice }
+                } else if (field.type == AgyFieldType.BOOLEAN || field.type == AgyFieldType.CHOICE) {
+                    DsHintBanner(text = stringResource(R.string.agclio_agy_extension_unmatched), tone = DsStatusTone.WARNING)
+                } else {
+                    DsTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        singleLine = false,
+                        isError = parsed.isFailure,
+                        supportingText = if (parsed.isFailure) stringResource(R.string.agclio_agy_extension_invalid_format) else null,
+                        minLines = 1,
+                        maxLines = 8,
+                        label = when (field.type) {
                             AgyFieldType.LIST -> stringResource(R.string.agclio_agy_extension_json_array)
                             AgyFieldType.MAP -> stringResource(R.string.agclio_agy_extension_json_map)
                             AgyFieldType.RULES -> stringResource(R.string.agclio_agy_extension_rule_per_line)
                             else -> stringResource(R.string.agclio_agy_extension_value)
                         },
-                            placeholder = stringResource(R.string.agclio_agy_extension_enter_value),
-                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                        placeholder = stringResource(R.string.agclio_agy_extension_enter_value),
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                if (permission) DsHintBanner(text = stringResource(R.string.agclio_agy_extension_permission_warning), tone = DsStatusTone.WARNING)
-                if (field.path.last() == "eager" && !unset && text == "true")
-                    DsHintBanner(text = stringResource(R.string.agclio_agy_extension_eager_warning), tone = DsStatusTone.WARNING)
-                if (field.path.last() == "useG1Credits" && !unset && text == "true")
-                    DsHintBanner(text = stringResource(R.string.agclio_agy_extension_credits_warning), tone = DsStatusTone.WARNING)
-                if (field.sensitive) DsHintBanner(text = stringResource(R.string.agclio_agy_native_sensitive), tone = DsStatusTone.WARNING)
             }
-        })
+            if (permission) DsHintBanner(text = stringResource(R.string.agclio_agy_extension_permission_warning), tone = DsStatusTone.WARNING)
+            if (field.path.last() == "eager" && !unset && text == "true") {
+                DsHintBanner(text = stringResource(R.string.agclio_agy_extension_eager_warning), tone = DsStatusTone.WARNING)
+            }
+            if (field.path.last() == "useG1Credits" && !unset && text == "true") {
+                DsHintBanner(text = stringResource(R.string.agclio_agy_extension_credits_warning), tone = DsStatusTone.WARNING)
+            }
+            if (field.sensitive) DsHintBanner(text = stringResource(R.string.agclio_agy_native_sensitive), tone = DsStatusTone.WARNING)
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.agclio_agy_native_save),
+                primaryEnabled = canSave,
+                onSecondary = onDismiss,
+                onPrimary = { onSave(if (unset) null else parsed.getOrThrow()) },
+            )
+        }
+    }
 }

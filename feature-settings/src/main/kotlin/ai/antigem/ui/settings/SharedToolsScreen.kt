@@ -359,67 +359,65 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                            when {
-                                busy -> DsButton(
-                                    text = stringResource(R.string.shared_tools_cancel),
-                                    kind = DsButtonKind.SECONDARY,
+                            val showPrimaryAction = busy || retry || nativeGit || !installedAny || needsEnvImport || (version == null && hasReleases) || activeInstalled
+                            if (showPrimaryAction) {
+                                val actionText = when {
+                                    busy -> stringResource(R.string.shared_tools_cancel)
+                                    retry -> stringResource(R.string.shared_tools_retry)
+                                    nativeGit || !installedAny -> stringResource(
+                                        if (nativeGit && readyInEnv) R.string.agclio_shared_tool_ui_git_check_and_update
+                                        else R.string.shared_tools_install
+                                    )
+                                    needsEnvImport -> resources.getString(R.string.agclio_shared_tool_ui_import_current)
+                                    version == null && hasReleases -> resources.getString(R.string.agclio_shared_tool_ui_restore_mount)
+                                    else -> if (hasUpdate) resources.getString(R.string.agclio_shared_tool_ui_update)
+                                        else resources.getString(R.string.agclio_shared_tool_ui_check_updates)
+                                }
+                                val actionKind = when {
+                                    busy -> DsButtonKind.SECONDARY
+                                    retry -> DsButtonKind.PRIMARY
+                                    nativeGit || !installedAny -> if (nativeGit && readyInEnv) DsButtonKind.TEXT else DsButtonKind.PRIMARY
+                                    needsEnvImport -> DsButtonKind.PRIMARY
+                                    version == null && hasReleases -> DsButtonKind.SECONDARY
+                                    else -> if (hasUpdate) DsButtonKind.PRIMARY else DsButtonKind.TEXT
+                                }
+                                val actionLoading = !busy && !retry && !(nativeGit || !installedAny) && !needsEnvImport && !(version == null && hasReleases) && activeInstalled && isChecking
+                                val actionEnabled = when {
+                                    busy || needsEnvImport || (version == null && hasReleases) -> true
+                                    retry || nativeGit || !installedAny -> SharedTools.supported(context)
+                                    else -> SharedTools.supported(context) && !isChecking
+                                }
+                                DsButton(
+                                    text = actionText,
+                                    kind = actionKind,
                                     size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
-                                    onClick = { SharedTools.cancel(tool) }
-                                )
-                                retry -> DsButton(
-                                    text = stringResource(R.string.shared_tools_retry),
-                                    kind = DsButtonKind.PRIMARY,
-                                    size = DsButtonSize.COMPACT,
-                                    minHeight = 34.dp,
-                                    enabled = SharedTools.supported(context),
+                                    loading = actionLoading,
+                                    enabled = actionEnabled,
                                     onClick = {
-                                        check.clear()
-                                        installTool()
-                                    }
-                                )
-                                nativeGit || !installedAny -> DsButton(
-                                    text = stringResource(if (nativeGit && readyInEnv) R.string.agclio_shared_tool_ui_git_check_and_update
-                                        else R.string.shared_tools_install),
-                                    kind = if (nativeGit && readyInEnv) DsButtonKind.TEXT else DsButtonKind.PRIMARY,
-                                    size = DsButtonSize.COMPACT,
-                                    minHeight = 34.dp,
-                                    enabled = SharedTools.supported(context),
-                                    onClick = { installTool() }
-                                )
-                                needsEnvImport -> DsButton(
-                                    text = resources.getString(R.string.agclio_shared_tool_ui_import_current),
-                                    kind = DsButtonKind.PRIMARY,
-                                    size = DsButtonSize.COMPACT,
-                                    minHeight = 34.dp,
-                                    onClick = { SharedTools.importPortableTool(context, tool) }
-                                )
-                                version == null && hasReleases -> DsButton(
-                                    text = resources.getString(R.string.agclio_shared_tool_ui_restore_mount),
-                                    kind = DsButtonKind.SECONDARY,
-                                    size = DsButtonSize.COMPACT,
-                                    minHeight = 34.dp,
-                                    onClick = {
-                                        info?.releases?.firstOrNull()?.version?.let { v ->
-                                            SharedTools.select(context, tool, v)
+                                        when {
+                                            busy -> SharedTools.cancel(tool)
+                                            retry -> {
+                                                check.clear()
+                                                installTool()
+                                            }
+                                            nativeGit || !installedAny -> installTool()
+                                            needsEnvImport -> SharedTools.importPortableTool(context, tool)
+                                            version == null && hasReleases -> {
+                                                info?.releases?.firstOrNull()?.version?.let { v ->
+                                                    SharedTools.select(context, tool, v)
+                                                }
+                                            }
+                                            activeInstalled -> {
+                                                if (hasUpdate) {
+                                                    check.clear()
+                                                    installTool()
+                                                } else {
+                                                    check.start(scope) { SharedTools.latestComponentVersion(context, tool) }
+                                                }
+                                            }
                                         }
-                                    }
-                                )
-                                activeInstalled -> DsButton(
-                                    text = if (hasUpdate) resources.getString(R.string.agclio_shared_tool_ui_update) else resources.getString(R.string.agclio_shared_tool_ui_check_updates),
-                                    kind = if (hasUpdate) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
-                                    size = DsButtonSize.COMPACT,
-                                    minHeight = 34.dp,
-                                    loading = isChecking,
-                                    enabled = SharedTools.supported(context) && !isChecking,
-                                    onClick = {
-                                        if (hasUpdate) {
-                                            check.clear()
-                                            installTool()
-                                        } else {
-                                            check.start(scope) { SharedTools.latestComponentVersion(context, tool) }
-                                        }
-                                    }
+                                    },
                                 )
                             }
 

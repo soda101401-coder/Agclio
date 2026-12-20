@@ -9,11 +9,14 @@ import ai.antigem.ui.components.ChatToastType
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -35,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
@@ -178,6 +183,44 @@ fun DsWindowNotificationOverlay(
             DsClearMaterialBackdrop {
                 DsNotificationContent(state, frame, Modifier, backdrop, windowMoves = true)
             }
+        }
+    }
+}
+
+/** Non-focusable top-center floating status card anchored below the status bar. */
+@Composable
+fun DsTopStatusPopup(
+    topOffsetDp: Dp = 12.dp,
+    shape: Shape = RoundedCornerShape(AgclioDesign.radii.lg),
+    containerColor: Color = dsElevatedFloatingSurfaceColor(),
+    border: BorderStroke? = dsFloatingControlBorder(),
+    shadowElevation: Dp = AgclioDesign.elevation.floating,
+    tonalElevation: Dp = 0.dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.getTop(density)
+    val topOffsetPx = statusBarTop + with(density) { topOffsetDp.roundToPx() }
+    Popup(
+        alignment = Alignment.TopCenter,
+        offset = IntOffset(0, topOffsetPx),
+        properties = PopupProperties(
+            focusable = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        DsClearMaterialBackdrop {
+            Surface(
+                modifier = modifier,
+                shape = shape,
+                color = containerColor,
+                border = border,
+                shadowElevation = shadowElevation,
+                tonalElevation = tonalElevation,
+                content = content,
+            )
         }
     }
 }
