@@ -184,7 +184,10 @@ object DshExtensionsProtocol {
             is JsonObject -> (element["namespaces"] as? JsonArray) ?: (element["items"] as? JsonArray)
             else -> null
         } ?: return emptyList()
-        return arr.mapNotNull(::decodeSettingsNamespace)
+        val writable = (element as? JsonObject)?.bool("writable") != false
+        return arr.mapNotNull { entry ->
+            decodeSettingsNamespace(entry)?.let { if (writable) it else it.copy(writable = false) }
+        }
     }
 
     fun decodeSettingsNamespace(element: JsonElement): DshSettingsNamespace? {

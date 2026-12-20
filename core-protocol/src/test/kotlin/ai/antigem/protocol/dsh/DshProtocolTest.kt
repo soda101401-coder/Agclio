@@ -24,6 +24,24 @@ class DshProtocolTest {
     }
 
     @Test
+    fun settingsDescribePreservesHostAndNamespaceWritability() {
+        val entries = """
+            {"ns":"agent-loop","value":{"maxParallelToolCalls":10}},
+            {"ns":"web","value":{},"writable":true},
+            {"ns":"subagent","value":{},"writable":false}
+        """.trimIndent()
+        fun flags(payload: String) = DshExtensionsProtocol.decodeSettingsNamespaces(
+            DshProtocol.json.parseToJsonElement(payload)
+        ).map { it.writable }
+
+        assertEquals(listOf(false, false, false), flags("""{"writable":false,"namespaces":[$entries]}"""))
+        assertEquals(listOf(true, true, false), flags("""{"writable":true,"namespaces":[$entries]}"""))
+        assertEquals(listOf(true, true, false), flags("""{"namespaces":[$entries]}"""))
+        assertEquals(listOf(false, false, false), flags("""{"writable":false,"items":[$entries]}"""))
+        assertEquals(listOf(true, true, false), flags("[$entries]"))
+    }
+
+    @Test
     fun decodeConnectorAccountsAcceptsWrappedAndBareLists() {
         val wrapped = DshProtocol.json.parseToJsonElement("""{"accounts":[{"key":"demo"}]}""")
         val bare = DshProtocol.json.parseToJsonElement("""[{"key":"demo"}]""")
