@@ -71,3 +71,22 @@ fn prune_other_versions_keeps_only_active_release() {
     assert!(!target.join("1.1.0").exists());
     assert_eq!(store.active("opencode", TOOL_TARGET).unwrap(), target.join("1.2.0/opencode"));
 }
+
+#[test]
+fn inventory_reports_download_cache_without_a_published_tool() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::new(temp.path().canonicalize().unwrap());
+    let cache = store.root.join(".tool-work").join("node");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("archive-fixture"), b"cache").unwrap();
+    fs::write(cache.join(".partial-fixture"), b"partial").unwrap();
+    fs::write(cache.join("lock"), b"ignore").unwrap();
+
+    assert!(!store.root.join("node").exists());
+    let inventory = store.inventory_tool("node");
+    assert_eq!(inventory.cache_bytes, 12);
+    assert_eq!(inventory.bytes, 0);
+    assert!(inventory.active.is_none());
+    assert!(inventory.releases.is_empty());
+    assert!(inventory.targets.is_empty());
+}

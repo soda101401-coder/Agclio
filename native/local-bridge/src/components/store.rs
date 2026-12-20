@@ -685,7 +685,7 @@ impl Store {
                 active: None,
                 releases: vec![],
                 bytes: 0,
-                cache_bytes: 0,
+                cache_bytes,
                 targets: vec![],
             };
         }
