@@ -15,6 +15,7 @@
     <string name="agclio_dsh_models_add_catalog">从内置目录添加</string>
     <string name="agclio_dsh_models_and_more">%1$s 等</string>
     <string name="agclio_dsh_models_remove_warning">将移除此提供方的设置和在此保存的 API Key，可以重新添加。</string>
+    <string name="agclio_dsh_models_remove_settings_only_warning">只移除此提供方的设置，不修改凭据。你可以稍后重新添加。</string>
     <string name="agclio_dsh_models_remove">移除</string>
     <string name="agclio_dsh_models_remove_failed">无法移除提供方。</string>
     <string name="agclio_dsh_models_config_error">配置异常</string>

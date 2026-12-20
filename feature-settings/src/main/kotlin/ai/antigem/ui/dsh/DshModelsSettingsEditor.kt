@@ -105,6 +105,7 @@ internal data class ProviderRowState(
     val removable: Boolean,
     val apiKeyEnv: String?,
     val credential: DshCredentialInfo?,
+    val removableCredentialRef: String?,
     val currentBaseUrl: String?,
     val currentProtocol: String?,
     val currentModels: List<ModelRowDraft>

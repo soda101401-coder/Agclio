@@ -15,6 +15,7 @@
     <string name="agclio_dsh_models_add_catalog">Add from catalog</string>
     <string name="agclio_dsh_models_and_more">%1$s and more</string>
     <string name="agclio_dsh_models_remove_warning">Removes provider settings and the API key saved here. You can add it again later.</string>
+    <string name="agclio_dsh_models_remove_settings_only_warning">Removes provider settings and leaves credentials unchanged. You can add it again later.</string>
     <string name="agclio_dsh_models_remove">Remove</string>
     <string name="agclio_dsh_models_remove_failed">Could not remove the provider.</string>
     <string name="agclio_dsh_models_config_error">Configuration error</string>

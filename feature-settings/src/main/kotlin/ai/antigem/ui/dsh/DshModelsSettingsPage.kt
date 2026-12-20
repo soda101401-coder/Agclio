@@ -189,6 +189,9 @@ fun DshModelsSettingsPage(
                         removable = removable,
                         apiKeyEnv = envRef,
                         credential = cred,
+                        removableCredentialRef = envRef?.takeIf { ref ->
+                            ref == deriveKeyRef(entry.provider) && creds[ref]?.let { it.configured && it.writable } == true
+                        },
                         currentBaseUrl = valueProfile?.str("baseURL"),
                         currentProtocol = valueProfile?.str("api"),
                         currentModels = parseModelRows(valueProfile?.get("models") as? JsonArray)
@@ -373,7 +376,10 @@ fun DshModelsSettingsPage(
     pendingRemove?.let { target ->
         DsConfirmDialog(
             title = stringResource(R.string.agclio_dsh_models_remove_title, target.entry.displayName),
-            message = stringResource(R.string.agclio_dsh_models_remove_warning),
+            message = stringResource(
+                if (target.removableCredentialRef == null) R.string.agclio_dsh_models_remove_settings_only_warning
+                else R.string.agclio_dsh_models_remove_warning
+            ),
             confirmLabel = stringResource(R.string.agclio_dsh_models_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -382,10 +388,14 @@ fun DshModelsSettingsPage(
                 scope.launch {
                     busy = true
                     val ns = namespaces[target.entry.settingsNs]
-                    val credRef = target.apiKeyEnv ?: deriveKeyRef(target.entry.provider)
-                    // Official removal order: unset credential first, then unset settings path.
-                    if (target.credential?.configured == true && target.credential.writable) {
-                        backend.unsetCredential(credRef)
+                    val credRef = target.removableCredentialRef
+                    if (credRef != null) {
+                        backend.unsetCredential(credRef).onFailure { err ->
+                            busy = false
+                            pendingRemove = null
+                            feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_clear_failed)) to false
+                            return@launch
+                        }
                     }
                     val res = backend.mutateSettings(
                         ns = target.entry.settingsNs,
