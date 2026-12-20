@@ -29,6 +29,7 @@
     <string name="agclio_dsh_plugins_update_failed">Could not update plugin</string>
     <string name="agclio_dsh_plugins_optional">Official optional and experimental plugins</string>
     <string name="agclio_dsh_plugins_runtime_entries">Runtime plugin entries</string>
+    <string name="agclio_dsh_plugins_entries_load_failed">Could not read runtime plugin entries</string>
     <string name="agclio_dsh_plugins_entry_toggle_failed">Could not change plugin entry state</string>
     <string name="agclio_dsh_plugins_install_not_applied">Installation not applied</string>
     <string name="agclio_dsh_plugins_install_failed">Could not install plugin</string>

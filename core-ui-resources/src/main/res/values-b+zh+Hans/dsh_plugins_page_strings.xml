@@ -29,6 +29,7 @@
     <string name="agclio_dsh_plugins_update_failed">更新失败</string>
     <string name="agclio_dsh_plugins_optional">官方可选 / 实验性插件</string>
     <string name="agclio_dsh_plugins_runtime_entries">运行时插件条目</string>
+    <string name="agclio_dsh_plugins_entries_load_failed">读取运行时插件条目失败</string>
     <string name="agclio_dsh_plugins_entry_toggle_failed">切换插件条目失败</string>
     <string name="agclio_dsh_plugins_install_not_applied">安装未生效</string>
     <string name="agclio_dsh_plugins_install_failed">安装失败</string>

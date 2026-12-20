@@ -73,7 +73,8 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: 已安装, 1: 插件市场
     var bundles by remember { mutableStateOf<List<DshPluginBundle>>(emptyList()) }
-    var pluginEntries by remember { mutableStateOf<List<DshPluginEntry>>(emptyList()) }
+    var bundlesReadFailed by remember { mutableStateOf(false) }
+    var pluginEntries by remember { mutableStateOf<Result<List<DshPluginEntry>>?>(null) }
     var busyEntryId by remember { mutableStateOf<String?>(null) }
     var registries by remember { mutableStateOf(DshPluginRegistries()) }
     var marketIndexes by remember { mutableStateOf<List<DshMarketIndexSummary>>(emptyList()) }
@@ -99,11 +100,15 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
         scope.launch {
             loading = true
             backend.listPluginBundles()
-                .onSuccess { bundles = it }
-                .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_list_failed)) to false }
-            backend.listPluginEntries()
-                .onSuccess { pluginEntries = it }
-                .onFailure { pluginEntries = emptyList() }
+                .onSuccess {
+                    bundles = it
+                    bundlesReadFailed = false
+                }
+                .onFailure {
+                    bundlesReadFailed = true
+                    feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_list_failed)) to false
+                }
+            pluginEntries = backend.listPluginEntries()
             backend.pluginRegistries().onSuccess { registries = it }
             loading = false
         }
@@ -388,15 +393,19 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 }
             }
 
-            if (loading && bundles.isEmpty()) {
-                DsLoadingRow(resources.getString(R.string.agclio_dsh_plugins_installed_loading))
-            } else if (bundles.isEmpty()) {
-                DsEmptyState(
-                    icon = DsRoundedIcons.Extensions,
-                    title = resources.getString(R.string.agclio_dsh_plugins_installed_empty),
-                    subtitle = resources.getString(R.string.agclio_dsh_plugins_installed_empty_detail)
+            val entries = pluginEntries?.getOrNull().orEmpty()
+            val entriesError = pluginEntries?.exceptionOrNull()
+            if (!loading && entriesError != null) {
+                val title = resources.getString(R.string.agclio_dsh_plugins_entries_load_failed)
+                val detail = entriesError.message?.takeIf { it.isNotBlank() }
+                DsHintBanner(
+                    text = if (detail == null) title else "$title\n$detail",
+                    tone = DsStatusTone.DANGER
                 )
-            } else {
+            }
+            if ((loading || pluginEntries == null) && bundles.isEmpty() && entries.isEmpty()) {
+                DsLoadingRow(resources.getString(R.string.agclio_dsh_plugins_installed_loading))
+            } else if (bundles.isNotEmpty() || entries.isNotEmpty()) {
                 val installedThirdParty = remember(bundles) { bundles.filter { !it.optional && it.readOnlyReason == null } }
                 val optionalOfficial = remember(bundles) { bundles.filter { it.optional } }
                 val builtinReadOnly = remember(bundles) { bundles.filter { !it.optional && it.readOnlyReason != null } }
@@ -526,10 +535,10 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                     }
                 }
 
-                if (pluginEntries.isNotEmpty()) {
+                if (entries.isNotEmpty()) {
                     DsSectionHeader(resources.getString(R.string.agclio_dsh_plugins_runtime_entries))
                     SettingsContentCard {
-                        pluginEntries.forEachIndexed { index, entry ->
+                        entries.forEachIndexed { index, entry ->
                             if (index > 0) DsHairlineDivider()
                             val entryBusy = busyEntryId == entry.entryId
                             Row(
@@ -570,7 +579,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                                 }
                                 DsSwitch(
                                     checked = entry.enabled,
-                                    enabled = !entryBusy && busyName == null,
+                                    enabled = bundles.isNotEmpty() && !entryBusy && busyName == null,
                                     onCheckedChange = { next ->
                                         scope.launch {
                                             busyEntryId = entry.entryId
@@ -593,6 +602,12 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                         }
                     }
                 }
+            } else if (!bundlesReadFailed && pluginEntries?.isSuccess == true) {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Extensions,
+                    title = resources.getString(R.string.agclio_dsh_plugins_installed_empty),
+                    subtitle = resources.getString(R.string.agclio_dsh_plugins_installed_empty_detail)
+                )
             }
         } else {
             DshPluginMarketTab(
