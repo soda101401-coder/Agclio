@@ -8,6 +8,7 @@
     <string name="review_ui_mcp_url_required">请填写服务器 URL</string>
     <string name="review_ui_mode_default_title">默认模式</string>
     <string name="review_ui_mode_default_description">终端命令需要确认。工作区之外的文件需要确认。</string>
+    <string name="review_ui_mode_full_machine_title">手动·全盘</string>
     <string name="review_ui_mode_full_machine_description">终端命令需要确认。可读写设备上的所有文件。</string>
     <string name="review_ui_mode_turbo_title">涡轮模式</string>
     <string name="review_ui_mode_turbo_description">全自动运行：终端命令立即执行，所有文件均可访问。</string>

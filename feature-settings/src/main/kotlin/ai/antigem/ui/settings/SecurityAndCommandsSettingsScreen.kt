@@ -87,7 +87,6 @@ import org.json.JSONObject
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsMorphingContent
 
 
 /**
@@ -457,9 +456,8 @@ private fun CommandsSubScreen(
             }
         }
 
-        // 2. Security Presets (anchored animated choice popups — zero truncation or accordion clutter)
+        // 2. Security Presets
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = stringResource(R.string.settings_dialog_security_presets))
             val activePresetKey = when {
                 customExpanded || catalog?.customPreset == true -> "CUSTOM"
                 selectedPreset == "manual" -> "DEFAULT"
@@ -467,76 +465,46 @@ private fun CommandsSubScreen(
                 selectedPreset == "auto" -> "TURBO"
                 else -> visiblePresets.firstOrNull().orEmpty()
             }
+            val presetTitle = stringResource(R.string.settings_dialog_security_presets)
             val presetOptions = visiblePresets.map { presetKey ->
-                val label = when (presetKey) {
-                    "DEFAULT" -> stringResource(R.string.review_ui_mode_default_title)
-                    "FULL_MACHINE" -> "手动·全盘"
-                    "TURBO" -> stringResource(R.string.review_ui_mode_turbo_title)
-                    else -> stringResource(R.string.review_ui_mode_custom_title)
+                val (labelRes, descRes) = when (presetKey) {
+                    "DEFAULT" -> R.string.review_ui_mode_default_title to R.string.review_ui_mode_default_description
+                    "FULL_MACHINE" -> R.string.review_ui_mode_full_machine_title to R.string.review_ui_mode_full_machine_description
+                    "TURBO" -> R.string.review_ui_mode_turbo_title to R.string.review_ui_mode_turbo_description
+                    else -> R.string.review_ui_mode_custom_title to R.string.review_ui_mode_custom_description
                 }
-                ai.antigem.ui.designsystem.DsSegmentOption(presetKey, label)
+                SettingsPermissionChoice(presetKey, stringResource(labelRes), stringResource(descRes))
             }
-            val activePresetDesc = when (activePresetKey) {
-                "DEFAULT" -> stringResource(R.string.review_ui_mode_default_description)
-                "FULL_MACHINE" -> stringResource(R.string.review_ui_mode_full_machine_description)
-                "TURBO" -> stringResource(R.string.review_ui_mode_turbo_description)
-                else -> stringResource(R.string.review_ui_mode_custom_description)
-            }
+            var showPresetChoices by remember { mutableStateOf(false) }
             val showCustomPolicies = activePresetKey == "CUSTOM"
+            if (showPresetChoices) {
+                SettingsPermissionChoices(
+                    title = presetTitle,
+                    options = presetOptions,
+                    selectedKey = activePresetKey,
+                    enabled = true,
+                    onDismiss = { showPresetChoices = false },
+                    onSelect = { presetKey ->
+                        if (presetKey != activePresetKey) {
+                            when (presetKey) {
+                                "DEFAULT" -> { customExpanded = false; onSetGlobalSecurityPreset("manual") }
+                                "FULL_MACHINE" -> { customExpanded = false; onSetGlobalSecurityPreset("wide") }
+                                "TURBO" -> { customExpanded = false; onSetGlobalSecurityPreset("auto") }
+                                "CUSTOM" -> { customExpanded = true }
+                            }
+                        }
+                    }
+                )
+            }
             DsGroupedCard(containerColor = cardBg) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = AgclioDesign.spacing.lg,
-                                end = AgclioDesign.spacing.lg,
-                                top = AgclioDesign.spacing.md,
-                                bottom = AgclioDesign.spacing.sm
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_security_presets),
-                            style = AgclioDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
-                            options = presetOptions,
-                            selected = activePresetKey,
-                            onSelect = { presetKey ->
-                                when (presetKey) {
-                                    "DEFAULT" -> { customExpanded = false; onSetGlobalSecurityPreset("manual") }
-                                    "FULL_MACHINE" -> { customExpanded = false; onSetGlobalSecurityPreset("wide") }
-                                    "TURBO" -> { customExpanded = false; onSetGlobalSecurityPreset("auto") }
-                                    "CUSTOM" -> { customExpanded = true }
-                                }
-                            },
-                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                            size = ai.antigem.ui.designsystem.DsSlidingSelectorSize.Standard,
-                            textStyle = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                    DsMorphingContent(
-                        targetState = activePresetKey to activePresetDesc,
-                        modifier = Modifier.fillMaxWidth().padding(
-                            start = AgclioDesign.spacing.lg,
-                            end = AgclioDesign.spacing.lg,
-                            bottom = AgclioDesign.spacing.md
-                        ),
-                        direction = { from, to ->
-                            presetOptions.indexOfFirst { it.value == to.first }
-                                .compareTo(presetOptions.indexOfFirst { it.value == from.first })
-                        },
-                        contentKey = { it.first },
-                        label = "security_preset_desc"
-                    ) { (_, desc) ->
-                        Text(
-                            text = desc,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    DsSettingsRow(
+                        title = presetTitle,
+                        subtitle = presetOptions.firstOrNull { it.id == activePresetKey }?.label,
+                        showChevron = true,
+                        enabled = presetOptions.isNotEmpty(),
+                        onClick = { showPresetChoices = true }
+                    )
                     DsExpandableContent(expanded = showCustomPolicies) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))

@@ -8,6 +8,7 @@
     <string name="review_ui_mcp_url_required">Server URL is required</string>
     <string name="review_ui_mode_default_title">Default Mode</string>
     <string name="review_ui_mode_default_description">Terminal commands require confirmation. Files outside workspace require confirmation.</string>
+    <string name="review_ui_mode_full_machine_title">Manual · Full filesystem</string>
     <string name="review_ui_mode_full_machine_description">Terminal commands require confirmation. Full read/write access to all files on device.</string>
     <string name="review_ui_mode_turbo_title">Turbo Mode</string>
     <string name="review_ui_mode_turbo_description">Full auto-run: terminal commands execute immediately and all files can be accessed.</string>

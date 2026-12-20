@@ -7,15 +7,11 @@ import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
-import ai.antigem.ui.settings.SettingsSheet
+import ai.antigem.ui.settings.SettingsPermissionChoice
+import ai.antigem.ui.settings.SettingsPermissionChoices
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 
 @Composable
@@ -111,7 +107,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
         if (legacyModes.isNotEmpty()) {
             CodexPermissionPicker(
                 options = legacyModes.map { option ->
-                    CodexPermissionChoice(option, codexModeLabel(option), codexModeDescription(option))
+                    SettingsPermissionChoice(option, codexModeLabel(option), codexModeDescription(option))
                 },
                 selectedKey = mode,
                 enabled = !busy,
@@ -122,7 +118,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
         } else if (allowedProfiles.isNotEmpty()) {
             val inheritKey = "__inherit__"
             val options = buildList {
-                add(CodexPermissionChoice(inheritKey, res.getString(R.string.codex_preset_follow),
+                add(SettingsPermissionChoice(inheritKey, res.getString(R.string.codex_preset_follow),
                     res.getString(R.string.codex_preset_follow_hint)))
                 allowedProfiles.forEach { profile ->
                     val badge = when {
@@ -132,7 +128,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                             res.getString(R.string.composer_applies_on_send) to DsStatusTone.NEUTRAL
                         else -> null
                     }
-                    add(CodexPermissionChoice(profile.id, res.codexNativeProfileLabel(profile.id),
+                    add(SettingsPermissionChoice(profile.id, res.codexNativeProfileLabel(profile.id),
                         res.codexNativeProfileDescription(profile.id, profile.description), badge))
                 }
             }
@@ -194,14 +190,9 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
     }
 }
 
-private data class CodexPermissionChoice(
-    val id: String, val label: String, val description: String,
-    val badge: Pair<String, DsStatusTone>? = null
-)
-
 @Composable
 private fun CodexPermissionPicker(
-    options: List<CodexPermissionChoice>, selectedKey: String, enabled: Boolean,
+    options: List<SettingsPermissionChoice>, selectedKey: String, enabled: Boolean,
     onSelect: (String) -> Unit
 ) {
     val title = LocalResources.current.getString(R.string.codex_preset_title)
@@ -218,30 +209,6 @@ private fun CodexPermissionPicker(
         )
     }
     if (showChoices) {
-        SettingsSheet(title = title, onDismiss = { showChoices = false }) {
-            DsGroupedCard {
-                Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    options.forEachIndexed { index, option ->
-                        if (index > 0) DsHairlineDivider()
-                        val current = option.id == selectedKey
-                        DsSettingsRow(
-                            modifier = Modifier.semantics {
-                                role = Role.RadioButton
-                                selected = current
-                            },
-                            title = option.label,
-                            subtitle = option.description,
-                            subtitleMaxLines = Int.MAX_VALUE,
-                            enabled = enabled,
-                            onClick = {
-                                showChoices = false
-                                onSelect(option.id)
-                            },
-                            trailing = { if (current) DsSelectionCheck() }
-                        )
-                    }
-                }
-            }
-        }
+        SettingsPermissionChoices(title, options, selectedKey, enabled, { showChoices = false }, onSelect)
     }
 }
