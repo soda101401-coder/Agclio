@@ -106,19 +106,20 @@ internal class RuntimeHostTail(private val limit: Int = RuntimeHostProtocol.MAX_
     fun append(bytes: ByteArray, count: Int) {
         require(count in 0..bytes.size)
         check(!finished)
-        decode(pending + bytes.copyOf(count), end = false)
+        val input = if (pending.isEmpty()) ByteBuffer.wrap(bytes, 0, count)
+            else ByteBuffer.wrap(pending + bytes.copyOf(count))
+        decode(input, end = false)
     }
 
     fun finish() {
         if (finished) return
         finished = true
-        decode(pending, end = true)
+        decode(ByteBuffer.wrap(pending), end = true)
     }
 
-    private fun decode(bytes: ByteArray, end: Boolean) {
-        val input = ByteBuffer.wrap(bytes)
+    private fun decode(input: ByteBuffer, end: Boolean) {
         // UTF-8 never produces more UTF-16 units than the number of input bytes.
-        val output = CharBuffer.allocate(bytes.size.coerceAtLeast(1))
+        val output = CharBuffer.allocate(input.remaining().coerceAtLeast(1))
         decoder.decode(input, output, end).let { check(it.isUnderflow) }
         if (end) decoder.flush(output).let { check(it.isUnderflow) }
         pending = ByteArray(input.remaining()).also { input.get(it) }
