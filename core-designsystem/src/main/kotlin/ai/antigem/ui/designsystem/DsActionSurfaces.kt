@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.usesJellyPopupMotion
@@ -90,23 +91,37 @@ fun DsActionItem(
     selected: Boolean? = null,
     leadingIconSize: Dp = DsRoundedIcons.popoverSize,
     modifier: Modifier = Modifier,
-    showSelectedFill: Boolean = true
+    showSelectedFill: Boolean = true,
+    onDwell: (() -> Unit)? = null,
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AgclioDesign.alpha.disabled)
     val rowFill by dsAnimatedSelectionFill(selected == true && showSelectedFill)
     val interactive = enabled && LocalActionSurfaceInteractive.current
     val dismissSurface = LocalActionSurfaceDismiss.current
+    val slideController = LocalPopupSlideController.current
+    val slideRowId = remember { Any() }
     val resolvedOnClick = {
         dismissSurface?.invoke()
         onClick()
     }
-    val action = if (selected == null) Modifier.clickable(enabled = interactive, role = Role.Button, onClick = resolvedOnClick)
-        else Modifier.selectable(selected = selected, enabled = interactive, role = Role.RadioButton, onClick = resolvedOnClick)
+    val clickWithSlideGuard = {
+        if (slideController?.consumeIfRecentlyCommitted(slideRowId) != true) {
+            resolvedOnClick()
+        }
+    }
+    val action = if (selected == null) Modifier.clickable(enabled = interactive, role = Role.Button, onClick = clickWithSlideGuard)
+        else Modifier.selectable(selected = selected, enabled = interactive, role = Role.RadioButton, onClick = clickWithSlideGuard)
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
             Row(
                 modifier = modifier.fillMaxWidth()
+                    .dsPopupSlideRow(
+                        rowId = slideRowId,
+                        enabled = interactive,
+                        onClick = resolvedOnClick,
+                        onDwell = onDwell,
+                    )
                     .clip(RoundedCornerShape(AgclioDesign.radii.md))
                     .background(rowFill)
                     .then(action)
@@ -590,15 +605,11 @@ fun DsAnchoredPopup(
                 alphaAnim.snapTo(1f)
                 scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle))
             } else {
+                val openSpring = Ios27Motion.popupOpenSpring(reducedMotion = false)
                 coroutineScope {
-                    launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.popoverScaleX(true, motionStyle)) }
-                    launch { scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle)) }
-                    launch {
-                        alphaAnim.animateTo(
-                            1f,
-                            AppMotion.Transitions.popoverAlpha(true, motionStyle)
-                        )
-                    }
+                    launch { scaleXAnim.animateTo(1f, openSpring) }
+                    launch { scaleYAnim.animateTo(1f, openSpring) }
+                    launch { alphaAnim.animateTo(1f, Ios27Motion.popupAlphaSpring(open = true)) }
                 }
             }
         } else if (mounted) {
@@ -612,20 +623,11 @@ fun DsAnchoredPopup(
                     AppMotion.Transitions.popoverScaleY(false, motionStyle)
                 )
             } else {
+                val closeSpring = Ios27Motion.popupCloseSpring(reducedMotion = false)
                 coroutineScope {
-                    launch {
-                        scaleXAnim.animateTo(
-                            closedScale,
-                            AppMotion.Transitions.popoverScaleX(false, motionStyle)
-                        )
-                    }
-                    launch {
-                        scaleYAnim.animateTo(
-                            closedScale,
-                            AppMotion.Transitions.popoverScaleY(false, motionStyle)
-                        )
-                    }
-                    launch { alphaAnim.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
+                    launch { scaleXAnim.animateTo(closedScale, closeSpring) }
+                    launch { scaleYAnim.animateTo(closedScale, closeSpring) }
+                    launch { alphaAnim.animateTo(0f, Ios27Motion.popupAlphaSpring(open = false)) }
                 }
             }
             mounted = false
@@ -735,13 +737,21 @@ fun DsAnchoredPopup(
                     }
                     val maxHeight = (screenHeight - insetHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
                     val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
+                    val slideController = remember { DsPopupSlideController() }
+                    LaunchedEffect(expanded) {
+                        if (!expanded) slideController.clearHover()
+                    }
                     DsFloatingPopover(
-                        modifier = if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
-                        else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth),
+                        modifier = (if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
+                        else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth))
+                            .dsElasticPress(enabled = expanded),
                         contentPadding = PaddingValues(0.dp),
                         backdrop = true
                     ) {
-                        CompositionLocalProvider(LocalActionSurfaceInteractive provides expanded) {
+                        CompositionLocalProvider(
+                            LocalActionSurfaceInteractive provides expanded,
+                            LocalPopupSlideController provides slideController,
+                        ) {
                             Column(
                                 Modifier
                                     .then(
@@ -755,6 +765,7 @@ fun DsAnchoredPopup(
                                     )
                                     .heightIn(max = maxHeight)
                                     .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                                    .dsPopupSlideContainer(controller = slideController, interactive = expanded)
                                     .padding(vertical = AgclioDesign.spacing.xs),
                                 content = content
                             )

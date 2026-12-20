@@ -498,7 +498,8 @@ internal fun FileExplorerTopBar(
                                             text = { Text(stringResource(R.string.file_explorer_sort_view)) },
                                             leadingIcon = { Icon(DsRoundedIcons.Sort, null) },
                                             trailingIcon = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                            onClick = { state.viewOptionsOpen = true }
+                                            onClick = { state.viewOptionsOpen = true },
+                                            onDwell = { state.viewOptionsOpen = true }
                                         )
                                         DsHairlineDivider()
                                             if (!state.pickingFolder) {

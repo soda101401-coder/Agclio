@@ -231,53 +231,17 @@ fun DsConfirmDialog(
     properties: DialogProperties = DialogProperties(),
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    val colors = MaterialTheme.colorScheme
-    val cardColor = dsGroupedCardColor()
-    val haptic = LocalHapticFeedback.current
-    val dialogSnackbarState = remember { SnackbarHostState() }
-    val hostToken = remember { Any() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    DsConfirmDialogImpl(
+        title = title,
+        confirmLabel = confirmLabel,
+        dismissLabel = dismissLabel,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        message = message,
+        destructive = destructive,
+        confirmEnabled = confirmEnabled,
         properties = properties,
-        shape = RoundedCornerShape(AgclioDesign.radii.sheet),
-        containerColor = cardColor,
-        tonalElevation = AgclioDesign.elevation.flat,
-        title = {
-            ApplyModalWindowMotion()
-            ai.antigem.theme.ApplyDialogSystemBarContrast(cardColor)
-            DsToastCollector(state = dialogSnackbarState, hostToken = hostToken)
-            DsWindowNotificationOverlay(
-                state = dialogSnackbarState,
-                topOffsetDp = if (properties.usePlatformDefaultWidth) 12.dp else 64.dp,
-                useStatusBarsInset = !properties.usePlatformDefaultWidth,
-                backdrop = true
-            )
-            Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
-        },
-        text = if (message != null || content != null) {
-            {
-                DsClearMaterialBackdrop {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                    ) {
-                        if (message != null) Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                        content?.invoke(this)
-                    }
-                }
-            }
-        } else null,
-        confirmButton = {
-            DsActionPair(
-                secondaryLabel = dismissLabel, primaryLabel = confirmLabel,
-                onSecondary = onDismiss,
-                onPrimary = {
-                    if (destructive) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onConfirm()
-                },
-                primaryEnabled = confirmEnabled, destructive = destructive
-            )
-        }
+        content = content,
     )
 }
 

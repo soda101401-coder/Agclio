@@ -274,6 +274,7 @@ internal fun TopBarAgentDropdownPopover(
                                 )
                             },
                             onClick = { acpSubmenuOpen = true },
+                            onDwell = { acpSubmenuOpen = true },
                             enabled = interactive,
                             leadingIcon = {
                                 Icon(DsRoundedIcons.Hub, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
