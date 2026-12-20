@@ -414,7 +414,7 @@ function renderFeed(follow = false, animate = '') {
     const name = !same && msg.who ? `<button class="sender" ${data('nudge',msg.who.id)}>${msg.who.symbol?avatar(msg.who.symbol,msg.who.kind,14):brand(msg.who.kind,14)}<span class="cut">${esc([msg.who.name,msg.who.role].filter(Boolean).join(' · '))}</span></button>`:'';
     const content = msg.typing ? `<span class="dots" aria-label="${t('group_member_replying')}"><i></i><i></i><i></i></span>` : esc(msg.text);
     const files = (msg.files??[]).map(file=>fileChip(file,'open-file')).join('');
-    return `<article class="msg ${msg.mine?'mine':''} ${same?'same':''} ${animate===msg.id?'new':''}">${msg.mine?files:''}${name}${msg.quote?quote(msg.quote):''}${msg.text||msg.typing?`<div class="bubble" tabindex="0" data-message="${msg.id}">${content}</div>`:''}${!msg.mine?files:''}</article>`;
+    return `<article class="msg ${msg.mine?'mine':''} ${same?'same':''} ${animate===msg.id?'new':''}">${msg.mine?files:''}${name}${msg.text||msg.typing?`<div class="bubble" tabindex="0" data-message="${msg.id}">${content}</div>`:''}${msg.quote?quote(msg.quote):''}${!msg.mine?files:''}</article>`;
   }).join('');
   if (follow || nearEnd) feed.scrollTop=feed.scrollHeight;
 }

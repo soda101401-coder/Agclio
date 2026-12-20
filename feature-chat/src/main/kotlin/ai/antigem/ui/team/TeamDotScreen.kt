@@ -928,9 +928,6 @@ private fun TeamDotUserBubble(
                 onOpenAttachment = onOpenAttachment,
             )
         }
-        item.replyTo?.let { reply ->
-            TeamDotReplyLine(reply, Modifier.padding(end = AgclioDesign.spacing.sm))
-        }
         if (item.text.isNotBlank() || item.fromVoice) {
             Box(
                 modifier = Modifier
@@ -977,6 +974,9 @@ private fun TeamDotUserBubble(
                     )
                 }
             }
+        }
+        item.replyTo?.let { reply ->
+            TeamDotReplyLine(reply, Modifier.padding(end = AgclioDesign.spacing.sm))
         }
     }
 }
@@ -1040,9 +1040,6 @@ private fun TeamDotLeftBubble(
                 onNudgeMember = onNudgeMember,
                 modifier = Modifier.padding(start = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xxs),
             )
-        }
-        item.replyTo?.let { reply ->
-            TeamDotReplyLine(reply, Modifier.padding(start = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xxs))
         }
         Box(
             modifier = Modifier
@@ -1114,6 +1111,9 @@ private fun TeamDotLeftBubble(
                     }
                 }
             }
+        }
+        item.replyTo?.let { reply ->
+            TeamDotReplyLine(reply, Modifier.padding(start = AgclioDesign.spacing.sm, top = AgclioDesign.spacing.xxs))
         }
         val canScanOutputs = !isLiveStreaming && !isFailed && !isTypingOnly && !item.isCallSummary && displayText.isNotBlank()
         var outputFiles by remember(item.stableKey, displayText, canScanOutputs) {
