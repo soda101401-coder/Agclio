@@ -462,12 +462,11 @@ internal fun CodexChatBackend.parsePromptSections(raw: String) : List<PromptSect
     return sections
 }
 
-internal suspend fun CodexChatBackend.writeModelInstructionsImpl(text: String?, target: String) : Result<Unit> = withContext(Dispatchers.IO) {
+internal suspend fun CodexChatBackend.writeModelInstructionsImpl(text: String?, target: String) : Result<NativeInstructionWrite> = withContext(Dispatchers.IO) {
     runCatching {
         val settings = nativeInstructionSettings(target).getOrThrow()
         if (text == null) {
-            writeNativeInstruction(settings, "model_instructions_file", null).getOrThrow()
-            return@runCatching
+            return@runCatching writeNativeInstruction(settings, "model_instructions_file", null).getOrThrow()
         }
         val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
         val dir = runtime.homePath.trimEnd('/') + "/.codex"

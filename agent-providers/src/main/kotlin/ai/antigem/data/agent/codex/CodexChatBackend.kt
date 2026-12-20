@@ -593,13 +593,13 @@ class CodexChatBackend(
 
     /**
      * Replaces Codex's compiled-in base instructions with [text] by writing a managed file and
-     * pointing `model_instructions_file` at it. Passing null clears the override so the
-     * built-in prompt comes back.
+     * pointing `model_instructions_file` at it. Passing null clears the user-layer
+     * override; the native readback tells the caller whether another layer takes precedence.
      */
     suspend fun writeModelInstructions(
         text: String?,
         target: String = mcpSettingsTarget(),
-    ) : Result<Unit> = writeModelInstructionsImpl(text, target)
+    ) : Result<NativeInstructionWrite> = writeModelInstructionsImpl(text, target)
 
     // The documented Codex config keys, not an independent prompt store.
     internal val nativeInstructionKeys = createNativeInstructionKeys()

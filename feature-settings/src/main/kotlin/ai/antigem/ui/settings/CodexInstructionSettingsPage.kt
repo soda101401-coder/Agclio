@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+private const val INSTRUCTION_OVERRIDDEN = "用户配置已保存，但有效值不同或尚未由 CLI 返回。"
+
 private val instructionTitles = mapOf(
     "developer_instructions" to "开发者指令",
     "model_instructions_file" to "模型基础提示词文件",
@@ -40,7 +42,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
     var expandedSection by remember { mutableStateOf(-1) }
     var instructionDraft by remember { mutableStateOf<String?>(null) }
     var instructionSaving by remember { mutableStateOf(false) }
-    var instructionNotice by remember { mutableStateOf<String?>(null) }
+    var instructionNotice by remember { mutableStateOf<Pair<String, DsStatusTone>?>(null) }
     fun loadBuiltIn() {
         if (builtInLoading) return
         builtInLoading = true
@@ -62,13 +64,17 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
         instructionNotice = null
         scope.launch {
             backend.writeModelInstructions(text, target)
-                .onSuccess {
-                    instructionNotice = if (text == null) "已恢复 Codex 官方内置指令。" else "已保存覆盖，下一次会话生效。"
+                .onSuccess { result ->
+                    instructionNotice = when {
+                        result.overridden -> INSTRUCTION_OVERRIDDEN to DsStatusTone.WARNING
+                        text == null -> "已移除用户配置层的指令覆盖。" to DsStatusTone.SUCCESS
+                        else -> "已保存覆盖，下一次会话生效。" to DsStatusTone.SUCCESS
+                    }
                     builtIn = null
                     instructionDraft = null
                     loadBuiltIn()
                 }
-                .onFailure { instructionNotice = it.message ?: "保存失败" }
+                .onFailure { instructionNotice = (it.message ?: "保存失败") to DsStatusTone.DANGER }
             instructionSaving = false
         }
     }
@@ -109,7 +115,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                     snapshot = result.settings
                     result.settings.fields.firstOrNull { it.key == field.key }?.let(::select)
                     tone = if (result.overridden) DsStatusTone.WARNING else DsStatusTone.SUCCESS
-                    notice = if (result.overridden) "用户配置已保存，但有效值不同或尚未由 CLI 返回。"
+                    notice = if (result.overridden) INSTRUCTION_OVERRIDDEN
                         else "原生用户配置已保存并重新读取。"
                 }.onFailure {
                     tone = DsStatusTone.DANGER
@@ -203,7 +209,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { loadBuiltIn() }
                     )
-                    instructionNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
+                    instructionNotice?.let { (message, noticeTone) -> DsHintBanner(text = message, tone = noticeTone) }
                     if (builtInLoading) DsLoadingRow("正在渲染 Codex 提示词…")
                     builtInError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                     if (builtIn != null) {
@@ -220,7 +226,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                             modifier = Modifier.fillMaxWidth()
                         )
                         DsActionPair(
-                            secondaryLabel = "恢复官方内置",
+                            secondaryLabel = "移除用户覆盖",
                             primaryLabel = if (instructionSaving) "保存中…" else "保存覆盖",
                             onSecondary = { saveOverride(null) },
                             onPrimary = { saveOverride(current) },
