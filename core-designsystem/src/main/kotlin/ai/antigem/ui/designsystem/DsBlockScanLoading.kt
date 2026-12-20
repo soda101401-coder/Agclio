@@ -186,11 +186,7 @@ fun DsLoadingState(
     subtitle: String? = null,
     color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    val reduced = AgclioDesign.reducedMotion
-    val shimmerPhase = AppMotion.repeatingPhase(!reduced, 1800, "ds_loading_shimmer")
-    val cursorPhase = AppMotion.repeatingPhase(!reduced, 1000, "ds_loading_cursor")
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val highlightColor = MaterialTheme.colorScheme.primary
 
     Column(
         modifier = modifier
@@ -199,59 +195,20 @@ fun DsLoadingState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
     ) {
-        DsBlockScanIndicator(
+        DsActivityIndicator(
             color = color,
-            blockCount = 6,
-            blockWidth = 10.dp,
-            blockHeight = 14.dp,
-            blockSpacing = 5.dp,
-            lift = 3.5.dp,
-            cornerRadius = 3.5.dp,
+            diameter = 28.dp,
+            delayMillis = 0,
         )
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            val labelStyle = AgclioDesign.typography.rowSubtitle
-            if (reduced) {
-                Text(
-                    text = label,
-                    style = labelStyle,
-                    color = mutedColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                val p = shimmerPhase?.value ?: 0f
-                val brush = Brush.linearGradient(
-                    colors = listOf(mutedColor, color, highlightColor, mutedColor),
-                    start = Offset(x = -220f + p * 640f, y = 0f),
-                    end = Offset(x = 20f + p * 640f, y = 0f),
-                )
-                Text(
-                    text = label,
-                    style = labelStyle.copy(brush = brush),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Canvas(
-                modifier = Modifier
-                    .padding(start = 5.dp)
-                    .size(width = 6.dp, height = 12.dp)
-            ) {
-                val visible = reduced || ((cursorPhase?.value ?: 0f) < 0.55f)
-                if (visible) {
-                    drawRoundRect(
-                        color = highlightColor.copy(alpha = if (reduced) 0.65f else 0.90f),
-                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
-                    )
-                }
-            }
-        }
+        Text(
+            text = label,
+            style = AgclioDesign.typography.rowSubtitle,
+            color = mutedColor,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
 
         if (!subtitle.isNullOrBlank()) {
             Text(
@@ -295,14 +252,10 @@ fun DsRefreshStatusBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            DsBlockScanIndicator(
+            DsActivityIndicator(
                 color = MaterialTheme.colorScheme.primary,
-                blockCount = 4,
-                blockWidth = 4.dp,
-                blockHeight = 8.5.dp,
-                blockSpacing = 2.5.dp,
-                lift = 1.5.dp,
-                cornerRadius = 1.5.dp,
+                diameter = 14.dp,
+                delayMillis = 0,
             )
             Text(
                 text = label,

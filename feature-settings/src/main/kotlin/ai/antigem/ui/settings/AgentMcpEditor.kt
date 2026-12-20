@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 
 internal data class McpDraft(
     val name: String = "",
@@ -84,19 +86,16 @@ internal fun AgentMcpServerEditor(
                 enabled = !saving,
                 modifier = Modifier.fillMaxWidth()
             )
-            DsSettingsGroup(1) {
-                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                    DsTextField(
-                        value = if (importing) parsed?.name.orEmpty() else d.name,
-                        onValueChange = { if (!importing) d = d.copy(name = it) },
-                        label = stringResource(R.string.browser_screen_name),
-                        enabled = initial.isNew && !importing,
-                        isError = if (importing) duplicate else d.name.isNotBlank() && !nameOk,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = if (importing) null else "例如 filesystem 或 github"
-                    )
-                }
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.browser_screen_name),
+                    value = if (importing) parsed?.name.orEmpty() else d.name,
+                    onValueChange = { if (!importing) d = d.copy(name = it) },
+                    placeholder = if (importing) null else "例如 filesystem 或 github",
+                    enabled = initial.isNew && !importing,
+                    isError = if (importing) duplicate else d.name.isNotBlank() && !nameOk,
+                    showDivider = false
+                )
             }
             d.disabled?.let { disabled ->
                 DsSettingsGroup(1) {
@@ -147,18 +146,19 @@ internal fun AgentMcpServerEditor(
                             Hint(stringResource(R.string.shared_mcp_draft_scope))
                         }
                     }
-                    McpInput.REMOTE -> DsSettingsGroup(2) { index ->
-                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                            if (index == 0) {
-                                DsTextField(
-                                    value = d.url,
-                                    onValueChange = { d = d.copy(url = it) },
-                                    label = "URL",
-                                    placeholder = "https://example.com/mcp",
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
+                    McpInput.REMOTE -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = "URL",
+                                value = d.url,
+                                onValueChange = { d = d.copy(url = it) },
+                                placeholder = "https://example.com/mcp",
+                                isUrl = true,
+                                showDivider = false
+                            )
+                        }
+                        DsSettingsGroup(1) {
+                            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                                 DsTextField(
                                     value = d.headers,
                                     onValueChange = { d = d.copy(headers = it) },
@@ -171,19 +171,17 @@ internal fun AgentMcpServerEditor(
                             }
                         }
                     }
-                    McpInput.LOCAL -> DsSettingsGroup(2) { index ->
-                        if (index == 0) {
-                            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                                DsTextField(
-                                    value = d.command,
-                                    onValueChange = { d = d.copy(command = it) },
-                                    label = stringResource(R.string.agy_cloud_ui_command),
-                                    placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        } else {
+                    McpInput.LOCAL -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = stringResource(R.string.agy_cloud_ui_command),
+                                value = d.command,
+                                onValueChange = { d = d.copy(command = it) },
+                                placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
+                                showDivider = false
+                            )
+                        }
+                        DsSettingsGroup(1) {
                             Column(
                                 modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
                                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)

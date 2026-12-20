@@ -373,7 +373,7 @@ internal fun LinuxExecutorQuickSection(
             switchStage == ExecutorSwitchStage.CONVERTING -> R.string.linux_executor_converting
             else -> R.string.linux_executor_switching
         }
-        ai.antigem.ui.designsystem.DsIndeterminateProgress(stringResource(label))
+        ai.antigem.ui.designsystem.DsLoadingRow(stringResource(label))
     }
     executorError?.let { message ->
         val target = retryTarget?.takeUnless { busy || savingExecutor || it == preference }
@@ -582,10 +582,11 @@ private fun IndependentLinuxDetail(
                 if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
                     ai.antigem.ui.designsystem.DsProgress(
                         progress = (selectedStatus.percent / 100f).coerceIn(0f, 1f),
-                        label = statusLabel
+                        label = statusLabel,
+                        showPercent = true
                     )
                 } else {
-                    ai.antigem.ui.designsystem.DsIndeterminateProgress(statusLabel)
+                    ai.antigem.ui.designsystem.DsLoadingRow(statusLabel)
                 }
             }
             inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }

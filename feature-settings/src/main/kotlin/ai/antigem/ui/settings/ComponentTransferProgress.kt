@@ -1,7 +1,6 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsIndeterminateProgress
 import ai.antigem.ui.designsystem.DsProgress
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.designsystem.DsLoadingRow
 
 internal fun componentTransferFraction(downloaded: Long?, total: Long?): Float? {
     if (downloaded == null || total == null || downloaded <= 0L || total < downloaded) return null
@@ -41,6 +41,6 @@ internal fun ComponentTransferProgress(
         val text = processingLabel ?: downloaded?.takeIf { it > 0L }?.let {
             stringResource(R.string.component_transfer_received, Formatter.formatFileSize(context, it))
         } ?: label
-        DsIndeterminateProgress(text, modifier = modifier.fillMaxWidth())
+        DsLoadingRow(text, modifier = modifier.fillMaxWidth())
     }
 }

@@ -715,14 +715,9 @@ fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
-        DsBlockScanIndicator(
+        DsActivityIndicator(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            blockCount = 4,
-            blockWidth = 4.dp,
-            blockHeight = 9.dp,
-            blockSpacing = 2.5.dp,
-            lift = 1.5.dp,
-            cornerRadius = 1.5.dp,
+            diameter = 16.dp,
             delayMillis = AppMotion.Durations.ACTIVITY_DELAY,
         )
         Text(label, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -832,12 +827,4 @@ fun DsDisclosureHeader(
         Icon(DsRoundedIcons.Right, contentDescription = null,
             tint = secondaryColor, modifier = Modifier.size(AgclioDesign.iconSizes.md).graphicsLayer { rotationZ = rotation.value })
     }
-}
-
-/** Unknown duration: no percentage; reduced motion uses a static track and status label. */
-@Composable
-fun DsIndeterminateProgress(label: String, modifier: Modifier = Modifier) {
-    // 时长未知时不画左右滑动的进度条：与百分比进度条同屏会出现两种进度语言。
-    // 用统一的加载行表达「在做事但还不知道多久」，真正的百分比只交给 DsProgress。
-    DsLoadingRow(label = label, modifier = modifier)
 }

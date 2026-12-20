@@ -167,7 +167,7 @@ fun IncomingShareDialog(
                 ) { hasProgress ->
                     val progress = s.progress
                     if (hasProgress && progress != null) {
-                        DsProgress(progress = progress, label = s.name)
+                        DsProgress(progress = progress, label = s.name, showPercent = true)
                     } else {
                         DsLoadingRow(label = s.name)
                     }

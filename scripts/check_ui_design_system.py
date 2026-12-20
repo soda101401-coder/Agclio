@@ -30,7 +30,7 @@ RETIRED_WRAPPER_PATTERN = re.compile(
     r"\b(SettingsFormDialog|SettingsDetailRow|SettingsRadioGroup|SettingsGroupCard|"
     r"SettingsKeyValueCard|SettingsInsetBlock|SettingsSegments|SettingsSectionTitle|"
     r"AgentModeSetting|DsContentSheet|DsUsageMeter|DsCollapsibleSearchBar|"
-    r"DsJellyCollapsibleSearchBar)\s*(?:\(|\{)"
+    r"DsJellyCollapsibleSearchBar|DsIndeterminateProgress)\s*(?:\(|\{)"
 )
 
 

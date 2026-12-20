@@ -108,11 +108,10 @@ internal fun ChatTopBarSessionStatsSheet(
         }
     } else null
 
-    // ChatTelemetryContent already owns its own DsSegmentedContent / DsMorphingContent /
-    // DsExpandableContent size transitions; avoid stacking an outer animateContentSize spring.
+    // ChatTelemetryContent already owns its own DsSegmentedContent / DsMorphingContent
+    // size transitions; avoid stacking an outer animateContentSize spring.
     ai.antigem.ui.designsystem.DsBottomSheet(
         onDismiss = onDismissSessionStats,
-        skipPartiallyExpanded = true,
         imePadding = false,
         animateContentSize = false
     ) {

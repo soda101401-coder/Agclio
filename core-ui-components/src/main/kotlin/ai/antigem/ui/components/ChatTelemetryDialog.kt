@@ -1,7 +1,6 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +28,6 @@ import ai.antigem.domain.model.TurnUsageStats
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -45,8 +43,6 @@ import java.text.NumberFormat
 import java.util.Locale
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSettingsRow
 
 // Pick one source for counters, timing and payload. A supplement is not a turn boundary.
 internal fun latestTelemetryReply(conversationId: String?, messages: List<ChatMessage>): ChatMessage? {
@@ -149,9 +145,6 @@ fun ChatTelemetryContent(
     var selectedTab by remember(conversation?.id, focusMessage?.id, hasTurnData) {
         mutableStateOf(if (hasTurnData) TelemetryScopeTab.TURN else TelemetryScopeTab.SESSION)
     }
-
-    var detailsExpanded by remember(conversation?.id, focusMessage?.id) { mutableStateOf(false) }
-    BackHandler(enabled = detailsExpanded) { detailsExpanded = false }
 
     val headerBadgeSource: MetricSource? = when {
         selectedTab == TelemetryScopeTab.TURN && turnNativeCounters == null -> {
@@ -264,80 +257,50 @@ fun ChatTelemetryContent(
             }
         }
         if (!isReplyFocus) {
-            if (!detailsExpanded) {
-                val turn = activeTab == TelemetryScopeTab.TURN
-                val fraction = when {
-                    turn && turnNativeCounters == null -> turnUsageForBody?.cacheReadFraction()
-                    !turn && reportedUsage == null -> cacheEfficiencyFraction
-                    else -> null
-                }
-                val duration = if (turn) turnDurationMs else totalDurationMs.takeIf { reportedUsage == null }
-                val summary = listOfNotNull(
-                    fraction?.let { "缓存命中率 ${(it * 100f).toInt()}%" },
-                    duration?.takeIf { it > 0 }?.let { "耗时 ${formatTelemetryDuration(it)}" }
-                ).joinToString(" · ")
-                if (summary.isNotEmpty()) {
-                    Text(summary, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = if (detailsExpanded) "收起详情" else "查看详情",
-                    subtitle = if (detailsExpanded) "上下文、模型与压缩明细" else "展开上下文、模型与压缩明细",
-                    expanded = detailsExpanded,
-                    onClick = { detailsExpanded = !detailsExpanded }
-                )
-            }
+            ContextWindowDetails(contextState, numberFormat)
+            headerActions?.invoke()
         }
-        DsExpandableContent(expanded = isReplyFocus || detailsExpanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                if (!isReplyFocus) {
-                    ContextWindowDetails(contextState, numberFormat)
-                    headerActions?.invoke()
-                }
-                DsSegmentedContent(
-                    selected = activeTab,
-                    indexOf = { it.ordinal },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "chat_telemetry_scope_details"
-                ) { tab ->
-                    if (tab == TelemetryScopeTab.TURN) {
-                        TurnUsageDetailsBody(
-                            usage = turnUsageForBody,
-                            onViewPayload = turnViewPayload,
-                            onDismiss = onDismiss,
-                            stepCount = turnUsageForBody?.stepCount ?: 0,
-                            nativeCounters = turnNativeCounters,
-                            responseDurationMs = turnDurationMs
-                        )
-                    } else {
-                        SessionCumulativeBody(
-                            conversation = conversation,
-                            reportedUsage = reportedUsage,
-                            useSummary = useSummary,
-                            hasTurns = turnsWithUsage.isNotEmpty(),
-                            totalReasoningTokens = totalReasoningTokens,
-                            totalCachedTokens = totalCachedTokens,
-                            totalCreationTokens = totalCreationTokens,
-                            totalCombinedTokens = totalCombinedTokens,
-                            totalRequests = totalRequests,
-                            totalDurationMs = totalDurationMs,
-                            totalCostUsd = totalCostUsd,
-                            totalCostCurrency = totalCostCurrency,
-                            sessionQuotaDelta = sessionQuotaDelta,
-                            cacheEfficiencyFraction = cacheEfficiencyFraction,
-                            cacheEfficiencyPct = cacheEfficiencyPct,
-                            modelRecords = sessionUsage.modelRecords,
-                            compactionRecords = sessionUsage.compactionRecords,
-                            userMessagesCount = userMessagesCount,
-                            assistantMessagesCount = assistantMessagesCount,
-                            toolsExecutedCount = toolsExecutedCount,
-                            numberFormat = numberFormat,
-                            onOpenSystemPrompt = onOpenSystemPrompt,
-                            onDismiss = onDismiss
-                        )
-                    }
-                }
+        DsSegmentedContent(
+            selected = activeTab,
+            indexOf = { it.ordinal },
+            modifier = Modifier.fillMaxWidth(),
+            label = "chat_telemetry_scope_details"
+        ) { tab ->
+            if (tab == TelemetryScopeTab.TURN) {
+                TurnUsageDetailsBody(
+                    usage = turnUsageForBody,
+                    onViewPayload = turnViewPayload,
+                    onDismiss = onDismiss,
+                    stepCount = turnUsageForBody?.stepCount ?: 0,
+                    nativeCounters = turnNativeCounters,
+                    responseDurationMs = turnDurationMs
+                )
+            } else {
+                SessionCumulativeBody(
+                    conversation = conversation,
+                    reportedUsage = reportedUsage,
+                    useSummary = useSummary,
+                    hasTurns = turnsWithUsage.isNotEmpty(),
+                    totalReasoningTokens = totalReasoningTokens,
+                    totalCachedTokens = totalCachedTokens,
+                    totalCreationTokens = totalCreationTokens,
+                    totalCombinedTokens = totalCombinedTokens,
+                    totalRequests = totalRequests,
+                    totalDurationMs = totalDurationMs,
+                    totalCostUsd = totalCostUsd,
+                    totalCostCurrency = totalCostCurrency,
+                    sessionQuotaDelta = sessionQuotaDelta,
+                    cacheEfficiencyFraction = cacheEfficiencyFraction,
+                    cacheEfficiencyPct = cacheEfficiencyPct,
+                    modelRecords = sessionUsage.modelRecords,
+                    compactionRecords = sessionUsage.compactionRecords,
+                    userMessagesCount = userMessagesCount,
+                    assistantMessagesCount = assistantMessagesCount,
+                    toolsExecutedCount = toolsExecutedCount,
+                    numberFormat = numberFormat,
+                    onOpenSystemPrompt = onOpenSystemPrompt,
+                    onDismiss = onDismiss
+                )
             }
         }
     }
