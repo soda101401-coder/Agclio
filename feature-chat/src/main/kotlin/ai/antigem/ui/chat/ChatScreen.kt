@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDrawerState
@@ -245,6 +244,7 @@ fun ChatScreen(
     }
 
     val draftState = rememberChatDraftState(viewModel, currentConv?.id)
+    val composerQuote = rememberChatQuoteInsertion(draftState, currentConv?.id, isReadOnlyChat)
     ReceiveDiffReviewDraft(viewModel, currentConv?.id, isReadOnlyChat, draftState)
     val attachmentActions = rememberChatAttachmentActions(viewModel)
     val effectiveSlashCommands = rememberChatSlashCommands(
@@ -464,19 +464,12 @@ fun ChatScreen(
                 dialogs.nativeChildrenConversation = currentConv?.id
             }
         },
-        onQuote = { quoted ->
-            if (quoted.isNotBlank() && !isReadOnlyChat) {
-                val limit = 12000
-                val excerpt = quoted.take(limit) + if (quoted.length > limit) "\n" + context.getString(R.string.agclio_gesture_quote_truncated) else ""
-                val reference = excerpt.lines().joinToString("\n") { "> $it" }
-                val draft = draftState.inputState.text.toString()
-                draftState.inputState.setTextAndPlaceCursorAtEnd(listOf(draft.trimEnd(), reference).filter { it.isNotBlank() }.joinToString("\n\n") + "\n\n")
-                AppToastHelper.showToast(context.getString(R.string.agclio_gesture_quote_added), ChatToastType.SUCCESS)
-            }
-        },
+        onQuote = { composerQuote.insert(it, false) },
+        onSwipeQuote = { composerQuote.insert(it, true) },
         onToggleSpeak = if (voice.voiceEnabled) voice.toggleSpeech else { _, _ -> }
     )
     val composerUiState = ChatComposerUiState(
+        swipeQuote = composerQuote.preview,
         currentConv = currentConv,
         draftAgent = newChatAgent,
         routedControls = backendControls,

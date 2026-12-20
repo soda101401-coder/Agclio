@@ -127,6 +127,7 @@ internal data class ChatTimelineCallbacks(
     val onResumeFollowTail: () -> Unit,
     val onPauseFollowTail: () -> Unit,
     val onQuote: (String) -> Unit,
+    val onSwipeQuote: (String) -> Unit,
     val onOpenAgyNativeChild: (String) -> Unit = {},
     val onOpenCodexNativeChild: (String) -> Unit = {},
     val onOpenBackgroundTasks: (() -> Unit)? = null,
@@ -537,6 +538,7 @@ internal fun ChatTimeline(
                                                         item = feedItem,
                                                         messages = messages,
                                                         onQuote = if (isReadOnlyChat) null else callbacks.onQuote,
+                                                        onSwipeQuote = callbacks.onSwipeQuote,
                                                         resolveForkFromHere = forkAgyReply,
                                                         content = blockView
                                                     )

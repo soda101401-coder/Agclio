@@ -612,9 +612,15 @@ internal fun MessageAnchorScrubber(
 
 /** A horizontal swipe on simple prose only; code, media, tools and tables keep their own gestures. */
 @Composable
-internal fun SwipeQuoteContent(text: String, onQuote: (String) -> Unit, content: @Composable () -> Unit) {
+internal fun SwipeQuoteContent(
+    text: String,
+    onQuote: (String) -> Unit,
+    onSwipeQuote: (String) -> Unit = onQuote,
+    content: @Composable () -> Unit,
+) {
     val latestText by rememberUpdatedState(text)
     val latestQuote by rememberUpdatedState(onQuote)
+    val latestSwipeQuote by rememberUpdatedState(onSwipeQuote)
     val haptic = LocalHapticFeedback.current
     val reduced = AgclioDesign.reducedMotion
     val label = stringResource(R.string.agclio_gesture_quote)
@@ -663,7 +669,7 @@ internal fun SwipeQuoteContent(text: String, onQuote: (String) -> Unit, content:
                             }
                         }
                     }
-                    if (completed && drag >= threshold) latestQuote(latestText)
+                    if (completed && drag >= threshold) latestSwipeQuote(latestText)
                     held = false
                     drag = 0f
                 }

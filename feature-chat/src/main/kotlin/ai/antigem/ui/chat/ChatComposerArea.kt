@@ -107,7 +107,8 @@ internal data class ChatComposerUiState(
     val contextAtComposerTop: Boolean = false,
     val draftAgent: AgentKind,
     val routedControls: ai.antigem.data.agent.AgentChatControls?,
-    val isDictating: Boolean = false
+    val isDictating: Boolean = false,
+    val swipeQuote: ai.antigem.ui.components.ChatComposerSwipeQuote? = null,
 )
 
 @Stable
@@ -405,6 +406,7 @@ internal fun ChatComposerArea(
     } else null
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
+        swipeQuote = state.swipeQuote,
         onComposerWidthChanged = onComposerWidthChanged,
         onComposerBoundsChanged = { composerSpan = it.left until it.right },
         onAttachmentAnchorChanged = onAttachmentAnchorChanged,

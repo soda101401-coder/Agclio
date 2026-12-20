@@ -99,10 +99,6 @@ val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
 
 // Keep the Markdown paragraph boundary in the draft while showing just one
 // empty typing line after a quote. Ordinary text and intentional extra lines are unchanged.
-private val compactQuoteTail = OutputTransformation {
-    compactQuoteSeparatorIndex(asCharSequence())?.let { replace(it, it + 1, "") }
-}
-
 internal fun compactQuoteSeparatorIndex(text: CharSequence): Int? {
     if (text.length < 4 || !text.endsWith("\n\n")) return null
     val quoteEnd = text.length - 2
@@ -170,7 +166,8 @@ fun ChatInputBar(
     onExpandComposer: (() -> Unit)? = null,
     isDictating: Boolean = false,
     onToggleDictation: (() -> Unit)? = null,
-    onStartVoiceMode: (() -> Unit)? = null
+    onStartVoiceMode: (() -> Unit)? = null,
+    swipeQuote: ChatComposerSwipeQuote? = null,
 ) {
     val context = LocalContext.current
     val isDark = isAppInDarkTheme()
@@ -178,6 +175,18 @@ fun ChatInputBar(
     // derived, so the bar redraws only when the box turns empty / non-empty, not on every key press
     val hasText by remember(textFieldState) { derivedStateOf { textFieldState.text.isNotBlank() } }
     val canSend = hasText || attachments.isNotEmpty()
+    val latestSwipeQuote by rememberUpdatedState(swipeQuote)
+    val composerOutput = remember {
+        // Keep the transformation identity stable so selecting a quote does not recreate the text field.
+        OutputTransformation {
+            if (latestSwipeQuote?.hideFrom(this) != true) {
+                compactQuoteSeparatorIndex(asCharSequence())?.let { replace(it, it + 1, "") }
+            }
+        }
+    }
+    val activeSwipeQuote by remember(swipeQuote, textFieldState) {
+        derivedStateOf { swipeQuote?.takeIf { it.matches(textFieldState.text) } }
+    }
     // attachments still being prepared or copied must be ready first (they go with the message)
     val attachmentsBusy = isUploadingAttachment || attachmentProgress.isNotEmpty()
     val fileLinkHandler = LocalFileLinkHandler.current
@@ -259,6 +268,8 @@ fun ChatInputBar(
                     contentAlignment = Alignment.CenterEnd
                 ) { workspaceStatus() }
             }
+
+            activeSwipeQuote?.let { SwipeQuoteComposerPreview(it, textFieldState, focusRequester) }
 
             // Claude-style unified rounded input card (dynamic border glow active only while running)
             remember(context) {
@@ -345,7 +356,7 @@ fun ChatInputBar(
                         )
                         androidx.compose.foundation.text.BasicTextField(
                             state = textFieldState,
-                            outputTransformation = compactQuoteTail,
+                            outputTransformation = composerOutput,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
@@ -363,7 +374,7 @@ fun ChatInputBar(
                                         .defaultMinSize(minHeight = inputLineHeightDp),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
-                                    if (textFieldState.text.isEmpty()) {
+                                    if (textFieldState.text.isEmpty() || activeSwipeQuote?.hasNoVisibleText(textFieldState.text) == true) {
                                         Text(
                                             text = placeholderText,
                                             style = baseInputTextStyle.copy(

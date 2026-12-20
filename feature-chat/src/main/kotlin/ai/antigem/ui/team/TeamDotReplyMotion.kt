@@ -24,7 +24,7 @@ internal fun TeamDotSwipeReply(
     onReply: (String) -> Unit,
     bubble: @Composable () -> Unit,
 ) {
-    if (enabled && text.isNotBlank()) SwipeQuoteContent(text, onReply, bubble) else bubble()
+    if (enabled && text.isNotBlank()) SwipeQuoteContent(text, onReply, content = bubble) else bubble()
 }
 
 @Composable

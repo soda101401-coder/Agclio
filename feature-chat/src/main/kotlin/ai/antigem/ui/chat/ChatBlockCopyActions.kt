@@ -35,6 +35,7 @@ internal fun ChatBlockCopyActions(
     item: ChatFeedItem.AssistantBlock,
     messages: List<ChatMessage>,
     onQuote: ((String) -> Unit)?,
+    onSwipeQuote: (String) -> Unit,
     resolveForkFromHere: ((String) -> (() -> Unit)?)? = null,
     content: @Composable () -> Unit
 ) {
@@ -101,7 +102,7 @@ internal fun ChatBlockCopyActions(
             }
         }
     }
-    if (onQuote != null) SwipeQuoteContent(quote, onQuote, interactive) else interactive()
+    if (onQuote != null) SwipeQuoteContent(quote, onQuote, onSwipeQuote, interactive) else interactive()
     if (showSelection) {
         val fullReply = remember(item.messageId, messages, markdown) {
             messages.firstOrNull { it.id == item.messageId }?.let { responseTextForActions(it) }

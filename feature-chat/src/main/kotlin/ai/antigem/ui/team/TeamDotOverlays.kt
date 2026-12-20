@@ -6,7 +6,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsFloatingAction
 import ai.antigem.ui.designsystem.DsFloatingActionPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -266,45 +265,12 @@ internal fun TeamDotReplyPreviewBar(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    DsSolidFloatingSurface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AgclioDesign.radii.lg),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = AgclioDesign.spacing.md, end = AgclioDesign.spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TeamDotReplyLine(replyTo, Modifier.weight(1f))
-            DsCircleIconButton(
-                icon = DsRoundedIcons.Close,
-                contentDescription = stringResource(R.string.team_dot_clear_history_cancel),
-                onClick = onClear,
-                size = 34.dp,
-                iconSize = AgclioDesign.iconSizes.sm,
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    ai.antigem.ui.components.ChatReplyPreviewBar(replyTo.snippet.ifBlank { replyTo.senderName }, onClear, modifier)
 }
 
 @Composable
 internal fun TeamDotReplyLine(replyTo: TeamDotReplyRef, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = modifier.widthIn(max = 310.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-    ) {
-        Icon(DsRoundedIcons.Reply, null, Modifier.size(AgclioDesign.iconSizes.sm), tint = color)
-        Text(
-            text = replyTo.snippet.ifBlank { replyTo.senderName }.replace('\n', ' ').replace('\r', ' '),
-            style = MaterialTheme.typography.bodySmall,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    ai.antigem.ui.components.ChatReplyPreviewLine(replyTo.snippet.ifBlank { replyTo.senderName }, modifier)
 }
 
 @Composable
