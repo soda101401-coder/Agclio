@@ -172,8 +172,12 @@ internal fun TeamDotScreen(
     var contextTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var selectTextContent by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val selfSenderLabel = state.ownerNickname.ifBlank { stringResource(R.string.team_dot_you) }
     val inGroup = state.mode == TeamDotMode.GROUP_CHAT
+    val selfSenderLabel = if (inGroup) {
+        state.ownerNickname.ifBlank { stringResource(R.string.team_dot_you) }
+    } else {
+        stringResource(R.string.team_dot_you)
+    }
     val memberOptions = state.groupModelOptions.mapTo(hashSetOf()) { it.groupMemberId }
     val members = state.groupMembers.filter { it.baseModelKey in memberOptions }
     val membersById = remember(members) { members.associateBy { it.memberId } }
@@ -620,6 +624,11 @@ internal fun TeamDotScreen(
             onSummarizeGroup = controller::summarizeGroupDiscussion,
             onSetRoutingPolicy = controller::setGroupRoutingPolicy,
             onSetMaxRelayRounds = controller::setMaxRelayRounds,
+            onOpenDotSettings = {
+                showGroupInfoSheet = false
+                hubInitialPage = DotHubPage.SETTINGS
+                showHubSheet = true
+            },
             onClearHistory = controller::clearCurrentHistory,
         )
     }

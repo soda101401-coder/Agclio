@@ -77,6 +77,7 @@ internal fun TeamDotGroupInfoSheet(
     onSummarizeGroup: (saveToAnnouncement: Boolean) -> Unit,
     onSetRoutingPolicy: (GroupRoutingPolicy) -> Unit,
     onSetMaxRelayRounds: (Int) -> Unit,
+    onOpenDotSettings: () -> Unit,
     onClearHistory: () -> Unit,
 ) {
     var removeMode by remember { mutableStateOf(false) }
@@ -224,7 +225,17 @@ internal fun TeamDotGroupInfoSheet(
                 }
             }
 
-            // 4. Clear chat history
+            // 4. Dot global settings (secondary settings hub)
+            DsSettingsGroup(count = 1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.team_dot_group_open_dot_settings),
+                    subtitle = stringResource(R.string.team_dot_group_open_dot_settings_subtitle),
+                    icon = DsRoundedIcons.Settings,
+                    onClick = onOpenDotSettings,
+                )
+            }
+
+            // 5. Clear chat history
             DsDangerRow(
                 label = stringResource(R.string.team_dot_clear_history),
                 detail = stringResource(R.string.team_dot_clear_history_subtitle),
