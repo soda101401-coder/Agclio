@@ -63,6 +63,7 @@
     <string name="codex_fx_reset_ok">已恢复为模型默认值</string>
     <string name="codex_fx_reset_failed">重置失败</string>
     <string name="codex_fx_save_ok">已保存上下文设置</string>
+    <string name="codex_fx_limit_out_of_range">数值过大：%1$s。两项设置均未更改。</string>
     <string name="codex_fx_save_failed">保存失败</string>
     <string name="codex_fx_experiments">实验功能</string>
     <string name="codex_fx_hint">更改对新会话生效。</string>

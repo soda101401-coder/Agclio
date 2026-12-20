@@ -210,9 +210,19 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                             }
                         }
                     },
-                    onPrimary = {
+                    onPrimary = save@{
                         val windowVal = contextWindowInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
                         val compactVal = autoCompactInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+                        val invalidField = when {
+                            contextWindowInput.isNotBlank() && windowVal == null -> R.string.codex_fx_limit
+                            autoCompactInput.isNotBlank() && compactVal == null -> R.string.codex_fx_compact
+                            else -> null
+                        }
+                        if (invalidField != null) {
+                            contextMessageTone = DsStatusTone.DANGER
+                            contextMessage = res.getString(R.string.codex_fx_limit_out_of_range, res.getString(invalidField))
+                            return@save
+                        }
                         scope.launch {
                             operation.run {
                                 backend.writeContextSettings(windowVal, compactVal, settingsTarget)
