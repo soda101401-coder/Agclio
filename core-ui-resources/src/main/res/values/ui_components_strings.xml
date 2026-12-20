@@ -183,6 +183,11 @@
     <string name="local_server_output_dialog_failed">"Failed"</string>
     <string name="local_terminal_dialog_restoring_active_terminal_sessions">"Restoring active terminal sessions..."</string>
     <string name="local_terminal_dialog_session_ended">Terminal session ended</string>
+    <string name="local_terminal_key_modifier_off">Off</string>
+    <string name="local_terminal_key_modifier_one_shot">Next key only</string>
+    <string name="local_terminal_key_modifier_locked">Locked</string>
+    <string name="local_terminal_key_modifier_lock">Lock modifier</string>
+    <string name="local_terminal_key_modifier_unlock">Unlock modifier</string>
     <string name="local_terminal_dialog_recreate_session">Recreate session</string>
     <string name="local_terminal_dialog_minimize_restore">"Minimize / Restore"</string>
     <string name="local_terminal_dialog_maximize">"Maximize"</string>

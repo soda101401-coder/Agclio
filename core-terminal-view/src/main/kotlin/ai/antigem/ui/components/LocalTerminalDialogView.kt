@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.theme.AppColors
@@ -27,6 +28,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -434,6 +442,16 @@ private fun ExtraKey(
         }
     }
 
+    val modifierStateLabel = if (onLongClick != null) stringResource(
+        when {
+            isLocked -> R.string.local_terminal_key_modifier_locked
+            isActive -> R.string.local_terminal_key_modifier_one_shot
+            else -> R.string.local_terminal_key_modifier_off
+        }
+    ) else null
+    val modifierActionLabel = if (onLongClick != null) stringResource(
+        if (isLocked) R.string.local_terminal_key_modifier_unlock else R.string.local_terminal_key_modifier_lock
+    ) else null
     val accent = AppColors.current.terminalCursor
     val backgroundColor = when {
         isPressed -> AppColors.current.editorLine
@@ -459,7 +477,23 @@ private fun ExtraKey(
     Surface(
         modifier = keyModifier
             .heightIn(min = 34.dp)
-            .clip(RoundedCornerShape(5.dp)),
+            .clip(RoundedCornerShape(5.dp))
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                this.onClick {
+                    currentOnClick()
+                    true
+                }
+                if (modifierStateLabel != null && modifierActionLabel != null) {
+                    stateDescription = modifierStateLabel
+                    this.onLongClick(label = modifierActionLabel) {
+                        currentOnLongClick?.let { action ->
+                            action()
+                            true
+                        } ?: false
+                    }
+                }
+            },
         color = backgroundColor,
         border = border,
         shape = RoundedCornerShape(5.dp)
