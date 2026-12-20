@@ -140,169 +140,96 @@ internal fun InteractiveUiRuntimeErrorBanner(
 }
 
 /**
- * Compact floating glass action capsule pinned at the top-right of the inline preview:
- * 1-tap Fullscreen (`External`) + anchored overflow menu (`MoreHorizontal`) holding
- * View Source, Download HTML, Copy Code, Reload, and any extra actions — eliminating
- * the separate bottom bar card.
+ * Clean bottom fade overlay for inline interactive previews:
+ * title + subtle status on the left, and a single theme-synced primary Fullscreen pill on the right.
+ * Secondary actions (View Source, Download, Copy, Reload) live inside the fullscreen top bar.
  */
 @Composable
-internal fun InteractiveUiFloatingActions(
+internal fun InteractiveUiPreviewFooterOverlay(
+    title: String,
     showLiveBadge: Boolean,
-    hasHtml: Boolean,
-    isCodeView: Boolean,
-    menuExpanded: Boolean,
-    onMenuExpandedChange: (Boolean) -> Unit,
-    onDownloadHtml: () -> Unit,
     onOpenFullscreen: () -> Unit,
-    onToggleCodeView: () -> Unit,
-    onRestartApp: () -> Unit,
-    onCopyCode: () -> Unit,
-    extraMenuActions: List<InteractiveUiMenuAction>,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier
-            .height(32.dp)
-            .clip(CircleShape)
-            .background(scheme.surfaceContainerHigh.copy(alpha = 0.88f))
-            .border(
-                width = AgclioDesign.borders.hairline,
-                color = scheme.outlineVariant.copy(alpha = 0.48f),
-                shape = CircleShape
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.46f to scheme.background.copy(alpha = 0.88f),
+                    1.0f to scheme.background.copy(alpha = 0.98f)
+                )
             )
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (showLiveBadge) {
-            Box(
-                modifier = Modifier
-                    .padding(start = 5.dp, end = 2.dp)
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(AppColors.success)
-            )
-        }
-
-        if (hasHtml) {
-            DsIconButton(
-                icon = DsRoundedIcons.External,
-                label = stringResource(R.string.interactive_ui_view_open_fullscreen),
-                onClick = onOpenFullscreen,
-                modifier = Modifier.size(26.dp),
-                tint = scheme.onSurface.copy(alpha = 0.86f),
-                iconSize = 14.dp
-            )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(14.dp)
-                    .background(scheme.outlineVariant.copy(alpha = 0.45f))
-            )
-        }
-
-        Box {
-            DsIconButton(
-                icon = DsRoundedIcons.MoreHorizontal,
-                label = stringResource(R.string.interactive_ui_view_more_actions),
-                onClick = { onMenuExpandedChange(true) },
-                modifier = Modifier.size(26.dp),
-                tint = scheme.onSurface.copy(alpha = 0.86f),
-                iconSize = 15.dp
-            )
-
-            DsAnchoredPopup(
-                expanded = menuExpanded,
-                onDismissRequest = { onMenuExpandedChange(false) },
-                fitContent = true,
-                preferAbove = false
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                DsActionItem(
-                    text = {
-                        Text(
-                            stringResource(
-                                if (isCodeView) R.string.interactive_ui_view_back_to_preview
-                                else R.string.interactive_ui_view_view_source
-                            )
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Code,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        onMenuExpandedChange(false)
-                        onToggleCodeView()
-                    }
-                )
-                if (hasHtml) {
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.interactive_ui_view_download)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = DsRoundedIcons.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            onMenuExpandedChange(false)
-                            onDownloadHtml()
-                        }
-                    )
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.interactive_ui_view_copy_code)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = DsRoundedIcons.Copy,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            onMenuExpandedChange(false)
-                            onCopyCode()
-                        }
+                if (showLiveBadge) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(AppColors.success)
                     )
                 }
-                DsActionItem(
-                    text = { Text(stringResource(R.string.interactive_ui_view_restart_app)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        onMenuExpandedChange(false)
-                        onRestartApp()
-                    }
+                Text(
+                    text = title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                if (extraMenuActions.isNotEmpty()) {
-                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    extraMenuActions.forEach { action ->
-                        DsActionItem(
-                            text = { Text(action.label) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = action.icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                onMenuExpandedChange(false)
-                                action.onClick()
-                            }
-                        )
-                    }
-                }
             }
+            Text(
+                text = if (showLiveBadge) {
+                    stringResource(R.string.interactive_ui_view_live_badge)
+                } else {
+                    stringResource(R.string.interactive_ui_view_open_fullscreen)
+                },
+                fontSize = 11.sp,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(scheme.primary)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.interactive_ui_view_open_fullscreen),
+                    onClick = onOpenFullscreen
+                )
+                .padding(horizontal = 13.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.interactive_ui_view_open_fullscreen),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onPrimary,
+                maxLines = 1
+            )
+            Icon(
+                imageVector = DsRoundedIcons.External,
+                contentDescription = null,
+                tint = scheme.onPrimary,
+                modifier = Modifier.size(13.dp)
+            )
         }
     }
 }
@@ -311,16 +238,22 @@ internal fun InteractiveUiFloatingActions(
 internal fun InteractiveUiFullscreenDialog(
     title: String,
     fullscreenHtml: String,
+    rawHtml: String,
     baseUrl: String,
     allowLocalFileAccess: Boolean,
     reloadKey: Int,
     isDark: Boolean,
     onDownloadHtml: () -> Unit,
+    onCopyCode: () -> Unit,
     onRestartApp: () -> Unit,
+    extraMenuActions: List<InteractiveUiMenuAction> = emptyList(),
     onError: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    var showCode by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
+
     DsFullScreenDialog(
         onDismissRequest = onDismiss,
         systemBarSurfaceColor = scheme.background
@@ -339,34 +272,113 @@ internal fun InteractiveUiFullscreenDialog(
                     actions = {
                         val downloadDesc = stringResource(R.string.interactive_ui_view_download)
                         val restartDesc = stringResource(R.string.interactive_ui_view_restart_app)
-                        DsTopBarActionCapsule(
-                            actions = listOf(
-                                DsTopBarCapsuleAction(
-                                    icon = DsRoundedIcons.Download,
-                                    contentDescription = downloadDesc,
-                                    onClick = onDownloadHtml
-                                ),
-                                DsTopBarCapsuleAction(
-                                    icon = DsRoundedIcons.Refresh,
-                                    contentDescription = restartDesc,
-                                    onClick = onRestartApp
+                        val moreDesc = stringResource(R.string.interactive_ui_view_more_actions)
+                        Box {
+                            DsTopBarActionCapsule(
+                                actions = listOf(
+                                    DsTopBarCapsuleAction(
+                                        icon = DsRoundedIcons.Download,
+                                        contentDescription = downloadDesc,
+                                        onClick = onDownloadHtml
+                                    ),
+                                    DsTopBarCapsuleAction(
+                                        icon = DsRoundedIcons.Refresh,
+                                        contentDescription = restartDesc,
+                                        onClick = onRestartApp
+                                    ),
+                                    DsTopBarCapsuleAction(
+                                        icon = DsRoundedIcons.MoreHorizontal,
+                                        contentDescription = moreDesc,
+                                        onClick = { menuExpanded = true }
+                                    )
                                 )
                             )
-                        )
+                            DsAnchoredPopup(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                                fitContent = true,
+                                preferAbove = false
+                            ) {
+                                DsActionItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (showCode) R.string.interactive_ui_view_back_to_preview
+                                                else R.string.interactive_ui_view_view_source
+                                            )
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = DsRoundedIcons.Code,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        showCode = !showCode
+                                    }
+                                )
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.interactive_ui_view_copy_code)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = DsRoundedIcons.Copy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onCopyCode()
+                                    }
+                                )
+                                if (extraMenuActions.isNotEmpty()) {
+                                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    extraMenuActions.forEach { action ->
+                                        DsActionItem(
+                                            text = { Text(action.label) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = action.icon,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpanded = false
+                                                action.onClick()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 )
             }
         ) {
-            InteractiveWebCanvas(
-                html = fullscreenHtml,
-                baseUrl = baseUrl,
-                allowFileAccess = allowLocalFileAccess,
-                reloadKey = reloadKey,
-                isDark = isDark,
-                fill = true,
-                onError = onError,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (showCode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    CodeBlock(code = rawHtml, language = "html", modifier = Modifier.fillMaxSize())
+                }
+            } else {
+                InteractiveWebCanvas(
+                    html = fullscreenHtml,
+                    baseUrl = baseUrl,
+                    allowFileAccess = allowLocalFileAccess,
+                    reloadKey = reloadKey,
+                    isDark = isDark,
+                    fill = true,
+                    onError = onError,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }

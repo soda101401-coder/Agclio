@@ -92,9 +92,7 @@ fun InteractiveUiView(
     val scope = rememberCoroutineScope()
     val isDark = isAppInDarkTheme()
     var isFullscreen by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Preview, 1 = Code
     var reloadKey by remember { mutableIntStateOf(0) }
-    var menuExpanded by remember { mutableStateOf(false) }
     val linkHandler = LocalFileLinkHandler.current
     val path = spec.filePath?.let { raw ->
         val ideWorkspace = if (!linkHandler.previewWorkspaceRequired && linkHandler.previewWorkspace.isNullOrBlank() &&
@@ -215,21 +213,13 @@ fun InteractiveUiView(
         Box(modifier = Modifier.fillMaxWidth()) {
             val bodyState = when {
                 fileMissing && watchedFile != null -> InteractiveUiBodyState.MISSING
-                selectedTab == 0 && inlineHtml.isBlank() && spec.filePath != null && path == null -> InteractiveUiBodyState.MISSING
-                selectedTab == 0 && inlineHtml.isBlank() -> InteractiveUiBodyState.LOADING
-                selectedTab == 0 -> InteractiveUiBodyState.CANVAS
-                else -> InteractiveUiBodyState.CODE
+                inlineHtml.isBlank() && spec.filePath != null && path == null -> InteractiveUiBodyState.MISSING
+                inlineHtml.isBlank() -> InteractiveUiBodyState.LOADING
+                else -> InteractiveUiBodyState.CANVAS
             }
             DsMorphingContent(
                 targetState = bodyState,
                 modifier = Modifier.fillMaxWidth(),
-                direction = { from, to ->
-                    when {
-                        from == InteractiveUiBodyState.CANVAS && to == InteractiveUiBodyState.CODE -> 1
-                        from == InteractiveUiBodyState.CODE && to == InteractiveUiBodyState.CANVAS -> -1
-                        else -> 0
-                    }
-                },
                 label = "interactive_ui_body"
             ) { state ->
                 when (state) {
@@ -260,7 +250,8 @@ fun InteractiveUiView(
                             DsLoadingRow(label = stringResource(R.string.a2ui_loading))
                         }
                     }
-                    InteractiveUiBodyState.CANVAS -> {
+                    InteractiveUiBodyState.CANVAS,
+                    InteractiveUiBodyState.CODE -> {
                         InteractiveWebCanvas(
                             html = inlineHtml,
                             baseUrl = baseUrl,
@@ -271,35 +262,15 @@ fun InteractiveUiView(
                             onError = { runtimeError = it }
                         )
                     }
-                    InteractiveUiBodyState.CODE -> {
-                        CodeBlock(code = effectiveRawHtml, language = "html")
-                    }
                 }
             }
 
-            if (bodyState == InteractiveUiBodyState.CANVAS || bodyState == InteractiveUiBodyState.CODE) {
-                InteractiveUiFloatingActions(
+            if (bodyState == InteractiveUiBodyState.CANVAS && effectiveRawHtml.isNotBlank()) {
+                InteractiveUiPreviewFooterOverlay(
+                    title = spec.title,
                     showLiveBadge = watchedFile != null && !fileMissing,
-                    hasHtml = effectiveRawHtml.isNotBlank(),
-                    isCodeView = selectedTab == 1,
-                    menuExpanded = menuExpanded,
-                    onMenuExpandedChange = { menuExpanded = it },
-                    onDownloadHtml = onDownloadHtml,
                     onOpenFullscreen = { isFullscreen = true },
-                    onToggleCodeView = { selectedTab = if (selectedTab == 1) 0 else 1 },
-                    onRestartApp = {
-                        runtimeError = null
-                        reloadKey++
-                    },
-                    onCopyCode = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText(spec.title, effectiveRawHtml))
-                        AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_code))
-                    },
-                    extraMenuActions = extraMenuActions,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
+                    modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
         }
@@ -309,20 +280,27 @@ fun InteractiveUiView(
         }
     }
 
-    // Fullscreen Canvas Dialog (shares live file-watch reloads and allows full-bleed 100vh layouts)
+    // Fullscreen Canvas Dialog (shares live file-watch reloads, 100vh layout, and overflow actions)
     if (isFullscreen && fullscreenHtml.isNotBlank()) {
         InteractiveUiFullscreenDialog(
             title = spec.title,
             fullscreenHtml = fullscreenHtml,
+            rawHtml = effectiveRawHtml,
             baseUrl = baseUrl,
             allowLocalFileAccess = allowLocalFileAccess,
             reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
             isDark = isDark,
             onDownloadHtml = onDownloadHtml,
+            onCopyCode = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText(spec.title, effectiveRawHtml))
+                AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_code))
+            },
             onRestartApp = {
                 runtimeError = null
                 reloadKey++
             },
+            extraMenuActions = extraMenuActions,
             onError = { runtimeError = it },
             onDismiss = { isFullscreen = false }
         )
