@@ -103,7 +103,7 @@ internal data class TeamDotUiState(
     val mode: TeamDotMode = TeamDotMode.COORDINATOR,
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupModelOptions: List<TeamDotModelOption> = emptyList(),
-    val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.MENTION_ONLY,
+    val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
     val maxRelayRounds: Int = 3,
     val groupRunning: Boolean = false,
     val threads: List<TeamDotThreadMeta> = emptyList(),

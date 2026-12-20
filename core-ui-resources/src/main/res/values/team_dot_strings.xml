@@ -15,7 +15,7 @@
     <string name="team_dot_quick_brief">Summarize current workspace status</string>
     <string name="team_dot_quick_review">Review recent code changes in parallel</string>
     <string name="team_dot_quick_plan">Break down a task across models</string>
-    <string name="team_dot_composer_placeholder">Message Dot team, send anytime…</string>
+    <string name="team_dot_composer_placeholder">Message Dot</string>
     <string name="team_dot_send_cd">Send to Team Dot</string>
     <string name="team_dot_degraded_queue_hint">Model does not support mid-turn steer; queued safely for next turn.</string>
     <string name="team_dot_dispatch_label">Dispatched to %1$s</string>
@@ -84,7 +84,7 @@
     <string name="team_dot_group_round_value">%1$d rounds</string>
     <string name="team_dot_group_pause_cd">Stop group replies</string>
     <string name="team_dot_stop_reply_cd">Stop reply</string>
-    <string name="team_dot_group_composer_placeholder">Message or @mention a member</string>
+    <string name="team_dot_group_composer_placeholder">Message or @member</string>
     <string name="team_dot_group_member_unavailable">This member is currently unable to reply.</string>
     <string name="team_dot_group_member_replying">Replying…</string>
     <string name="team_dot_group_member_aborted">Reply stopped.</string>

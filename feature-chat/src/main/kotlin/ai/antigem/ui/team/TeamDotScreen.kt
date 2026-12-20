@@ -28,8 +28,8 @@ import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
+import ai.antigem.ui.designsystem.LocalPageFooterHeight
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsAgentStatusEnter
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
@@ -59,8 +59,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -70,6 +68,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -87,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -234,12 +234,14 @@ internal fun TeamDotScreen(
         },
     ) {
         val headerHeight = LocalPageHeaderHeight.current
+        val footerHeight = LocalPageFooterHeight.current
         if (state.timeline.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
                         top = headerHeight + AgclioDesign.spacing.lg,
+                        bottom = footerHeight + AgclioDesign.spacing.lg,
                         start = AgclioDesign.spacing.screenHorizontal,
                         end = AgclioDesign.spacing.screenHorizontal,
                     ),
@@ -262,8 +264,8 @@ internal fun TeamDotScreen(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = headerHeight + AgclioDesign.spacing.sm,
-                    bottom = AgclioDesign.spacing.lg,
+                    top = headerHeight + AgclioDesign.spacing.md,
+                    bottom = footerHeight + AgclioDesign.spacing.md,
                     start = AgclioDesign.spacing.screenHorizontal,
                     end = AgclioDesign.spacing.screenHorizontal,
                 ),
@@ -781,8 +783,6 @@ private fun TeamDotComposerFooter(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .imePadding()
-            .navigationBarsPadding()
             .padding(
                 horizontal = AgclioDesign.spacing.screenHorizontal,
                 vertical = AgclioDesign.spacing.sm,
@@ -798,58 +798,80 @@ private fun TeamDotComposerFooter(
                 onAction = onOpenHub,
             )
         }
+        DsExpandableContent(expanded = inGroup && members.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                members.forEach { member ->
+                    DsPresetChip(
+                        label = "@${member.mentionHandle}",
+                        selected = isMentionedInDraft(draft, member.mentionHandle),
+                        onClick = {
+                            onDraftChange(toggleMentionInDraft(draft, member.mentionHandle))
+                        },
+                    )
+                }
+            }
+        }
         DsSolidFloatingSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(AgclioDesign.radii.composer),
         ) {
-            Column {
-                DsExpandableContent(expanded = inGroup && members.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                    ) {
-                        members.forEach { member ->
-                            DsPresetChip(
-                                label = "@${member.mentionHandle}",
-                                selected = isMentionedInDraft(draft, member.mentionHandle),
-                                onClick = {
-                                    onDraftChange(toggleMentionInDraft(draft, member.mentionHandle))
-                                },
-                            )
-                        }
-                    }
-                }
-                Row(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Add,
+                    contentDescription = stringResource(R.string.team_dot_roster_cd),
+                    onClick = onOpenHub,
+                    size = AgclioDesign.sizes.composerActionButton,
+                    iconSize = 18.dp,
+                    containerColor = Color.Transparent, // ui-native: clean inline composer icon
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                ) {
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.Add,
-                        contentDescription = stringResource(R.string.team_dot_roster_cd),
-                        onClick = onOpenHub,
-                        size = AgclioDesign.sizes.composerActionButton,
-                        iconSize = 18.dp,
-                        containerColor = Color.Transparent, // ui-native: clean inline composer icon
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    DsTextField(
-                        value = draft,
-                        onValueChange = onDraftChange,
-                        modifier = Modifier.weight(1f),
-                        placeholder = stringResource(if (inGroup) R.string.team_dot_group_composer_placeholder else R.string.team_dot_composer_placeholder),
-                        singleLine = false,
-                        minLines = 1,
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { onSend() }),
-                    )
-                    DsMorphingContent(
+                        .weight(1f)
+                        .padding(vertical = AgclioDesign.spacing.xs),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (draft.isEmpty()) {
+                                Text(
+                                    text = stringResource(
+                                        if (inGroup) R.string.team_dot_group_composer_placeholder
+                                        else R.string.team_dot_composer_placeholder
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                DsMorphingContent(
                         targetState = actionSlot,
                         contentAlignment = Alignment.Center,
                         label = "team_dot_composer_action",
@@ -875,8 +897,7 @@ private fun TeamDotComposerFooter(
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            ComposerActionSlot.NONE -> Spacer(Modifier.size(1.dp))
-                        }
+                        ComposerActionSlot.NONE -> Spacer(Modifier.size(1.dp))
                     }
                 }
             }

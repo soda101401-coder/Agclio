@@ -15,7 +15,7 @@
     <string name="team_dot_quick_brief">汇总当前工作区进度</string>
     <string name="team_dot_quick_review">让多模型并行检查最近改动</string>
     <string name="team_dot_quick_plan">把任务拆给团队并行推进</string>
-    <string name="team_dot_composer_placeholder">给 Dot 团队发消息，随时可连发…</string>
+    <string name="team_dot_composer_placeholder">给 Dot 发消息</string>
     <string name="team_dot_send_cd">发送给 Team Dot</string>
     <string name="team_dot_degraded_queue_hint">当前模型不支持中途插话，已自动转为排队执行。</string>
     <string name="team_dot_dispatch_label">已派给 %1$s</string>
@@ -84,7 +84,7 @@
     <string name="team_dot_group_round_value">%1$d 轮</string>
     <string name="team_dot_group_pause_cd">停止群聊回复</string>
     <string name="team_dot_stop_reply_cd">停止回复</string>
-    <string name="team_dot_group_composer_placeholder">发消息或 @成员 点名</string>
+    <string name="team_dot_group_composer_placeholder">发消息或 @成员</string>
     <string name="team_dot_group_member_unavailable">该成员暂时无法回复。</string>
     <string name="team_dot_group_member_replying">正在回复…</string>
     <string name="team_dot_group_member_aborted">已停止回复。</string>

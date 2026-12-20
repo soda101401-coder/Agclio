@@ -23,7 +23,7 @@ internal data class TeamDotConfig(
     val voiceAgent: AgentKind? = null,
     val voiceModelId: String = "",
     val groupMembers: List<GroupMemberConfig> = emptyList(),
-    val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.MENTION_ONLY,
+    val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
     val maxRelayRounds: Int = 3,
     val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
     val dotBuiltInEnabled: Boolean = true,
@@ -152,7 +152,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 voiceAgent = obj.optString("voiceAgent", "").takeIf { it.isNotBlank() }?.let { runCatching { AgentKind.valueOf(it) }.getOrNull() },
                 voiceModelId = obj.optString("voiceModelId", ""),
                 groupRoutingPolicy = obj.optString("groupRoutingPolicy", "").let { raw ->
-                    runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.MENTION_ONLY)
+                    runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.ROUND_ROBIN)
                 },
                 maxRelayRounds = obj.optInt("maxRelayRounds", 3).coerceIn(3, 5),
                 dotWorkProfile = obj.optString("dotWorkProfile", "").let { raw ->

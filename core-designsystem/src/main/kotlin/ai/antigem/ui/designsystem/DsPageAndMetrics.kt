@@ -21,6 +21,9 @@ import androidx.compose.ui.text.style.TextOverflow
 /** Measured height of an overlaid page header; scroll content pads itself by this amount. */
 val LocalPageHeaderHeight = compositionLocalOf { 0.dp }
 
+/** Measured height of an overlaid page footer; scroll content pads its bottom by this amount. */
+val LocalPageFooterHeight = compositionLocalOf { 0.dp }
+
 /**
  * Fixed header and optional footer around a bounded content area. Use the host's original
  * renderer and scroll state. Apply safe drawing/IME insets once at the outermost owner.
@@ -91,8 +94,13 @@ fun DsPageFrame(
                         }.map { it.measure(looseConstraints) }
                     }
 
+                    val footerHeightDp = (footerPlaceables.maxOfOrNull { it.height } ?: 0).toDp()
+
                     val contentPlaceables = subcompose(DsPageFrameSlot.Content) {
-                        CompositionLocalProvider(LocalPageHeaderHeight provides headerHeightDp) {
+                        CompositionLocalProvider(
+                            LocalPageHeaderHeight provides headerHeightDp,
+                            LocalPageFooterHeight provides footerHeightDp,
+                        ) {
                             Box(Modifier.fillMaxSize().dsMaterialSource(visible = true)) {
                                 DsClearMaterialBackdrop {
                                     content()

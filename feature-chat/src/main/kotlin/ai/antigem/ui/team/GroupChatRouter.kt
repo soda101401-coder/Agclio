@@ -111,12 +111,13 @@ internal class GroupChatRouter(
 
         when (policy) {
             GroupRoutingPolicy.MENTION_ONLY -> {
-                val targets = mentioned.ifEmpty { listOf(members.first()) }
+                val targets = mentioned.ifEmpty { listOf(ordered.first()) }
                 for (member in targets) runMember(roomId, user, member, members, config, policy)
             }
 
             GroupRoutingPolicy.ROUND_ROBIN -> {
-                for (member in ordered) {
+                val targets = if (mentioned.isNotEmpty()) mentioned else ordered
+                for (member in targets) {
                     currentCoroutineContext().ensureActive()
                     runMember(roomId, user, member, members, config, policy)
                     // If user interjected mid-round, yield immediately so outer loop handles the fresh wave.
