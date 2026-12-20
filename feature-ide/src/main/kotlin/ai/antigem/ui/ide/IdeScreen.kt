@@ -209,15 +209,6 @@ fun IdeScreen(
         closeIdeRun()
     }
 
-    androidx.activity.compose.BackHandler(enabled = isVisible && showFindBar && runnerSession == null) {
-        showFindBar = false
-        findQuery = ""
-        currentEditorView?.stopSearch()
-        searchMatchCount = 0
-        currentMatchIndex = -1
-        keyboardController?.hide()
-    }
-
     // Auto-scroll active tab into view when activeTabPath or tabs change
     LaunchedEffect(activeTabPath, openTabs.size) {
         if (activeTabPath != null) {
@@ -281,6 +272,16 @@ fun IdeScreen(
     val isImageFile = FileKinds.of(activeName) == FileKind.IMAGE
     val isSvgFile = FileKinds.extOf(activeName) == "svg"
     var showSvgSource by remember(activeTabPath) { mutableStateOf(false) }
+    val findBarVisible = showFindBar && activeTab != null && !isImageFile && !(isSvgFile && !showSvgSource)
+    androidx.activity.compose.BackHandler(enabled = isVisible && findBarVisible && runnerSession == null) {
+        showFindBar = false
+        findQuery = ""
+        currentEditorView?.stopSearch()
+        searchMatchCount = 0
+        currentMatchIndex = -1
+        keyboardController?.hide()
+    }
+
     var binaryWarningDialog by remember { mutableStateOf<BinaryWarningTab?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -363,7 +364,7 @@ fun IdeScreen(
                     }
 
                     // Interactive Find in File Bar
-                    DsExpandableContent(expanded = showFindBar && activeTab != null && !isImageFile && !(isSvgFile && !showSvgSource)) {
+                    DsExpandableContent(expanded = findBarVisible) {
                         IdeFindInFileBar(
                             findQuery = findQuery,
                             onFindQueryChange = { findQuery = it },

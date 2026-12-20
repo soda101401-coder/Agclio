@@ -431,8 +431,8 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
     }
     pendingUninstall?.let { (key, scope, name) ->
         DsConfirmDialog(
-            title = "卸载插件「$name」？",
-            message = "卸载后将停用该插件提供的全部能力。",
+            title = stringResource(R.string.claude_plugins_uninstall_confirm_title, name),
+            message = stringResource(R.string.claude_plugins_uninstall_confirm_message),
             confirmLabel = stringResource(R.string.claude_settings_screen_uninstall),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -445,8 +445,8 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
     }
     pendingRemoveMarket?.let { name ->
         DsConfirmDialog(
-            title = "移除插件市场「$name」？",
-            message = "移除后将不再从该市场拉取插件目录。",
+            title = stringResource(R.string.claude_plugins_remove_market_confirm_title, name),
+            message = stringResource(R.string.claude_plugins_remove_market_confirm_message),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,

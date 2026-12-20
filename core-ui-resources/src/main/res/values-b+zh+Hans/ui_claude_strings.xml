@@ -202,6 +202,10 @@
     <string name="claude_settings_screen_no_plugins_installed_find_some_in_discover">"没有安装插件。在“发现”中找到一些。"</string>
     <string name="claude_settings_screen_update">"更新"</string>
     <string name="claude_settings_screen_uninstall">"卸载"</string>
+    <string name="claude_plugins_uninstall_confirm_title">卸载插件「%1$s」？</string>
+    <string name="claude_plugins_uninstall_confirm_message">卸载后将停用该插件提供的全部能力。</string>
+    <string name="claude_plugins_remove_market_confirm_title">移除插件市场「%1$s」？</string>
+    <string name="claude_plugins_remove_market_confirm_message">移除后将不再从该市场拉取插件目录。</string>
     <string name="claude_settings_screen_search_plugins">"搜索 %1$s 插件"</string>
     <string name="claude_settings_screen_searching">"正在寻找…"</string>
     <string name="claude_settings_screen_plugin_s">"%1$s 插件"</string>

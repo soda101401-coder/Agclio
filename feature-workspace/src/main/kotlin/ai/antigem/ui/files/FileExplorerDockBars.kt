@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,14 +131,26 @@ internal fun FileExplorerBottomBar(
                 )
             )
         }
+        val showSelectionToolbar = state.selecting && state.onPickFiles == null
+        LaunchedEffect(showSelectionToolbar) {
+            if (!showSelectionToolbar) state.selMenuOpen = false
+        }
         DsOverlayVisibility(
-            visible = state.selecting && state.onPickFiles == null,
+            visible = showSelectionToolbar,
             enter = swapEnter,
             exit = swapExit,
         ) {
             val sel = state.selected.values.toList().ifEmpty { lastSelection }
+            val selectedSide = state.side
+            // The exit still draws the last selection; it must not act on it.
+            fun withCurrentSelection(action: () -> Unit): () -> Unit = {
+                if (sel.isNotEmpty() && state.onPickFiles == null && state.side == selectedSide &&
+                    state.selected.values.toList() == sel
+                ) action()
+            }
             Box(
                 Modifier
+                    .then(if (showSelectionToolbar) Modifier else Modifier.clearAndSetSemantics {})
                     .fillMaxWidth()
                     .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.sm)
             ) {
@@ -147,7 +160,7 @@ internal fun FileExplorerBottomBar(
                         DsSelectionAction(
                             icon = DsIconKind.Copy,
                             label = stringResource(R.string.copy_text),
-                            onClick = {
+                            onClick = withCurrentSelection {
                                 ExplorerClipboard.set(sel, move = false, state.side)
                                 state.selected.clear()
                                 state.snack(if (state.phoneTab) context.getString(R.string.workspace_file_copied_tabs) else context.getString(R.string.workspace_file_copied))
@@ -156,7 +169,7 @@ internal fun FileExplorerBottomBar(
                         DsSelectionAction(
                             icon = DsIconKind.Cut,
                             label = stringResource(R.string.file_explorer_cut),
-                            onClick = {
+                            onClick = withCurrentSelection {
                                 ExplorerClipboard.set(sel, move = true, state.side)
                                 state.selected.clear()
                                 state.snack(if (state.phoneTab) context.getString(R.string.workspace_file_cut_tabs) else context.getString(R.string.workspace_file_cut))
@@ -165,31 +178,31 @@ internal fun FileExplorerBottomBar(
                         DsSelectionAction(
                             icon = DsIconKind.Share,
                             label = stringResource(R.string.share_text),
-                            onClick = { state.shareEntries(sel) }
+                            onClick = withCurrentSelection { state.shareEntries(sel) }
                         ),
                         DsSelectionAction(
                             icon = DsIconKind.Delete,
                             label = stringResource(R.string.browser_screen_delete),
                             destructive = true,
-                            onClick = { state.deleteTargets = sel }
+                            onClick = withCurrentSelection { state.deleteTargets = sel }
                         ),
                         DsSelectionAction(
                             icon = DsIconKind.More,
                             label = stringResource(R.string.text_selection_more),
-                            onClick = { state.selMenuOpen = true }
+                            onClick = withCurrentSelection { state.selMenuOpen = true }
                         )
                     )
                 )
                 Box(Modifier.align(Alignment.TopEnd)) {
-                    DsAnchoredPopup(expanded = state.selMenuOpen, onDismissRequest = { state.selMenuOpen = false }, fitContent = true) {
-                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_compress_to_zip)) }, leadingIcon = { Icon(DsRoundedIcons.FolderArchive, null) }, onClick = { state.selMenuOpen = false; state.compressTargets = sel })
-                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(DsRoundedIcons.Copy, null) }, onClick = { state.selMenuOpen = false; state.destRequest = DestRequest(DestOp.COPY, sel, state.side) })
-                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(DsRoundedIcons.FolderMove, null) }, onClick = { state.selMenuOpen = false; state.destRequest = DestRequest(DestOp.MOVE, sel, state.side) })
+                    DsAnchoredPopup(expanded = showSelectionToolbar && state.selMenuOpen, onDismissRequest = { state.selMenuOpen = false }, fitContent = true) {
+                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_compress_to_zip)) }, leadingIcon = { Icon(DsRoundedIcons.FolderArchive, null) }, onClick = withCurrentSelection { state.selMenuOpen = false; state.compressTargets = sel })
+                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(DsRoundedIcons.Copy, null) }, onClick = withCurrentSelection { state.selMenuOpen = false; state.destRequest = DestRequest(DestOp.COPY, sel, state.side) })
+                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(DsRoundedIcons.FolderMove, null) }, onClick = withCurrentSelection { state.selMenuOpen = false; state.destRequest = DestRequest(DestOp.MOVE, sel, state.side) })
                         if (sel.size == 1) {
-                            DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(DsRoundedIcons.Edit, null) }, onClick = { state.selMenuOpen = false; state.renameTarget = sel.first() })
-                            DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = { state.selMenuOpen = false; state.detailsFor = sel.first() })
+                            DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(DsRoundedIcons.Edit, null) }, onClick = withCurrentSelection { state.selMenuOpen = false; state.renameTarget = sel.first() })
+                            DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = withCurrentSelection { state.selMenuOpen = false; state.detailsFor = sel.first() })
                         }
-                        DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = {
+                        DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = withCurrentSelection {
                             state.selMenuOpen = false; copyText(context, sel.joinToString("\n") { it.path }); state.snack(context.getString(R.string.workspace_file_paths_copied))
                         })
                     }

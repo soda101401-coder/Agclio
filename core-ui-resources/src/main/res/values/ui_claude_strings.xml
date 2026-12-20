@@ -202,6 +202,10 @@
     <string name="claude_settings_screen_no_plugins_installed_find_some_in_discover">"No plugins installed. Find some in Discover."</string>
     <string name="claude_settings_screen_update">"Update"</string>
     <string name="claude_settings_screen_uninstall">"Uninstall"</string>
+    <string name="claude_plugins_uninstall_confirm_title">Uninstall plugin %1$s?</string>
+    <string name="claude_plugins_uninstall_confirm_message">Uninstalling will disable all capabilities provided by this plugin.</string>
+    <string name="claude_plugins_remove_market_confirm_title">Remove plugin marketplace %1$s?</string>
+    <string name="claude_plugins_remove_market_confirm_message">The plugin catalog will no longer be retrieved from this marketplace.</string>
     <string name="claude_settings_screen_search_plugins">"Search %1$s plugins"</string>
     <string name="claude_settings_screen_searching">"Searching…"</string>
     <string name="claude_settings_screen_plugin_s">"%1$s plugin(s)"</string>
