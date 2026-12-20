@@ -2,8 +2,10 @@ package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsFloatingAction
 import ai.antigem.ui.designsystem.DsFloatingActionPopup
@@ -12,6 +14,7 @@ import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -264,50 +267,21 @@ internal fun TeamDotReplyPreviewBar(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dark = isAppInDarkTheme()
-    val borderColor = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-
     DsSolidFloatingSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(0.75.dp, borderColor),
+        shape = RoundedCornerShape(AgclioDesign.radii.lg),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = AgclioDesign.spacing.md, end = AgclioDesign.spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(28.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.team_dot_replying_to, replyTo.senderName),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = replyTo.snippet,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            TeamDotReplyLine(replyTo, Modifier.weight(1f))
             DsCircleIconButton(
                 icon = DsRoundedIcons.Close,
                 contentDescription = stringResource(R.string.team_dot_clear_history_cancel),
                 onClick = onClear,
-                size = 30.dp,
-                iconSize = 15.dp,
+                size = 34.dp,
+                iconSize = AgclioDesign.iconSizes.sm,
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -316,44 +290,61 @@ internal fun TeamDotReplyPreviewBar(
 }
 
 @Composable
-internal fun TeamDotQuotedReplyChip(
-    replyTo: TeamDotReplyRef,
+internal fun TeamDotReplyLine(replyTo: TeamDotReplyRef, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier.widthIn(max = 310.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+    ) {
+        Icon(DsRoundedIcons.Reply, null, Modifier.size(AgclioDesign.iconSizes.sm), tint = color)
+        Text(
+            text = replyTo.snippet.ifBlank { replyTo.senderName }.replace('\n', ' ').replace('\r', ' '),
+            style = MaterialTheme.typography.bodySmall,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+internal fun TeamDotSenderLine(
+    item: TeamDotThreadItem.DotBubble,
+    member: GroupMemberConfig?,
+    onNudgeMember: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val dark = isAppInDarkTheme()
-    val bg = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.055f)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(2.5.dp)
-                .height(24.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = replyTo.senderName,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = replyTo.snippet,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+    val name = item.senderName?.takeIf { it.isNotBlank() } ?: return
+    val memberId = item.groupMemberId
+    val haptic = LocalHapticFeedback.current
+    val nudge = if (memberId != null && onNudgeMember != null) {
+        Modifier.pointerInput(memberId, onNudgeMember) {
+            detectTapGestures(onDoubleTap = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onNudgeMember(memberId)
+            })
         }
+    } else Modifier
+    Row(
+        modifier = modifier.widthIn(max = 310.dp).then(nudge),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+    ) {
+        val symbol = member?.avatarEmoji.orEmpty()
+        if (symbol.isNotBlank()) {
+            TeamDotAvatarBadge(symbol, item.senderAgent, size = 14.dp)
+        } else {
+            item.senderAgent?.let { AgentBrandLogo(it, size = 14.dp) }
+        }
+        val role = member?.roleTitle.orEmpty()
+        Text(
+            text = if (role.isBlank()) name else "$name · $role",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -399,6 +390,21 @@ internal fun TeamDotMessageContextOverlay(
                 horizontalAlignment = bubbleAlign,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (!target.isUser && target.groupMemberId != null && target.senderName.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        target.senderAgent?.let { agent ->
+                            AgentBrandLogo(agent = agent, size = 14.dp)
+                        }
+                        Text(
+                            text = target.senderName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 // Lifted crisp message preview bubble
                 Surface(
                     modifier = Modifier
@@ -420,21 +426,6 @@ internal fun TeamDotMessageContextOverlay(
                             .padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        if (!target.isUser && target.groupMemberId != null && target.senderName.isNotBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                target.senderAgent?.let { agent ->
-                                    AgentBrandLogo(agent = agent, size = 14.dp)
-                                }
-                                Text(
-                                    text = target.senderName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
                         Text(
                             text = target.text,
                             style = MaterialTheme.typography.bodyLarge.copy(
@@ -496,29 +487,11 @@ private fun TeamDotContextMenuRow(
     label: String,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Normal,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
+    DsActionItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        onClick = onClick,
+    )
 }
 
 

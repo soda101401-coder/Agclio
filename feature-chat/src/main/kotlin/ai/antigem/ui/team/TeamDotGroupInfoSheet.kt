@@ -8,7 +8,6 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -131,32 +130,29 @@ internal fun TeamDotGroupInfoSheet(
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            // 1. WeChat-style 5-column member avatar grid
-            DsGroupedCard(contentPadding = PaddingValues(14.dp)) {
-                TeamDotMemberAvatarGrid(
-                    ownerName = displayOwnerName,
-                    ownerAvatarEmoji = state.ownerAvatarEmoji,
-                    members = state.groupMembers,
-                    removeMode = removeMode,
-                    onClickOwner = { showProfileEditor = true },
-                    onClickMember = { member ->
-                        if (removeMode) {
-                            if (state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS) {
-                                onRemoveMember(member.memberId)
-                            }
-                        } else {
-                            editingMemberId = member.memberId
+            TeamDotMemberAvatarGrid(
+                ownerName = displayOwnerName,
+                ownerAvatarEmoji = state.ownerAvatarEmoji,
+                members = state.groupMembers,
+                removeMode = removeMode,
+                onClickOwner = { showProfileEditor = true },
+                onClickMember = { member ->
+                    if (removeMode) {
+                        if (state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS) {
+                            onRemoveMember(member.memberId)
                         }
-                    },
-                    onClickAdd = {
-                        removeMode = false
-                        showAddMember = true
-                    },
-                    onToggleRemoveMode = {
-                        removeMode = !removeMode
-                    },
-                )
-            }
+                    } else {
+                        editingMemberId = member.memberId
+                    }
+                },
+                onClickAdd = {
+                    removeMode = false
+                    showAddMember = true
+                },
+                onToggleRemoveMode = {
+                    removeMode = !removeMode
+                },
+            )
             DsSectionFooter(
                 text = stringResource(
                     if (removeMode) R.string.team_dot_group_grid_remove_hint else R.string.team_dot_group_grid_hint,
@@ -164,7 +160,7 @@ internal fun TeamDotGroupInfoSheet(
             )
 
             // 2. Group Profile, Announcement, Pins, Files, Digest
-            DsSettingsGroup(count = 5) { index ->
+            DsSettingsGroup(count = 5, containerColor = Color.Transparent) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.team_dot_group_profile_row_title),
@@ -253,15 +249,13 @@ internal fun TeamDotGroupInfoSheet(
                 TeamDotDiscussionPaceSetting()
             }
 
-            // 4. Dot global settings (secondary settings hub)
-            DsSettingsGroup(count = 1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.team_dot_group_open_dot_settings),
-                    subtitle = stringResource(R.string.team_dot_group_open_dot_settings_subtitle),
-                    icon = DsRoundedIcons.Settings,
-                    onClick = onOpenDotSettings,
-                )
-            }
+            DsSettingsRow(
+                title = stringResource(R.string.team_dot_group_open_dot_settings),
+                subtitle = stringResource(R.string.team_dot_group_open_dot_settings_subtitle),
+                icon = DsRoundedIcons.Settings,
+                showChevron = true,
+                onClick = onOpenDotSettings,
+            )
 
             // 5. Clear chat history
             DsDangerRow(

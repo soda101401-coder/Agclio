@@ -9,7 +9,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -92,35 +91,6 @@ internal fun TeamDotAvatarBadge(
                 modifier = Modifier.size(size * 0.52f),
 )
         }
-    }
-}
-
-/**
- * Compact role title pill rendered next to a member's name (WeChat/QQ/Telegram style).
- */
-@Composable
-internal fun TeamDotRoleBadge(
-    roleTitle: String,
-    modifier: Modifier = Modifier,
-) {
-    val clean = roleTitle.trim()
-    if (clean.isEmpty()) return
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(AgclioDesign.radii.xs))
-            .background(dsSoftSelectedFill())
-            .padding(horizontal = 6.dp, vertical = 1.5.dp),
-    ) {
-        Text(
-            text = clean,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

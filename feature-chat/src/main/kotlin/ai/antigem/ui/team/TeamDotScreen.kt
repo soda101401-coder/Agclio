@@ -3,7 +3,6 @@ package ai.antigem.ui.team
 import ai.antigem.core.resources.R
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
@@ -72,8 +71,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -537,7 +534,7 @@ internal fun TeamDotScreen(
                         is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(
                             item = item,
                             memberConfig = item.groupMemberId?.let { membersById[it] },
-                            showSenderHeader = !sameSenderAsPrev,
+                            showSenderHeader = inGroup && !sameSenderAsPrev,
                             animateEnter = shouldAnimate,
                             onEnterFinished = { animatedIds.add(stableKey) },
                             onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
@@ -837,7 +834,7 @@ private fun TeamDotTopHeader(
                     DsRollingText(
                         text = if (state.mode == TeamDotMode.GROUP_CHAT) {
                             groupHeaderLabel
-                        } else state.coordinatorDisplayName,
+                        } else "Dot",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -908,7 +905,6 @@ private fun TeamDotUserBubble(
     modifier: Modifier = Modifier,
 ) {
     val isDark = isAppInDarkTheme()
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     val borderMod = if (isDark) {
@@ -932,55 +928,55 @@ private fun TeamDotUserBubble(
                 onOpenAttachment = onOpenAttachment,
             )
         }
-        if (item.text.isNotBlank() || item.fromVoice) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = 310.dp)
-                .clip(shape)
-                .background(AppColors.userBubble)
-                .then(borderMod)
-                .combinedClickable(
-                    interactionSource = remember(item.id) { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                    onLongClick = {
-                        if (item.text.isNotBlank()) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongPress(item.text)
-                        }
-                    },
-                )
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                item.replyTo?.let { quote ->
-                    TeamDotQuotedReplyChip(replyTo = quote)
-                }
-                if (item.fromVoice) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Headset,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(R.string.team_dot_voice_tag),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Text(
-                    text = item.text,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+        item.replyTo?.let { reply ->
+            TeamDotReplyLine(reply, Modifier.padding(end = AgclioDesign.spacing.sm))
         }
+        if (item.text.isNotBlank() || item.fromVoice) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 310.dp)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .then(borderMod)
+                    .combinedClickable(
+                        interactionSource = remember(item.id) { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                        onLongClick = {
+                            if (item.text.isNotBlank()) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongPress(item.text)
+                            }
+                        },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (item.fromVoice) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = DsRoundedIcons.Headset,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = stringResource(R.string.team_dot_voice_tag),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    Text(
+                        text = item.text,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
         }
     }
 }
@@ -1037,6 +1033,17 @@ private fun TeamDotLeftBubble(
             ),
         horizontalAlignment = Alignment.Start,
     ) {
+        if (showSenderHeader) {
+            TeamDotSenderLine(
+                item = item,
+                member = memberConfig,
+                onNudgeMember = onNudgeMember,
+                modifier = Modifier.padding(start = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xxs),
+            )
+        }
+        item.replyTo?.let { reply ->
+            TeamDotReplyLine(reply, Modifier.padding(start = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xxs))
+        }
         Box(
             modifier = Modifier
                 .defaultMinSize(minWidth = 72.dp, minHeight = 41.dp)
@@ -1056,56 +1063,13 @@ private fun TeamDotLeftBubble(
                 )
                 .animateContentSize(animationSpec = AppMotion.Springs.gentle(reducedMotion))
                 .padding(horizontal = 16.dp, vertical = 11.dp),
-            contentAlignment = if (isTypingOnly && !(showSenderHeader && item.senderName != null)) {
+            contentAlignment = if (isTypingOnly) {
                 Alignment.Center
             } else {
                 Alignment.CenterStart
             },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (showSenderHeader) item.senderName?.let { name ->
-                    val memberId = item.groupMemberId
-                    val nudgeMod = if (memberId != null && onNudgeMember != null) {
-                        Modifier.pointerInput(memberId) {
-                            detectTapGestures(
-                                onDoubleTap = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onNudgeMember(memberId)
-                                },
-                            )
-                        }
-                    } else Modifier
-                    Row(
-                        modifier = nudgeMod,
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        val customAvatar = memberConfig?.avatarEmoji.orEmpty()
-                        if (customAvatar.isNotBlank()) {
-                            TeamDotAvatarBadge(
-                                avatarText = customAvatar,
-                                agentKind = item.senderAgent,
-                                size = 16.dp,
-                            )
-                        } else {
-                            item.senderAgent?.let { agent ->
-                                AgentBrandLogo(agent = agent, size = 14.dp)
-                            }
-                        }
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        val roleTitle = memberConfig?.roleTitle.orEmpty()
-                        if (roleTitle.isNotBlank()) {
-                            TeamDotRoleBadge(roleTitle = roleTitle)
-                        }
-                    }
-                }
-                item.replyTo?.let { quote ->
-                    TeamDotQuotedReplyChip(replyTo = quote)
-                }
                 if (item.isCallSummary) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

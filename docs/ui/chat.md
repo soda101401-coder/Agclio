@@ -10,6 +10,7 @@
 - 顶栏默认放历史导航、中央 Agent 胶囊（`ChatTopBarGestureSwipeCapsule`）和新建会话；切至「右上工作区 + 悬浮状态卡」布局时，右上角替换为 `ChatTopBarWorkspaceButton`（含本地运行态角标及 `Projects / Git / Runtime` 弹窗），新建对话仍可从历史抽屉或上拉手势进入。
 - 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、会话用量、可折叠会话级 MCP 状态 `HudMcpSection` 及 Diff/终端/服务日志入口）；服务日志入口在调试版本或当前错误、中断时显示；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭；原生 CLI 入口留在输入框加号菜单。
 - 单条回复底栏（`AssistantMessageFooter`）统一使用 `onSurface` 72% 不透明度的公共图标（复制、全文选择、朗读、二次确认重新生成、原始载荷与产物入口），右侧仅通过 `ReplyUsageLink` 露实际耗时，金额、额度和估算放二级详情。
+- Dot 用户气泡使用主题 primaryContainer 和 onPrimaryContainer，模型气泡使用中性表面。群聊中同一发送者连续发言只在首条气泡上方显示头像和身份；引用用公共 Reply 图标与单行摘要，放在对应气泡上方。长按菜单共用公共操作行及矢量。聊天信息依次展示成员、共享内容、发言规则和管理操作，共享内容使用带分隔线的平面设置行。
 - 两种工作区布局都在输入框上方右侧使用同一个计划/子任务短胶囊（`ChatComposerExecutionPlanSlot`），点击向上展开实底浮层，正文共用 `UnifiedExecutionStatusBody`。工作区按钮按偏好留在底栏左侧（`ChatComposerWorkspaceControl`）或右上角，不在中间另放状态胶囊。
 - **滚动折叠液态玻璃胶囊（`ChatInputCollapsedCapsule`）**：仅在无草稿、无附件、无排队消息、无菜单/听写及无阻塞性审批/离线态时允许随滚动收起，并同步收起上方工作区行、运行状态入口与 `PlanModeStatusBar`。胶囊复用 `DsMaterial` 液态玻璃背板（无背板时回退 `dsSubtleSpecularHighlight`）+ `dsFloatingControlBorder()` + `dsFloatingControlElevation()`。运行时显示共用的阶段图标和文案，文案带 `agentLabelShimmer` 扫光，缺少活动阶段时显示「正在运行…」。胶囊可显示最多 2 项精简元信息（计划进度 / 活跃子任务数 / 计划模式），停止按钮为独立的 `42.dp` 圆钮。等待审批、等待输入、限流、重试和重连时显示对应的警告文案，暂停扫光并隐藏停止按钮。空闲时显示「回复」。
 - 快捷面板按运行方式、模式、推理和权限的统一顺序按整行呈现，按当前会话能力显示。Claude 的执行和计划独立展示，计划期间调整的执行权限在退出计划时应用。可用的速度放在权限之后。Paseo 的 Codex 计划设置归入模式，独立的审批预设归入权限。
