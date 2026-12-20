@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -206,7 +207,10 @@ private fun DsNotificationContent(
     val accessibilityManager = LocalAccessibilityManager.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val maxDetailHeight = (screenHeightDp * 0.30f).dp.coerceIn(120.dp, 220.dp)
-    val dismissThresholdPx = with(density) { 28.dp.toPx() }
+    val minDismissThresholdPx = with(density) { 28.dp.toPx() }
+    val defaultCardHeightPx = with(density) { 52.dp.toPx() }
+    var cardHeightPx by remember(frame) { mutableFloatStateOf(defaultCardHeightPx) }
+    val dismissThresholdPx = (cardHeightPx * Ios27Motion.BannerDismissFraction).coerceAtLeast(minDismissThresholdPx)
     val maxPullPx = with(density) { Ios27Motion.BannerPullExtent.toPx() }
     val dismissVelocityPx = with(density) { Ios27Motion.BannerDismissVelocityDpPerSec.dp.toPx() }
     val data = frame.data
@@ -215,6 +219,11 @@ private fun DsNotificationContent(
     var dragging by remember(frame) { mutableStateOf(false) }
     var release by remember(frame) { mutableIntStateOf(0) }
     var releaseVelocityPx by remember(frame) { mutableFloatStateOf(0f) }
+
+    if (!interactive && dragging) {
+        dragging = false
+        releaseVelocityPx = 0f
+    }
 
     // M08 timed auto-dismiss: never remove an expanded log or interrupt a drag.
     LaunchedEffect(frame, interactive, expanded, dragging, accessibilityManager) {
@@ -237,14 +246,20 @@ private fun DsNotificationContent(
         if (!interactive || dragging || frame.dragPx == 0f) return@LaunchedEffect
         val initialVelocity = releaseVelocityPx
         releaseVelocityPx = 0f
-        if (reduced) frame.dragPx = 0f
-        else animate(
-            initialValue = frame.dragPx,
-            targetValue = 0f,
-            initialVelocity = initialVelocity,
-            animationSpec = Ios27Motion.bannerDropSpring(reduced, visibilityThreshold = 0.5f)
-        ) { value, _ ->
-            if (!dragging && frame.accepts(state.currentSnackbarData)) frame.dragPx = value
+        if (reduced) {
+            frame.dragPx = 0f
+        } else {
+            animate(
+                initialValue = frame.dragPx,
+                targetValue = 0f,
+                initialVelocity = initialVelocity,
+                animationSpec = AppMotion.Springs.bannerRebound(reduced)
+            ) { value, _ ->
+                if (!dragging && frame.accepts(state.currentSnackbarData)) frame.dragPx = value
+            }
+            if (!dragging && frame.accepts(state.currentSnackbarData)) {
+                frame.dragPx = 0f
+            }
         }
     }
     Box(modifier) {
@@ -258,7 +273,11 @@ private fun DsNotificationContent(
             ) {
                 DisposableEffect(frame) {
                     frame.mounted = true
-                    onDispose { frame.mounted = false }
+                    onDispose {
+                        frame.mounted = false
+                        dragging = false
+                        releaseVelocityPx = 0f
+                    }
                 }
                 val visuals = data.visuals
                 val noticeVisuals = visuals as? DsNoticeVisuals
@@ -279,6 +298,7 @@ private fun DsNotificationContent(
                     maxDetailHeight = maxDetailHeight,
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .onSizeChanged { if (it.height > 0) cardHeightPx = it.height.toFloat() }
                         .graphicsLayer {
                             val offset = frame.dragPx
                             if (!windowMoves) translationY = offset

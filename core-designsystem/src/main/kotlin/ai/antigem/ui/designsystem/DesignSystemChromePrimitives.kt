@@ -135,7 +135,12 @@ fun DsCircleIconButton(
     val interaction = remember { MutableInteractionSource() }
     val reducedMotion = LocalReducedMotion.current
     val tactileCapsule = useLiquidCapsulePress && !(glass && dsMaterialHandlesOwnPress()) && animatePress && !reducedMotion
-    val tactileState = rememberDsTactileState(DsTactilePreset.CAPSULE)
+    val circleTactilePreset = if (ThemeManager.popupMotionStyle == PopupMotionStyle.JELLY) {
+        DsTactilePreset.JELLY_CARD
+    } else {
+        DsTactilePreset.CAPSULE
+    }
+    val tactileState = rememberDsTactileState(circleTactilePreset)
     val opacityPressMod = if (!useLiquidCapsulePress && animatePress) {
         Modifier.dsOpacityPressFeedback(enabled = true)
     } else {

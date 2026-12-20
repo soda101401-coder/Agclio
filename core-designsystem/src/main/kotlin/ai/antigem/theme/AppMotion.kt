@@ -275,6 +275,18 @@ object AppMotion {
         offset.animateTo(0f, Springs.snappy())
     }
 
+    /** FlClash (`prism_ui/lib/navigation_dock.dart`) ElasticPress jelly physics constants. */
+    object ElasticPress {
+        const val PRESS_GROWTH = 0.125f
+        const val MAX_PRESS_GROWTH_DP = 16f
+        const val LIFT_SNAP = 0.975f
+        const val HOVER_SWELL = 0.4f
+        const val PULL_LIMIT_FRACTION = 7f / 32f
+        const val PULL_STRETCH = 0.5f
+        const val RUBBER_BAND_GAIN = 0.55f
+        const val REST_EPSILON = 0.001f
+    }
+
     object Springs {
         fun <T> snappy(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
@@ -362,6 +374,33 @@ object AppMotion {
         /** Snappier return spring matching FlClash _searchCloseSpring. */
         fun searchCancelClose(): SpringSpec<Float> =
             spring(dampingRatio = 0.75f, stiffness = 600f, visibilityThreshold = 0.001f)
+
+        /** FlClash ElasticPress swell-in spring (stiffness=311, dampingRatio=0.593). */
+        fun elasticPressIn(): SpringSpec<Float> =
+            spring(dampingRatio = 0.593f, stiffness = 311f, visibilityThreshold = 0.001f)
+
+        /** FlClash ElasticPress critically damped drag-tracking spring (120ms duration). */
+        fun elasticPressTrack(): SpringSpec<Float> =
+            spring(dampingRatio = 1.0f, stiffness = 2741.5568f, visibilityThreshold = 0.001f)
+
+        /** FlClash ElasticPress release & snap-back spring (stiffness=311, dampingRatio=0.593). */
+        fun elasticPressRelease(): SpringSpec<Float> =
+            spring(dampingRatio = 0.593f, stiffness = 311f, visibilityThreshold = 0.001f)
+
+        /** FlClash ElasticPress hover/settle spring (500ms duration, bounce=0.32). */
+        fun elasticPressSettle(): SpringSpec<Float> =
+            spring(dampingRatio = 0.68f, stiffness = 157.9137f, visibilityThreshold = 0.001f)
+
+        /** Velocity-inheriting notification banner drop spring (FlClash _dropSpring). */
+        fun bannerDrop(reducedMotion: Boolean = false, visibilityThreshold: Float = 0.001f): FiniteAnimationSpec<Float> =
+            Ios27Motion.bannerDropSpring(reducedMotion = reducedMotion, visibilityThreshold = visibilityThreshold)
+
+        /** Velocity-inheriting notification banner drag rebound spring. */
+        fun bannerRebound(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            Ios27Motion.bannerDropSpring(
+                reducedMotion = reducedMotion,
+                visibilityThreshold = Ios27Motion.BannerReboundVisibilityThresholdPx,
+            )
 
         internal fun collapseReboundX(style: PopupMotionStyle): SpringSpec<Float> =
             if (style == PopupMotionStyle.JELLY) {

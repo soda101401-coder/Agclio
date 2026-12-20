@@ -477,21 +477,26 @@ class MainActivity : ComponentActivity() {
                                             )
                                             .routeEnterFade(isChatVisible)
                                     ) {
-                                        CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT)) {
-                                        ChatScreen(
-                                            viewModel = chatViewModel,
-                                            isVisible = isChatVisible,
-                                            isTopBarVisible = isChatVisible || previewMode == AppViewMode.CHAT,
-                                            onNavigateToIde = {
-                                                navigateToRoute(AppRoute.Ide)
-                                            },
-                                            onNavigateToTerminal = {
-                                                navigateToRoute(AppRoute.Terminal)
-                                            },
-                                            onNavigateToFiles = {
-                                                navigateToRoute(AppRoute.Files)
+                                        ai.antigem.ui.designsystem.DsKeyboardInsetHold(
+                                            isActive = isChatVisible,
+                                            modifier = Modifier.fillMaxSize(),
+                                        ) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT)) {
+                                                ChatScreen(
+                                                    viewModel = chatViewModel,
+                                                    isVisible = isChatVisible,
+                                                    isTopBarVisible = isChatVisible || previewMode == AppViewMode.CHAT,
+                                                    onNavigateToIde = {
+                                                        navigateToRoute(AppRoute.Ide)
+                                                    },
+                                                    onNavigateToTerminal = {
+                                                        navigateToRoute(AppRoute.Terminal)
+                                                    },
+                                                    onNavigateToFiles = {
+                                                        navigateToRoute(AppRoute.Files)
+                                                    }
+                                                )
                                             }
-                                        )
                                         }
                                     }
 

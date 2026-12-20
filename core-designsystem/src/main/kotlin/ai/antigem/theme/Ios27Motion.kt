@@ -36,6 +36,8 @@ object Ios27Motion {
     val BannerPullExtent = 40.dp
     const val BannerPullCoefficient = 0.55f
     const val BannerDismissVelocityDpPerSec = 700f
+    const val BannerDismissFraction = 0.5f
+    const val BannerReboundVisibilityThresholdPx = 0.5f
 
     // Alert / DsConfirmDialog (prism_ui/lib/dialog.dart)
     // Critically damped (zeta = 1.0, mass = 1, k = 522.35 -> damping = 45.71, perceptual 275ms).

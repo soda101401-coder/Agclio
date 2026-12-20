@@ -418,14 +418,22 @@ fun DsSnapBottomSheet(
             val hostToken = remember { Any() }
             DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
 
-            val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
-            val navBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val imePx = if (imePadding) WindowInsets.ime.getBottom(density).toFloat() else 0f
-            currentImePx = imePx
-
             val myIndex = sheetStack.entries.indexOf(stackEntry)
             val hasBelow = myIndex > 0
             val nextAbove = if (myIndex >= 0) sheetStack.entries.getOrNull(myIndex + 1) else null
+
+            val sheetMoving = presentation.isRunning || heightAnim.isRunning || isClosing
+            DsRouteMotionToken(active = sheetMoving, kind = DsRouteMotionKind.Sheet)
+
+            val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+            val navBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val liveImePx = if (imePadding) WindowInsets.ime.getBottom(density) else 0
+            var heldImePx by remember { mutableIntStateOf(liveImePx) }
+            if (nextAbove == null || liveImePx <= heldImePx) {
+                heldImePx = liveImePx
+            }
+            val imePx = heldImePx.toFloat()
+            currentImePx = imePx
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val viewportH = constraints.maxHeight.toFloat()

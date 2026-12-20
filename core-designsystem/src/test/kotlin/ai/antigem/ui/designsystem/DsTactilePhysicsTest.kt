@@ -152,4 +152,55 @@ class DsTactilePhysicsTest {
         assertTrue(AppMotion.Press.HIGHLIGHT_ALPHA_DARK in 0.04f..0.14f)
         assertTrue(AppMotion.Press.HIGHLIGHT_ALPHA_LIGHT in 0.03f..0.10f)
     }
+
+    @Test
+    fun elasticRubberBandAxisPreservesSignSymmetryAndCapsBelowLimit() {
+        val limit = 20f
+        val small = DsTactilePhysics.elasticRubberBandAxis(10f, limit)
+        val negSmall = DsTactilePhysics.elasticRubberBandAxis(-10f, limit)
+        val huge = DsTactilePhysics.elasticRubberBandAxis(10_000f, limit)
+        assertTrue(small > 0f && small < limit)
+        assertEquals(-small, negSmall, 1e-5f)
+        assertTrue(huge > limit * 0.9f && huge < limit)
+        assertEquals(0f, DsTactilePhysics.elasticRubberBandAxis(Float.NaN, limit), 0f)
+        assertEquals(0f, DsTactilePhysics.elasticRubberBandAxis(10f, 0f), 0f)
+    }
+
+    @Test
+    fun elasticGrowthOfMatchesFlClashProportionalCap() {
+        assertEquals(0.25f, DsTactilePhysics.elasticGrowthOf(44f, 16f), 1e-5f)
+        assertEquals(0.20f, DsTactilePhysics.elasticGrowthOf(80f, 16f), 1e-5f)
+        assertEquals(0.08f, DsTactilePhysics.elasticGrowthOf(200f, 16f), 1e-5f)
+        assertEquals(0f, DsTactilePhysics.elasticGrowthOf(0f, 16f), 0f)
+    }
+
+    @Test
+    fun computeElasticPressSwellsIsotropicallyAtRestAndStretchesAlongPullAxis() {
+        val rest = DsTactilePhysics.computeElasticPress(
+            preset = DsTactilePreset.JELLY_CARD,
+            lift = 1f,
+            pullX = 0f,
+            pullY = 0f,
+            widthPx = 200f,
+            heightPx = 80f,
+            maxGrowthPx = 16f,
+        )
+        assertEquals(1.08f, rest.shellScaleX, 1e-4f)
+        assertEquals(1.08f, rest.shellScaleY, 1e-4f)
+        assertEquals(0.5f, rest.pivotX, 1e-5f)
+        assertEquals(0.5f, rest.pivotY, 1e-5f)
+
+        val pulled = DsTactilePhysics.computeElasticPress(
+            preset = DsTactilePreset.JELLY_CARD,
+            lift = 1f,
+            pullX = 20f,
+            pullY = 0f,
+            widthPx = 200f,
+            heightPx = 80f,
+            maxGrowthPx = 16f,
+        )
+        assertTrue(pulled.shellScaleX > pulled.shellScaleY)
+        assertEquals(1.08f, pulled.shellScaleY, 1e-4f)
+        assertEquals(20f, pulled.shellTranslationX, 1e-5f)
+    }
 }

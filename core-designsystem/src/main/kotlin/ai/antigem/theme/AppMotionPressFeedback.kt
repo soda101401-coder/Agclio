@@ -166,9 +166,15 @@ private class PressScaleFeedbackNode(
             if (snap || reduced) {
                 scaleAnim.snapTo(targetScale)
             } else {
+                val jelly = ThemeManager.popupMotionStyle == PopupMotionStyle.JELLY
                 scaleAnim.animateTo(
                     targetScale,
-                    if (pressed) AppMotion.Springs.tactilePressIn() else AppMotion.Springs.tactileRelease(),
+                    when {
+                        jelly && pressed -> AppMotion.Springs.elasticPressIn()
+                        jelly -> AppMotion.Springs.elasticPressRelease()
+                        pressed -> AppMotion.Springs.tactilePressIn()
+                        else -> AppMotion.Springs.tactileRelease()
+                    },
                 )
             }
         }

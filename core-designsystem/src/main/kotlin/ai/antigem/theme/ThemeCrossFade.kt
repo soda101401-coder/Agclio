@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private class CrossFadeRecordingState(var hasRecorded: Boolean = false)
@@ -37,6 +40,7 @@ fun DsThemeCrossFade(
     content: @Composable () -> Unit
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
+    val lifecycleOwner = LocalLifecycleOwner.current
     val active = enabled && !reducedMotion
     val graphicsLayer = rememberGraphicsLayer()
     val recordingState = remember { CrossFadeRecordingState() }
@@ -60,6 +64,7 @@ fun DsThemeCrossFade(
         val captureStartedAt = SystemClock.uptimeMillis()
         val captured = if (
             recordingState.hasRecorded &&
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
             graphicsLayer.size.width > 0 &&
             graphicsLayer.size.height > 0
         ) {
@@ -105,13 +110,16 @@ fun DsThemeCrossFade(
 
             val snap = snapshot
             val alpha = overlayAlpha.value
-            if (snap != null && alpha > 0.001f) {
+            val dstWidth = size.width.roundToInt().coerceAtLeast(1)
+            val dstHeight = size.height.roundToInt().coerceAtLeast(1)
+            // Guard against mid-fade rotation/split-screen resize stretching a stale snapshot.
+            val sizeMatches = snap != null &&
+                abs(snap.width - dstWidth) <= 2 &&
+                abs(snap.height - dstHeight) <= 2
+            if (snap != null && sizeMatches && alpha > 0.001f) {
                 drawImage(
                     image = snap,
-                    dstSize = IntSize(
-                        width = size.width.roundToInt().coerceAtLeast(1),
-                        height = size.height.roundToInt().coerceAtLeast(1)
-                    ),
+                    dstSize = IntSize(width = dstWidth, height = dstHeight),
                     alpha = alpha
                 )
             }
