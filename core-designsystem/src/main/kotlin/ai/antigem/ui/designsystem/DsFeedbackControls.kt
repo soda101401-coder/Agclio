@@ -826,7 +826,6 @@ fun DsDisclosureHeader(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(if (compact) AgclioDesign.radii.sm else AgclioDesign.radii.md))
-            .dsRowPressHighlight(rowInteraction)
             .clickable(
                 interactionSource = rowInteraction,
                 indication = null,
@@ -835,6 +834,7 @@ fun DsDisclosureHeader(
                 ),
                 onClick = onToggle
             )
+            .dsRowPressHighlight()
             .heightIn(min = effectiveMinHeight)
             .padding(horizontal = horizontalPad),
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),

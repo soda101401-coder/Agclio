@@ -386,7 +386,7 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
     )
 }
 
-private fun TeamDotController.sendIsolatedSoloTurn(
+internal fun TeamDotController.sendIsolatedSoloTurn(
     threadId: String,
     activeCoordinator: AgentKind,
     text: String,

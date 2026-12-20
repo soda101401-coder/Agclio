@@ -1,6 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,7 +87,7 @@ fun <T> DsOptionRow(
                     imageVector = icon,
                     contentDescription = null,
                     tint = valueColor,
-                    modifier = Modifier.size(AgclioDesign.sizes.iconMd),
+                    modifier = Modifier.size(AgclioDesign.iconSizes.md),
                 )
             }
             Column(modifier = Modifier.weight(1f)) {

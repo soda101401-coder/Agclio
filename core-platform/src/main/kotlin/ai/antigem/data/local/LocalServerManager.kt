@@ -299,7 +299,10 @@ object LocalServerManager {
 
     /** Local Hub always uses the Rust owner; only remote endpoints use legacy RPC. */
     fun agyHubSelectionAvailable(context: Context): Boolean =
-        supportsAgyHub(context, RuntimeEnvironments.current(context))
+        agyHubSelectionAvailable(context, RuntimeEnvironments.current(context))
+
+    fun agyHubSelectionAvailable(context: Context, runtime: RuntimeEnvironment): Boolean =
+        supportsAgyHub(context, runtime)
 
     /** The shared host owns daemon lifecycles, not the environment settings.
      * Retire existing bindings for one environment without stopping the host. */

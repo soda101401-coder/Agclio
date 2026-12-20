@@ -54,7 +54,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
     private suspend fun ensureLocalAgyHubReady(binding: TeamRuntimeBinding): Boolean {
         val runtimeId = binding.runtime.id
         if (LocalServerManager.currentAgyHubRpcBinding(runtimeId)?.loggedIn == true) return true
-        if (!LocalServerManager.supportsAgyHub(app, binding.runtime)) return false
+        if (!LocalServerManager.agyHubSelectionAvailable(app, binding.runtime)) return false
         LocalServerManager.ensureAgyHubStarted(app, runtimeId, restart = false)
         return withTimeoutOrNull(15_000L) {
             while (binding.isLive()) {

@@ -305,9 +305,9 @@ internal class TeamDotController(
             config = config,
             fallbackAgent = baseAgent,
         )
-        val targetAgent = fastTarget?.agent?.takeIf { usesIsolatedSoloRuntime(it) } ?: baseAgent
+        val targetAgent = fastTarget?.agentKind?.takeIf { usesIsolatedSoloRuntime(it) } ?: baseAgent
         if (!usesIsolatedSoloRuntime(targetAgent)) return false
-        val targetModelId = fastTarget?.modelId?.takeIf { it.isNotBlank() && targetAgent == fastTarget.agent }
+        val targetModelId = fastTarget?.modelId?.takeIf { it.isNotBlank() && targetAgent == fastTarget.agentKind }
         sendIsolatedSoloTurn(
             threadId = threadId,
             activeCoordinator = targetAgent,

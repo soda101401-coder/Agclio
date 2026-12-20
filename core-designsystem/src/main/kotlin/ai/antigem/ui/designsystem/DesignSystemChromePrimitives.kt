@@ -4,6 +4,8 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.PopupMotionStyle
+import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent

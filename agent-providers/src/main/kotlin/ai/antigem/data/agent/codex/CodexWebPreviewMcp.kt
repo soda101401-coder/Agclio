@@ -2,6 +2,7 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME
 import ai.antigem.data.agent.extensions.reconcileLocalWebPreviewMcp
+import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import kotlinx.serialization.json.JsonObject

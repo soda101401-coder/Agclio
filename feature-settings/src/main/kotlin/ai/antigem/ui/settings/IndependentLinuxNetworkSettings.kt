@@ -89,7 +89,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                 SettingsKeyValueItem(s.resolver.name, net.privateDns.name, monospace = true),
                 SettingsKeyValueItem(stringResource(R.string.linux_dns_server_list), s.servers.joinToString(", ").ifBlank { "—" }, monospace = true)
             ),
-            color = cardBg
+            containerColor = cardBg
         )
         if (!s.listening) DsHintBanner(text = stringResource(R.string.linux_dns_listener), tone = DsStatusTone.WARNING)
         if (!net.directAllowed && net.present == true && s.mode != LinuxDnsMode.ANDROID && !s.automaticHttps) DsHintBanner(
@@ -244,7 +244,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                     })
                     SettingsKeyValueItem(name, status + detail, monospace = true)
                 },
-                color = cardBg
+                containerColor = cardBg
             )
         }
     }

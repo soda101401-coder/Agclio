@@ -11,8 +11,6 @@ import ai.antigem.ui.designsystem.DsFloatingActionPopup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
-import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import androidx.compose.foundation.background
@@ -246,10 +244,18 @@ private fun TeamDotMentionRow(
             )
         }
         if (selected) {
-            DsStatusPill(
-                label = stringResource(R.string.team_dot_mentioned_badge),
-                tone = DsStatusTone.ACCENT,
-            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            ) {
+                Text(
+                    text = stringResource(R.string.team_dot_mentioned_badge),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         }
     }
 }

@@ -7,7 +7,6 @@ import ai.antigem.data.agent.acp.AcpRuntimeIdleCandidate
 import ai.antigem.data.agent.acp.reclaimRuntimeIdle
 import ai.antigem.data.agent.acp.runtimeIdleCandidates
 import ai.antigem.data.agent.dsh.ensureLocalRpcReady
-import ai.antigem.data.agent.team.DotGroupRuntime
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.automation.LocalAutomationScheduler
@@ -160,7 +159,7 @@ private fun ChatViewModel.sharedWork(app: Application): Boolean =
         LocalTerminalManager.sessions.value.any { !it.isExited.value } ||
         RuntimeBindingInventory.hasActiveOpenCodePty() ||
         NativeTeamRuntime.get(app).sessions.value.any { !it.status.isTerminal && it.status != TeamSessionStatus.IDLE } ||
-        DotGroupRuntime.get(app).hasActiveTurns ||
+        NativeTeamRuntime.get(app).dotGroup.hasActiveTurns ||
         BackgroundChatTurn.receipt.value?.phase in setOf(BackgroundTurnPhase.RETAINING, BackgroundTurnPhase.STOP_REQUESTED,
             BackgroundTurnPhase.NATIVE_RUNNING, BackgroundTurnPhase.NATIVE_WAITING)
 
@@ -194,7 +193,7 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
         terminals, RuntimeBindingInventory.openCodePtyActive, RuntimeBindingInventory.activeAgentWork,
         RuntimeBindingInventory.pendingApprovalsActive, LocalAutomationScheduler.runningTaskId,
         sessions.map { all -> all.map { it.status } }.distinctUntilChanged(),
-        DotGroupRuntime.get(app).activeTurnCount,
+        NativeTeamRuntime.get(app).dotGroup.activeTurnCount,
         BackgroundChatTurn.receipt, LocalCliJobs.busy, isAuthBusy, isUploadingAttachment, pendingAcpFirstSend,
         LinuxEnvironmentManager.states.map { all -> all.values.any { it.phase.busy } }.distinctUntilChanged(),
         codexBackend.conversations.map { chats -> chats.any { it.isRunning } }.distinctUntilChanged(),

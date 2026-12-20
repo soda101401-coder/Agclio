@@ -427,10 +427,8 @@ class DsTactileState internal constructor(
                         } else {
                             maxTravelPx
                         }
-                        Offset(
-                            DsTactilePhysics.elasticRubberBandAxis(delta.x, pullLimit),
-                            DsTactilePhysics.elasticRubberBandAxis(delta.y, pullLimit),
-                        )
+                        DsTactilePhysics.elasticRubberBandAxis(delta.x, pullLimit) to
+                            DsTactilePhysics.elasticRubberBandAxis(delta.y, pullLimit)
                     } else {
                         DsTactilePhysics.rubberBand(delta.x, delta.y, resistancePx, maxTravelPx)
                     }
