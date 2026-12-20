@@ -2,6 +2,7 @@ package ai.antigem.data.run
 
 import android.content.Context
 import android.util.Log
+import com.termux.terminal.TerminalBuffer
 import ai.antigem.data.ide.shellQuote
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.preferences.AuthPreferences
@@ -136,8 +137,11 @@ object RunManager {
     /** The last [maxLines] lines the run printed, for handing a failure to the chat. Call on the main thread. */
     fun recentOutput(id: String, maxLines: Int = 80): String {
         val entry = find(id) ?: return ""
-        val text = runCatching { entry.session.terminalSession.emulator?.screen?.transcriptTextWithoutJoinedLines }.getOrNull().orEmpty()
-        return text.lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }.takeLast(maxLines).joinToString("\n")
+        val lines = runCatching {
+            val emulator = entry.session.terminalSession.emulator ?: return@runCatching emptyList()
+            recentRunOutputLines(emulator.screen, emulator.mColumns, emulator.mRows, maxLines)
+        }.getOrDefault(emptyList())
+        return lines.takeLast(maxLines).joinToString("\n")
     }
 
     private fun watch(entry: RunEntry) {
@@ -309,4 +313,20 @@ object RunPanel {
 
     /** One run attempt (a restart is a new attempt with a new result). */
     fun key(run: RunEntry) = run.id + "@" + run.startedAt
+}
+
+
+internal fun recentRunOutputLines(screen: TerminalBuffer, columns: Int, rows: Int, maxLines: Int): List<String> {
+    fun lines(text: String) = text.lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }
+    val first = -screen.activeTranscriptRows
+    // Include the visible screen in case its bottom rows are blank. One extra
+    // output line proves the returned tail is unaffected by the leading trim.
+    val start = (-maxLines.toLong() - 1).coerceAtLeast(first.toLong()).toInt()
+    if (maxLines > 0 && columns > 0 && rows > 0 && start > first) {
+        // Match Termux getTranscriptTextWithoutJoinedLines(): no join, full
+        // width, Java String.trim() at both ends before per-line trimming.
+        val tail = lines(screen.getSelectedText(0, start, columns, rows - 1, false).trim { it <= ' ' })
+        if (tail.size > maxLines) return tail
+    }
+    return lines(screen.transcriptTextWithoutJoinedLines)
 }
