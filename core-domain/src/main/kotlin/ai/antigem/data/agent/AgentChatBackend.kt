@@ -48,6 +48,14 @@ interface AgentChatBackend {
      * rejection before prompt delivery, never an ambiguous transport result. */
     fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit = {}, onAccepted: (String) -> Unit): Boolean
     fun stopStreaming()
+
+    /** The selected Stop target may not be the focused chat. Focus-only backends must not retarget it. */
+    fun stopStreaming(conversation: Conversation) {
+        if (currentConversation.value?.let {
+                it.id == conversation.id && it.agent == kind && it.acpProvider == null &&
+                    !it.paseo && it.cloudProjectId == conversation.cloudProjectId
+            } == true) stopStreaming()
+    }
     fun detach()
     fun deleteConversation(id: String)
     fun forkConversation(id: String)

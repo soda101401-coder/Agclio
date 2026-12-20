@@ -491,7 +491,11 @@ class OpenCodeChatBackend(
     /** Stops a chat's turn, open or not. Reconcile a missing terminal event from native status. */
     suspend fun interrupt(id: String): Result<Unit> = interruptImpl(id)
 
-    override fun stopStreaming() = stopStreamingImpl()
+    override fun stopStreaming() {
+        currentConversation.value?.let(::stopStreaming)
+    }
+
+    override fun stopStreaming(conversation: Conversation) = stopStreamingImpl(conversation)
 
     override fun deleteConversation(id: String) = deleteConversationImpl(id)
 

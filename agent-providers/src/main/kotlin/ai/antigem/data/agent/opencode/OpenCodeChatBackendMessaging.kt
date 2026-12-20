@@ -582,8 +582,8 @@ internal suspend fun OpenCodeChatBackend.interruptImpl(id: String): Result<Unit>
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 }
 
-internal fun OpenCodeChatBackend.stopStreamingImpl() {
-    val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id ?: return
+internal fun OpenCodeChatBackend.stopStreamingImpl(conversation: Conversation) {
+    val id = conversation.id.takeIf { conversation.agent == kind && !conversation.isCloud && it in created } ?: return
     backendScope.launch(worker) {
         interrupt(id).onFailure { _toasts.tryEmit("无法停止：${it.message}") }
     }

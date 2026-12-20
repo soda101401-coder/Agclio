@@ -818,10 +818,15 @@ internal suspend fun CodexChatBackend.interruptImpl(threadId: String) : Result<U
     return client.rpc("turn/interrupt", buildJsonObject { put("threadId", threadId); put("turnId", turnId) }).map { }
 }
 
-internal fun CodexChatBackend.stopStreamingImpl() {
-    val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
-    if (conv.isCloud && CodexCloudWorkspace.cancel(conv.id)) return
+internal fun CodexChatBackend.stopStreamingImpl(conv: Conversation) {
+    if (conv.agent != kind) return
     val id = conv.id
+    if (conv.isCloud) {
+        CodexCloudWorkspace.cancel(id)
+        return
+    }
+    if (id !in created) return
+    localTeam.cancel(id)
     backendScope.launch(worker) {
         interrupt(id).onFailure { _toasts.tryEmit("无法停止：${it.message}") }
             .onSuccess { if (id == attachedId && transcript.dropPendingSupplements()) emitNow() }

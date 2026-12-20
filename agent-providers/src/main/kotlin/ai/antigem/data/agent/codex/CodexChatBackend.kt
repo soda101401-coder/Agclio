@@ -414,9 +414,10 @@ class CodexChatBackend(
     suspend fun interrupt(threadId: String) : Result<Unit> = interruptImpl(threadId)
 
     override fun stopStreaming() {
-        localTeam.cancel(currentConversation.value?.id)
-        stopStreamingImpl()
+        currentConversation.value?.let(::stopStreaming)
     }
+
+    override fun stopStreaming(conversation: Conversation) = stopStreamingImpl(conversation)
 
     override fun deleteConversation(id: String) = deleteConversationImpl(id)
 

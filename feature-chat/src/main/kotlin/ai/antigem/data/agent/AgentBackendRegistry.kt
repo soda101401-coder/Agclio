@@ -137,7 +137,7 @@ class AgentBackendRegistry(
         when (ownerOf(conversation)) {
             Owner.ACP -> acp.cancel(conversation.id)
             Owner.PASEO -> paseo.stopAgent(conversation.id)
-            Owner.NATIVE -> backendOf(conversation.agent).stopStreaming()
+            Owner.NATIVE -> backendOf(conversation.agent).stopStreaming(conversation)
         }
     }
 }
