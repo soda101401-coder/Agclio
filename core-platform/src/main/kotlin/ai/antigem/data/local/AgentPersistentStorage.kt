@@ -199,6 +199,13 @@ object AgentPersistentStorage {
         }
     }
 
+    /** Fixed Dot group cwd on the existing private Agent volume. */
+    fun dotGroupWorkspace(context: Context, runtime: RuntimeEnvironment, profile: String): String {
+        val dotRoot = ensurePrivateDir(File(hostProfileRoot(context, profile), "team-dot"))
+        ensurePrivateDir(File(dotRoot, "workspace"))
+        return "${guestProfileRoot(context, runtime, profile)}/team-dot/workspace"
+    }
+
     fun guestAgentDir(
         context: Context,
         runtime: RuntimeEnvironment,

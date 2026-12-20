@@ -516,6 +516,7 @@ internal class GroupChatRouter(
                         roomPrompt = groupContext.roomPrompt,
                         reasoningEffort = groupContext.reasoningEffort,
                         pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
+                        useFixedGroupWorkspace = true,
                         attachments = attachments,
                         onSession = { store.bindBackendConversation(roomId, it) },
                         onText = { rawPartial ->

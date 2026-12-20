@@ -45,6 +45,7 @@ class DotGroupRuntime internal constructor(
         val modelId: String,
         val effort: String?,
         val pureChat: Boolean,
+        val cwd: String,
         var lastActiveMs: Long = System.currentTimeMillis(),
         var turnCount: Int = 0,
         var estimatedChars: Int = 0,
@@ -116,6 +117,7 @@ class DotGroupRuntime internal constructor(
         reasoningEffort: String,
         pureChat: Boolean,
         attachments: List<ChatAttachment> = emptyList(),
+        useFixedGroupWorkspace: Boolean = false,
         onSession: suspend (String) -> Unit,
         onText: suspend (String) -> Unit,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
@@ -128,7 +130,16 @@ class DotGroupRuntime internal constructor(
         }
         val profileId = AgentPersistentStorage.activeProfile(app)
         val key = MemberKey(roomId, memberId)
-        val binding = TeamRuntimeBinding(runtime, runtime.homePath, runtime.homePath, profileId) {
+        val cwd = if (pureChat && useFixedGroupWorkspace) {
+            try {
+                AgentPersistentStorage.dotGroupWorkspace(app, runtime, profileId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withContext DotGroupTurnResult.Failed(null, "Dot group workspace is unavailable")
+            }
+        } else runtime.homePath
+        val binding = TeamRuntimeBinding(runtime, cwd, cwd, profileId) {
             !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).id == runtime.id &&
                 AgentPersistentStorage.activeProfile(app) == profileId
         }
@@ -151,7 +162,7 @@ class DotGroupRuntime internal constructor(
                 val cached = slot.session
                 val existing = cached?.takeIf {
                     it.runtimeId == runtime.id && it.profileId == profileId && it.modelId == modelId &&
-                        it.effort == effort && it.pureChat == pureChat && it.turnCount < MAX_TURNS &&
+                        it.effort == effort && it.pureChat == pureChat && it.cwd == cwd && it.turnCount < MAX_TURNS &&
                         it.estimatedChars + roomPrompt.length <= MAX_CONTEXT_CHARS
                 }
                 val session: MemberSession
@@ -192,7 +203,7 @@ class DotGroupRuntime internal constructor(
                     )
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)
-                    session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat)
+                    session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat, cwd)
                     slot.session = session
                     if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length
