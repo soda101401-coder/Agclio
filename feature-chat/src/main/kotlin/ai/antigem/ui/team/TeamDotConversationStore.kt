@@ -244,6 +244,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
             is TeamDotThreadItem.UserBubble -> item.text
             is TeamDotThreadItem.DotBubble -> item.text
             is TeamDotThreadItem.TopicDivider -> ""
+            is TeamDotThreadItem.SystemNotice -> ""
         }.replace('\n', ' ').trim().take(60)
         val now = System.currentTimeMillis()
         _threads.update { list ->
@@ -397,7 +398,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private fun previewOf(item: TeamDotThreadItem?): String = when (item) {
         is TeamDotThreadItem.UserBubble -> item.text
         is TeamDotThreadItem.DotBubble -> item.text
-        is TeamDotThreadItem.TopicDivider, null -> ""
+        is TeamDotThreadItem.TopicDivider, is TeamDotThreadItem.SystemNotice, null -> ""
     }.replace('\n', ' ').trim().take(60)
 
     private fun recomputeHiddenIdsLocked() {
@@ -508,6 +509,19 @@ internal class TeamDotConversationStore private constructor(private val appConte
                         id = id,
                         timestampMs = ts,
                     )
+                    "system_notice" -> {
+                        val rawKind = obj.optString("kind", "")
+                        val kind = SystemNoticeKind.entries.firstOrNull { it.name == rawKind }
+                            ?: SystemNoticeKind.INFO
+                        if (text.isNotBlank()) {
+                            out += TeamDotThreadItem.SystemNotice(
+                                id = id,
+                                timestampMs = ts,
+                                text = text,
+                                kind = kind,
+                            )
+                        }
+                    }
                 }
             }
             out
@@ -568,10 +582,17 @@ internal class TeamDotConversationStore private constructor(private val appConte
                         item.errorReason?.let { obj.put("errorReason", it) }
                         if (item.failed) obj.put("failed", true)
                     }
-                                    is TeamDotThreadItem.TopicDivider -> {
+                    is TeamDotThreadItem.TopicDivider -> {
                         obj.put("type", "topic_divider")
                         obj.put("id", item.id)
                         obj.put("ts", item.timestampMs)
+                    }
+                    is TeamDotThreadItem.SystemNotice -> {
+                        obj.put("type", "system_notice")
+                        obj.put("id", item.id)
+                        obj.put("ts", item.timestampMs)
+                        obj.put("text", item.text)
+                        if (item.kind != SystemNoticeKind.INFO) obj.put("kind", item.kind.name)
                     }
                 }
                 arr.put(obj)

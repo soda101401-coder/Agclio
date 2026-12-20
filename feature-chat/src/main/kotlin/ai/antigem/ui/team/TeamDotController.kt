@@ -74,6 +74,14 @@ internal class TeamDotController(
     private val prefs = TeamDotPreferences.get(appContext)
     private val convStore = TeamDotConversationStore.get(appContext)
     private val group = GroupChatRouter(appContext, viewModel.teamRuntime, convStore, scope)
+    private val groupActions = TeamDotGroupActions(
+        appContext = appContext,
+        viewModel = viewModel,
+        prefs = prefs,
+        convStore = convStore,
+        group = group,
+        scope = scope,
+    )
     private val channel = viewModel.teamRuntime.controlChannel
     private val client = channel.client
     private val coordinatorAgent = MutableStateFlow(
@@ -159,6 +167,32 @@ internal class TeamDotController(
     fun setMaxRelayRounds(rounds: Int) = prefs.setMaxRelayRounds(rounds)
     fun togglePinnedModel(option: TeamDotModelOption) = prefs.togglePinnedModel(option.groupMemberId)
     fun pauseGroupChat() = group.pause()
+    fun updateGroupProfile(
+        groupName: String,
+        groupAvatarEmoji: String,
+        ownerNickname: String,
+        ownerAvatarEmoji: String,
+    ) = groupActions.updateGroupProfile(groupName, groupAvatarEmoji, ownerNickname, ownerAvatarEmoji)
+    fun updateGroupAnnouncement(text: String, notifyAll: Boolean = false) =
+        groupActions.updateGroupAnnouncement(text, notifyAll)
+    fun addGroupMember(
+        option: TeamDotModelOption,
+        displayName: String = option.displayName,
+        roleTitle: String = "",
+        persona: String = "",
+        mentionOnly: Boolean = false,
+        avatarEmoji: String = "",
+    ) = groupActions.addGroupMember(option, displayName, roleTitle, persona, mentionOnly, avatarEmoji)
+    fun updateGroupMember(memberId: String, transform: (GroupMemberConfig) -> GroupMemberConfig) =
+        groupActions.updateGroupMember(memberId, transform)
+    fun removeGroupMember(memberId: String) = groupActions.removeGroupMember(memberId)
+    fun togglePinMessage(target: TeamDotMessageMenuTarget) = groupActions.togglePinMessage(target)
+    fun unpinMessage(pinId: String) = groupActions.unpinMessage(pinId)
+    fun addGroupFile(title: String, content: String) = groupActions.addGroupFile(title, content)
+    fun removeGroupFile(fileId: String) = groupActions.removeGroupFile(fileId)
+    fun nudgeGroupMember(memberId: String) = groupActions.nudgeGroupMember(memberId)
+    fun summarizeGroupDiscussion(saveToAnnouncement: Boolean) =
+        groupActions.summarizeGroupDiscussion(saveToAnnouncement)
 
     private fun clearPendingCoordinatorBubble() {
         val pendingId = pendingCoordinatorBubbleId
@@ -842,6 +876,7 @@ internal class TeamDotController(
                 is TeamDotThreadItem.DotBubble -> !item.failed && item.text.isNotBlank() &&
                     item.groupStatus == GroupBubbleStatus.COMPLETED
                 is TeamDotThreadItem.TopicDivider -> false
+                is TeamDotThreadItem.SystemNotice -> false
             }
         }.takeLast(12)
 
@@ -865,7 +900,7 @@ internal class TeamDotController(
                             "User: $body"
                         }
                         is TeamDotThreadItem.DotBubble -> "Dot: ${item.text.trim()}"
-                        is TeamDotThreadItem.TopicDivider -> continue
+                        is TeamDotThreadItem.TopicDivider, is TeamDotThreadItem.SystemNotice -> continue
                     }
                     if (chars + line.length > 4_000) break
                     appendLine(line)
@@ -1075,8 +1110,13 @@ internal class TeamDotController(
             ) { config, reasoning, (isSending, isTyping, isCoordRunning), canceling, _ ->
                 UiExtrasSlice(config, reasoning, isSending, isTyping, isCoordRunning, canceling)
             }
-            combine(controlFlow, convFlow, extrasFlow, group.running, pendingAttachments) { ctrl, conv, extras, groupRunning, pending ->
-                projectUiState(ctrl, conv, extras, groupRunning, pending)
+            val groupStateFlow = combine(
+                group.running,
+                pendingAttachments,
+                groupActions.isSummarizing,
+            ) { running, pending, summarizing -> Triple(running, pending, summarizing) }
+            combine(controlFlow, convFlow, extrasFlow, groupStateFlow) { ctrl, conv, extras, (groupRunning, pending, summarizing) ->
+                projectUiState(ctrl, conv, extras, groupRunning, pending, summarizing)
             }.collect { projected ->
                 _uiState.value = projected
             }
@@ -1089,6 +1129,7 @@ internal class TeamDotController(
         extras: UiExtrasSlice,
         groupRunning: Boolean,
         pending: List<TeamDotAttachment>,
+        isSummarizingGroup: Boolean,
     ): TeamDotUiState {
         val snap = ctrl.snapshot
         val runtimeAsNodes = ctrl.runtimeSessions.map { it.toControlNode() }
@@ -1151,6 +1192,15 @@ internal class TeamDotController(
         }
         return TeamDotUiState(
             mode = mode,
+            groupName = extras.config.groupName,
+            groupAvatarEmoji = extras.config.groupAvatarEmoji,
+            ownerNickname = extras.config.ownerNickname,
+            ownerAvatarEmoji = extras.config.ownerAvatarEmoji,
+            groupAnnouncement = extras.config.groupAnnouncement,
+            groupAnnouncementUpdatedAtMs = extras.config.groupAnnouncementUpdatedAtMs,
+            pinnedMessages = extras.config.pinnedMessages,
+            groupFiles = extras.config.groupFiles,
+            isSummarizingGroup = isSummarizingGroup,
             groupMembers = extras.config.groupMembers,
             groupModelOptions = groupOptions,
             groupRoutingPolicy = extras.config.groupRoutingPolicy,

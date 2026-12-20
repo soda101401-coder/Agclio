@@ -49,7 +49,7 @@ internal fun TeamDotGroupSettings(
                 title = option.displayName,
                 subtitle = member?.let { "@${it.mentionHandle}" } ?: agentDisplayName(option.agentKind),
                 selected = member != null,
-                enabled = member != null || selectedMembers.size < 5,
+                enabled = member != null || selectedMembers.size < TeamDotPreferences.MAX_GROUP_MEMBERS,
                 onClick = { onToggleGroupMember(option) },
                 leading = { AgentBrandLogo(agent = option.agentKind, size = 20.dp) },
             )

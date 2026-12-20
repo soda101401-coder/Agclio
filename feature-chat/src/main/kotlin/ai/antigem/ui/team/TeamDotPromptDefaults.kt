@@ -79,7 +79,19 @@ internal fun buildDotGroupSystemHeader(
     policy: GroupRoutingPolicy,
     isComplex: Boolean,
 ): String = buildString {
-    appendLine("You are ${member.displayName} in a casual IM group chat (isolated from workspace/coding sessions). Reply in the user's language.")
+    val groupLabel = config.groupName.trim().takeIf { it.isNotEmpty() }?.let { " \"$it\"" } ?: ""
+    val ownerLabel = config.ownerNickname.trim().takeIf { it.isNotEmpty() }
+    appendLine("You are ${member.displayName} in an IM group chat$groupLabel (isolated from workspace/coding sessions). Reply in the user's language.")
+    if (ownerLabel != null) {
+        appendLine("Group owner: $ownerLabel.")
+    }
+    if (member.roleTitle.isNotBlank()) {
+        appendLine("Your group title / role: ${member.roleTitle.trim()}.")
+    }
+    if (member.persona.isNotBlank()) {
+        appendLine("Your member persona & responsibility:")
+        appendLine(member.persona.trim().take(480))
+    }
     if (peerList.isNotBlank()) appendLine("Other members: $peerList")
     if (config.dotBuiltInEnabled) {
         val builtIn = renderDotBuiltInTemplate(config.dotBuiltInTemplate, config.dotChatStyle, isComplex)
@@ -100,3 +112,41 @@ internal fun buildDotGroupSystemHeader(
         appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
     }
 }
+
+internal fun buildDotGroupSharedContextBlock(config: TeamDotConfig): String = buildString {
+    val announcement = config.groupAnnouncement.trim().take(600)
+    if (announcement.isNotEmpty()) {
+        appendLine("[Group Announcement / Global Context]")
+        appendLine(announcement)
+    }
+    val pins = config.pinnedMessages.take(4)
+    if (pins.isNotEmpty()) {
+        if (isNotEmpty()) appendLine()
+        appendLine("[Pinned Messages]")
+        var budget = 800
+        for (pin in pins) {
+            val snippet = pin.content.replace('\n', ' ').trim().take(220)
+            val line = "- ${pin.senderName}: $snippet"
+            if (line.length > budget) break
+            appendLine(line)
+            budget -= line.length
+        }
+    }
+    val files = config.groupFiles.take(5)
+    if (files.isNotEmpty()) {
+        if (isNotEmpty()) appendLine()
+        appendLine("[Shared Group Files]")
+        var budget = 1_200
+        for (f in files) {
+            val snippet = f.content.trim().take(300)
+            val block = "## ${f.title}\n$snippet"
+            if (block.length > budget) {
+                val remain = (budget - f.title.length - 8).coerceAtLeast(0)
+                if (remain > 40) appendLine("## ${f.title}\n${snippet.take(remain)}...")
+                break
+            }
+            appendLine(block)
+            budget -= block.length
+        }
+    }
+}.trim()

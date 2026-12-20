@@ -64,6 +64,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -161,13 +163,16 @@ internal fun TeamDotScreen(
     var contextTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var selectTextContent by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val selfSenderLabel = stringResource(R.string.team_dot_you)
+    val selfSenderLabel = state.ownerNickname.ifBlank { stringResource(R.string.team_dot_you) }
     val inGroup = state.mode == TeamDotMode.GROUP_CHAT
     val memberOptions = state.groupModelOptions.mapTo(hashSetOf()) { it.groupMemberId }
-    val members = state.groupMembers.filter { it.memberId in memberOptions }
+    val members = state.groupMembers.filter { it.baseModelKey in memberOptions }
+    val membersById = remember(members) { members.associateBy { it.memberId } }
     val sendEnabled = if (inGroup) members.size >= 2 else !state.isSending
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
     var showHubSheet by rememberSaveable { mutableStateOf(false) }
+    var showGroupInfoSheet by rememberSaveable { mutableStateOf(false) }
+    var showQuickAnnouncementEditor by rememberSaveable { mutableStateOf(false) }
     var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
     var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
     var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
@@ -350,17 +355,31 @@ internal fun TeamDotScreen(
         modifier = modifier.fillMaxSize().then(blurModifier),
         overlayHeader = true,
         header = {
-            TeamDotTopHeader(
-                state = state,
-                members = members,
-                onBackToChat = onBackToChat,
-                onOpenHub = {
-                    hubInitialPage = DotHubPage.PROFILE
-                    showHubSheet = true
-                },
-                onStopReply = if (inGroup) controller::pauseGroupChat else controller::stopCoordinatorReply,
-                onStartVoiceCall = startVoiceCall,
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TeamDotTopHeader(
+                    state = state,
+                    members = members,
+                    onBackToChat = onBackToChat,
+                    onOpenHub = {
+                        if (inGroup) {
+                            showGroupInfoSheet = true
+                        } else {
+                            hubInitialPage = DotHubPage.PROFILE
+                            showHubSheet = true
+                        }
+                    },
+                    onStopReply = if (inGroup) controller::pauseGroupChat else controller::stopCoordinatorReply,
+                    onStartVoiceCall = startVoiceCall,
+                )
+                if (inGroup) {
+                    TeamDotGroupBanners(
+                        announcement = state.groupAnnouncement,
+                        pinnedMessages = state.pinnedMessages,
+                        onOpenAnnouncementEditor = { showQuickAnnouncementEditor = true },
+                        onUnpinMessage = controller::unpinMessage,
+                    )
+                }
+            }
         },
         footer = {
             TeamDotComposerFooter(
@@ -415,10 +434,7 @@ internal fun TeamDotScreen(
                         stringResource(R.string.team_dot_group_members_section)
                     } else null,
                     onAction = if (inGroup && members.size < 2) {
-                        {
-                            hubInitialPage = DotHubPage.MODEL_PROVIDERS
-                            showHubSheet = true
-                        }
+                        { showGroupInfoSheet = true }
                     } else null,
                 )
             }
@@ -465,9 +481,11 @@ internal fun TeamDotScreen(
                         )
                         is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(
                             item = item,
+                            memberConfig = item.groupMemberId?.let { membersById[it] },
                             showSenderHeader = !sameSenderAsPrev,
                             animateEnter = shouldAnimate,
                             onEnterFinished = { animatedIds.add(stableKey) },
+                            onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
                             onLongPress = { text ->
                                 contextTarget = TeamDotMessageMenuTarget(
                                     messageId = item.id,
@@ -485,6 +503,10 @@ internal fun TeamDotScreen(
                             modifier = itemModifier,
                         )
                         is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
+                            modifier = itemModifier,
+                        )
+                        is TeamDotThreadItem.SystemNotice -> TeamDotSystemNoticeRow(
+                            item = item,
                             modifier = itemModifier,
                         )
                     }
@@ -516,6 +538,46 @@ internal fun TeamDotScreen(
                 contextTarget = null
             },
             onDismiss = { contextTarget = null },
+            isPinned = inGroup && state.pinnedMessages.any { it.sourceMessageId == target.messageId },
+            onTogglePin = if (inGroup) {
+                {
+                    controller.togglePinMessage(target)
+                    contextTarget = null
+                }
+            } else null,
+        )
+    }
+
+    if (showGroupInfoSheet) {
+        TeamDotGroupInfoSheet(
+            state = state,
+            onDismiss = { showGroupInfoSheet = false },
+            onSetMode = { nextMode ->
+                controller.setMode(nextMode)
+                if (nextMode != TeamDotMode.GROUP_CHAT) showGroupInfoSheet = false
+            },
+            onUpdateGroupProfile = controller::updateGroupProfile,
+            onUpdateAnnouncement = controller::updateGroupAnnouncement,
+            onAddMember = { option, name, role ->
+                controller.addGroupMember(option = option, displayName = name, roleTitle = role)
+            },
+            onUpdateMember = controller::updateGroupMember,
+            onRemoveMember = controller::removeGroupMember,
+            onUnpinMessage = controller::unpinMessage,
+            onAddGroupFile = controller::addGroupFile,
+            onRemoveGroupFile = controller::removeGroupFile,
+            onSummarizeGroup = controller::summarizeGroupDiscussion,
+            onSetRoutingPolicy = controller::setGroupRoutingPolicy,
+            onSetMaxRelayRounds = controller::setMaxRelayRounds,
+            onClearHistory = controller::clearCurrentHistory,
+        )
+    }
+
+    if (showQuickAnnouncementEditor) {
+        TeamDotGroupAnnouncementSheet(
+            initialText = state.groupAnnouncement,
+            onDismiss = { showQuickAnnouncementEditor = false },
+            onSave = controller::updateGroupAnnouncement,
         )
     }
 
@@ -714,31 +776,34 @@ private fun TeamDotTopHeader(
                                 size = 18.dp,
                             )
                         }
+                    } else if (state.groupAvatarEmoji.isNotBlank()) {
+                        TeamDotAvatarBadge(
+                            avatarText = state.groupAvatarEmoji,
+                            agentKind = null,
+                            size = 22.dp,
+                        )
                     } else if (members.isNotEmpty()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy((-6).dp),
                         ) {
                             members.take(3).forEach { member ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(controlBg)
-                                        .border(controlBorder, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    AgentBrandLogo(
-                                        agent = member.agentKind,
-                                        size = 14.dp,
-                                    )
-                                }
+                                TeamDotAvatarBadge(
+                                    avatarText = member.avatarEmoji,
+                                    agentKind = member.agentKind,
+                                    size = 20.dp,
+                                )
                             }
                         }
                     }
+                    val groupHeaderLabel = if (state.groupName.isNotBlank()) {
+                        "${state.groupName} · ${members.size + 1}"
+                    } else {
+                        stringResource(R.string.team_dot_group_title_count, members.size + 1)
+                    }
                     DsRollingText(
                         text = if (state.mode == TeamDotMode.GROUP_CHAT) {
-                            stringResource(R.string.team_dot_group_title_count, members.size)
+                            groupHeaderLabel
                         } else state.coordinatorDisplayName,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -891,9 +956,11 @@ private fun TeamDotUserBubble(
 @Composable
 private fun TeamDotLeftBubble(
     item: TeamDotThreadItem.DotBubble,
+    memberConfig: GroupMemberConfig?,
     showSenderHeader: Boolean,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
+    onNudgeMember: ((String) -> Unit)?,
     onLongPress: (String) -> Unit,
     runtimeHomePath: String?,
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
@@ -964,18 +1031,43 @@ private fun TeamDotLeftBubble(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (showSenderHeader) item.senderName?.let { name ->
+                    val memberId = item.groupMemberId
+                    val nudgeMod = if (memberId != null && onNudgeMember != null) {
+                        Modifier.pointerInput(memberId) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onNudgeMember(memberId)
+                                },
+                            )
+                        }
+                    } else Modifier
                     Row(
+                        modifier = nudgeMod,
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        item.senderAgent?.let { agent ->
-                            AgentBrandLogo(agent = agent, size = 14.dp)
+                        val customAvatar = memberConfig?.avatarEmoji.orEmpty()
+                        if (customAvatar.isNotBlank()) {
+                            TeamDotAvatarBadge(
+                                avatarText = customAvatar,
+                                agentKind = item.senderAgent,
+                                size = 16.dp,
+                            )
+                        } else {
+                            item.senderAgent?.let { agent ->
+                                AgentBrandLogo(agent = agent, size = 14.dp)
+                            }
                         }
                         Text(
                             text = name,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        val roleTitle = memberConfig?.roleTitle.orEmpty()
+                        if (roleTitle.isNotBlank()) {
+                            TeamDotRoleBadge(roleTitle = roleTitle)
+                        }
                     }
                 }
                 if (item.isCallSummary) {

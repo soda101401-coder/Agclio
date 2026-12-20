@@ -183,20 +183,18 @@ internal fun TeamDotMentionCard(
                     )
                 }
                 filtered.forEach { member ->
+                    val roleTag = member.roleTitle.trim()
+                    val sub = if (roleTag.isNotEmpty()) "@${member.mentionHandle} · $roleTag" else "@${member.mentionHandle}"
                     TeamDotMentionRow(
                         title = member.displayName,
-                        subtitle = "@${member.mentionHandle}",
+                        subtitle = sub,
                         selected = isMentionedInDraft(draft, member.mentionHandle),
                         leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                AgentBrandLogo(agent = member.agentKind, size = 20.dp)
-                            }
+                            TeamDotAvatarBadge(
+                                avatarText = member.avatarEmoji,
+                                agentKind = member.agentKind,
+                                size = 32.dp,
+                            )
                         },
                         onClick = { onSelectHandle(member.mentionHandle) },
                     )
@@ -361,6 +359,8 @@ internal fun TeamDotMessageContextOverlay(
     onCopy: () -> Unit,
     onSelectText: () -> Unit,
     onDismiss: () -> Unit,
+    isPinned: Boolean = false,
+    onTogglePin: (() -> Unit)? = null,
 ) {
     val dark = isAppInDarkTheme()
     val scrimColor = if (dark) Color.Black.copy(alpha = 0.56f) else Color.Black.copy(alpha = 0.34f)
@@ -469,6 +469,15 @@ internal fun TeamDotMessageContextOverlay(
                             label = stringResource(R.string.team_dot_action_select_text),
                             onClick = onSelectText,
                         )
+                        if (onTogglePin != null) {
+                            TeamDotContextMenuRow(
+                                icon = DsRoundedIcons.Pin,
+                                label = stringResource(
+                                    if (isPinned) R.string.team_dot_action_unpin else R.string.team_dot_action_pin,
+                                ),
+                                onClick = onTogglePin,
+                            )
+                        }
                     }
                 }
             }

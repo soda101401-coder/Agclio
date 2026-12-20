@@ -16,6 +16,17 @@ internal enum class DotChatStyle { NATURAL_CHAT, CONCISE_DIRECT, PLAYFUL_BUDDY }
 
 internal enum class DotWorkProfile { PURE_CHAT, WORK }
 
+internal enum class SystemNoticeKind {
+    INFO,
+    MEMBER_JOIN,
+    MEMBER_LEAVE,
+    RENAME,
+    ANNOUNCEMENT,
+    NUDGE,
+    PIN,
+    FILE_UPDATE,
+}
+
 @Immutable
 internal data class GroupMemberConfig(
     val memberId: String,
@@ -23,7 +34,14 @@ internal data class GroupMemberConfig(
     val modelId: String,
     val displayName: String,
     val mentionHandle: String,
+    val roleTitle: String = "",
+    val persona: String = "",
+    val mentionOnly: Boolean = false,
+    val avatarEmoji: String = "",
 )
+
+internal val GroupMemberConfig.baseModelKey: String
+    get() = memberId.substringBefore('#')
 
 internal val TeamDotModelOption.groupMemberId: String
     get() = "${agentKind.name}:$modelId"
@@ -65,6 +83,23 @@ internal data class TeamDotReplyRef(
     val snippet: String,
     val groupMemberId: String? = null,
     val senderAgent: AgentKind? = null,
+)
+
+@Immutable
+internal data class TeamDotPinnedMessage(
+    val id: String,
+    val sourceMessageId: String,
+    val senderName: String,
+    val content: String,
+    val pinnedAtMs: Long,
+)
+
+@Immutable
+internal data class TeamDotGroupFile(
+    val id: String,
+    val title: String,
+    val content: String,
+    val updatedAtMs: Long,
 )
 
 /**
@@ -109,6 +144,14 @@ internal sealed interface TeamDotThreadItem {
         override val id: String,
         override val timestampMs: Long,
     ) : TeamDotThreadItem
+
+    @Immutable
+    data class SystemNotice(
+        override val id: String,
+        override val timestampMs: Long,
+        val text: String,
+        val kind: SystemNoticeKind = SystemNoticeKind.INFO,
+    ) : TeamDotThreadItem
 }
 
 @Immutable
@@ -116,6 +159,15 @@ internal data class TeamDotUiState(
     val rootSessionId: String = DEFAULT_TEAM_DOT_ROOT_ID,
     val activeThreadId: String = "",
     val mode: TeamDotMode = TeamDotMode.COORDINATOR,
+    val groupName: String = "",
+    val groupAvatarEmoji: String = "",
+    val ownerNickname: String = "",
+    val ownerAvatarEmoji: String = "",
+    val groupAnnouncement: String = "",
+    val groupAnnouncementUpdatedAtMs: Long = 0L,
+    val pinnedMessages: List<TeamDotPinnedMessage> = emptyList(),
+    val groupFiles: List<TeamDotGroupFile> = emptyList(),
+    val isSummarizingGroup: Boolean = false,
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupModelOptions: List<TeamDotModelOption> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,

@@ -112,7 +112,8 @@ internal class GroupChatRouter(
         val quotedMember = user.replyTo?.groupMemberId?.let { qid ->
             members.firstOrNull { it.memberId == qid }
         }
-        val ordered = rotateAfter(members, lastSpeaker)
+        val activePool = members.filterNot { it.mentionOnly }.ifEmpty { members }
+        val orderedActive = rotateAfter(activePool, lastSpeaker)
         val policy = config.groupRoutingPolicy
 
         when (policy) {
@@ -120,7 +121,7 @@ internal class GroupChatRouter(
                 val targets = when {
                     mentioned.isNotEmpty() -> mentioned
                     quotedMember != null -> listOf(quotedMember)
-                    else -> listOf(ordered.first())
+                    else -> listOfNotNull(orderedActive.firstOrNull())
                 }
                 for (member in targets) runMember(roomId, user, member, members, config, policy, attachments)
             }
@@ -128,8 +129,8 @@ internal class GroupChatRouter(
             GroupRoutingPolicy.ROUND_ROBIN -> {
                 val targets = when {
                     mentioned.isNotEmpty() -> mentioned
-                    quotedMember != null -> listOf(quotedMember) + ordered.filterNot { it == quotedMember }
-                    else -> ordered
+                    quotedMember != null -> (listOf(quotedMember) + orderedActive.filterNot { it == quotedMember }).take(MAX_AUTO_RESPONDERS)
+                    else -> orderedActive.take(MAX_AUTO_RESPONDERS)
                 }
                 for (member in targets) {
                     currentCoroutineContext().ensureActive()
@@ -141,7 +142,7 @@ internal class GroupChatRouter(
 
             GroupRoutingPolicy.AUTO_RELAY -> {
                 val maxRounds = config.maxRelayRounds.coerceIn(3, 5)
-                var speaker = mentioned.firstOrNull() ?: quotedMember ?: ordered.first()
+                var speaker = mentioned.firstOrNull() ?: quotedMember ?: orderedActive.firstOrNull() ?: return
                 repeat(maxRounds) {
                     currentCoroutineContext().ensureActive()
                     val reply = runMember(roomId, user, speaker, members, config, policy, attachments) ?: return
@@ -149,8 +150,39 @@ internal class GroupChatRouter(
                     // If user interjected mid-relay, let the outer loop pivot cleanly on the next baton.
                     if (hasInterjection(roomId)) return
                     speaker = parseMentions(reply.text, members).firstOrNull { it != speaker }
-                        ?: rotateAfter(members, speaker.memberId).firstOrNull { it != speaker }
+                        ?: rotateAfter(activePool, speaker.memberId).firstOrNull { it != speaker }
                         ?: return
+                }
+            }
+        }
+    }
+
+    fun nudge(
+        roomId: String,
+        member: GroupMemberConfig,
+        members: List<GroupMemberConfig>,
+        config: TeamDotConfig,
+        nudgeText: String,
+    ) {
+        val syntheticUser = TeamDotThreadItem.UserBubble(
+            id = "nudge-${System.nanoTime()}",
+            text = nudgeText,
+            timestampMs = System.currentTimeMillis(),
+        )
+        scope.launch {
+            dispatch.withLock {
+                _running.value = true
+                try {
+                    runMember(
+                        roomId = roomId,
+                        user = syntheticUser,
+                        member = member,
+                        members = members,
+                        config = config,
+                        policy = GroupRoutingPolicy.MENTION_ONLY,
+                    )
+                } finally {
+                    _running.value = false
                 }
             }
         }
@@ -201,13 +233,17 @@ internal class GroupChatRouter(
                 is TeamDotThreadItem.DotBubble -> item.groupMemberId != null && !item.failed &&
                     item.groupStatus == GroupBubbleStatus.COMPLETED && item.text.isNotBlank()
                 is TeamDotThreadItem.TopicDivider -> false
+                is TeamDotThreadItem.SystemNotice -> false
             }
         }
         val complex = TeamDotEffortPolicy.isComplexTaskPrompt(user.text) || context.any {
             it is TeamDotThreadItem.UserBubble && TeamDotEffortPolicy.isComplexTaskPrompt(it.text)
         }
         val topicEffort = if (complex) TeamDotEffortPolicy.EFFORT_HIGH else TeamDotEffortPolicy.EFFORT_LOW
-        val peerList = members.filter { it != member }.joinToString { "@${it.mentionHandle}" }
+        val peerList = members.filter { it != member }.joinToString { peer ->
+            val role = peer.roleTitle.trim().takeIf { it.isNotEmpty() }?.let { "($it)" } ?: ""
+            "@${peer.mentionHandle}$role"
+        }
         val header = buildDotGroupSystemHeader(
             config = config,
             member = member,
@@ -215,12 +251,18 @@ internal class GroupChatRouter(
             policy = policy,
             isComplex = complex,
         )
+        val sharedContext = buildDotGroupSharedContextBlock(config)
+        val ownerName = config.ownerNickname.trim().ifBlank { "User" }
 
         val roomPrompt = buildString {
+            if (sharedContext.isNotEmpty()) {
+                appendLine(sharedContext)
+                appendLine()
+            }
             appendLine("Recent group chat for context:")
-            appendTranscriptLines(context.takeLast(HISTORY_WINDOW), MAX_HISTORY_CHARS)
+            appendTranscriptLines(context.takeLast(HISTORY_WINDOW), MAX_HISTORY_CHARS, ownerName)
             appendLine()
-            appendLine("User message for this turn:")
+            appendLine("$ownerName message for this turn:")
             appendLine(formatUserBubbleWithQuote(user))
             append("Reply to this turn in a short chat bubble and build on any answers already given.")
             if (policy == GroupRoutingPolicy.AUTO_RELAY) append(" End with [PASS] if no further peer reply is needed.")
@@ -361,14 +403,19 @@ internal class GroupChatRouter(
         return "$head\n[...$omitted chars omitted...]\n$tail"
     }
 
-    private fun StringBuilder.appendTranscriptLines(items: List<TeamDotThreadItem>, maxTotalChars: Int) {
+    private fun StringBuilder.appendTranscriptLines(
+        items: List<TeamDotThreadItem>,
+        maxTotalChars: Int,
+        ownerName: String = "User",
+    ) {
         var remaining = maxTotalChars
         val lines = ArrayDeque<Pair<String, String>>()
         for (item in items.asReversed()) {
             val (sender, body) = when (item) {
-                is TeamDotThreadItem.UserBubble -> "User" to clipPeerText(formatUserBubbleWithQuote(item))
+                is TeamDotThreadItem.UserBubble -> ownerName to clipPeerText(formatUserBubbleWithQuote(item))
                 is TeamDotThreadItem.DotBubble -> (item.senderName?.takeIf { it.isNotBlank() } ?: "Dot") to clipPeerText(item.text)
                 is TeamDotThreadItem.TopicDivider -> continue
+                is TeamDotThreadItem.SystemNotice -> continue
             }
             if (body.isEmpty()) continue
             val available = remaining - sender.length - 4
@@ -386,6 +433,7 @@ internal class GroupChatRouter(
 
     companion object {
         private const val HISTORY_WINDOW = 8
+        private const val MAX_AUTO_RESPONDERS = 3
         private const val MAX_HISTORY_CHARS = 8_000
         private const val MAX_MSG_CHARS = 2_000
         private const val CLIP_HEAD_CHARS = 1_300
