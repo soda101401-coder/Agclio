@@ -6,6 +6,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.agy.disabledByAdmin
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
@@ -69,6 +70,7 @@ private fun mcpServerStatusTone(server: ai.antigem.domain.model.McpServerState):
 
 @Composable
 private fun mcpServerStatusLabel(server: ai.antigem.domain.model.McpServerState): String = when {
+    server.disabledByAdmin -> stringResource(R.string.ordinary_mcp_status_admin_disabled)
     !server.isEnabled -> stringResource(R.string.ordinary_mcp_status_disabled)
     server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> stringResource(R.string.ordinary_mcp_status_ready)
     server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> stringResource(R.string.ordinary_mcp_status_error)
@@ -203,7 +205,7 @@ internal fun McpSubScreen(
                     val statusLabel = mcpServerStatusLabel(server)
                     val summary = listOfNotNull(
                         transportLabel,
-                        statusLabel.takeIf { server.isEnabled },
+                        statusLabel.takeIf { server.isEnabled || server.disabledByAdmin },
                         server.tools.takeIf { it.isNotEmpty() }?.let {
                             stringResource(R.string.ordinary_mcp_tool_count, it.size)
                         },
