@@ -48,8 +48,8 @@ internal fun AppearanceMaterialSection(cardBg: Color) {
     val plusNotice = stringResource(R.string.agclio_material_liquid_plus_toast)
     var slidingPreviewTab by rememberSaveable { mutableStateOf(1) }
     val rowCount = when (manager.glassMaterialStyle) {
-        GlassMaterialStyle.SOLID -> 1
-        GlassMaterialStyle.FROSTED -> 3
+        GlassMaterialStyle.SOLID -> 2
+        GlassMaterialStyle.FROSTED -> 4
         GlassMaterialStyle.LIQUID_GLASS -> 8
     }
     DsSettingsGroup(rowCount, containerColor = cardBg) { index ->
@@ -154,7 +154,7 @@ internal fun AppearanceMaterialSection(cardBg: Color) {
                     )
                 }
             }
-            isLiquidGlass && index == 3 -> DsSpacedColumn(
+            index == (if (isLiquidGlass) 3 else 1) -> DsSpacedColumn(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
@@ -270,7 +270,7 @@ internal fun AppearanceMaterialSection(cardBg: Color) {
                     )
                 }
             }
-            index == 1 -> AppearanceInlineControl(
+            index == 2 -> AppearanceInlineControl(
                 title = stringResource(R.string.agclio_material_blur),
                 value = stringResource(R.string.agclio_material_strength, blur)
             ) {

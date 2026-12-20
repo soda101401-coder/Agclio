@@ -89,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.pow
 
 @Immutable
 data class DsSegmentOption<T>(
@@ -337,7 +338,10 @@ fun <T> DsSlidingSelector(
     val rowPadding = if (extendTargets) PaddingValues(start = startInset, end = endInset) else contentPadding
     val hairlineWidth = AgclioDesign.borders.hairline
     val isDark = isAppInDarkTheme()
-    val useGlassLift = !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val materialStyle = ThemeManager.glassMaterialStyle
+    val useGlassLift = !reducedMotion && materialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val useFrostedLift = !reducedMotion && materialStyle == GlassMaterialStyle.FROSTED
+    val useBackdropLift = useGlassLift || useFrostedLift
     val glassPlusMode = ThemeManager.liquidGlassPlus
     val slidingGlassStyle = ThemeManager.slidingGlassStyle
     val slidingGlassRefraction = ThemeManager.slidingGlassRefraction / 100f
@@ -347,11 +351,8 @@ fun <T> DsSlidingSelector(
     val currentGlassIsDroplet by rememberUpdatedState(glassIsDroplet)
     val currentSlidingGlassJelly by rememberUpdatedState(slidingGlassJelly)
     val slidingGlassHighlight = ThemeManager.slidingGlassHighlight / 100f
-    val pillGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
-    val isGlassLifted by remember(pillGeometry) {
-        derivedStateOf { (pillGeometry?.liftProgress ?: 0f) > 0.25f }
-    }
-    val selectorBackdrop = if (useGlassLift) rememberLayerBackdrop() else null
+    val pillGeometry = remember(useBackdropLift) { if (useBackdropLift) SlidingPillGeometry() else null }
+    val selectorBackdrop = if (useBackdropLift) rememberLayerBackdrop() else null
     val outerInteraction = rememberDsGlassInteraction()
     // 2-layer Q-弹 liquid-glass capsule:
     // 1) captured base layer containing the track, resting solid pill, and all icons/labels,
@@ -360,15 +361,17 @@ fun <T> DsSlidingSelector(
     Box(
         modifier = modifier
             .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
+            .graphicsLayer {
+                clip = false
+                if (!reducedMotion && enabled && interactionEnabled) {
+                    val s = 1f + 0.025f * outerInteraction.pressProgress
+                    scaleX = s
+                    scaleY = s
+                }
+            }
             .then(
                 if (!reducedMotion && enabled && interactionEnabled) {
-                    Modifier
-                        .graphicsLayer {
-                            val s = 1f + 0.03f * outerInteraction.pressProgress
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .pointerInput(outerInteraction) { outerInteraction.detectPress(this, ignoreConsumed = true) }
+                    Modifier.pointerInput(outerInteraction) { outerInteraction.detectPress(this, ignoreConsumed = true) }
                 } else {
                     Modifier
                 }
@@ -377,6 +380,7 @@ fun <T> DsSlidingSelector(
         Box(
             modifier = Modifier
                 .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
+                .graphicsLayer { clip = false }
                 .then(if (selectorBackdrop != null) Modifier.layerBackdrop(selectorBackdrop) else Modifier)
         ) {
         val track = Modifier.matchParentSize()
@@ -576,6 +580,7 @@ fun <T> DsSlidingSelector(
                 // Spring settling already holds the measured position. Only a live drag
                 // needs neighboring bounds for continuous width interpolation.
                 val x = dragX
+                val reachPx = if (reducedMotion) 0f else 12.dp.toPx()
                 val position = if (x.isNaN()) {
                     val l = indicatorLeft.value
                     val r = indicatorRight.value
@@ -583,47 +588,33 @@ fun <T> DsSlidingSelector(
                     val clampedWidth = (maxOf(l, r) - clampedLeft).coerceAtLeast(0f)
                     Offset(clampedLeft, clampedWidth)
                 } else {
-                    segmentIndicatorAt(x, measuredBounds)
+                    segmentIndicatorAt(x, measuredBounds, maxOverdragPx = reachPx)
                 }
-                val restWidth = targetBounds?.width?.takeIf { it > 0f } ?: position.y
-                val stretchRatio = if (!reducedMotion && restWidth > 0f) {
-                    ((position.y - restWidth) / restWidth).coerceIn(0f, 0.45f)
-                } else 0f
-                val jellyCompressPx = 2.2.dp.toPx() * stretchRatio
                 val morphProgress = morphProgressState.value
                 val rect = slidingIndicatorRect(
                     this@drawBehind.size.width, this@drawBehind.size.height, position, startInset.toPx(), endInset.toPx(),
-                    topInset.toPx(), bottomInset.toPx(), 2.dp.toPx() * morphProgress,
-                    1.dp.toPx() * morphProgress + jellyCompressPx
+                    topInset.toPx(), bottomInset.toPx(), 0f, 0f,
+                    overhangMarginX = reachPx,
                 )
                 if (rect != null) {
                     val isDroplet = glassIsDroplet
-                    val jellyGain = if (isDroplet) (0.55f + 0.95f * slidingGlassJelly) else (0.45f + 0.75f * slidingGlassJelly)
+                    val jellyGain = if (isDroplet) (0.55f + 0.75f * slidingGlassJelly) else (0.50f + 0.55f * slidingGlassJelly)
                     val velFactor = if (reducedMotion) 0f else (dragVelocityAnim.value / 10f)
-                    val velStretchX = (abs(velFactor) * (if (isDroplet) 0.95f else 0.70f) * jellyGain)
-                        .coerceIn(0f, if (isDroplet) 0.28f else 0.18f)
-                    val velSquashY = (abs(velFactor) * (if (isDroplet) 0.34f else 0.22f) * jellyGain)
-                        .coerceIn(0f, if (isDroplet) 0.20f else 0.14f)
-                    val dynScaleX = if (reducedMotion) 1f else pillScaleX.value * (1f + velStretchX)
-                    val dynScaleY = if (reducedMotion) 1f else pillScaleY.value * (1f - velSquashY)
+                    val velStretch = (1f + abs(velFactor) * 0.72f * jellyGain).coerceIn(1f, 1.32f)
                     val liftRef = if (isDroplet) (0.14f + 0.12f * slidingGlassJelly) else (0.12f + 0.08f * slidingGlassJelly)
                     val liftProgress = if (reducedMotion) 0f else {
-                        ((pillScaleY.value - 1f) / liftRef.coerceAtLeast(0.08f)).coerceIn(0f, 1f)
+                        maxOf(
+                            ((pillScaleY.value - 1f) / liftRef.coerceAtLeast(0.08f)).coerceIn(0f, 1f),
+                            morphProgress,
+                        )
                     }
-                    val maxTrackRight = (this@drawBehind.size.width - endInset.toPx()).coerceAtLeast(startInset.toPx())
-                    val overhangX = (if (isDroplet) (8f + 4f * slidingGlassJelly) else (6f + 3f * slidingGlassJelly)).dp.toPx() * liftProgress
-                    val overhangY = (if (isDroplet) (6f + 2f * slidingGlassJelly) else 5f).dp.toPx() * liftProgress
-                    val bulgeMarginX = overhangX
-                    val scaledW = (rect.width * dynScaleX + overhangX)
-                        .coerceAtMost((maxTrackRight - startInset.toPx()) + bulgeMarginX * 2f)
-                    // Unclipped vertical bulge so the active lens breathes out of the capsule row on press (prism_ui style).
-                    val scaledH = rect.height * dynScaleY + overhangY
-                    val minLeft = startInset.toPx() - bulgeMarginX
-                    val maxLeft = (maxTrackRight + bulgeMarginX - scaledW).coerceAtLeast(minLeft)
-                    val rawLeft = (rect.center.x - scaledW / 2f).coerceIn(minLeft, maxLeft)
-                    val drawTop = rect.center.y - scaledH / 2f
-                    val drawWidth = scaledW
-                    val drawHeight = scaledH
+                    // prism_ui SegmentedControl overhang: +10dp each side X, +7dp top & bottom Y, constant-area stretch (1.07)
+                    val liftExpandX = 10.dp.toPx() * liftProgress
+                    val liftExpandY = 7.dp.toPx() * liftProgress
+                    val drawWidth = (rect.width + 2f * liftExpandX) * velStretch
+                    val drawHeight = (rect.height + 2f * liftExpandY) / velStretch.pow(1.07f)
+                    val rawLeft = rect.center.x - drawWidth / 2f
+                    val drawTop = rect.center.y - drawHeight / 2f
                     val radiusPx = indicatorCornerRadius.toPx().coerceAtMost(drawHeight / 2f)
                     pillGeometry?.update(rawLeft, drawTop, drawWidth, drawHeight, radiusPx, liftProgress)
                     drawSlidingPillSurface(
@@ -637,7 +628,7 @@ fun <T> DsSlidingSelector(
                         indicatorColor = indicatorColor,
                         indicatorBorderColor = indicatorBorderColor,
                         hairlineWidthPx = hairlineWidth.toPx(),
-                        glassLiftEnabled = useGlassLift,
+                        backdropLiftEnabled = useBackdropLift,
                     )
                 }
             }
@@ -670,7 +661,7 @@ fun <T> DsSlidingSelector(
                     containerColor.compositeOver(MaterialTheme.colorScheme.surface)
                 } else containerColor
                 val indicatorOnTrack = if (indicatorColor.alpha < 1f) indicatorColor.compositeOver(trackFill) else indicatorColor
-                val glassLiftAmount = if (useGlassLift) (pillGeometry?.liftProgress ?: 0f).coerceIn(0f, 1f) else 0f
+                val glassLiftAmount = if (useBackdropLift) (pillGeometry?.liftProgress ?: 0f).coerceIn(0f, 1f) else 0f
                 val fillFade = (glassLiftAmount * 1.15f).coerceIn(0f, 1f)
                 val itemFill = if (!isHighlighted) trackFill
                     else if (fillFade > 0.01f) lerp(indicatorOnTrack, trackFill, fillFade)
@@ -752,6 +743,7 @@ fun <T> DsSlidingSelector(
             DsSlidingPillGlassOverlay(
                 backdrop = selectorBackdrop,
                 geometry = pillGeometry,
+                materialStyle = materialStyle,
                 isDark = isDark,
                 plusMode = glassPlusMode,
                 glassStyle = slidingGlassStyle,
@@ -763,15 +755,17 @@ fun <T> DsSlidingSelector(
     }
 }
 
-/** Geometry for the solid moving indicator. */
+/** Geometry for the moving indicator, allowing horizontal overhang margin for prism_ui rubber-band reach. */
 private fun slidingIndicatorRect(
     width: Float, height: Float, position: Offset,
     start: Float, end: Float, top: Float, bottom: Float,
-    stretch: Float, compress: Float
+    stretch: Float, compress: Float,
+    overhangMarginX: Float = 0f,
 ): Rect? {
     if (position.y <= 0f) return null
-    val maxRight = (width - end).coerceAtLeast(start)
-    val left = (start + position.x - stretch).coerceIn(start, maxRight)
+    val minLeft = start - overhangMarginX
+    val maxRight = (width - end + overhangMarginX).coerceAtLeast(minLeft)
+    val left = (start + position.x - stretch).coerceIn(minLeft, maxRight)
     val right = (start + position.x + position.y + stretch).coerceIn(left, maxRight)
     val drawTop = top + compress
     val drawHeight = (height - top - bottom - compress * 2f).coerceAtLeast(0f)
@@ -779,8 +773,8 @@ private fun slidingIndicatorRect(
     return Rect(left, drawTop, right, drawTop + drawHeight)
 }
 
-/** The indicator interpolates between the measured edges of neighboring options. */
-internal fun segmentIndicatorAt(x: Float, bounds: Collection<Rect>): Offset {
+/** The indicator interpolates between neighboring options and allows damped rubber-band reach past ends. */
+internal fun segmentIndicatorAt(x: Float, bounds: Collection<Rect>, maxOverdragPx: Float = 0f): Offset {
     var left: Rect? = null
     var right: Rect? = null
     for (rect in bounds) {
@@ -793,7 +787,11 @@ internal fun segmentIndicatorAt(x: Float, bounds: Collection<Rect>): Offset {
     }
     if (left == null || right == null) {
         val edge = left ?: right ?: return Offset.Zero
-        return Offset(edge.left, edge.width)
+        if (maxOverdragPx <= 0f) return Offset(edge.left, edge.width)
+        val rawOvershoot = x - edge.center.x
+        // Smooth asymptotic rubber-band damping capped at maxOverdragPx (prism_ui REACH)
+        val damped = (rawOvershoot * 0.45f).coerceIn(-maxOverdragPx, maxOverdragPx)
+        return Offset(edge.left + damped, edge.width)
     }
     val span = right.center.x - left.center.x
     if (span <= 0f) return Offset(left.left, left.width)
