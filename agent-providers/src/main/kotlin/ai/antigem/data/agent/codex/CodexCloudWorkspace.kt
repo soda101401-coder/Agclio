@@ -206,7 +206,7 @@ object CodexCloudWorkspace {
         val job = backend.backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val runtime = RuntimeEnvironments.current(backend.application)
             if (!runtime.isInstalled || !runtime.supportsStdio) {
-                finishWithError(backend, convId, baseHistory, assistantMsgId, modelId, "本地 Linux 环境未就绪，无法运行 codex --cloud。")
+                finishWithError(backend, convId, baseHistory, assistantMsgId, "本地 Linux 环境未就绪，无法运行 codex --cloud。")
                 activeJobs.remove(convId, coroutineContext.job)
                 return@launch
             }
@@ -352,7 +352,9 @@ object CodexCloudWorkspace {
             } catch (_: CancellationException) {
                 publish(false, outcome.nativePhase ?: AgentRunPhase.CANCELED)
             } catch (e: Exception) {
-                finishWithError(backend, convId, baseHistory, assistantMsgId, modelId, e.message ?: "Codex 云端执行出错")
+                val native = outcome.nativePhase
+                if (native != null) publish(false, native)
+                else finishWithError(backend, convId, baseHistory, assistantMsgId, e.message ?: "Codex 云端执行出错")
             } finally {
                 activeJobs.remove(convId, coroutineContext.job)
                 if (cloudMessages[convId]?.lastOrNull()?.id == assistantMsgId && backend.store.currentConversation.value?.id == convId) {
@@ -370,21 +372,12 @@ object CodexCloudWorkspace {
         convId: String,
         baseHistory: List<ChatMessage>,
         assistantMsgId: String,
-        modelId: String,
         message: String,
     ) {
-        if (cloudMessages[convId]?.lastOrNull()?.id != assistantMsgId) return
-        val msg = ChatMessage(
-            id = assistantMsgId,
-            conversationId = convId,
-            role = MessageRole.ASSISTANT,
-            content = "Codex 云端执行失败：$message",
-            isStreaming = false,
-            modelId = modelId.ifBlank { null },
-            sequence = baseHistory.size,
-        )
+        val previous = cloudMessages[convId] ?: return
+        val msg = previous.lastOrNull()?.withCloudFailure(assistantMsgId, message) ?: return
         val full = baseHistory + msg
-        cloudMessages[convId] = full
+        if (!cloudMessages.replace(convId, previous, full)) return
         if (backend.store.currentConversation.value?.id == convId) {
             backend.store.messages.value = full
             backend._isStreaming.value = false
@@ -399,4 +392,10 @@ object CodexCloudWorkspace {
 
     private fun JsonObject.strField(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+}
+
+internal fun ChatMessage.withCloudFailure(expectedId: String, message: String): ChatMessage? {
+    if (id != expectedId) return null
+    val notice = "Codex 云端执行失败：$message"
+    return copy(content = if (content.isEmpty()) notice else "$content\n\n$notice", isStreaming = false)
 }
