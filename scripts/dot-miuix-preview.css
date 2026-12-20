@@ -82,6 +82,6 @@
 [data-preview=miuix] .switch.on::before { transform: translateX(21px); }
 [data-preview=miuix] .segment { min-height: 38px; border-radius: 12px; }
 [data-preview=miuix] .segment .thumb { border-radius: 9px; box-shadow: none; }
-[data-preview=miuix] .bubble { border-radius: 16px; border: 0; }
+[data-preview=miuix] .bubble { border-radius: 16px; border: 0; font-size: 17px; line-height: 25px; }
 [data-preview=miuix] .mine .bubble { border-end-end-radius: 6px; }
 [data-preview=miuix] .composer { border-radius: 24px; box-shadow: none; }

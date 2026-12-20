@@ -55,7 +55,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -428,10 +427,7 @@ internal fun TeamDotMessageContextOverlay(
                     ) {
                         Text(
                             text = target.text,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 15.5.sp,
-                                lineHeight = 23.sp,
-                            ),
+                            style = teamDotMessageTextStyle(),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }

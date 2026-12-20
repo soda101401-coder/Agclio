@@ -123,7 +123,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class HeaderActionSlot { STOP, CALL, NONE }
@@ -157,7 +156,7 @@ private fun toggleMentionInDraft(draft: String, handle: String): String {
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun TeamDotScreen(
+internal fun TeamDotConversation(
     controller: TeamDotController,
     onBackToChat: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
@@ -855,7 +854,7 @@ private fun TeamDotTopHeader(
                 modifier = Modifier.padding(start = AgclioDesign.spacing.sm),
             )
         },
-        expandedHeight = 60.dp,
+        expandedHeight = 62.dp,
         containerColor = Color.Transparent, // ui-native: transparent floating IM header
         actions = {
             DsMorphingContent(
@@ -946,7 +945,7 @@ private fun TeamDotUserBubble(
                             }
                         },
                     )
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (item.fromVoice) {
@@ -969,7 +968,7 @@ private fun TeamDotUserBubble(
                     }
                     Text(
                         text = item.text,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
+                        style = teamDotMessageTextStyle(),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
@@ -1021,7 +1020,7 @@ private fun TeamDotLeftBubble(
         else -> MaterialTheme.colorScheme.onSurface
     }
     val renderMarkdown = !isFailed && !isPlaceholder && hasMarkdownFormatting(displayText)
-    val bodyTextStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp)
+    val bodyTextStyle = teamDotMessageTextStyle()
 
     Column(
         modifier = modifier
@@ -1059,7 +1058,7 @@ private fun TeamDotLeftBubble(
                     },
                 )
                 .animateContentSize(animationSpec = AppMotion.Springs.gentle(reducedMotion))
-                .padding(horizontal = 16.dp, vertical = 11.dp),
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
             contentAlignment = if (isTypingOnly) {
                 Alignment.Center
             } else {
@@ -1252,7 +1251,7 @@ private fun TeamDotComposerFooter(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
+                    .defaultMinSize(minHeight = 50.dp)
                     .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
