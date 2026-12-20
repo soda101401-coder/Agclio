@@ -387,6 +387,7 @@
     <string name="skills_and_plugins_sub_screen_no_markdown_content_found_in_skill_md">"No markdown content found in SKILL.md"</string>
     <string name="github_screen_git_not_installed_remote">"git isn't installed on the server."</string>
     <string name="github_screen_git_not_installed_local">"git isn't installed. Run \"pkg install git\" in the terminal."</string>
+    <string name="github_screen_account_and_git">"Account &amp; Git"</string>
     <string name="github_screen_repositories">"Repositories"</string>
     <string name="github_screen_repositories_count">"Repositories (%1$d)"</string>
     <string name="servers_settings_bind_placeholder">"127.0.0.1 behind a proxy, 0.0.0.0 for a direct address"</string>

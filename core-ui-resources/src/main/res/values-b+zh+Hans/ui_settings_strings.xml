@@ -387,6 +387,7 @@
     <string name="skills_and_plugins_sub_screen_no_markdown_content_found_in_skill_md">"SKILL.md 中未找到 Markdown 内容"</string>
     <string name="github_screen_git_not_installed_remote">"服务器上未安装 git。"</string>
     <string name="github_screen_git_not_installed_local">"未安装 git。请在终端运行 \"apt install git\"（Termux 环境请运行 \"pkg install git\"）。"</string>
+    <string name="github_screen_account_and_git">"账号与配置"</string>
     <string name="github_screen_repositories">"仓库"</string>
     <string name="github_screen_repositories_count">"仓库（%1$d）"</string>
     <string name="servers_settings_bind_placeholder">"代理后填 127.0.0.1，直连填 0.0.0.0"</string>

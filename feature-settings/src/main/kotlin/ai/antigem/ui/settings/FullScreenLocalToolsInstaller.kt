@@ -66,6 +66,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -424,6 +426,7 @@ internal fun LinuxImageSourceSelectorCard(
                     DsHairlineDivider()
                     DsSettingsRow(
                         title = linuxImageSourceLabel(option),
+                        modifier = Modifier.semantics { this.selected = isSelected },
                         subtitle = if (option == LinuxImageSourcePreference.AUTO) {
                             stringResource(R.string.linux_image_source_auto_subtitle)
                         } else null,

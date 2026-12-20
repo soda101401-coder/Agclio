@@ -199,10 +199,12 @@ fun GitHubScreen(
                 }
                 !state.signedIn -> SignInCard(state, cardBg)
                 else -> {
-                    val repoTabLabel = if (state.reposLoaded) "仓库 (${state.repos.size})" else "仓库"
+                    val repoTabLabel = if (state.reposLoaded) {
+                        stringResource(R.string.github_screen_repositories_count, state.repos.size)
+                    } else stringResource(R.string.github_screen_repositories)
                     ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                         options = listOf(
-                            ai.antigem.ui.designsystem.DsSegmentOption(0, "账号与配置"),
+                            ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.github_screen_account_and_git)),
                             ai.antigem.ui.designsystem.DsSegmentOption(1, repoTabLabel)
                         ),
                         selected = selectedTab,
