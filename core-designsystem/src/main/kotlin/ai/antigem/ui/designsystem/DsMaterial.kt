@@ -242,7 +242,7 @@ fun Modifier.dsSubtleSpecularHighlight(
  * - Blur OFF: draws the surface tint and subtle rim highlight.
  * - LIQUID_GLASS + [LayerBackdrop]: renders Kyant interactive liquid glass with lens refraction,
  *   5x5 luminance adaptation, directional rim highlight, and pointer-following press glow.
- * - FROSTED: applies layered color and directional edge light to the shared Kyant backdrop.
+ * - FROSTED: applies layered color to the shared Kyant backdrop with the standard specular rim.
  */
 @Composable
 fun Modifier.dsMaterialBackdrop(
@@ -288,13 +288,14 @@ fun Modifier.dsMaterialBackdrop(
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
     val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
     val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
-    return dsDrawFrostedBackdrop(
+    val frosted = dsDrawFrostedBackdrop(
         backdrop = liquidBackdrop,
         shape = shape,
         blurRadius = radius,
         tintColor = base.copy(alpha = tintAlpha),
         isDark = isDark,
     )
+    return frosted.dsSubtleSpecularHighlight(shape = shape, enabled = true)
 }
 
 enum class DsEdge { Top, Bottom }

@@ -1,19 +1,9 @@
 package ai.antigem.ui.designsystem
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -57,41 +47,7 @@ internal fun Modifier.dsDrawFrostedBackdrop(
         onDrawSurface = {
             if (size.width > 0f && size.height > 0f) drawRect(veil)
         },
-    ).dsFrostedRim(shape, isDark)
-}
-
-/** A thin specular edge and a wider reverse light, clipped to the existing component shape. */
-private fun Modifier.dsFrostedRim(shape: Shape, isDark: Boolean): Modifier = drawWithCache {
-    if (size.width <= 0f || size.height <= 0f) {
-        return@drawWithCache onDrawWithContent { drawContent() }
-    }
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val clip = Path().apply { addOutline(outline) }
-    val start = Offset.Zero
-    val end = Offset(size.width, size.height)
-    val key = Brush.linearGradient(
-        0f to Color.White.copy(alpha = if (isDark) 0.42f else 0.52f),
-        0.55f to Color.Transparent,
-        1f to Color.Transparent,
-        start = start,
-        end = end,
     )
-    val fill = Brush.linearGradient(
-        0f to Color.White.copy(alpha = if (isDark) 0.18f else 0.26f),
-        0.45f to Color.Transparent,
-        1f to Color.Transparent,
-        start = Offset(end.x, 0f),
-        end = Offset(0f, end.y),
-    )
-    val keyStroke = Stroke(width = 0.8.dp.toPx() * 2)
-    val fillStroke = Stroke(width = 1.2.dp.toPx() * 2)
-    onDrawWithContent {
-        drawContent()
-        clipPath(clip) {
-            drawOutline(outline, fill, style = fillStroke, blendMode = BlendMode.Screen)
-            drawOutline(outline, key, style = keyStroke, blendMode = BlendMode.Screen)
-        }
-    }
 }
 
 // Neutral-color layers follow the floating-bar presets in Miuix GlassMaterials (3564634).
