@@ -139,9 +139,14 @@ internal fun InteractiveUiRuntimeErrorBanner(
     )
 }
 
+/**
+ * Compact floating glass action capsule pinned at the top-right of the inline preview:
+ * 1-tap Fullscreen (`External`) + anchored overflow menu (`MoreHorizontal`) holding
+ * View Source, Download HTML, Copy Code, Reload, and any extra actions — eliminating
+ * the separate bottom bar card.
+ */
 @Composable
-internal fun InteractiveUiBottomBar(
-    title: String,
+internal fun InteractiveUiFloatingActions(
     showLiveBadge: Boolean,
     hasHtml: Boolean,
     isCodeView: Boolean,
@@ -152,121 +157,48 @@ internal fun InteractiveUiBottomBar(
     onToggleCodeView: () -> Unit,
     onRestartApp: () -> Unit,
     onCopyCode: () -> Unit,
-    extraMenuActions: List<InteractiveUiMenuAction>
+    extraMenuActions: List<InteractiveUiMenuAction>,
+    modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val barShape = RoundedCornerShape(14.dp)
-    val itemShape = RoundedCornerShape(10.dp)
-    val badgeShape = RoundedCornerShape(7.dp)
-
-    // Style A: unified full-width light capsule bar — tap left title area to open fullscreen,
-    // right side holds only Download + More overflow menu.
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp)
-            .heightIn(min = 42.dp)
-            .clip(barShape)
-            .background(scheme.surfaceContainerLow)
+        modifier = modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.88f))
             .border(
                 width = AgclioDesign.borders.hairline,
-                color = scheme.outlineVariant.copy(alpha = 0.42f),
-                shape = barShape
+                color = scheme.outlineVariant.copy(alpha = 0.48f),
+                shape = CircleShape
             )
-            .padding(horizontal = 5.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(itemShape)
-                .clickable(
-                    enabled = hasHtml,
-                    role = Role.Button,
-                    onClickLabel = stringResource(R.string.interactive_ui_view_open_fullscreen),
-                    onClick = onOpenFullscreen
-                )
-                .padding(start = 5.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        if (showLiveBadge) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
-                    .clip(badgeShape)
-                    .background(scheme.surface)
-                    .border(
-                        width = AgclioDesign.borders.hairline,
-                        color = scheme.outlineVariant.copy(alpha = 0.4f),
-                        shape = badgeShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Code,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
-            if (showLiveBadge) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.success)
-                )
-            }
-            Text(
-                text = title,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                    .padding(start = 5.dp, end = 2.dp)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(AppColors.success)
             )
-            if (hasHtml) {
-                Icon(
-                    imageVector = DsRoundedIcons.External,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(13.dp)
-                )
-            }
         }
 
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .height(16.dp)
-                .background(scheme.outlineVariant.copy(alpha = 0.45f))
-        )
-
-        Row(
-            modifier = Modifier
-                .clip(itemShape)
-                .clickable(
-                    enabled = hasHtml,
-                    role = Role.Button,
-                    onClick = onDownloadHtml
-                )
-                .padding(horizontal = 9.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = DsRoundedIcons.Download,
-                contentDescription = null,
-                tint = if (hasHtml) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier.size(14.dp)
+        if (hasHtml) {
+            DsIconButton(
+                icon = DsRoundedIcons.External,
+                label = stringResource(R.string.interactive_ui_view_open_fullscreen),
+                onClick = onOpenFullscreen,
+                modifier = Modifier.size(26.dp),
+                tint = scheme.onSurface.copy(alpha = 0.86f),
+                iconSize = 14.dp
             )
-            Text(
-                text = stringResource(R.string.interactive_ui_view_download),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (hasHtml) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.45f)
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(14.dp)
+                    .background(scheme.outlineVariant.copy(alpha = 0.45f))
             )
         }
 
@@ -275,16 +207,16 @@ internal fun InteractiveUiBottomBar(
                 icon = DsRoundedIcons.MoreHorizontal,
                 label = stringResource(R.string.interactive_ui_view_more_actions),
                 onClick = { onMenuExpandedChange(true) },
-                modifier = Modifier.size(28.dp),
-                tint = scheme.onSurfaceVariant,
-                iconSize = 16.dp
+                modifier = Modifier.size(26.dp),
+                tint = scheme.onSurface.copy(alpha = 0.86f),
+                iconSize = 15.dp
             )
 
             DsAnchoredPopup(
                 expanded = menuExpanded,
                 onDismissRequest = { onMenuExpandedChange(false) },
                 fitContent = true,
-                preferAbove = true
+                preferAbove = false
             ) {
                 DsActionItem(
                     text = {
@@ -307,21 +239,21 @@ internal fun InteractiveUiBottomBar(
                         onToggleCodeView()
                     }
                 )
-                DsActionItem(
-                    text = { Text(stringResource(R.string.interactive_ui_view_restart_app)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        onMenuExpandedChange(false)
-                        onRestartApp()
-                    }
-                )
                 if (hasHtml) {
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.interactive_ui_view_download)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            onMenuExpandedChange(false)
+                            onDownloadHtml()
+                        }
+                    )
                     DsActionItem(
                         text = { Text(stringResource(R.string.interactive_ui_view_copy_code)) },
                         leadingIcon = {
@@ -337,6 +269,20 @@ internal fun InteractiveUiBottomBar(
                         }
                     )
                 }
+                DsActionItem(
+                    text = { Text(stringResource(R.string.interactive_ui_view_restart_app)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onRestartApp()
+                    }
+                )
                 if (extraMenuActions.isNotEmpty()) {
                     DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
                     extraMenuActions.forEach { action ->

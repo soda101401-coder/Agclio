@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -275,33 +276,37 @@ fun InteractiveUiView(
                     }
                 }
             }
+
+            if (bodyState == InteractiveUiBodyState.CANVAS || bodyState == InteractiveUiBodyState.CODE) {
+                InteractiveUiFloatingActions(
+                    showLiveBadge = watchedFile != null && !fileMissing,
+                    hasHtml = effectiveRawHtml.isNotBlank(),
+                    isCodeView = selectedTab == 1,
+                    menuExpanded = menuExpanded,
+                    onMenuExpandedChange = { menuExpanded = it },
+                    onDownloadHtml = onDownloadHtml,
+                    onOpenFullscreen = { isFullscreen = true },
+                    onToggleCodeView = { selectedTab = if (selectedTab == 1) 0 else 1 },
+                    onRestartApp = {
+                        runtimeError = null
+                        reloadKey++
+                    },
+                    onCopyCode = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText(spec.title, effectiveRawHtml))
+                        AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_code))
+                    },
+                    extraMenuActions = extraMenuActions,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                )
+            }
         }
 
         runtimeError?.let { err ->
             InteractiveUiRuntimeErrorBanner(error = err)
         }
-
-        InteractiveUiBottomBar(
-            title = spec.title,
-            showLiveBadge = watchedFile != null && !fileMissing,
-            hasHtml = effectiveRawHtml.isNotBlank(),
-            isCodeView = selectedTab == 1,
-            menuExpanded = menuExpanded,
-            onMenuExpandedChange = { menuExpanded = it },
-            onDownloadHtml = onDownloadHtml,
-            onOpenFullscreen = { isFullscreen = true },
-            onToggleCodeView = { selectedTab = if (selectedTab == 1) 0 else 1 },
-            onRestartApp = {
-                runtimeError = null
-                reloadKey++
-            },
-            onCopyCode = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText(spec.title, effectiveRawHtml))
-                AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_code))
-            },
-            extraMenuActions = extraMenuActions
-        )
     }
 
     // Fullscreen Canvas Dialog (shares live file-watch reloads and allows full-bleed 100vh layouts)
