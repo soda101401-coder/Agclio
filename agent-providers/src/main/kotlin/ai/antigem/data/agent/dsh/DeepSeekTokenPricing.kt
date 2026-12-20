@@ -21,7 +21,9 @@ object DeepSeekTokenPricing {
         val cacheHit: Double,
         val cacheMiss: Double,
         val output: Double
-    )
+    ) {
+        internal val displayRates = listOf(cacheHit, cacheMiss, output).joinToString("/") { formatRate(it) }
+    }
 
     data class ModelPricing(
         val canonicalId: String,
@@ -178,8 +180,7 @@ object DeepSeekTokenPricing {
             if (peak) "峰时估算" else "谷时估算"
         } else if (peak) "Peak estimate" else "Off-peak estimate"
         val labels = if (language == "zh") "命中/未命中/输出" else "hit/miss/out"
-        val prices = listOf(rates.cacheHit, rates.cacheMiss, rates.output).joinToString("/") { formatRate(it) }
-        val detail = "$period · $normalizedCurrency/1M · $labels $prices"
+        val detail = "$period · $normalizedCurrency/1M · $labels ${rates.displayRates}"
         return TurnCostEstimate(
             cost = cost,
             currency = normalizedCurrency,

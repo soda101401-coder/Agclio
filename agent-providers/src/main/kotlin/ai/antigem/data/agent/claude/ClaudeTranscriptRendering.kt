@@ -39,6 +39,10 @@ internal fun ClaudeTranscript.buildSessionUsageSummaryImpl(conversationId: Strin
     var turnCostSum = 0.0
     var hasTurnCost = false
     val byModel = LinkedHashMap<String, ModelUsageRecord>()
+    val fallbackModel by lazy(LazyThreadSafetyMode.NONE) {
+        sessionModel?.takeIf { it.isNotBlank() }
+            ?: (turns.lastOrNull { it is AssistantTurn && !it.model.isNullOrBlank() } as? AssistantTurn)?.model
+    }
     for (t in turns) {
         if (t !is AssistantTurn) continue
         val u = t.resultUsage ?: t.lastMessageUsage?.toTokenUsage() ?: continue
@@ -53,9 +57,7 @@ internal fun ClaudeTranscript.buildSessionUsageSummaryImpl(conversationId: Strin
             turnCostSum += turnCost
             hasTurnCost = true
         }
-        val modelId = t.model?.takeIf { it.isNotBlank() }
-            ?: sessionModel?.takeIf { it.isNotBlank() }
-            ?: (turns.lastOrNull { it is AssistantTurn && !it.model.isNullOrBlank() } as? AssistantTurn)?.model
+        val modelId = t.model?.takeIf { it.isNotBlank() } ?: fallbackModel
         if (modelId != null) {
             val prev = byModel[modelId]
             val previousCost = prev?.costUsd

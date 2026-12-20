@@ -81,7 +81,7 @@ object GlobalContext {
 
     private const val MAX_REMEMBERED_CHATS = 600
 
-    private var sp: SharedPreferences? = null
+    @Volatile private var sp: SharedPreferences? = null
     private var appContext: Context? = null
 
     private val _builtInEnabled = MutableStateFlow(true)
@@ -95,6 +95,7 @@ object GlobalContext {
 
     /** chat id → fingerprint of the first-message context it got (oldest first, trimmed). */
     private val sent = LinkedHashMap<String, String>()
+    private var sentLoaded = false
 
     fun init(context: Context) {
         if (sp != null) return
@@ -124,11 +125,18 @@ object GlobalContext {
                 )
             }
         }.getOrDefault(emptyList())
+        sp = p
+    }
+
+    // The initial screen does not use first-message delivery receipts.
+    private fun loadSentLocked() {
+        if (sentLoaded) return
+        val p = sp ?: return
         runCatching {
             val o = JSONObject(p.getString("sent", "{}") ?: "{}")
-            synchronized(sent) { o.keys().forEach { k -> sent[k] = o.getString(k) } }
+            o.keys().forEach { k -> sent[k] = o.getString(k) }
         }
-        sp = p
+        sentLoaded = true
     }
 
     // ------------------------------------------------------------------ settings
@@ -337,7 +345,12 @@ object GlobalContext {
     ): Pair<String, String?> {
         val first = firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri, includeMemoryWrite)
         val fp = digest(first)
-        val known = chatId?.takeIf { it.isNotBlank() }?.let { id -> synchronized(sent) { sent[id] } }
+        val known = chatId?.takeIf { it.isNotBlank() }?.let { id ->
+            synchronized(sent) {
+                loadSentLocked()
+                sent[id]
+            }
+        }
         // The empty revision also supersedes a previously delivered non-empty
         // App context. Otherwise disabling the last entry leaves stale instructions active.
         val clearFirst = first == null && hasEarlierMessages && known != null && known != fp
@@ -362,6 +375,7 @@ object GlobalContext {
     fun markSent(chatId: String, fp: String) {
         if (chatId.isBlank()) return
         synchronized(sent) {
+            loadSentLocked()
             sent.remove(chatId)
             sent[chatId] = fp
             while (sent.size > MAX_REMEMBERED_CHATS) sent.remove(sent.keys.first())
@@ -372,14 +386,20 @@ object GlobalContext {
     /** The chat lost its first-message context (compacted, first message edited): send it again with the next message. */
     fun forget(chatId: String?) {
         if (chatId.isNullOrBlank()) return
-        val removed = synchronized(sent) { sent.remove(chatId) } != null
+        val removed = synchronized(sent) {
+            loadSentLocked()
+            sent.remove(chatId)
+        } != null
         if (removed) persistSent()
     }
 
     private fun persistSent() {
         val preferences = sp ?: return
         val o = JSONObject()
-        synchronized(sent) { sent.forEach { (k, v) -> o.put(k, v) } }
+        synchronized(sent) {
+            loadSentLocked()
+            sent.forEach { (k, v) -> o.put(k, v) }
+        }
         preferences.edit().putString("sent", o.toString()).apply()
     }
 
