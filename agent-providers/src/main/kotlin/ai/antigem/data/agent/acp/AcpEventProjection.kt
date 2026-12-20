@@ -15,35 +15,37 @@ private fun JsonObject.line(key: String) = (get(key) as? JsonPrimitive)?.takeUnl
     ?.longOrNull?.takeIf { it in 1L..4294967295L }
 
 internal fun acpDiffPreview(oldText: String?, newText: String): String {
-    fun lines(text: String): List<String> {
-        if (text.isEmpty()) return emptyList()
-        val rows = text.removeSuffix("\n").split('\n')
-        return rows.mapIndexed { index, row ->
-            if (index < rows.lastIndex || text.endsWith('\n')) "$row\n" else row
-        }
-    }
-    val old = lines(oldText.orEmpty())
+    fun lines(text: String): List<String> =
+        if (text.isEmpty()) emptyList() else text.removeSuffix("\n").split('\n')
+    val before = oldText.orEmpty()
+    val old = lines(before)
     val new = lines(newText)
+    val oldEndsWithNewline = before.endsWith('\n')
+    val newEndsWithNewline = newText.endsWith('\n')
+    fun sameLine(oldIndex: Int, newIndex: Int): Boolean =
+        old[oldIndex] == new[newIndex] &&
+            (oldIndex < old.lastIndex || oldEndsWithNewline) == (newIndex < new.lastIndex || newEndsWithNewline)
+
     val shared = minOf(old.size, new.size)
     var prefix = 0
-    while (prefix < shared && old[prefix] == new[prefix]) prefix++
+    while (prefix < shared && sameLine(prefix, prefix)) prefix++
     var suffix = 0
-    while (suffix < shared - prefix && old[old.lastIndex - suffix] == new[new.lastIndex - suffix]) suffix++
+    while (suffix < shared - prefix && sameLine(old.lastIndex - suffix, new.lastIndex - suffix)) suffix++
     if (prefix == old.size && prefix == new.size) return ""
-    val removed = old.subList(prefix, old.size - suffix)
-    val added = new.subList(prefix, new.size - suffix)
-    val oldStart = prefix + if (removed.isEmpty()) 0 else 1
-    val newStart = prefix + if (added.isEmpty()) 0 else 1
+    val removed = old.size - prefix - suffix
+    val added = new.size - prefix - suffix
+    val oldStart = prefix + if (removed == 0) 0 else 1
+    val newStart = prefix + if (added == 0) 0 else 1
     return buildString {
-        append("@@ -$oldStart,${removed.size} +$newStart,${added.size} @@")
-        fun appendLines(mark: Char, lines: List<String>) {
-            for (line in lines) {
-                append('\n').append(mark).append(line.removeSuffix("\n"))
-                if (!line.endsWith('\n')) append("\n\\ No newline at end of file")
+        append("@@ -$oldStart,$removed +$newStart,$added @@")
+        fun appendLines(mark: Char, lines: List<String>, endsWithNewline: Boolean) {
+            for (index in prefix until lines.size - suffix) {
+                append('\n').append(mark).append(lines[index])
+                if (index == lines.lastIndex && !endsWithNewline) append("\n\\ No newline at end of file")
             }
         }
-        appendLines('-', removed)
-        appendLines('+', added)
+        appendLines('-', old, oldEndsWithNewline)
+        appendLines('+', new, newEndsWithNewline)
     }
 }
 
