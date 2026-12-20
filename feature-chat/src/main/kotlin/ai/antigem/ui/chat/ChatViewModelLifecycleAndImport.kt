@@ -239,9 +239,26 @@ internal fun ChatViewModel.checkpointStorage(conversation: Conversation): String
 }
 
 
+internal fun Flow<List<ChatMessage>>.checkpointUserMessages(): Flow<List<ChatMessage>> = flow {
+    var previous: List<ChatMessage>? = null
+    collect { messages ->
+        val last = previous
+        var userIndex = 0
+        // Streamed assistant updates do not change the checkpoint input.
+        if (last != null && messages.all { message ->
+                message.role != MessageRole.USER || last.getOrNull(userIndex++) == message
+            } && userIndex == last.size
+        ) return@collect
+
+        val users = messages.filter { it.role == MessageRole.USER }
+        previous = users
+        emit(users)
+    }
+}
+
 internal fun ChatViewModel.buildCheckpointTargetsFlow() = combine(
     store.currentConversation,
-    messages.map { list -> list.filter { it.role == MessageRole.USER } }.distinctUntilChanged(),
+    messages.checkpointUserMessages(),
     ai.antigem.data.checkpoint.ProjectCheckpoints.settings,
     ai.antigem.data.checkpoint.ProjectCheckpoints.changes
 ) { conv, msgs, _, changes ->
