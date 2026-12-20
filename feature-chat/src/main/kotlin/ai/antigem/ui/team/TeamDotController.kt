@@ -243,7 +243,7 @@ internal class TeamDotController(
         )
     }
 
-    fun sendMessage(rawText: String, fromVoice: Boolean = false) {
+    fun sendMessage(rawText: String, fromVoice: Boolean = false, replyTo: TeamDotReplyRef? = null) {
         val text = rawText.trim()
         if (text.isEmpty()) return
         if (activeMode() == TeamDotMode.GROUP_CHAT) {
@@ -253,7 +253,12 @@ internal class TeamDotController(
             }
             if (members.size < 2) return
             val roomId = convStore.activeThreadId.value
-            val user = TeamDotThreadItem.UserBubble("user-${UUID.randomUUID()}", text, System.currentTimeMillis())
+            val user = TeamDotThreadItem.UserBubble(
+                id = "user-${UUID.randomUUID()}",
+                text = text,
+                timestampMs = System.currentTimeMillis(),
+                replyTo = replyTo,
+            )
             group.submit(roomId, user, config, members)
             return
         }
@@ -297,6 +302,7 @@ internal class TeamDotController(
             activeCoordinator = activeCoordinator,
             text = text,
             fromVoice = fromVoice,
+            replyTo = replyTo,
             now = now,
         )
     }
@@ -306,6 +312,7 @@ internal class TeamDotController(
         activeCoordinator: AgentKind,
         text: String,
         fromVoice: Boolean,
+        replyTo: TeamDotReplyRef?,
         now: Long,
     ) {
         coordinatorAgent.value = activeCoordinator
@@ -329,6 +336,11 @@ internal class TeamDotController(
         val displayName = _uiState.value.coordinatorDisplayName
         val userBubbleId = "user-${UUID.randomUUID()}"
 
+        val outboundPrompt = if (replyTo != null) {
+            "[Replying to ${replyTo.senderName}: \"${replyTo.snippet}\"]\n$text"
+        } else {
+            text
+        }
         convStore.appendMessage(
             threadId,
             TeamDotThreadItem.UserBubble(
@@ -336,6 +348,7 @@ internal class TeamDotController(
                 text = text,
                 timestampMs = now,
                 fromVoice = fromVoice,
+                replyTo = replyTo,
             )
         )
 
@@ -372,14 +385,14 @@ internal class TeamDotController(
                         buildIsolatedSoloInitialPrompt(
                             threadId = threadId,
                             triggerUserId = userBubbleId,
-                            userText = text,
+                            userText = outboundPrompt,
                             activeCoordinator = activeCoordinator,
                             config = config,
                             enabledPool = enabledPool,
                             isComplex = desiredEffort == TeamDotEffortPolicy.EFFORT_HIGH,
                         )
                     },
-                    roomPrompt = text,
+                    roomPrompt = outboundPrompt,
                     reasoningEffort = resolvedEffort,
                     pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
                     onSession = { sessionId ->
@@ -560,7 +573,12 @@ internal class TeamDotController(
                 var chars = 0
                 for (item in prior) {
                     val line = when (item) {
-                        is TeamDotThreadItem.UserBubble -> "User: ${item.text.trim()}"
+                        is TeamDotThreadItem.UserBubble -> {
+                            val body = item.replyTo?.let { q ->
+                                "[Replying to ${q.senderName}: \"${q.snippet}\"] ${item.text.trim()}"
+                            } ?: item.text.trim()
+                            "User: $body"
+                        }
                         is TeamDotThreadItem.DotBubble -> "Dot: ${item.text.trim()}"
                         is TeamDotThreadItem.TopicDivider -> continue
                     }

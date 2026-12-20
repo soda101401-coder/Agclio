@@ -164,4 +164,15 @@
     <string name="team_dot_provider_subtitle_claude">Claude Code native · Long-form &amp; coding</string>
     <string name="team_dot_provider_subtitle_codex">Codex CLI native · Engineering &amp; reasoning</string>
     <string name="team_dot_provider_subtitle_opencode">OpenCode multi-upstream catalog</string>
+    <string name="team_dot_mention_header">Mention member</string>
+    <string name="team_dot_mention_count">%1$d options</string>
+    <string name="team_dot_mention_all">Everyone</string>
+    <string name="team_dot_mention_all_handle">all</string>
+    <string name="team_dot_mention_all_subtitle">Notify all %1$d members</string>
+    <string name="team_dot_mentioned_badge">Mentioned</string>
+    <string name="team_dot_action_reply">Reply</string>
+    <string name="team_dot_action_copy">Copy</string>
+    <string name="team_dot_action_select_text">Select text</string>
+    <string name="team_dot_replying_to">Replying to %1$s</string>
+    <string name="team_dot_you">You</string>
 </resources>

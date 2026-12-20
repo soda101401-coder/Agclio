@@ -11,7 +11,9 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.components.SelectTextSheet
 import ai.antigem.ui.components.copyPlainTextToClipboard
+import android.os.Build
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsTypingDotsIndicator
@@ -84,6 +86,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -92,6 +95,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,7 +110,7 @@ private val MARKDOWN_SIGNAL_REGEX = Regex("""(?m)(^#{1,6}\s|^[-*+]\s|^\d+\.\s|``
 private fun hasMarkdownFormatting(text: String): Boolean =
     text.length >= 4 && MARKDOWN_SIGNAL_REGEX.containsMatchIn(text)
 
-private fun isMentionedInDraft(draft: String, handle: String): Boolean {
+internal fun isMentionedInDraft(draft: String, handle: String): Boolean {
     if (draft.isBlank() || handle.isBlank()) return false
     val pattern = Regex("""(?:^|\s)@${Regex.escape(handle)}(?:\s|$)""", RegexOption.IGNORE_CASE)
     return pattern.containsMatchIn(draft)
@@ -137,6 +141,11 @@ internal fun TeamDotScreen(
 ) {
     val state by controller.uiState.collectAsStateWithLifecycle()
     var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
+    var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }
+    var contextTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
+    var selectTextContent by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val selfSenderLabel = stringResource(R.string.team_dot_you)
     val inGroup = state.mode == TeamDotMode.GROUP_CHAT
     val memberOptions = state.groupModelOptions.mapTo(hashSetOf()) { it.groupMemberId }
     val members = state.groupMembers.filter { it.memberId in memberOptions }
@@ -202,8 +211,14 @@ internal fun TeamDotScreen(
         }
     }
 
+    val blurModifier = if (contextTarget != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.blur(12.dp)
+    } else {
+        Modifier
+    }
+
     DsPageFrame(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().then(blurModifier),
         overlayHeader = true,
         header = {
             TeamDotTopHeader(
@@ -222,6 +237,8 @@ internal fun TeamDotScreen(
             TeamDotComposerFooter(
                 draft = draft,
                 onDraftChange = { draft = it },
+                replyTo = replyTarget,
+                onClearReply = { replyTarget = null },
                 sendEnabled = sendEnabled,
                 inGroup = inGroup,
                 members = members,
@@ -232,8 +249,10 @@ internal fun TeamDotScreen(
                 onSend = {
                     val toSend = draft.trim()
                     if (sendEnabled && toSend.isNotEmpty()) {
+                        val activeReply = replyTarget
                         draft = ""
-                        controller.sendMessage(toSend)
+                        replyTarget = null
+                        controller.sendMessage(toSend, replyTo = activeReply)
                     }
                 },
                 onStartVoiceCall = startVoiceCall,
@@ -299,6 +318,14 @@ internal fun TeamDotScreen(
                             item = item,
                             animateEnter = shouldAnimate,
                             onEnterFinished = { animatedIds.add(stableKey) },
+                            onLongPress = { text ->
+                                contextTarget = TeamDotMessageMenuTarget(
+                                    messageId = item.id,
+                                    senderName = selfSenderLabel,
+                                    text = text,
+                                    isUser = true,
+                                )
+                            },
                             modifier = itemModifier,
                         )
                         is TeamDotThreadItem.DotBubble -> TeamDotLeftBubble(
@@ -306,6 +333,16 @@ internal fun TeamDotScreen(
                             showSenderHeader = !sameSenderAsPrev,
                             animateEnter = shouldAnimate,
                             onEnterFinished = { animatedIds.add(stableKey) },
+                            onLongPress = { text ->
+                                contextTarget = TeamDotMessageMenuTarget(
+                                    messageId = item.id,
+                                    senderName = item.senderName?.takeIf { it.isNotBlank() } ?: state.coordinatorDisplayName,
+                                    text = text,
+                                    isUser = false,
+                                    groupMemberId = item.groupMemberId,
+                                    senderAgent = item.senderAgent ?: state.coordinatorAgent,
+                                )
+                            },
                             modifier = itemModifier,
                         )
                         is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
@@ -315,6 +352,39 @@ internal fun TeamDotScreen(
                 }
             }
         }
+    }
+
+    contextTarget?.let { target ->
+        TeamDotMessageContextOverlay(
+            target = target,
+            onReply = {
+                replyTarget = TeamDotReplyRef(
+                    messageId = target.messageId,
+                    senderName = target.senderName,
+                    snippet = buildReplySnippet(target.text),
+                    groupMemberId = target.groupMemberId,
+                    senderAgent = target.senderAgent,
+                )
+                contextTarget = null
+            },
+            onCopy = {
+                copyPlainTextToClipboard(context, target.text, label = "Dot")
+                AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                contextTarget = null
+            },
+            onSelectText = {
+                selectTextContent = target.text
+                contextTarget = null
+            },
+            onDismiss = { contextTarget = null },
+        )
+    }
+
+    selectTextContent?.let { content ->
+        SelectTextSheet(
+            content = content,
+            onDismiss = { selectTextContent = null },
+        )
     }
 
     if (showHubSheet) {
@@ -540,6 +610,7 @@ private fun TeamDotUserBubble(
     item: TeamDotThreadItem.UserBubble,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
+    onLongPress: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDark = isAppInDarkTheme()
@@ -573,14 +644,16 @@ private fun TeamDotUserBubble(
                     onLongClick = {
                         if (item.text.isNotBlank()) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            copyPlainTextToClipboard(context, item.text, label = "Dot")
-                            AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                            onLongPress(item.text)
                         }
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item.replyTo?.let { quote ->
+                    TeamDotQuotedReplyChip(replyTo = quote)
+                }
                 if (item.fromVoice) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -616,6 +689,7 @@ private fun TeamDotLeftBubble(
     showSenderHeader: Boolean,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
+    onLongPress: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -667,8 +741,7 @@ private fun TeamDotLeftBubble(
                     onLongClick = {
                         if (!isTypingOnly && displayText.isNotBlank()) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            copyPlainTextToClipboard(context, displayText, label = "Dot")
-                            AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                            onLongPress(displayText)
                         }
                     },
                 )
@@ -779,6 +852,8 @@ private fun TeamDotTopicDividerRow(modifier: Modifier = Modifier) {
 private fun TeamDotComposerFooter(
     draft: String,
     onDraftChange: (String) -> Unit,
+    replyTo: TeamDotReplyRef?,
+    onClearReply: () -> Unit,
     sendEnabled: Boolean,
     inGroup: Boolean,
     members: List<GroupMemberConfig>,
@@ -792,6 +867,13 @@ private fun TeamDotComposerFooter(
         onStartVoiceCall != null -> ComposerActionSlot.VOICE
         else -> ComposerActionSlot.NONE
     }
+    val mentionQuery = remember(draft, inGroup) {
+        if (inGroup) activeMentionQuery(draft) else null
+    }
+    val showMentionCard = inGroup && members.isNotEmpty() && mentionQuery != null && (
+        filterMentionMembers(members, mentionQuery).isNotEmpty() ||
+            (members.size >= 2 && (mentionQuery.isEmpty() || "all".contains(mentionQuery.lowercase()) || "所有人".contains(mentionQuery)))
+    )
 
     Column(
         modifier = Modifier
@@ -811,22 +893,22 @@ private fun TeamDotComposerFooter(
                 onAction = onOpenHub,
             )
         }
-        DsExpandableContent(expanded = inGroup && members.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
-                members.forEach { member ->
-                    DsPresetChip(
-                        label = "@${member.mentionHandle}",
-                        selected = isMentionedInDraft(draft, member.mentionHandle),
-                        onClick = {
-                            onDraftChange(toggleMentionInDraft(draft, member.mentionHandle))
-                        },
-                    )
-                }
+        DsExpandableContent(expanded = showMentionCard) {
+            TeamDotMentionCard(
+                draft = draft,
+                query = mentionQuery.orEmpty(),
+                members = members,
+                onSelectHandle = { handle ->
+                    onDraftChange(applyMentionSelection(draft, handle))
+                },
+            )
+        }
+        DsExpandableContent(expanded = replyTo != null) {
+            replyTo?.let { quote ->
+                TeamDotReplyPreviewBar(
+                    replyTo = quote,
+                    onClear = onClearReply,
+                )
             }
         }
         DsSolidFloatingSurface(
@@ -884,6 +966,21 @@ private fun TeamDotComposerFooter(
                         }
                     },
                 )
+                if (inGroup && members.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable { onDraftChange(appendAtTrigger(draft)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "@",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (showMentionCard) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 DsMorphingContent(
                         targetState = actionSlot,
                         contentAlignment = Alignment.Center,

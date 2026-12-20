@@ -106,17 +106,28 @@ internal class GroupChatRouter(
             .lastOrNull { it.groupMemberId != null && !it.failed && it.groupStatus == GroupBubbleStatus.COMPLETED }
             ?.groupMemberId
         val mentioned = parseMentions(user.text, members)
+        val quotedMember = user.replyTo?.groupMemberId?.let { qid ->
+            members.firstOrNull { it.memberId == qid }
+        }
         val ordered = rotateAfter(members, lastSpeaker)
         val policy = config.groupRoutingPolicy
 
         when (policy) {
             GroupRoutingPolicy.MENTION_ONLY -> {
-                val targets = mentioned.ifEmpty { listOf(ordered.first()) }
+                val targets = when {
+                    mentioned.isNotEmpty() -> mentioned
+                    quotedMember != null -> listOf(quotedMember)
+                    else -> listOf(ordered.first())
+                }
                 for (member in targets) runMember(roomId, user, member, members, config, policy)
             }
 
             GroupRoutingPolicy.ROUND_ROBIN -> {
-                val targets = if (mentioned.isNotEmpty()) mentioned else ordered
+                val targets = when {
+                    mentioned.isNotEmpty() -> mentioned
+                    quotedMember != null -> listOf(quotedMember) + ordered.filterNot { it == quotedMember }
+                    else -> ordered
+                }
                 for (member in targets) {
                     currentCoroutineContext().ensureActive()
                     runMember(roomId, user, member, members, config, policy)
@@ -127,7 +138,7 @@ internal class GroupChatRouter(
 
             GroupRoutingPolicy.AUTO_RELAY -> {
                 val maxRounds = config.maxRelayRounds.coerceIn(3, 5)
-                var speaker = mentioned.firstOrNull() ?: ordered.first()
+                var speaker = mentioned.firstOrNull() ?: quotedMember ?: ordered.first()
                 repeat(maxRounds) {
                     currentCoroutineContext().ensureActive()
                     val reply = runMember(roomId, user, speaker, members, config, policy) ?: return
@@ -207,7 +218,7 @@ internal class GroupChatRouter(
             appendTranscriptLines(context.takeLast(HISTORY_WINDOW), MAX_HISTORY_CHARS)
             appendLine()
             appendLine("User message for this turn:")
-            appendLine(user.text)
+            appendLine(formatUserBubbleWithQuote(user))
             append("Reply to this turn in a short chat bubble and build on any answers already given.")
             if (policy == GroupRoutingPolicy.AUTO_RELAY) append(" End with [PASS] if no further peer reply is needed.")
         }
@@ -350,7 +361,7 @@ internal class GroupChatRouter(
         val lines = ArrayDeque<Pair<String, String>>()
         for (item in items.asReversed()) {
             val (sender, body) = when (item) {
-                is TeamDotThreadItem.UserBubble -> "User" to clipPeerText(item.text)
+                is TeamDotThreadItem.UserBubble -> "User" to clipPeerText(formatUserBubbleWithQuote(item))
                 is TeamDotThreadItem.DotBubble -> (item.senderName?.takeIf { it.isNotBlank() } ?: "Dot") to clipPeerText(item.text)
                 is TeamDotThreadItem.TopicDivider -> continue
             }
@@ -380,10 +391,20 @@ internal class GroupChatRouter(
         private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
         private val partialStopTail = Regex("\\s*\\[(?:P(?:A(?:S(?:S)?)?)?|D(?:O(?:N(?:E)?)?)?)?$", RegexOption.IGNORE_CASE)
 
-        private fun parseMentions(text: String, members: List<GroupMemberConfig>): List<GroupMemberConfig> =
-            mentionPattern.findAll(text).mapNotNull { match ->
-                members.firstOrNull { it.mentionHandle.equals(match.groupValues[1], ignoreCase = true) }
-            }.distinctBy { it.memberId }.toList()
+        private fun formatUserBubbleWithQuote(user: TeamDotThreadItem.UserBubble): String {
+            val quote = user.replyTo ?: return user.text
+            return "[Replying to ${quote.senderName}: \"${quote.snippet}\"]\n${user.text}"
+        }
+
+        private fun parseMentions(text: String, members: List<GroupMemberConfig>): List<GroupMemberConfig> {
+            val tokens = mentionPattern.findAll(text).map { it.groupValues[1] }.toList()
+            if (tokens.any { it.equals("all", ignoreCase = true) || it == "所有人" || it == "全体" }) {
+                return members
+            }
+            return tokens.mapNotNull { token ->
+                members.firstOrNull { it.mentionHandle.equals(token, ignoreCase = true) }
+            }.distinctBy { it.memberId }
+        }
 
         private fun rotateAfter(members: List<GroupMemberConfig>, id: String?): List<GroupMemberConfig> {
             if (members.size <= 1 || id.isNullOrBlank()) return members

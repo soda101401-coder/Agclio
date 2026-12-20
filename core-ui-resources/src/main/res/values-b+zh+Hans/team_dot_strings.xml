@@ -164,4 +164,15 @@
     <string name="team_dot_provider_subtitle_claude">Claude Code 原生通道 · 长文与代码</string>
     <string name="team_dot_provider_subtitle_codex">Codex CLI 原生通道 · 工程与推理</string>
     <string name="team_dot_provider_subtitle_opencode">OpenCode 多上游聚合通道</string>
+    <string name="team_dot_mention_header">点名成员</string>
+    <string name="team_dot_mention_count">%1$d 位可选</string>
+    <string name="team_dot_mention_all">所有人</string>
+    <string name="team_dot_mention_all_handle">所有人</string>
+    <string name="team_dot_mention_all_subtitle">通知群内全部 %1$d 位成员</string>
+    <string name="team_dot_mentioned_badge">已点名</string>
+    <string name="team_dot_action_reply">回复</string>
+    <string name="team_dot_action_copy">复制</string>
+    <string name="team_dot_action_select_text">选择文本</string>
+    <string name="team_dot_replying_to">回复 %1$s</string>
+    <string name="team_dot_you">我</string>
 </resources>
