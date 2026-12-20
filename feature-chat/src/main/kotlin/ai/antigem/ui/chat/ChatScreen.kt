@@ -31,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
@@ -626,13 +627,16 @@ fun ChatScreen(
                     )
                 }
             ) {
+                val pagerScrollEnabled = isVisible && dialogs.settingsRequest == null &&
+                    !dialogs.showArtifactsDrawer &&
+                    !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open &&
+                    voice.session.phase == VoiceSessionPhase.IDLE
                 HorizontalPager(
                     state = teamDotPagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = isVisible && dialogs.settingsRequest == null &&
-                        !dialogs.showArtifactsDrawer &&
-                        !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open &&
-                        voice.session.phase == VoiceSessionPhase.IDLE,
+                    modifier = Modifier.fillMaxSize().nestedScroll(
+                        rememberHistoryPagerEdgeHandoff(teamDotPagerState, drawerState, pagerScrollEnabled)
+                    ),
+                    userScrollEnabled = pagerScrollEnabled,
                     beyondViewportPageCount = 0,
                 ) { page ->
                     if (page == 0) {
