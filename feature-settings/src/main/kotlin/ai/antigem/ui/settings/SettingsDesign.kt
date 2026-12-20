@@ -9,7 +9,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsSelectionCheck
-import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsIndeterminateProgress
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.heightIn
@@ -119,7 +118,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSpacedColumn
-import androidx.compose.runtime.derivedStateOf
+import ai.antigem.ui.designsystem.DsSubPageScaffold
 
 object SettingsDesign {
     val PageGutter: Dp @Composable get() = AgclioDesign.spacing.screenHorizontal
@@ -270,90 +269,25 @@ fun SettingsSubPage(
     actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val background = dsGroupedCanvasColor()
-    DsFullScreenDialog(
-        onDismissRequest = onBack,
-        systemBarSurfaceColor = background
-    ) {
-        val scrollState = rememberScrollState()
-        val scrolled by remember { derivedStateOf { scrollState.value > 0 } }
-        DsPageFrame(
-            containerColor = background,
-            insets = WindowInsets.safeDrawing,
-            // 顶栏叠加在内容之上：滚动时内容从顶栏下方淡出，而不是被硬边切断。
-            overlayHeader = true,
-            header = {
-                SettingsTopBar(title, onBack, scrolled = scrolled, titleLeading = titleLeading) {
-                    actions?.invoke(this)
-                    if (onSave != null) DsButton(
-                        text = stringResource(R.string.claude_providers_page_save),
-                        onClick = onSave,
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = canSave,
-                        minHeight = 36.dp
-                    )
-                }
-            }
-        ) {
-            DsSpacedColumn(
-                Modifier.fillMaxWidth()
-                    .then(if (scrollContent) Modifier.bouncyVerticalScroll(scrollState) else Modifier.fillMaxSize())
-                    .padding(
-                        start = AgclioDesign.spacing.screenHorizontal,
-                        top = LocalPageHeaderHeight.current + AgclioDesign.spacing.md,
-                        end = AgclioDesign.spacing.screenHorizontal,
-                        bottom = AgclioDesign.spacing.xxl
-                    ),
-                verticalSpacing = AgclioDesign.spacing.md
-            ) {
-                val reducedMotion = AgclioDesign.reducedMotion
-                val scrollToTop: suspend () -> Unit = remember(scrollState, reducedMotion) {
-                    {
-                        if (scrollState.value > 0) {
-                            if (reducedMotion) scrollState.scrollTo(0)
-                            else scrollState.animateScrollTo(0, AppMotion.Springs.gentle())
-                        }
-                    }
-                }
-                CompositionLocalProvider(
-                    LocalPageHeaderHeight provides 0.dp,
-                    LocalDsScrollToTop provides scrollToTop
-                ) {
-                    content()
-                }
-            }
-        }
-    }
-}
-
-/**
- * Segmented selector helper retained for existing callers.
- * For new flat inline settings enum rows, prefer [ai.antigem.ui.designsystem.DsOptionRow].
- */
-@Composable
-internal fun <T> SettingsSegments(
-    options: List<Pair<T, String>>,
-    selected: T?,
-    onSelect: (T) -> Unit
-) {
-    val segmentOptions = remember(options) {
-        options.mapIndexed { index, (_, label) ->
-            DsSegmentOption(value = index, label = label)
-        }
-    }
-    val selectedIndex = remember(options, selected) {
-        options.indexOfFirst { it.first == selected }
-    }
-    DsAdaptiveSlidingSelector(
-        options = segmentOptions,
-        selected = selectedIndex,
-        onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } }
+    DsSubPageScaffold(
+        title = title,
+        onBack = onBack,
+        navigationIcon = DsIconKind.Back.vector,
+        navigationDescription = stringResource(R.string.agent_approval_panel_back),
+        scrollContent = scrollContent,
+        titleLeading = titleLeading,
+        actions = {
+            actions?.invoke(this)
+            if (onSave != null) DsButton(
+                text = stringResource(R.string.claude_providers_page_save),
+                onClick = onSave,
+                kind = DsButtonKind.PRIMARY,
+                enabled = canSave,
+                minHeight = 36.dp
+            )
+        },
+        content = content
     )
-}
-
-@Composable
-internal fun SettingsSectionTitle(title: String) {
-    DsSectionHeader(title = title)
 }
 
 @Composable
@@ -626,12 +560,23 @@ internal fun AgentCliPath(
         return
     }
     var expanded by remember(path) { mutableStateOf(false) }
-    DsDisclosureHeader(title = title, expanded = expanded, onToggle = { expanded = !expanded },
-        leading = { Icon(DsRoundedIcons.Terminal, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) })
+    DsSettingsGroup(1) {
+        DsSettingsRow(
+            title = title,
+            icon = DsRoundedIcons.Terminal,
+            expanded = expanded,
+            onClick = { expanded = !expanded }
+        )
+    }
     DsExpandableContent(expanded = expanded) {
-        androidx.compose.foundation.text.selection.SelectionContainer {
-            Text(path, style = AgclioDesign.typography.codeInline,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(AgclioDesign.spacing.md))
+        DsInsetBlock(Modifier.fillMaxWidth()) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(
+                    path,
+                    style = AgclioDesign.typography.codeInline,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -642,10 +587,13 @@ internal data class AgentMcpPresetUi(val name: String, val description: String, 
 @Composable
 internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
     var expanded by remember { mutableStateOf(false) }
-    DsGroupedCard {
-        DsDisclosureHeader(title = stringResource(R.string.agclio_agent_mcp_presets),
-            expanded = expanded, onToggle = { expanded = !expanded },
-            leading = { Icon(DsRoundedIcons.Extensions, contentDescription = null) })
+    DsSettingsGroup(1) {
+        DsSettingsRow(
+            title = stringResource(R.string.agclio_agent_mcp_presets),
+            icon = DsRoundedIcons.Extensions,
+            expanded = expanded,
+            onClick = { expanded = !expanded }
+        )
     }
     DsExpandableContent(expanded = expanded) {
         DsSettingsGroup(items.size) { i ->

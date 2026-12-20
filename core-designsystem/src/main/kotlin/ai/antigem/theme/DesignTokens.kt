@@ -166,7 +166,21 @@ val LocalAppAlpha = staticCompositionLocalOf { AppAlpha() }
 val LocalAppElevation = staticCompositionLocalOf { AppElevation() }
 val LocalAppIconSizes = staticCompositionLocalOf { AppIconSizes() }
 val LocalAppTypographyTokens = staticCompositionLocalOf { AppTypographyTokens() }
+/**
+ * 主题表面风格令牌（为后续多主题体系预留统一扩展口）：
+ * 未来新增极简平铺、高对比、液态玻璃或自定义密度主题时，仅需在根主题提供不同 [AppSurfaceStyle]，
+ * 所有基于 [DsSubPageScaffold] / [DsGroupedCard] / [DsSettingsGroup] 的页面即可自动响应。
+ */
+@Immutable
+data class AppSurfaceStyle(
+    val groupedPageSurface: Boolean = true,
+    val cardBorderVisible: Boolean = false,
+    val radiusScale: Float = 1f,
+    val elevationScale: Float = 1f
+)
+
 val LocalAppComponentSizes = staticCompositionLocalOf { AppComponentSizes() }
+val LocalAppSurfaceStyle = staticCompositionLocalOf { AppSurfaceStyle() }
 
 /** 统一设计令牌访问入口（Composable 内可直接读取当前主题的间距、圆角、边框、透明度、层级、动效等）。 */
 object AgclioDesign {
@@ -186,6 +200,8 @@ object AgclioDesign {
         @Composable @ReadOnlyComposable get() = LocalAppTypographyTokens.current
     val sizes: AppComponentSizes
         @Composable @ReadOnlyComposable get() = LocalAppComponentSizes.current
+    val surfaceStyle: AppSurfaceStyle
+        @Composable @ReadOnlyComposable get() = LocalAppSurfaceStyle.current
     val reducedMotion: Boolean
         @Composable @ReadOnlyComposable get() = LocalReducedMotion.current
 }

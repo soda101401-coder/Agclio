@@ -213,7 +213,7 @@ internal fun IdeFindInFileBar(
     }
     Surface(
         color = ai.antigem.theme.AppColors.current.editorPanel,
-        shadowElevation = 4.dp,
+        shadowElevation = AgclioDesign.elevation.raised,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

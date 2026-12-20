@@ -17,6 +17,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Measured height of an overlaid page header; scroll content pads itself by this amount. */
 val LocalPageHeaderHeight = compositionLocalOf { 0.dp }
@@ -199,3 +204,80 @@ fun DsMetricBar(
 }
 
 private enum class DsPageFrameSlot { Header, Footer, BottomScrim, Content }
+
+/**
+ * 全应用统一的二级子页面骨架（对标 FlClash 统一 Scaffold 架构，兼顾未来多主题扩展）：
+ * 自动统一画布背景色、安全区内边距、滚动态叠层顶栏（[DsTopBar] + `scrolled` 自动联动）、
+ * 以及 [LocalDsScrollToTop] 回顶挂钩，供设置、工作区、IDE 等所有非聊天模块共享。
+ */
+@Composable
+fun DsSubPageScaffold(
+    title: String,
+    onBack: () -> Unit,
+    navigationIcon: ImageVector = DsRoundedIcons.Back,
+    navigationDescription: String = "",
+    fullScreenDialog: Boolean = true,
+    scrollContent: Boolean = true,
+    containerColor: Color = dsGroupedCanvasColor(),
+    titleLeading: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val body: @Composable () -> Unit = {
+        val scrollState = rememberScrollState()
+        val scrolled by remember { derivedStateOf { scrollState.value > 0 } }
+        DsPageFrame(
+            containerColor = containerColor,
+            insets = WindowInsets.safeDrawing,
+            overlayHeader = true,
+            footer = footer,
+            header = {
+                DsTopBar(
+                    title = title,
+                    navigationIcon = navigationIcon,
+                    navigationDescription = navigationDescription,
+                    onNavigateBack = onBack,
+                    scrolled = scrolled,
+                    titleLeading = titleLeading,
+                    containerColor = containerColor,
+                    actions = { actions?.invoke(this) }
+                )
+            }
+        ) {
+            DsSpacedColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (scrollContent) Modifier.bouncyVerticalScroll(scrollState) else Modifier.fillMaxSize())
+                    .padding(
+                        start = AgclioDesign.spacing.screenHorizontal,
+                        top = LocalPageHeaderHeight.current + AgclioDesign.spacing.md,
+                        end = AgclioDesign.spacing.screenHorizontal,
+                        bottom = AgclioDesign.spacing.xxl
+                    ),
+                verticalSpacing = AgclioDesign.spacing.md
+            ) {
+                val reducedMotion = AgclioDesign.reducedMotion
+                val scrollToTop: suspend () -> Unit = remember(scrollState, reducedMotion) {
+                    {
+                        if (scrollState.value > 0) {
+                            if (reducedMotion) scrollState.scrollTo(0) else scrollState.animateScrollTo(0)
+                        }
+                    }
+                }
+                CompositionLocalProvider(LocalDsScrollToTop provides scrollToTop) {
+                    content()
+                }
+            }
+        }
+    }
+    if (fullScreenDialog) {
+        DsFullScreenDialog(
+            onDismissRequest = onBack,
+            systemBarSurfaceColor = containerColor,
+            content = body
+        )
+    } else {
+        body()
+    }
+}

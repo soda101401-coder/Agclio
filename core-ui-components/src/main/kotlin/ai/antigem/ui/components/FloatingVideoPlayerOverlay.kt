@@ -42,6 +42,7 @@ import ai.antigem.data.media.YouTubeMediaSessionManager
 import ai.antigem.theme.isAppInDarkTheme
 import kotlin.math.roundToInt
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.theme.AgclioDesign
 
 /**
  * Floating in-app controller for active YouTube playback across Chat, IDE, Browser, and Terminal.
@@ -115,7 +116,7 @@ fun FloatingVideoPlayerOverlay(
                     shape = CircleShape,
                     color = bgColor,
                     border = BorderStroke(1.5.dp, Color(0xFFFF0000).copy(alpha = 0.85f)),
-                    shadowElevation = 8.dp,
+                    shadowElevation = AgclioDesign.elevation.floating,
                     modifier = Modifier.size(50.dp).semantics {
                         contentDescription = expandLabel
                         role = Role.Button

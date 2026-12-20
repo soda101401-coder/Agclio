@@ -26,6 +26,14 @@ LEGACY_PATTERN = re.compile(
     r"(?<!Ds)(?<!fun\s)\b(AlertDialog|ModalBottomSheet|DropdownMenu|OutlinedTextField|FilledTonalButton|OutlinedButton|TextButton|Button|Switch|Checkbox|RadioButton|Slider|TopAppBar|CenterAlignedTopAppBar|SmallTopAppBar|MediumTopAppBar|LargeTopAppBar|HorizontalDivider)\s*\("
 )
 
+RETIRED_WRAPPER_PATTERN = re.compile(
+    r"\b(SettingsFormDialog|SettingsDetailRow|SettingsRadioGroup|SettingsGroupCard|"
+    r"SettingsKeyValueCard|SettingsInsetBlock|SettingsSegments|SettingsSectionTitle|"
+    r"AgentModeSetting|DsContentSheet|DsUsageMeter|DsCollapsibleSearchBar|"
+    r"DsJellyCollapsibleSearchBar)\s*(?:\(|\{)"
+)
+
+
 
 # Review candidates, not automatic violations: branding, native renderers and semantic colors may be intentional.
 COLOR_REVIEW_PATTERN = re.compile(
@@ -562,7 +570,7 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
         if kind == "ui" and not path.startswith(("core-designsystem/",)) and not native:
             # Remove quoted strings and trailing comments before matching ordinary Kotlin calls.
             code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line).split("//", 1)[0]
-            for pattern in (LEGACY_PATTERN, SURFACE_PATTERN, DEPRECATED_DIALOG_PATTERN):
+            for pattern in (LEGACY_PATTERN, SURFACE_PATTERN, DEPRECATED_DIALOG_PATTERN, RETIRED_WRAPPER_PATTERN):
                 for match in pattern.finditer(code):
                     if re.search(r"\bfun\s*$", code[:match.start()]):
                         continue
@@ -874,6 +882,9 @@ def self_test() -> None:
     assert findings(path, confirm_with_option_row)[0][0] == "confirm:form-content"
     assert findings(settings_path, "DsExpandableSettingsRow(title = t) {\n    DsSelectionSheet(title = t, items = items, onSelect = set, onDismiss = close)\n}")[0][0] == "choice:accordion-selector"
     assert findings(path, 'DsBottomSheet(onDismissRequest = close) {\n    DsSelectionSheet(title = t, items = items, onSelect = set, onDismiss = close2)\n}')[0][0] == "sheet:nested-sheet"
+    assert findings(settings_path, 'SettingsFormDialog(title = t, onDismiss = close) { Text("x") }')[0][0] == "component:SettingsFormDialog"
+    assert findings(settings_path, 'SettingsSegments(opts, selected) {}')[0][0] == "component:SettingsSegments"
+    assert findings(path, 'DsContentSheet(title = t, closeLabel = c, onDismiss = close) { Text("x") }')[0][0] == "component:DsContentSheet"
     print("UI check self-tests passed")
 
 

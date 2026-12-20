@@ -66,6 +66,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsSegmentOption
 
 private fun describeNetworkError(resources: Resources, e: Throwable): String = when (e) {
     is java.net.UnknownHostException -> resources.getString(R.string.agclio_server_subpage_network_hostname)
@@ -557,7 +559,14 @@ internal fun ServersSshPage(
             }
             var authTab by remember(sshKey.isNotBlank()) { mutableStateOf(if (sshKey.isNotBlank()) "key" else "password") }
             Text(stringResource(R.string.agclio_server_subpage_auth_credentials), style = AgclioDesign.typography.rowTitle)
-            SettingsSegments(listOf("password" to stringResource(R.string.agclio_server_subpage_password), "key" to stringResource(R.string.agclio_server_subpage_private_key)), authTab, { authTab = it })
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption("password", stringResource(R.string.agclio_server_subpage_password)),
+                    DsSegmentOption("key", stringResource(R.string.agclio_server_subpage_private_key))
+                ),
+                selected = authTab,
+                onSelect = { authTab = it }
+            )
             DsSegmentedContent(
                 selected = authTab,
                 indexOf = { if (it == "password") 0 else 1 },

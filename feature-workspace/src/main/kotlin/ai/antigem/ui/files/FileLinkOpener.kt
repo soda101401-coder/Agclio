@@ -333,7 +333,7 @@ private fun BusyDialog(label: String, progress: Float?, onCancel: () -> Unit) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = dsGroupedCardColor(),
-            shadowElevation = 6.dp,
+            shadowElevation = AgclioDesign.elevation.floating,
             tonalElevation = 2.dp,
             modifier = Modifier
                 .padding(horizontal = 16.dp)

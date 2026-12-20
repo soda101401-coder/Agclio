@@ -67,6 +67,7 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 
 /**
  * Settings → Agents → Global context: the app's editable built-in context and the user's own
@@ -210,7 +211,7 @@ private fun BuiltInContextEditor(onDismiss: () -> Unit) {
         canSave = dirty,
         onSave = { GlobalContext.setBuiltInTemplate(draft); onDismiss() }
     ) {
-        SettingsSegments(listOf(true to stringResource(R.string.agclio_context_ui_preview), false to stringResource(R.string.agclio_context_ui_edit)), previewMode) { previewMode = it }
+        DsAdaptiveSlidingSelector(options = listOf(DsSegmentOption(true, stringResource(R.string.agclio_context_ui_preview)), DsSegmentOption(false, stringResource(R.string.agclio_context_ui_edit))), selected = previewMode, onSelect = { previewMode = it })
         DsSegmentedContent(
             selected = previewMode,
             indexOf = { if (it) 0 else 1 },
@@ -314,7 +315,7 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
             DsSectionHeader(if (state.exists) stringResource(R.string.agclio_context_ui_native_file) else stringResource(R.string.agclio_context_ui_file_missing),
                 subtitle = state.path)
             if (state.kind.markdown) {
-                SettingsSegments(listOf(true to stringResource(R.string.agclio_context_ui_preview), false to stringResource(R.string.agclio_context_ui_edit)), previewMode) { previewMode = it }
+                DsAdaptiveSlidingSelector(options = listOf(DsSegmentOption(true, stringResource(R.string.agclio_context_ui_preview)), DsSegmentOption(false, stringResource(R.string.agclio_context_ui_edit))), selected = previewMode, onSelect = { previewMode = it })
                 DsSegmentedContent(
                     selected = previewMode,
                     indexOf = { if (it) 0 else 1 },

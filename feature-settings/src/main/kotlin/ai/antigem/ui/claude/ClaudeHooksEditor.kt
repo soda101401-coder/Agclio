@@ -23,7 +23,6 @@ import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
-import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -51,6 +50,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import java.util.UUID
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsSegmentOption
 
 /** Standard Claude Code hook lifecycle events. Custom/unknown keys in settings.json are preserved too. */
 val CLAUDE_STANDARD_HOOK_EVENTS: List<String> = listOf(
@@ -284,16 +285,16 @@ fun ClaudeStructuredHooksEditor(
         },
     )
 
-    SettingsSegments(
+    DsAdaptiveSlidingSelector(
         options = listOf(
-            HookEditorMode.VISUAL to stringResource(R.string.claude_hooks_mode_visual),
-            HookEditorMode.JSON to stringResource(R.string.claude_hooks_mode_json),
+            DsSegmentOption(HookEditorMode.VISUAL, stringResource(R.string.claude_hooks_mode_visual)),
+            DsSegmentOption(HookEditorMode.JSON, stringResource(R.string.claude_hooks_mode_json)),
         ),
         selected = mode,
         onSelect = { nextMode ->
-            if (nextMode == mode || saving) return@SettingsSegments
+            if (nextMode == mode || saving) return@DsAdaptiveSlidingSelector
             if (nextMode == HookEditorMode.JSON) {
-                if (conflictsWithUnknown) return@SettingsSegments
+                if (conflictsWithUnknown) return@DsAdaptiveSlidingSelector
                 showAddCard = false
                 editingRule = null
                 jsonText = hooksPrettyJson.encodeToString(JsonObject.serializer(), builtJson)

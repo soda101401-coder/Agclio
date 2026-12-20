@@ -272,7 +272,7 @@ internal fun LocalTerminalFloatingTabPill(
         shape = RoundedCornerShape(20.dp),
         color = ai.antigem.theme.AppColors.current.editorPanel.copy(alpha = 0.95f),
         border = BorderStroke(1.dp, ai.antigem.theme.AppColors.current.editorText.copy(alpha = 0.22f)),
-        shadowElevation = 8.dp
+        shadowElevation = AgclioDesign.elevation.floating
     ) {
         Row(
             modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),

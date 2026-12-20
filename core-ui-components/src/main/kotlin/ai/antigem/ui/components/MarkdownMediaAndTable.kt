@@ -540,7 +540,7 @@ fun YouTubeVideoView(
                         onClick = onStartPlay,
                         shape = RoundedCornerShape(18.dp),
                         color = Color(0xFFFF0000).copy(alpha = 0.92f),
-                        shadowElevation = 6.dp,
+                        shadowElevation = AgclioDesign.elevation.floating,
                         modifier = Modifier.size(width = 62.dp, height = 42.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {

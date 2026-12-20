@@ -8,7 +8,6 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.GroupedSettingsSurface
 import ai.antigem.ui.settings.SettingsSectionFooter
-import ai.antigem.ui.settings.SettingsSectionTitle
 import ai.antigem.ui.settings.SettingsTopBar
 import ai.antigem.ui.settings.SettingsSwitch
 import ai.antigem.ui.settings.SettingsDesign
@@ -76,6 +75,7 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -442,7 +442,7 @@ private fun toastError(e: Throwable) {
 @Composable
 private fun SectionLabel(text: String) {
     Spacer(Modifier.height(SettingsDesign.GroupSpacing))
-    SettingsSectionTitle(text)
+    DsSectionHeader(title = text)
     Spacer(Modifier.height(10.dp))
 }
 

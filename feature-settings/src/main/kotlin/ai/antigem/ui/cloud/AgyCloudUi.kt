@@ -9,7 +9,6 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSectionFooter
@@ -90,6 +89,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import java.util.Locale
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsSegmentOption
 
 private val subtleAlpha = 0.6f
 
@@ -277,8 +278,14 @@ fun CloudProjectsDialog(
                     .padding(top = LocalPageHeaderHeight.current)
                     .padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)
             ) {
-                SettingsSegments(listOf(0 to stringResource(R.string.agy_cloud_ui_projects),
-                    1 to stringResource(R.string.agy_cloud_ui_connections)), tab, { tab = it })
+                DsAdaptiveSlidingSelector(
+                    options = listOf(
+                        DsSegmentOption(0, stringResource(R.string.agy_cloud_ui_projects)),
+                        DsSegmentOption(1, stringResource(R.string.agy_cloud_ui_connections))
+                    ),
+                    selected = tab,
+                    onSelect = { tab = it }
+                )
                 actionError?.let {
                     DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(top = 8.dp),
                         actionLabel = "关闭", onAction = { actionError = null })

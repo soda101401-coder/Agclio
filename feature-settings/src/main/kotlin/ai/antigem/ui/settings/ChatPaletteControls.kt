@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsSegmentOption
 
 @Composable
 private fun presetLabel(preset: ChatPalettePreset): String = stringResource(when (preset) {
@@ -60,9 +62,13 @@ internal fun ChatPaletteControls() {
             else manager.select(ChatPalettePreset.valueOf(choice))
         }
     )
-    SettingsSegments(
-        listOf(false to stringResource(R.string.chat_palette_light), true to stringResource(R.string.chat_palette_dark)),
-        dark, { dark = it }
+    DsAdaptiveSlidingSelector(
+        options = listOf(
+            DsSegmentOption(false, stringResource(R.string.chat_palette_light)),
+            DsSegmentOption(true, stringResource(R.string.chat_palette_dark))
+        ),
+        selected = dark,
+        onSelect = { dark = it }
     )
     val palette = manager.colors(dark)
     val previewScheme = remember(
