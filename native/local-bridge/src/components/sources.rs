@@ -1281,8 +1281,7 @@ pub fn extract_sdk(spec: SdkPackageSpec, archive: &Path, stage: &Path) -> io::Re
     let dest_root = stage.join(spec.directory);
     fs::create_dir_all(&dest_root)?;
     if !spec.java_only {
-        drop(zip);
-        return unpack_zip_prefixed(archive, &dest_root, &prefix);
+        return unpack_zip_prefixed(zip, &dest_root, &prefix);
     }
 
     let allowed: HashSet<&str> = [
@@ -1721,7 +1720,11 @@ pub fn extract_standard_tool(
                 format!("missing {name} executable"),
             ))
         }
-        "gradle" => unpack_zip_prefixed(archive, stage, &rel.prefix),
+        "gradle" => {
+            let zip = ZipArchive::new(File::open(archive)?)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+            unpack_zip_prefixed(zip, stage, &rel.prefix)
+        }
         "jq" => {
             let mut f = File::open(archive)?;
             write_tool_binary(&mut f, stage, name)

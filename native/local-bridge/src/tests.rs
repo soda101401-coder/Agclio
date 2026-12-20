@@ -200,7 +200,8 @@ fn tar_and_zip_extraction_rejects_traversal_and_symlink_escape() {
     }
     let stage2 = tmp.path().join("stage2");
     fs::create_dir_all(&stage2).unwrap();
-    assert!(unpack_zip_prefixed(&zip_path, &stage2, "gradle-8").is_err());
+    let zip = zip::ZipArchive::new(File::open(zip_path).unwrap()).unwrap();
+    assert!(unpack_zip_prefixed(zip, &stage2, "gradle-8").is_err());
 }
 
 #[test]

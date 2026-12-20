@@ -239,10 +239,7 @@ pub fn unpack_tar_gz(archive: &Path, stage: &Path, prefix: &str) -> io::Result<(
 }
 
 /// Extract a bounded ZIP archive preserving layout under `prefix`, rejecting symlinks and traversal.
-pub fn unpack_zip_prefixed(archive: &Path, stage: &Path, prefix: &str) -> io::Result<()> {
-    let file = File::open(archive)?;
-    let mut zip = ZipArchive::new(file)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+pub fn unpack_zip_prefixed(mut zip: ZipArchive<File>, stage: &Path, prefix: &str) -> io::Result<()> {
     if zip.len() > MAX_ARCHIVE_ENTRIES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
