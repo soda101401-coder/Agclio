@@ -54,8 +54,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -389,6 +393,10 @@ private fun ChatAudioPlayerCore(
         }
     }
 
+    fun canSeekAudio() = durationMs > 0 && isPrepared && !isDisposed.get() && holder.isInitialized() &&
+        exoPlayer.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) &&
+        exoPlayer.isCommandAvailable(Player.COMMAND_GET_CURRENT_MEDIA_ITEM) && exoPlayer.isCurrentMediaItemSeekable
+
     fun cyclePlaybackSpeed() {
         val next = when {
             playbackSpeed < 1.25f -> 1.5f
@@ -420,6 +428,7 @@ private fun ChatAudioPlayerCore(
         else -> "1x"
     }
     val speedContentDescription = stringResource(R.string.video_player_ui_playback_speed, speedLabel)
+    val seekLabel = stringResource(R.string.video_player_ui_seek_position)
 
     val cardShape = RoundedCornerShape(20.dp)
     val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)
@@ -533,6 +542,19 @@ private fun ChatAudioPlayerCore(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(20.dp)
+                        .clearAndSetSemantics {
+                            contentDescription = seekLabel
+                            progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                            if (canSeekAudio()) {
+                                setProgress { fraction ->
+                                    if (!fraction.isFinite() || !canSeekAudio()) return@setProgress false
+                                    val targetMs = (fraction.coerceIn(0f, 1f) * durationMs).toInt()
+                                    if (targetMs == currentPositionMs) return@setProgress false
+                                    runCatching { exoPlayer.seekTo(targetMs.toLong()) }
+                                        .onSuccess { currentPositionMs = targetMs }.isSuccess
+                                }
+                            }
+                        }
                         .pointerInput(durationMs) {
                             if (durationMs <= 0) return@pointerInput
                             detectTapGestures { offset ->

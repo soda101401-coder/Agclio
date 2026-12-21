@@ -81,11 +81,14 @@ internal fun ClaudeAddMcpExpandCard(
             DsSegmentOption("sse", "SSE")
         )
     }
-    val scopeOptions = remember(cwd) {
+    val userScopeLabel = stringResource(R.string.claude_mcp_scope_user)
+    val localScopeLabel = stringResource(R.string.claude_mcp_scope_local)
+    val projectScopeLabel = stringResource(R.string.claude_mcp_scope_project)
+    val scopeOptions = remember(cwd, userScopeLabel, localScopeLabel, projectScopeLabel) {
         listOf(
-            DsSegmentOption("user", "所有项目"),
-            DsSegmentOption("local", "本项目（仅我）"),
-            DsSegmentOption("project", "本项目（.mcp.json）")
+            DsSegmentOption("user", userScopeLabel),
+            DsSegmentOption("local", localScopeLabel),
+            DsSegmentOption("project", projectScopeLabel)
         ).filter { it.value == "user" || cwd != null }
     }
     val canSave = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank())
@@ -104,7 +107,7 @@ internal fun ClaudeAddMcpExpandCard(
         SettingsContentCard {
             Column(Modifier.fillMaxWidth()) {
                 DsOptionRow(
-                    title = "传输方式",
+                    title = stringResource(R.string.claude_settings_screen_transport),
                     options = transportOptions,
                     selected = transport,
                     onSelect = { transport = it }
@@ -112,7 +115,7 @@ internal fun ClaudeAddMcpExpandCard(
                 if (scopeOptions.size > 1) {
                     DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                     DsOptionRow(
-                        title = "作用域",
+                        title = stringResource(R.string.claude_mcp_scope),
                         options = scopeOptions,
                         selected = scope,
                         onSelect = { scope = it }
@@ -137,7 +140,7 @@ internal fun ClaudeAddMcpExpandCard(
                         label = stringResource(R.string.browser_screen_name),
                         value = name,
                         onValueChange = { name = it.trim() },
-                        placeholder = "例如 filesystem 或 github",
+                        placeholder = stringResource(R.string.claude_mcp_name_example),
                         imeAction = ImeAction.Next,
                         required = true,
                         showDivider = selectedTransport != "stdio"

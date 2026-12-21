@@ -143,7 +143,13 @@ internal fun FileExplorerTopBar(
             state.searching && !jellySearchMorph -> FileTopBarMode.SEARCH
             else -> FileTopBarMode.NORMAL
         }
-        Column(Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding().animateContentSize(AppMotion.Springs.snappy(reducedMotion))) {
+        Column(
+            Modifier.fillMaxWidth()
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+                .animateContentSize(AppMotion.Springs.snappy(reducedMotion))
+        ) {
             AnimatedContent(
                 targetState = topBarMode,
                 transitionSpec = {

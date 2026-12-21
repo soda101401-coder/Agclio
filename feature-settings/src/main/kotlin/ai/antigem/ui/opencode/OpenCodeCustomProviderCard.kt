@@ -70,7 +70,7 @@ internal fun OpenCodeCustomProviderExpandCard(
     ) {
         SettingsContentCard {
             DsOptionRow(
-                title = "协议类型",
+                title = stringResource(R.string.agclio_dsh_models_protocol),
                 options = kindOptions,
                 selected = kind,
                 enabled = !saving,
