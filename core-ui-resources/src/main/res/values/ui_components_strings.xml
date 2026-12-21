@@ -271,6 +271,7 @@
     <string name="video_player_ui_unmute">"Unmute"</string>
     <string name="video_player_ui_mute">"Mute"</string>
     <string name="video_player_ui_play_or_pause">"Play or pause"</string>
+    <string name="video_player_ui_show_controls">Show playback controls</string>
     <string name="video_player_ui_seek_position">"Playback position"</string>
     <string name="workspace_folder_browser_dialog_browse_folders">"Browse Folders"</string>
     <string name="workspace_folder_browser_dialog_new_folder">"New Folder"</string>

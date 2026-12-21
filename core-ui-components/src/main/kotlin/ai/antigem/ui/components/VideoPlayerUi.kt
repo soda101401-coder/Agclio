@@ -73,8 +73,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontStyle
@@ -473,8 +476,23 @@ private fun VideoOverlay(
     val big: Dp = if (fullscreen) 64.dp else 52.dp
     val pad: Dp = if (fullscreen) 16.dp else 8.dp
 
+    val reopenControlsSemantics = if (ready && !controlsVisible) {
+        val showControls = stringResource(R.string.video_player_ui_show_controls)
+        Modifier.semantics {
+            contentDescription = showControls
+            role = Role.Button
+            onClick(label = showControls) {
+                if (c.phase == VideoPlayerController.Phase.READY && !controlsVisible) {
+                    poke()
+                    true
+                } else false
+            }
+        }
+    } else Modifier
+
     Box(
         modifier
+            .then(reopenControlsSemantics)
             .pointerInput(c) {
                 detectTapGestures(
                     onTap = {

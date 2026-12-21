@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import android.content.res.Resources
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.opencode.a
@@ -134,16 +135,17 @@ private data class OpenCodeShellSettings(val selected: String?, val options: Lis
 
 private suspend fun readOpenCodeShellSettings(
     client: ai.antigem.data.agent.opencode.OpenCodeBridgeClient,
-    location: ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation
+    location: ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation,
+    resources: Resources,
 ): OpenCodeShellSettings {
     fun rows(response: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonArray {
         val payload = (response as? kotlinx.serialization.json.JsonObject)?.get("data") ?: response
-        return payload as? kotlinx.serialization.json.JsonArray ?: error("OpenCode 未返回有效的 Shell 配置。")
+        return payload as? kotlinx.serialization.json.JsonArray ?: error(resources.getString(R.string.open_code_default_shell_invalid_config))
     }
     val options = rows(client.get("/config/shell", location).getOrThrow()).map { row ->
-        val option = row as? kotlinx.serialization.json.JsonObject ?: error("无效的 Shell 条目。")
+        val option = row as? kotlinx.serialization.json.JsonObject ?: error(resources.getString(R.string.open_code_default_shell_invalid_entry))
         val path = (option["path"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
-            ?.takeIf { it.isNotBlank() } ?: error("Shell 路径缺失。")
+            ?.takeIf { it.isNotBlank() } ?: error(resources.getString(R.string.open_code_default_shell_missing_path))
         val name = (option["name"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: path
         val acceptable = (option["acceptable"] as? kotlinx.serialization.json.JsonPrimitive)
             ?.takeUnless { it.isString }?.content == "true"
@@ -186,31 +188,33 @@ internal fun OpenCodeDefaultShellPanel(
         pageOperation.launch(scope, onStart = { failure = null }) {
             try {
                 val target = client.mcpLocation(null)
-                if (target.isNative && !target.isNativeConnected) error("请先启动当前环境的 OpenCode 服务。")
+                if (target.isNative && !target.isNativeConnected) error(context.getString(R.string.open_code_default_shell_start_service))
                 if (change) {
-                    check(client.sameServer(previous, target) && previousSettings != null) { "OpenCode 连接已变化，请刷新后重试。" }
+                    check(client.sameServer(previous, target) && previousSettings != null) { context.getString(R.string.open_code_default_shell_retry_connection) }
                     check(value == null || previousSettings.options.any { it.path == value && it.acceptable }) {
-                        "当前 Shell 不可用，请刷新后重试。"
+                        context.getString(R.string.open_code_default_shell_unavailable_choice)
                     }
                     client.api("PATCH", "/experimental/config", buildJsonObject {
                         put("shell", value?.let { kotlinx.serialization.json.JsonPrimitive(it) }
                             ?: kotlinx.serialization.json.JsonNull)
                     }, target).getOrThrow()
                 }
-                val confirmed = readOpenCodeShellSettings(client, target)
-                check(client.sameServer(target, client.mcpLocation(null))) { "OpenCode 连接已变化，请刷新。" }
+                val confirmed = readOpenCodeShellSettings(client, target, context.resources)
+                check(client.sameServer(target, client.mcpLocation(null))) { context.getString(R.string.open_code_default_shell_refresh_connection) }
                 location = target
                 settings = confirmed
                 if (change && confirmed.selected != value) {
-                    failure = "Shell 配置已提交，但生效值与选择不同，请检查 OpenCode 配置优先级。"
+                    failure = context.getString(R.string.open_code_default_shell_effective_mismatch)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 location = null
                 settings = null
-                failure = if (change) "无法确认 Shell 修改结果，请刷新：${error.message.orEmpty()}"
-                    else error.message ?: "当前 OpenCode 版本未提供可读取的 Shell 设置。"
+                failure = if (change) context.getString(
+                    R.string.open_code_default_shell_change_unconfirmed, error.message.orEmpty()
+                )
+                    else error.message ?: context.getString(R.string.open_code_default_shell_unsupported)
             }
         }
     }

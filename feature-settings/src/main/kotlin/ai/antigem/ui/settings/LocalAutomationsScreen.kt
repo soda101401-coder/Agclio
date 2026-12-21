@@ -266,7 +266,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
     }
 
     val detailTask = detailTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
-    if (detailTask != null && confirmDelete == null) {
+    if (detailTask != null) {
         LocalAutomationTaskDetailSheet(
             task = detailTask,
             isRunning = runningTaskId == detailTask.id,

@@ -109,4 +109,14 @@
     <string name="open_code_default_shell_loading">正在读取默认 Shell…</string>
     <string name="open_code_default_shell_auto">自动选择</string>
     <string name="open_code_default_shell_active">当前生效</string>
+    <string name="open_code_default_shell_invalid_config">OpenCode 未返回有效的 Shell 配置。</string>
+    <string name="open_code_default_shell_invalid_entry">无效的 Shell 条目。</string>
+    <string name="open_code_default_shell_missing_path">Shell 路径缺失。</string>
+    <string name="open_code_default_shell_start_service">请先启动当前环境的 OpenCode 服务。</string>
+    <string name="open_code_default_shell_retry_connection">OpenCode 连接已变化，请刷新后重试。</string>
+    <string name="open_code_default_shell_unavailable_choice">当前 Shell 不可用，请刷新后重试。</string>
+    <string name="open_code_default_shell_refresh_connection">OpenCode 连接已变化，请刷新。</string>
+    <string name="open_code_default_shell_effective_mismatch">Shell 配置已提交，但生效值与选择不同，请检查 OpenCode 配置优先级。</string>
+    <string name="open_code_default_shell_change_unconfirmed">无法确认 Shell 修改结果，请刷新：%1$s</string>
+    <string name="open_code_default_shell_unsupported">当前 OpenCode 版本未提供可读取的 Shell 设置。</string>
 </resources>

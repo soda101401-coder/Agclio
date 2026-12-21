@@ -109,4 +109,14 @@
     <string name="open_code_default_shell_loading">Reading the default shell…</string>
     <string name="open_code_default_shell_auto">Select automatically</string>
     <string name="open_code_default_shell_active">Currently active</string>
+    <string name="open_code_default_shell_invalid_config">OpenCode returned invalid shell settings.</string>
+    <string name="open_code_default_shell_invalid_entry">OpenCode returned an invalid shell option.</string>
+    <string name="open_code_default_shell_missing_path">The shell path is missing.</string>
+    <string name="open_code_default_shell_start_service">Start the OpenCode service in the current environment first.</string>
+    <string name="open_code_default_shell_retry_connection">The OpenCode connection changed. Refresh and try again.</string>
+    <string name="open_code_default_shell_unavailable_choice">This shell is unavailable. Refresh and try again.</string>
+    <string name="open_code_default_shell_refresh_connection">The OpenCode connection changed. Refresh the settings.</string>
+    <string name="open_code_default_shell_effective_mismatch">The effective shell differs from your selection. Check OpenCode configuration precedence.</string>
+    <string name="open_code_default_shell_change_unconfirmed">Could not confirm the shell change. Refresh settings: %1$s</string>
+    <string name="open_code_default_shell_unsupported">This OpenCode version does not expose readable shell settings.</string>
 </resources>
