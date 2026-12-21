@@ -24,6 +24,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.settings.McpDraft
 import ai.antigem.ui.settings.formatMcpCommand
+import ai.antigem.ui.settings.parseMcpFieldLines
 import ai.antigem.ui.settings.splitMcpCommand
 import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -73,11 +74,6 @@ import kotlinx.serialization.json.JsonPrimitive
 private class CodexMcpPreset(val name: String, val subtitle: String, val icon: ImageVector, val draft: McpDraft?)
 
 private fun lines(map: Map<String, String>) = map.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-
-/** "Key: value" / "KEY=value" lines → map (blank lines skipped). */
-private fun parsePairs(text: String, sep: Char): Map<String, String> =
-    text.lines().map { it.trim() }.filter { it.isNotEmpty() && it.contains(sep) }
-        .associate { it.substringBefore(sep).trim() to it.substringAfter(sep).trim() }
 
 private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): Map<String, String> =
     o.o(key)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
@@ -152,9 +148,18 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
             serverHint = stringResource(R.string.codex_mcp_page_it_runs_on_the_server_in_codex),
             onDismiss = { draft = null },
             onSave = { saved, done ->
+                val fields = (if (saved.remote) parseMcpFieldLines(saved.headers, ':') else parseMcpFieldLines(saved.env, '='))
+                if (fields == null) {
+                    AppToastHelper.showToast(
+                        resources.getString(if (saved.remote) R.string.agclio_claude_provider_headers_format else R.string.agclio_claude_provider_env_format),
+                        ChatToastType.ERROR
+                    )
+                    done()
+                    return@CodexMcpExpandCard
+                }
                 scope.launch {
-                    val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), expectedTarget = target, threadId = threadId, enabled = saved.disabled?.not(), editing = !saved.isNew)
-                    else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), expectedTarget = target, threadId = threadId, enabled = saved.disabled?.not(), editing = !saved.isNew)
+                    val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), fields, expectedTarget = target, threadId = threadId, enabled = saved.disabled?.not(), editing = !saved.isNew)
+                    else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), fields, expectedTarget = target, threadId = threadId, enabled = saved.disabled?.not(), editing = !saved.isNew)
                     r.onSuccess {
                         AppToastHelper.showToast(resources.getString(R.string.codex_mcp_page_saved, saved.name.trim()), ChatToastType.SUCCESS)
                         draft = null

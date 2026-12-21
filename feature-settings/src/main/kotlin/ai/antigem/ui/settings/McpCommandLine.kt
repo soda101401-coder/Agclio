@@ -23,3 +23,13 @@ internal fun splitMcpCommand(text: String): List<String> {
     if (started) out.add(cur.toString())
     return out
 }
+
+// An empty field clears its map; malformed nonblank lines must not silently do the same.
+internal fun parseMcpFieldLines(text: String, separator: Char): Map<String, String>? =
+    text.lineSequence().filter { it.isNotBlank() }.associate { line ->
+        val split = line.indexOf(separator)
+        if (split <= 0) return null
+        val name = line.substring(0, split).trim()
+        if (name.isEmpty()) return null
+        name to line.substring(split + 1).trim()
+    }

@@ -266,9 +266,18 @@ internal fun ClaudeChatBackend.showConversation(conv: Conversation, loading: Boo
 }
 
 internal suspend fun ClaudeChatBackend.loadAndAttach(id: String) {
+    fun isSelected() = attachedId == id && store.currentConversation.value?.let {
+        it.id == id && it.agent == AgentKind.CLAUDE
+    } == true
+    if (!isSelected()) return
+    // The same Claude ID can be reopened while an earlier history read is suspended.
+    val owner = Any()
+    historyLoadOwner = owner
+    fun ownsLoad() = historyLoadOwner === owner && isSelected()
+
     _isLoadingConversation.value = true
     val res = client.history(id)
-    if (attachedId != id) return
+    if (!ownsLoad()) return
     if (ClaudeTranscript.isSubagentId(id)) {
         res.onSuccess { h -> showSubagent(id, h) }
             .onFailure { _isLoadingConversation.value = false; _conversationError.value = "无法加载子智能体：${it.message}" }
@@ -308,7 +317,7 @@ internal suspend fun ClaudeChatBackend.loadAndAttach(id: String) {
             // the app just started and the local server is not up yet: keep loading and try again
             backendScope.launch(worker) {
                 delay(2_000)
-                if (attachedId == id) loadAndAttach(id)
+                if (ownsLoad()) loadAndAttach(id)
             }
             return
         }
@@ -771,6 +780,7 @@ internal fun ClaudeChatBackend.detachLocked() {
     failReplies("chat closed")
     attachedId?.let { synchronized(seqGapBackoffMs) { seqGapBackoffMs.remove(it) } }
     attachedId = null
+    historyLoadOwner = null
     lastSeq = -1
     processLive = false
     sessionFlags.value = SessionFlags()

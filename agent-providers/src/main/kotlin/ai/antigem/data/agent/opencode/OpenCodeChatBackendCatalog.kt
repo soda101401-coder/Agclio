@@ -336,6 +336,14 @@ internal fun OpenCodeChatBackend.publishModels() {
             draftVariantChoice.value = preferredVariantChoice(pick)
             _variant.value = rememberedVariant(pick)
         }
+    } else {
+        val draft = store.currentConversation.value
+        if (draft?.agent == kind && draft.acpProvider == null && !draft.paseo && draft.id !in created &&
+            draftVariantChoice.value == "inherit-model-variant"
+        ) {
+            // A cached draft may already have the right model when the native Agent catalogue arrives.
+            _variant.value = rememberedVariant(cur)
+        }
     }
 }
 

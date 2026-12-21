@@ -243,6 +243,7 @@ class ClaudeChatBackend(
     internal val worker = Dispatchers.Default.limitedParallelism(1)
     internal val transcript = ClaudeTranscript(application).also { it.isCustomProvider = { providerOf(_selectedModelId.value).isNotEmpty() } }
     internal var attachedId: String? = null
+    internal var historyLoadOwner: Any? = null
     internal var socket: ClaudeSocket? = null
     internal var socketJob: Job? = null
     internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 40, { emitNow() })
