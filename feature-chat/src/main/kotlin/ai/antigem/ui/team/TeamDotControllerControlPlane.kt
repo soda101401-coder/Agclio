@@ -354,6 +354,7 @@ private fun TeamDotController.projectUiState(
             viewModel = viewModel,
             config = extras.config,
             fallbackAgent = activeCoord,
+            modelOptions = modelOptions,
         ),
         roster = roster,
         timeline = timeline,

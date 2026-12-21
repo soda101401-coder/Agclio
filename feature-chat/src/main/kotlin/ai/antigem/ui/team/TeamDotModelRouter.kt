@@ -187,9 +187,9 @@ internal object TeamDotModelRouter {
         viewModel: ChatViewModel,
         config: TeamDotConfig,
         fallbackAgent: AgentKind,
+        modelOptions: List<TeamDotModelOption> = collectAvailableModels(viewModel, fallbackAgent, selectedModelId = ""),
     ): TeamDotFastVoiceTarget {
-        val allModels = collectAvailableModels(viewModel, fallbackAgent, selectedModelId = "")
-            .filter { it.agentKind == fallbackAgent }
+        val allModels = modelOptions.filter { it.agentKind == fallbackAgent }
         if (!config.voiceAutoFastModel && config.voiceAgent != null && config.voiceModelId.isNotBlank()) {
             val matched = allModels.firstOrNull {
                 it.agentKind == config.voiceAgent && it.modelId == config.voiceModelId

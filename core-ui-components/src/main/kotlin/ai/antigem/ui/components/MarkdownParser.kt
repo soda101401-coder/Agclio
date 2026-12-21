@@ -34,6 +34,7 @@ fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String
     // The same legacy markers recognized by the Markdown parser, preserving the original prose.
     var content = message.content
     fun removeMarkers(regex: Regex) {
+        val firstMatch = regex.find(content) ?: return
         // Use the parser's fence rules: literal examples inside code are not execution events.
         val codeRanges = mutableListOf<IntRange>()
         var offset = 0
@@ -62,7 +63,7 @@ fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String
             offset += line.length + 1
         }
         if (marker != null) codeRanges += openAt until content.length
-        val matches = regex.findAll(content).filter { match ->
+        val matches = generateSequence(firstMatch, MatchResult::next).filter { match ->
             codeRanges.none { match.range.first in it || match.range.last in it }
         }.toList()
         for (match in matches.asReversed()) content = content.removeRange(match.range)

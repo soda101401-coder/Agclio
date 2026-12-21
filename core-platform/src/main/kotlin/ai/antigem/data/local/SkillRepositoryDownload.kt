@@ -92,7 +92,7 @@ internal object SkillRepositoryDownload {
                                 check(it.isSuccessful) { "GitHub archive download failed: HTTP " + it.code }
                                 val body = checkNotNull(it.body)
                                 check(body.contentLength() <= LIMIT) { "Repository archive too large" }
-                                Files.newOutputStream(file.toPath(), CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { output ->
+                                Files.newOutputStream(file.toPath(), CREATE_NEW, WRITE, NOFOLLOW_LINKS).buffered(64 * 1024).use { output ->
                                     body.byteStream().use { input ->
                                         val buffer = ByteArray(64 * 1024)
                                         var total = 0L
