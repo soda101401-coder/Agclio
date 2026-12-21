@@ -32,8 +32,10 @@ internal object LinuxBackupTar {
         "opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub",
         "opt/agclio/bridge", "opt/agclio/projects", "opt/agclio/agent-data", "opt/agclio/agent-cache",
         "run/agclio-bridge")
-    private fun excluded(name: String) = excluded.any { name == it || name.startsWith("$it/") }
-    private fun link2symlink(name: String) = name.split('/').any {
+    private fun excluded(name: String) = excluded.any {
+        name == it || (name.length > it.length && name[it.length] == '/' && name.startsWith(it))
+    }
+    private fun link2symlink(parts: List<String>) = parts.any {
         it == ".l2s" || it.startsWith(".l2s.") || it.startsWith(".proot.l2s.")
     }
 
@@ -42,7 +44,7 @@ internal object LinuxBackupTar {
         val n = LinuxEnvironmentManager.archivePath(raw)
         val parts = n.split('/')
         require(n.isNotEmpty() && parts.size <= 128 &&
-            parts.all { it.toByteArray(Charsets.UTF_8).size in 1..255 } && !link2symlink(n)) {
+            parts.all { it.toByteArray(Charsets.UTF_8).size in 1..255 } && !link2symlink(parts)) {
             "Unsupported guest archive path or link2symlink metadata"
         }
         require(n == raw.trimEnd('/')) { "Noncanonical backup entry" }
@@ -52,7 +54,7 @@ internal object LinuxBackupTar {
 
     private fun target(value: String): String {
         require(value.toByteArray(Charsets.UTF_8).size in 1..MAX_PATH &&
-            !value.contains('\u0000') && !link2symlink(value)) { "Unsafe or nonportable guest link" }
+            !value.contains('\u0000') && !link2symlink(value.split('/'))) { "Unsafe or nonportable guest link" }
         // Absolute targets are guest paths. Never resolve them against Android.
         return value
     }

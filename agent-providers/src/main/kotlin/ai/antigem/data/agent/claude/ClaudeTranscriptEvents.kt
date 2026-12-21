@@ -151,11 +151,13 @@ private fun ClaudeTranscript.onAssistant(e: ClaudeAssistantEvent) {
     if (!synthetic) e.message.model?.let {
         sessionModel = it
         turn.model = it
+        cachedUsageSummary = null
     }
     val msgId = e.message.id ?: e.uuid ?: "msg"
     e.message.usage?.let { u ->
         if (!synthetic) {
             turn.lastMessageUsage = u
+            cachedUsageSummary = null
             // history: no message_start events, so the cache timer comes from the stored timestamps
             parseTime(e.timestamp)?.let { recordCache(u, it) }
         }
@@ -269,6 +271,7 @@ private fun ClaudeTranscript.onUser(e: ClaudeUserEvent, live: Boolean) {
 }
 
 private fun ClaudeTranscript.onResult(r: ClaudeResultEvent) {
+    cachedUsageSummary = null
     val turn = activeTurn
     val turnCost = (r.total_cost_usd - lastResultCost).takeIf { it > 0.0 }
     if (r.total_cost_usd > 0.0) {
@@ -316,7 +319,9 @@ private fun ClaudeTranscript.recordCompactionBoundary(event: ClaudeSystemEvent) 
 private fun ClaudeTranscript.onSystem(s: ClaudeSystemEvent) {
     when (s.subtype) {
         "init" -> {
-            sessionModel = s.model ?: sessionModel
+            val model = s.model ?: sessionModel
+            if (model != sessionModel) cachedUsageSummary = null
+            sessionModel = model
             permissionMode = s.permissionMode ?: permissionMode
         }
         "status" -> s.permissionMode?.let { permissionMode = it }

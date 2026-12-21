@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -308,22 +309,31 @@ object TokenUsageStatsStore {
 
     fun init(context: Context, onlyWhenCollecting: Boolean = false) {
         synchronized(lock) {
-            if (prefs != null) return
-            val app = context.applicationContext
-            val settings = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val salt = settings.getString(KEY_SALT, null)
-            val collectionStart = settings.getLong(KEY_START, 0L).takeIf { salt != null && it > 0L }
-            // The startup observer does not need retained statistics while collection is off.
-            if (onlyWhenCollecting && collectionStart == null) return
-            val file = AtomicFile(File(app.noBackupFilesDir, FILE_NAME))
-            val loaded = readFromDisk(file)
-            prefs = settings
-            storageFile = file
-            state = TokenUsageLedgerState(salt ?: "").apply {
-                if (loaded != null) load(loaded.first, if (salt == null) emptyMap() else loaded.second)
+            if (prefs == null) {
+                val app = context.applicationContext
+                val settings = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val salt = settings.getString(KEY_SALT, null)
+                val collectionStart = settings.getLong(KEY_START, 0L).takeIf { salt != null && it > 0L }
+                if (onlyWhenCollecting && collectionStart == null) return
+                prefs = settings
+                storageFile = AtomicFile(File(app.noBackupFilesDir, FILE_NAME))
+                _collectionStart.value = collectionStart
             }
-            _collectionStart.value = collectionStart
-            _ledger.value = TokenUsageLedger(state?.snapshotBuckets().orEmpty())
+            // Start observing usage immediately, but only open the ledger when it is used.
+            if (!onlyWhenCollecting) loadLedgerLocked()
+        }
+    }
+
+    private fun loadLedgerLocked(): TokenUsageLedgerState? {
+        state?.let { return it }
+        val file = storageFile ?: return null
+        val salt = prefs?.getString(KEY_SALT, null)
+        val loaded = readFromDisk(file)
+        return TokenUsageLedgerState(salt.orEmpty()).apply {
+            if (loaded != null) load(loaded.first, if (salt == null) emptyMap() else loaded.second)
+        }.also {
+            state = it
+            _ledger.value = TokenUsageLedger(it.snapshotBuckets())
         }
     }
 
@@ -331,31 +341,32 @@ object TokenUsageStatsStore {
         synchronized(lock) {
             val settings = prefs ?: return
             if ((_collectionStart.value != null) == enabled) return
+            val current = loadLedgerLocked()
             val next = System.currentTimeMillis().takeIf { enabled }
             val salt = settings.getString(KEY_SALT, null)
             val editor = settings.edit().putLong(KEY_START, next ?: 0L)
             val resolvedSalt = salt ?: if (enabled) UUID.randomUUID().toString() else null
             if (resolvedSalt != null) editor.putString(KEY_SALT, resolvedSalt)
             if (!editor.commit()) return
-            val buckets = state?.snapshotBuckets().orEmpty()
+            val buckets = current?.snapshotBuckets().orEmpty()
             state = TokenUsageLedgerState(resolvedSalt.orEmpty()).apply { load(buckets, emptyMap()) }
             revision++
             _collectionStart.value = next
         }
     }
 
-    fun recordSessionUsage(
+    suspend fun recordSessionUsage(
         engineId: String,
         accountScope: String,
         summary: SessionUsageSummary,
         sessionCreatedAtMs: Long,
         collectionStartedAtMs: Long,
         nowMs: Long = System.currentTimeMillis(),
-    ) {
+    ) = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            if (_collectionStart.value != collectionStartedAtMs) return
-            val current = state ?: return
-            if (!current.record(engineId, accountScope, summary, sessionCreatedAtMs, collectionStartedAtMs, nowMs)) return
+            if (_collectionStart.value != collectionStartedAtMs) return@withContext
+            val current = loadLedgerLocked() ?: return@withContext
+            if (!current.record(engineId, accountScope, summary, sessionCreatedAtMs, collectionStartedAtMs, nowMs)) return@withContext
             _ledger.value = TokenUsageLedger(current.snapshotBuckets())
             revision++
             queueWriteLocked()
@@ -367,7 +378,7 @@ object TokenUsageStatsStore {
             val settings = prefs ?: return
             val next = _collectionStart.value?.let { max(System.currentTimeMillis(), it + 1L) }
             if (!settings.edit().putLong(KEY_START, next ?: 0L).commit()) return
-            state?.clear()
+            loadLedgerLocked()?.clear()
             revision++
             _collectionStart.value = next
             _ledger.value = TokenUsageLedger()

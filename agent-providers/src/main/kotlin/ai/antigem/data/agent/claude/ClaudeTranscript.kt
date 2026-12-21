@@ -120,6 +120,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
     /** Cumulative session cost reported by the last `result`. */
     var sessionCostUsd: Double = 0.0
         internal set
+    internal var cachedUsageSummary: Pair<String, SessionUsageSummary>? = null
     var compactionCount: Int = 0
         private set
     /** True while the chat runs on a custom provider's model: its errors are the provider's, not a Claude sign-in problem. */
@@ -165,6 +166,7 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
         cacheInfo = null
         rateLimits = emptyMap()
         sessionCostUsd = 0.0
+        cachedUsageSummary = null
         compactionCount = 0
         needsLogin = false
     }

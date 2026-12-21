@@ -30,6 +30,10 @@ import kotlinx.serialization.json.longOrNull
 private val TASK_ID_REGEX = Regex("(?:\\b(?:taskId|task_id|id)\\b[\"'\\s]*[:=][\"'\\s]*([A-Za-z0-9_-]+)|\\btask\\s*#?(\\d+)\\b)", RegexOption.IGNORE_CASE)
 
 internal fun ClaudeTranscript.buildSessionUsageSummaryImpl(conversationId: String): SessionUsageSummary {
+    // Text/reasoning deltas publish the chat but don't change cumulative usage.
+    cachedUsageSummary?.takeIf { it.first == conversationId }?.second?.let { cached ->
+        return if (cached === SessionUsageSummary.EMPTY) cached else cached.copy(updatedAtMs = System.currentTimeMillis())
+    }
     var totalInput = 0L
     var totalOutput = 0L
     var totalCacheRead = 0L
@@ -80,8 +84,7 @@ internal fun ClaudeTranscript.buildSessionUsageSummaryImpl(conversationId: Strin
         hasTurnCost -> turnCostSum
         else -> null
     }
-    if (totalRequests == 0 && finalCost == null) return SessionUsageSummary.EMPTY
-    return SessionUsageSummary(
+    val summary = if (totalRequests == 0 && finalCost == null) SessionUsageSummary.EMPTY else SessionUsageSummary(
         conversationId = conversationId,
         totalInputTokens = totalInput,
         totalOutputTokens = totalOutput,
@@ -94,6 +97,8 @@ internal fun ClaudeTranscript.buildSessionUsageSummaryImpl(conversationId: Strin
         modelRecords = byModel.values.toList(),
         updatedAtMs = System.currentTimeMillis()
     )
+    cachedUsageSummary = conversationId to summary
+    return summary
 }
 
 internal fun ClaudeTranscript.toChatMessagesImpl(): List<ChatMessage> {
