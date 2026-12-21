@@ -131,6 +131,7 @@ fun FullScreenImageDialog(
                     )
                     .statusBarsPadding()
                     .displayCutoutPadding()
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .align(Alignment.TopCenter),
                 verticalAlignment = Alignment.CenterVertically

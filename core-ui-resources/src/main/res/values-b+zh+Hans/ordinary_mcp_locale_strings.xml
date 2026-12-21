@@ -29,4 +29,14 @@
     <string name="ordinary_mcp_name_example">例如 stitch</string>
     <string name="ordinary_mcp_command_example">例如 npx 或 python3</string>
     <string name="ordinary_mcp_json_configuration">JSON 配置</string>
+    <string name="agy_mcp_oauth_confirmed">原生服务报告已授权</string>
+    <string name="agy_mcp_oauth_plugin_signin">该服务器需要原生插件登录，请通过插件管理或官方终端完成。</string>
+    <string name="agy_mcp_oauth_open_browser">浏览器授权</string>
+    <string name="agy_mcp_oauth_browser_failed">无法打开原生授权，请刷新服务器。</string>
+    <string name="agy_mcp_oauth_instructions">在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。</string>
+    <string name="agy_mcp_oauth_code">授权码</string>
+    <string name="agy_mcp_oauth_paste_code">粘贴 OAuth 授权码</string>
+    <string name="agy_mcp_oauth_submit">提交</string>
+    <string name="agy_mcp_oauth_unconfirmed">授权未获确认，请刷新状态后重新授权。</string>
+    <string name="agy_mcp_oauth_waiting">等待原生授权结果…</string>
 </resources>

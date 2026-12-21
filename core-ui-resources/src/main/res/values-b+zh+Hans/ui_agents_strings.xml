@@ -10,6 +10,7 @@
     <string name="agent_approval_panel_back">"返回"</string>
     <string name="agent_approval_panel_always">"总是……"</string>
     <string name="agent_question_panel_dismiss_question">"忽略问题"</string>
+    <string name="agent_question_panel_tab_label">第 %1$d 题</string>
     <string name="agent_question_panel_choose_any">"选择任意"</string>
     <string name="agent_question_panel_your_answer">"你的答案"</string>
     <string name="agent_question_panel_skip_all">"全部跳过"</string>

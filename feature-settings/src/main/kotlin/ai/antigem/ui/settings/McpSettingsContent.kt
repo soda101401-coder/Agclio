@@ -551,6 +551,7 @@ private fun McpServerDetailSheet(
 /** Official browser + authorization-code flow; credentials stay with AGY. */
 @Composable
 private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, refresh: () -> Unit) {
+    val context = LocalContext.current
     val service = ai.antigem.data.remote.services.AgyMcpService.instance
     val scope = rememberCoroutineScope()
     val browser = androidx.compose.ui.platform.LocalUriHandler.current
@@ -559,35 +560,35 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
     val pageOperation = rememberSettingsOperation(server.name)
     val busy by pageOperation.busy
     var error by remember(server.name) { mutableStateOf<String?>(null) }
-    if (server.hasAuthToken) Text("原生服务报告已授权", style = AgclioDesign.typography.rowSubtitle)
+    if (server.hasAuthToken) Text(stringResource(R.string.agy_mcp_oauth_confirmed), style = AgclioDesign.typography.rowSubtitle)
     if (server.needsPluginSignIn) {
         Text(
-            text = "该服务器需要原生插件登录，请通过插件管理或官方终端完成。",
+            text = stringResource(R.string.agy_mcp_oauth_plugin_signin),
             style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
     if (server.oauthAvailable && !server.needsPluginSignIn && attempt == null) {
-        DsButton(text = "浏览器授权", kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
+        DsButton(text = stringResource(R.string.agy_mcp_oauth_open_browser), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
             pageOperation.launch(scope, onStart = { error = null }) {
                 try {
                     val challenge = service.prepareOAuth(server.name).getOrThrow()
                     attempt = challenge
                     browser.openUri(challenge.authUrl)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { attempt = null; error = "无法打开原生授权，请刷新服务器。" }
+                catch (_: Exception) { attempt = null; error = context.getString(R.string.agy_mcp_oauth_browser_failed) }
             }
         })
     }
     attempt?.let { challenge ->
-        Text("在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = "授权码",
+        Text(stringResource(R.string.agy_mcp_oauth_instructions), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = stringResource(R.string.agy_mcp_oauth_code),
             singleLine = true,
-            placeholder = "粘贴 OAuth 授权码",
+            placeholder = stringResource(R.string.agy_mcp_oauth_paste_code),
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         DsActionPair(
-            secondaryLabel = "取消",
-            primaryLabel = "提交",
+            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+            primaryLabel = stringResource(R.string.agy_mcp_oauth_submit),
             onSecondary = { code = ""; attempt = null },
             onPrimary = {
                 if (!busy && code.isNotBlank()) {
@@ -595,7 +596,7 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
                     pageOperation.launch(scope, onStart = { code = ""; attempt = null; error = null }) {
                         try { service.completeOAuth(challenge, submitted).getOrThrow(); refresh() }
                         catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { error = "授权未获确认，请刷新状态后重新授权。" }
+                        catch (_: Exception) { error = context.getString(R.string.agy_mcp_oauth_unconfirmed) }
                     }
                 }
             },
@@ -603,6 +604,6 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
             primaryEnabled = !busy && code.isNotBlank(),
         )
     }
-    if (busy) DsLoadingRow(label = "等待原生授权结果…")
+    if (busy) DsLoadingRow(label = stringResource(R.string.agy_mcp_oauth_waiting))
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 }

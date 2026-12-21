@@ -29,4 +29,14 @@
     <string name="ordinary_mcp_name_example">e.g. stitch</string>
     <string name="ordinary_mcp_command_example">e.g. npx or python3</string>
     <string name="ordinary_mcp_json_configuration">JSON configuration</string>
+    <string name="agy_mcp_oauth_confirmed">Authorized by the native service</string>
+    <string name="agy_mcp_oauth_plugin_signin">This server requires native plugin sign-in. Sign in through Plugin management or the official terminal.</string>
+    <string name="agy_mcp_oauth_open_browser">Authorize in browser</string>
+    <string name="agy_mcp_oauth_browser_failed">Could not open native authorization. Refresh the server and try again.</string>
+    <string name="agy_mcp_oauth_instructions">Copy the code from the official authorization page, then paste and submit it to the current AGY service.</string>
+    <string name="agy_mcp_oauth_code">Authorization code</string>
+    <string name="agy_mcp_oauth_paste_code">Paste the OAuth code</string>
+    <string name="agy_mcp_oauth_submit">Submit</string>
+    <string name="agy_mcp_oauth_unconfirmed">Authorization was not confirmed. Refresh the status before trying again.</string>
+    <string name="agy_mcp_oauth_waiting">Waiting for native authorization…</string>
 </resources>

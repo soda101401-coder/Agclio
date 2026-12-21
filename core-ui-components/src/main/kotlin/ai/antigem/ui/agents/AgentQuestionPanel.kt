@@ -33,7 +33,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -319,8 +320,9 @@ internal fun QuestionnaireRequestPanel(
     ) {
         val reducedMotion = AgclioDesign.reducedMotion
         if (questions.size > 1) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 questions.forEachIndexed { i, q ->
+                    val tabLabel = stringResource(R.string.agent_question_panel_tab_label, i + 1)
                     val dotWidth by animateDpAsState(
                         targetValue = if (i == page) 22.dp else 7.dp,
                         animationSpec = AppMotion.Springs.snappy(reducedMotion),
@@ -329,7 +331,13 @@ internal fun QuestionnaireRequestPanel(
                     Box(
                         Modifier.heightIn(min = 32.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = !submitted, onClick = { snoozed = true; page = i })
+                            .selectable(
+                                selected = i == page,
+                                enabled = !submitted,
+                                role = Role.Tab,
+                                onClick = { snoozed = true; page = i },
+                            )
+                            .semantics { contentDescription = tabLabel }
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {

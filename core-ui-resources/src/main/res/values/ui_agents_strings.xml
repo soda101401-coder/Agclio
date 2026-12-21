@@ -10,6 +10,7 @@
     <string name="agent_approval_panel_back">"Back"</string>
     <string name="agent_approval_panel_always">"Always…"</string>
     <string name="agent_question_panel_dismiss_question">"Dismiss question"</string>
+    <string name="agent_question_panel_tab_label">Question %1$d</string>
     <string name="agent_question_panel_choose_any">"Choose any"</string>
     <string name="agent_question_panel_your_answer">"Your answer"</string>
     <string name="agent_question_panel_skip_all">"Skip all"</string>
