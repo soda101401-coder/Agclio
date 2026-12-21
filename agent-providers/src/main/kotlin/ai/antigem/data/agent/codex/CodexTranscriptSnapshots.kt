@@ -45,12 +45,14 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
     val counts = LinkedHashMap<ToolSemanticCategory, Int>()
     var activeSubagents = 0
     val countedChildren = hashSetOf<String>()
+    val subagents = targetTurn?.projectSubagents()
+    val nativeActivityKinds = subagents?.nativeActivityKinds.orEmpty()
     if (targetTurn != null) {
         val turnRunning = targetTurn.status == "inProgress"
-        val childStates = targetTurn.subagentStates()
+        val childStates = subagents?.states.orEmpty()
         for (item in targetTurn.items.values) {
             if (item.type in NON_ACTION_TYPES) continue
-            val call = toolCall(item, targetTurn, awaiting, turnRunning, includeBulkOutput = false) ?: continue
+            val call = toolCall(item, targetTurn, awaiting, turnRunning, nativeActivityKinds, includeBulkOutput = false) ?: continue
             val childId = item.subagentChildId()
             if (childId != null && !countedChildren.add(childId)) continue
             val cat = call.toolType.toSemanticCategory(call.name, call.command)
@@ -103,7 +105,7 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
                 }
                 null -> AgentRunPhase.WAITING_MODEL
                 else -> {
-                    val call = toolCall(lastItem, activeTurn, awaiting, true, includeBulkOutput = false)
+                    val call = toolCall(lastItem, activeTurn, awaiting, true, nativeActivityKinds, includeBulkOutput = false)
                     if (call != null && call.status == "RUNNING") {
                         targetObject = extractTargetObject(lastItem, call)
                         AgentRunPhase.fromToolCategory(call.toolType.toSemanticCategory(call.name, call.command))
@@ -339,7 +341,8 @@ internal fun CodexTranscript.extractTargetObject(item: Item, call: ToolCall): St
 }
 
 internal fun CodexTranscript.toolCall(
-    item: Item, t: Turn, awaiting: Set<String>, turnRunning: Boolean, includeBulkOutput: Boolean = true,
+    item: Item, t: Turn, awaiting: Set<String>, turnRunning: Boolean, nativeActivityKinds: Map<String, String?>,
+    includeBulkOutput: Boolean = true,
 ): ToolCall? {
     val j = item.json
     val pendingApproval = item.id in awaiting
@@ -421,9 +424,7 @@ internal fun CodexTranscript.toolCall(
             output = j.str("savedPath").orEmpty(), interactionType = "codex")
         "subAgentActivity" -> {
             val childId = j.str("agentThreadId")
-            val lifecycle = if (childId == null) j.str("kind") else t.items.values.lastOrNull {
-                it.type == "subAgentActivity" && it.json.str("agentThreadId") == childId
-            }?.json?.str("kind") ?: j.str("kind")
+            val lifecycle = nativeActivityKinds[childId] ?: j.str("kind")
             val childStatus = when (lifecycle) {
                 "started", "interacted" -> "RUNNING"
                 "completed" -> "SUCCESS"

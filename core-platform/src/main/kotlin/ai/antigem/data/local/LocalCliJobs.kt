@@ -4,10 +4,12 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /** Application projection of native component operations for the selected environment. */
 object LocalCliJobs {
@@ -65,13 +67,13 @@ object LocalCliJobs {
     }
 
     /** Only locally retained, publisher-verified releases are listed. No guessed download URLs. */
-    suspend fun installedReleases(context: Context, agent: String): SharedToolInventory {
+    suspend fun installedReleases(context: Context, agent: String): SharedToolInventory = withContext(Dispatchers.IO) {
         require(agent in SharedTools.cliToolIds && available(context))
         val runtime = RuntimeEnvironments.current(context)
         val target = SharedTools.installedEnvironment(context, runtime.id)
         val active = target?.let { SharedTools.inspectEnvironmentCli(context, it, agent) }
             ?.takeIf { it.installed && it.compatible }?.version
-        return SharedTools.cliInventory(context.applicationContext, agent).copy(active = active)
+        SharedTools.cliInventory(context.applicationContext, agent).copy(active = active)
     }
 
     /** Import a retained version into the requested environment without rebinding sessions. */

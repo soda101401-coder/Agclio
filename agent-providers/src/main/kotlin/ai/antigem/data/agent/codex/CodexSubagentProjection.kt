@@ -14,6 +14,11 @@ import kotlinx.serialization.json.contentOrNull
 
 internal data class CodexSubagentState(val status: ExecutionState, val message: String?)
 
+internal data class CodexSubagentProjection(
+    val states: Map<String, CodexSubagentState>,
+    val nativeActivityKinds: Map<String, String?>,
+)
+
 internal fun Item.subagentChildId(): String? = when (type) {
     "subAgentActivity" -> json.str("agentThreadId") ?: json.str("childThreadId")
         ?: json.str("subAgentThreadId") ?: json.str("threadId")
@@ -27,10 +32,23 @@ internal fun Item.subagentChildId(): String? = when (type) {
     else -> null
 }?.takeIf { it.isNotBlank() && it != json.str("senderThreadId") }
 
-internal fun Turn.subagentStates(): Map<String, CodexSubagentState> {
+internal fun Turn.projectSubagents(): CodexSubagentProjection {
     val states = mutableMapOf<String, CodexSubagentState>()
-    val children = items.values.mapNotNull(Item::subagentChildId).toSet()
-    if (children.isEmpty()) return states
+    val nativeKinds = mutableMapOf<String, String?>()
+    val children = hashSetOf<String>()
+    val updates = mutableListOf<Item>()
+    for (item in items.values) {
+        if (item.type != "subAgentActivity" && item.type != "collabAgentToolCall") continue
+        updates += item
+        item.subagentChildId()?.let { children += it }
+        if (item.type == "subAgentActivity") {
+            // Tool rows use the last raw native activity in transcript order, not the
+            // timestamp-ordered child status below. A missing kind also replaces an older kind.
+            val id = item.json.str("agentThreadId") ?: continue
+            nativeKinds[id] = item.json.str("kind")
+        }
+    }
+    if (children.isEmpty()) return CodexSubagentProjection(states, nativeKinds)
 
     fun update(id: String, status: ExecutionState, message: String?) {
         val previous = states[id]
@@ -41,8 +59,7 @@ internal fun Turn.subagentStates(): Map<String, CodexSubagentState> {
     }
 
     // An earlier wait can finish after later items have already been inserted.
-    val updates = items.values.filter { it.type == "subAgentActivity" || it.type == "collabAgentToolCall" }
-        .sortedBy { it.completedAt ?: it.startedAt ?: 0L }
+    updates.sortBy { it.completedAt ?: it.startedAt ?: 0L }
     for (item in updates) {
         val json = item.json
         when (item.type) {
@@ -69,7 +86,7 @@ internal fun Turn.subagentStates(): Map<String, CodexSubagentState> {
             }
         }
     }
-    return states
+    return CodexSubagentProjection(states, nativeKinds)
 }
 
 internal fun Item.subagentBlock(

@@ -21,8 +21,11 @@ class CodexToolSnapshotTest {
     private fun assertPayload(id: String, output: String, arguments: String?, status: String) {
         val turn = transcript.turns.getValue("live")
         val item = turn.items.getValue(id)
-        val full = requireNotNull(transcript.toolCall(item, turn, emptySet(), true))
-        val light = requireNotNull(transcript.toolCall(item, turn, emptySet(), true, includeBulkOutput = false))
+        val nativeActivityKinds = turn.projectSubagents().nativeActivityKinds
+        val full = requireNotNull(transcript.toolCall(item, turn, emptySet(), true, nativeActivityKinds))
+        val light = requireNotNull(transcript.toolCall(
+            item, turn, emptySet(), true, nativeActivityKinds, includeBulkOutput = false,
+        ))
         assertEquals(status, full.status)
         assertEquals(output, full.output)
         assertEquals(arguments, full.inputRaw)
@@ -75,5 +78,20 @@ class CodexToolSnapshotTest {
         assertEquals(1, running.activeSubagentCount)
         assertEquals(listOf(OperationSummaryCount(ToolSemanticCategory.SUBAGENT, 1)), running.operationCounts)
         assertPayload("c", """{"worker":{"status":"running","message":"Working"}}""", null, "RUNNING")
+    }
+
+    @Test
+    fun nativeToolStatusKeepsTranscriptOrderWhileChildStateKeepsEventOrder() {
+        item("item/completed", """{"id":"before","type":"subAgentActivity","kind":"started","agentThreadId":"worker","completedAtMs":100}""")
+        item("item/completed", """{"id":"after","type":"subAgentActivity","kind":"completed","agentThreadId":"worker","completedAtMs":50}""")
+        // A delayed event is last in the transcript, but earlier in the child's event timeline.
+        fun statuses() = transcript.toChatMessages("chat", emptySet(), null).single().toolCalls.map { it.status }
+        assertEquals(listOf("SUCCESS", "SUCCESS"), statuses())
+        assertEquals(1, transcript.buildRunSnapshot("chat").activeSubagentCount)
+
+        // If the last raw record has no kind, each tool row still falls back to its own kind.
+        item("item/completed", """{"id":"unknown","type":"subAgentActivity","agentThreadId":"worker","completedAtMs":150}""")
+        assertEquals(listOf("RUNNING", "SUCCESS", "UNKNOWN"), statuses())
+        assertEquals(1, transcript.buildRunSnapshot("chat").activeSubagentCount)
     }
 }

@@ -7,7 +7,8 @@ private val dotReplyFence = Regex("^ {0,3}(`{3,}|~{3,})")
 
 /** Removes only the native transcript's internal thought comments from a Dot reply. */
 fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
-    if ('<' !in raw) return raw
+    // Only a streaming reply can hide an unfinished comment opener.
+    if (if (streaming) '<' !in raw else "<!--" !in raw) return raw
     var thought = false
     var fence: String? = null
     var offset = 0

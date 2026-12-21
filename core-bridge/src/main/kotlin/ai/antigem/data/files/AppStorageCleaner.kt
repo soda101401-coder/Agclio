@@ -10,7 +10,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
@@ -233,7 +232,7 @@ object AppStorageCleaner {
         var total = 0L
         linuxPackageCacheDirs(filesDir).forEach { (dir, isAptOrTmp) ->
             walkRegularFiles(dir) { file, attrs ->
-                if (shouldCleanLinuxCacheFile(file, dir, isAptOrTmp, now)) {
+                if (shouldCleanLinuxCacheFile(file.toFile(), dir, isAptOrTmp, now)) {
                     total += attrs.size()
                 }
             }
@@ -637,29 +636,12 @@ object AppStorageCleaner {
         }
     }.getOrNull()
 
-    private fun walkRegularFiles(root: File, onFile: (File, BasicFileAttributes) -> Unit) {
+    private fun walkRegularFiles(root: File, onFile: (Path, BasicFileAttributes) -> Unit) {
         runCatching {
-            root.walkTopDown()
-                .onEnter { dir -> !isSymlink(dir) }
-                .forEach { entry ->
-                    val attrs = try {
-                        Files.readAttributes(entry.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-                    } catch (_: IOException) {
-                        return@forEach
-                    }
-                    if (attrs.isRegularFile) onFile(entry, attrs)
-                }
-        }
-    }
-
-    fun safeDirSize(root: File?): Long {
-        if (root == null) return 0L
-        var total = 0L
-        runCatching {
-            // The visitor reads attributes once per entry and does not follow symbolic links.
+            // Reuse the walk's attributes without following symbolic links.
             Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    if (attrs.isRegularFile) total += attrs.size()
+                    if (attrs.isRegularFile) onFile(file, attrs)
                     return FileVisitResult.CONTINUE
                 }
 
@@ -667,6 +649,12 @@ object AppStorageCleaner {
                 override fun postVisitDirectory(dir: Path, exc: IOException?) = FileVisitResult.CONTINUE
             })
         }
+    }
+
+    fun safeDirSize(root: File?): Long {
+        if (root == null) return 0L
+        var total = 0L
+        walkRegularFiles(root) { _, attrs -> total += attrs.size() }
         return total
     }
 
