@@ -650,10 +650,10 @@ internal suspend fun LinuxEnvironmentManager.extract(
     }
     // No symlinks exist yet. Android may reject real hardlinks; copy pinned base-file
     // contents instead. This does not promise shared-inode semantics inside the guest.
-    val pending = links.filter { it.hard }.toMutableList()
+    var pending = links.filter { it.hard }
     while (pending.isNotEmpty()) {
         currentCoroutineContext().ensureActive()
-        val ready = pending.filter {
+        val (ready, remaining) = pending.partition {
             Files.isRegularFile(root.resolve(archivePath(it.target)), NOFOLLOW_LINKS)
         }
         require(ready.isNotEmpty()) { "Unresolved archive hardlink" }
@@ -672,8 +672,8 @@ internal suspend fun LinuxEnvironmentManager.extract(
             } else {
                 Files.copy(target, it.path, java.nio.file.StandardCopyOption.COPY_ATTRIBUTES)
             }
-            pending.remove(it)
         }
+        pending = remaining
     }
     links.filterNot { it.hard }.forEach {
         currentCoroutineContext().ensureActive()

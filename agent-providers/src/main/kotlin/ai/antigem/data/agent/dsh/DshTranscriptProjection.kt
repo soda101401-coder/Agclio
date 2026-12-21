@@ -104,12 +104,15 @@ private class DshTurnAccumulator(
     }
 }
 
-internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
+internal fun DshTranscript.toChatMessagesImpl(pricing: DshTurnCostContext?): List<ChatMessage> {
     val cached = resolveDurableProjectionCache()
     lastCompletedTurnAssistantId = cached.lastCompletedTurnAssistantId
 
+    val prefix = pricing?.let { cached.enrichPrefix(it) } ?: cached.prefixMessages
     if (draftParts.isEmpty()) {
-        return cached.messagesWithoutDraft
+        if (pricing == null) return cached.messagesWithoutDraft
+        val active = cached.messagesWithoutDraft.getOrNull(prefix.size)
+        return if (active == null) prefix else prefix + pricing.enrich(active)
     }
 
     val openTurn = cached.openTurn
@@ -175,10 +178,10 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
         }
     }
 
-    val result = ArrayList<ChatMessage>(cached.prefixMessages.size + 1)
-    result.addAll(cached.prefixMessages)
+    val result = ArrayList<ChatMessage>(prefix.size + 1)
+    result.addAll(prefix)
     if (combinedBlocks.isNotEmpty() || textParts.isNotEmpty() || thoughtParts.isNotEmpty() || toolCalls.isNotEmpty()) {
-        result += ChatMessage(
+        val active = ChatMessage(
             id = turnId,
             conversationId = conversationId,
             role = MessageRole.ASSISTANT,
@@ -194,6 +197,7 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
             nativeEventId = turnId,
             sequence = openTurn?.sequence ?: anchorSeq
         )
+        result += pricing?.enrich(active) ?: active
     }
     return result
 }

@@ -4,9 +4,16 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,6 +41,9 @@ object IncomingShare {
         """(?:^|\n)\s*+(fun |def |class |import |#include|function |const |let |package |public |<\?php|<html)?"""
     )
 
+    private val deliveryScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val deliveryOrder = Mutex()
+
     private val _pending = MutableStateFlow<List<IncomingItem>?>(null)
     val pending: StateFlow<List<IncomingItem>?> = _pending.asStateFlow()
 
@@ -41,12 +51,52 @@ object IncomingShare {
         _pending.value = null
     }
 
-    fun offer(items: List<IncomingItem>) {
-        if (items.isNotEmpty()) _pending.value = items
+    /** Resolve providers off-main, without reordering deliveries or tying them to Activity recreation. */
+    fun receive(context: Context, intent: Intent?, openConversation: (Uri) -> Unit) {
+        val action = intent?.action
+        if (intent == null || (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND &&
+                action != Intent.ACTION_SEND_MULTIPLE)) return
+        // Links (OAuth callbacks, web pages) are not files.
+        val uris = urisOf(intent).filter { it.scheme == "content" || it.scheme == "file" }
+        val text = if (uris.isEmpty() && action == Intent.ACTION_SEND) {
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeUnless { it.isBlank() }
+        } else null
+        if (uris.isEmpty() && text == null) return
+        val subject = if (text != null) intent.getStringExtra(Intent.EXTRA_SUBJECT) else null
+        val mime = intent.type
+        val app = context.applicationContext
+        deliveryScope.launch {
+            deliveryOrder.withLock {
+                val (items, archive) = withContext(Dispatchers.IO) {
+                    val items = if (text == null) uris.map { describe(app, it, mime) }
+                    else listOf(textItem(text, subject))
+                    items to items.singleOrNull()?.takeIf { isConversationFile(app, it) }?.uri
+                }
+                if (archive != null) openConversation(archive)
+                else _pending.value = items
+            }
+        }
+    }
+
+    private fun isConversationFile(context: Context, item: IncomingItem): Boolean {
+        val uri = item.uri ?: return false
+        if (item.name.endsWith(".antigem", ignoreCase = true)) return true
+        // An exported trajectory can arrive without the .antigem extension.
+        if (item.kind != FileKind.DATA && item.kind != FileKind.TEXT && item.kind != FileKind.BINARY) return false
+        val header = try {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                val chars = CharArray(150)
+                val read = it.read(chars, 0, chars.size)
+                if (read > 0) String(chars, 0, read) else ""
+            }.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        return header.contains("\"antigem_trajectory\"")
     }
 
     /** Uris carried by a VIEW / SEND / SEND_MULTIPLE intent. */
-    fun urisOf(intent: Intent): List<Uri> = when (intent.action) {
+    private fun urisOf(intent: Intent): List<Uri> = when (intent.action) {
         Intent.ACTION_VIEW -> listOfNotNull(intent.data)
         Intent.ACTION_SEND -> listOfNotNull(
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -57,7 +107,7 @@ object IncomingShare {
         else -> emptyList()
     }
 
-    fun describe(context: Context, uri: Uri, intentMime: String?): IncomingItem {
+    private fun describe(context: Context, uri: Uri, intentMime: String?): IncomingItem {
         var name: String? = null
         var size = -1L
         if (uri.scheme == "content") {
@@ -90,7 +140,7 @@ object IncomingShare {
         return false
     }
 
-    fun textItem(text: String, subject: String?): IncomingItem {
+    private fun textItem(text: String, subject: String?): IncomingItem {
         val looksLikeCode = looksLikeCode(text)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
         val base = subject?.trim()?.replace(Regex("[^A-Za-z0-9._-]+"), "-")?.trim('-')?.take(40)?.ifBlank { null } ?: "shared-$stamp"

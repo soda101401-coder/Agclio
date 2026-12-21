@@ -111,8 +111,11 @@ object DeepSeekTokenPricing {
      * Monday–Friday, 09:00–12:00 or 14:00–18:00 Beijing Time (Asia/Shanghai),
      * excluding Chinese statutory public holidays.
      */
-    fun isPeakHour(timestampMs: Long): Boolean {
-        val cal = Calendar.getInstance(BEIJING_TIME_ZONE).apply {
+    fun isPeakHour(timestampMs: Long): Boolean =
+        isPeakHour(timestampMs, Locale.getDefault(Locale.Category.FORMAT))
+
+    private fun isPeakHour(timestampMs: Long, calendarLocale: Locale): Boolean {
+        val cal = Calendar.getInstance(BEIJING_TIME_ZONE, calendarLocale).apply {
             timeInMillis = timestampMs
         }
         val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
@@ -138,7 +141,8 @@ object DeepSeekTokenPricing {
         usage: TokenUsage,
         timestampMs: Long,
         currency: String,
-        language: String = "zh"
+        language: String = "zh",
+        calendarLocale: Locale = Locale.getDefault(Locale.Category.FORMAT)
     ): TurnCostEstimate? {
         val pricing = resolveModelPricing(modelId) ?: return null
         // 2026-08-17 00:00 Beijing: official peak rates begin; holidays known through 2027.
@@ -157,7 +161,7 @@ object DeepSeekTokenPricing {
         } else rawOutput
         if (cacheHit == 0L && cacheMiss == 0L && billableOutput == 0L) return null
 
-        val peak = isPeakHour(timestampMs)
+        val peak = isPeakHour(timestampMs, calendarLocale)
         val normalizedCurrency = when (currency.trim().uppercase(Locale.US)) {
             "USD" -> "USD"
             "RMB", "CNY" -> "CNY"

@@ -753,53 +753,11 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    /**
-     * Files opened with or shared to AntiGem. Shared conversations (.antigem) import directly; everything else (one file,
-     * many files, or plain text / code) asks first: open in the code editor, preview, or save to a folder.
-     */
     private fun handleIncomingFileIntent(intent: Intent?) {
-        if (intent == null) return
-        val action = intent.action
-        if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
-        val share = ai.antigem.data.files.IncomingShare
-        // links (OAuth callbacks, web pages) are not files
-        val uris = share.urisOf(intent).filter { it.scheme == "content" || it.scheme == "file" }
-        if (uris.isEmpty()) {
-            if (action == Intent.ACTION_SEND) {
-                val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-                if (!text.isNullOrBlank()) share.offer(listOf(share.textItem(text, intent.getStringExtra(Intent.EXTRA_SUBJECT))))
-            }
-            return
+        val app = application
+        ai.antigem.data.files.IncomingShare.receive(app, intent) { uri ->
+            ChatViewModelHolder.get(app).loadSharedConversationFromUri(app, uri)
         }
-        val items = uris.map { share.describe(this, it, intent.type) }
-        if (items.size == 1) {
-            val item = items.first()
-            val lower = item.name.lowercase()
-            if (lower.endsWith(".antigem")) {
-                chatViewModel.loadSharedConversationFromUri(this, item.uri!!)
-                return
-            }
-            // exported trajectories can arrive without the .antigem name: peek at the header
-            val kind = item.kind
-            if (kind == ai.antigem.data.files.FileKind.DATA || kind == ai.antigem.data.files.FileKind.TEXT ||
-                kind == ai.antigem.data.files.FileKind.BINARY
-            ) {
-                val header = try {
-                    contentResolver.openInputStream(item.uri!!)?.bufferedReader(Charsets.UTF_8)?.use {
-                        val chars = CharArray(150)
-                        val read = it.read(chars, 0, 150)
-                        if (read > 0) String(chars, 0, read) else ""
-                    } ?: ""
-                } catch (_: Exception) {
-                    ""
-                }
-                if (header.contains("\"antigem_trajectory\"")) {
-                    chatViewModel.loadSharedConversationFromUri(this, item.uri!!)
-                    return
-                }
-            }
-        }
-        share.offer(items)
     }
 
     /** "Open in code editor" from the share dialog. */

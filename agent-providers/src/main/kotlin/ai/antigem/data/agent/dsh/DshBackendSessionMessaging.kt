@@ -408,7 +408,7 @@ internal suspend fun DshBackendService.loadSessionMessagesImpl(sessionId: String
     } finally {
         handle.cancel()
     }
-    return enrichMessagesWithTurnCosts(transcript.toChatMessages())
+    return pricedTranscriptMessages(transcript)
 }
 
 internal fun DshBackendService.resetForNewChatImpl() {

@@ -186,8 +186,7 @@ internal fun DshBackendService.publishFollowTranscript(
     includeHeavyMetadata: Boolean
 ) {
     bindPendingLocalSentImages(sessionId, transcript)
-    val rawMsgs = transcript.toChatMessages()
-    val enrichedMsgs = enrichMessagesWithTurnCosts(rawMsgs)
+    val enrichedMsgs = pricedTranscriptMessages(transcript)
     val pendingOpt = pendingOptimisticMessage?.let { pending ->
         if (System.currentTimeMillis() - pending.message.createdAt >= OPTIMISTIC_MESSAGE_TIMEOUT_MS) {
             pendingOptimisticMessage = null
@@ -440,41 +439,12 @@ internal fun DshBackendService.preferredPricingCurrency(): String {
         ?: if (localeDefault in candidates) localeDefault else candidates.first()
 }
 
-internal fun DshBackendService.enrichMessagesWithTurnCosts(messages: List<ChatMessage>): List<ChatMessage> {
-    if (messages.isEmpty()) return messages
-    val currency = preferredPricingCurrency()
-    val language = context.resources.configuration.locales[0].language
-    val fallbackModelId = _selectedModelId.value.takeIf { it.isNotBlank() }
-    var changed = false
-    val enriched = messages.map { msg ->
-        if (msg.role != MessageRole.ASSISTANT) return@map msg
-        val baseUsage = msg.tokenUsage ?: return@map msg
-        if (baseUsage.costUsd != null || baseUsage.isEstimated) return@map msg
-        val modelId = msg.modelId?.takeIf { it.isNotBlank() }
-            ?: baseUsage.model?.takeIf { it.isNotBlank() }
-            ?: fallbackModelId
-            ?: return@map msg
-        val timestampMs = baseUsage.updatedAtMs.takeIf { it > 0L }
-            ?: msg.createdAt.takeIf { it > 0L }
-            ?: System.currentTimeMillis()
-        val estimate = DeepSeekTokenPricing.estimateCost(
-            modelId = modelId,
-            usage = baseUsage,
-            timestampMs = timestampMs,
-            currency = currency,
-            language = language
-        ) ?: return@map msg
-        changed = true
-        msg.copy(
-            tokenUsage = baseUsage.copy(
-                costUsd = estimate.cost,
-                costCurrency = estimate.currency,
-                costDetail = estimate.detail
-            )
-        )
-    }
-    return if (changed) enriched else messages
-}
+internal fun DshBackendService.pricedTranscriptMessages(transcript: DshTranscript): List<ChatMessage> =
+    transcript.toChatMessagesImpl(DshTurnCostContext(
+        currency = preferredPricingCurrency(),
+        language = context.resources.configuration.locales[0].language,
+        fallbackModelId = _selectedModelId.value.takeIf { it.isNotBlank() }
+    ))
 
 internal fun DshBackendService.refreshAccountBalanceIfDue() {
     if (!accountManager.state.value.signedIn) return
@@ -488,7 +458,7 @@ internal fun DshBackendService.refreshAccountBalanceIfDue() {
         val sessionId = _currentConversation.value?.id?.takeIf { it.isNotBlank() } ?: return@launch
         kotlinx.coroutines.withContext(transcriptWorker) {
             if (activeTranscript === transcript && _currentConversation.value?.id == sessionId) {
-                val enriched = enrichMessagesWithTurnCosts(transcript.toChatMessages())
+                val enriched = pricedTranscriptMessages(transcript)
                 _messages.value = enriched
                 updateTelemetry(sessionId, enriched)
             }
@@ -538,7 +508,7 @@ internal fun DshBackendService.hydrateHistoricalImages(
                 hydratedImagePaths[key] = outFile.absolutePath
                 kotlinx.coroutines.withContext(transcriptWorker) {
                     if (rpc === client && activeTranscript === transcript && _currentConversation.value?.id == sessionId) {
-                        _messages.value = enrichMessagesWithTurnCosts(transcript.toChatMessages())
+                        _messages.value = pricedTranscriptMessages(transcript)
                     }
                 }
             } catch (e: CancellationException) {

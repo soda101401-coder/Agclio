@@ -100,7 +100,9 @@ class DshTranscript(
         val openTurnAnchorSeq: Int?,
         val lastCompletedTurnAssistantId: String?,
         val unresolvedImageIds: List<String>
-    )
+    ) {
+        var pricedPrefix: Pair<DshTurnCostContext, List<ChatMessage>>? = null
+    }
 
     internal var durableProjectionRevision: Long = 0L
     internal var durableProjectionCache: DurableProjectionCache? = null
@@ -167,7 +169,7 @@ class DshTranscript(
     fun queuedMessages(): List<QueuedMessage> = queuedMessagesImpl()
 
     /** Projects durable events + active streaming draft into Agclio [ChatMessage]s. */
-    fun toChatMessages(): List<ChatMessage> = toChatMessagesImpl()
+    fun toChatMessages(): List<ChatMessage> = toChatMessagesImpl(null)
 
     /** Lists historical image attachments that have an `attachmentId` without inline base64 or local cache yet. */
     fun missingImageRefs(): List<DshHistoryImage> = missingImageRefsImpl()
