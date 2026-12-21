@@ -146,6 +146,7 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
 
 internal fun DshBackendService.bindPendingLocalSentImages(sessionId: String, transcript: DshTranscript): Boolean {
     val queue = pendingLocalSentImages[sessionId] ?: return false
+    if (synchronized(queue) { queue.isEmpty() }) return false
     val missing = transcript.missingImageRefs()
     if (missing.isEmpty()) return false
     val batch = synchronized(queue) {
