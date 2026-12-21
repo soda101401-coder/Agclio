@@ -491,7 +491,12 @@ object AttachedFiles {
      */
     @Synchronized
     fun scanOrphans(context: Context, gracePeriodMs: Long = ORPHAN_GRACE_PERIOD_MS): OrphanReport {
-        val referenced = referencedKeys(context) + activeDraftKeys()
+        val referenced = buildSet {
+            for (value in index(context).all.values) {
+                for (key in (value as? Set<*>).orEmpty()) if (key is String) add(key)
+            }
+            addAll(activeDraftKeys())
+        }
         return scanOrphansInDirectory(rootDir(context), referenced, System.currentTimeMillis(), gracePeriodMs)
     }
 
@@ -573,9 +578,6 @@ object AttachedFiles {
 
         return OrphanReport(orphans.size, totalBytes, orphans)
     }
-
-    private fun referencedKeys(context: Context): Set<String> =
-        index(context).all.values.flatMap { (it as? Set<*>).orEmpty().filterIsInstance<String>() }.toSet()
 
     private fun latestModified(file: File): Long {
         if (!file.exists()) return 0L

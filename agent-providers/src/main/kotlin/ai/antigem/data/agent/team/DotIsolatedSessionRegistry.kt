@@ -46,19 +46,22 @@ class DotIsolatedSessionRegistry private constructor(appContext: Context) {
         if (idsToAdd.isEmpty()) return
         synchronized(lock) {
             val current = _ids.value
-            var changed = false
-            val next = LinkedHashSet<String>(current.size + idsToAdd.size).apply {
-                addAll(current)
-                for (raw in idsToAdd) {
-                    val clean = raw.trim()
-                    if (clean.isNotEmpty() && add(clean)) {
-                        changed = true
+            var next: LinkedHashSet<String>? = null
+            for (raw in idsToAdd) {
+                val clean = raw.trim()
+                if (clean.isEmpty()) continue
+                if (next != null) {
+                    next.add(clean)
+                } else if (clean !in current) {
+                    next = LinkedHashSet<String>(current.size + idsToAdd.size).apply {
+                        addAll(current)
+                        add(clean)
                     }
                 }
             }
-            if (!changed) return
-            _ids.value = next
-            prefs.edit().putStringSet(KEY_IDS, next).apply()
+            val updated = next ?: return
+            _ids.value = updated
+            prefs.edit().putStringSet(KEY_IDS, updated).apply()
         }
     }
 

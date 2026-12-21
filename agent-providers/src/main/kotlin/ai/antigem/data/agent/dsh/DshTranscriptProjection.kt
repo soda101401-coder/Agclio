@@ -602,9 +602,10 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
 
     // If the session snapshot holds active todos from before the loaded window, attach them so
     // Agclio's existing ExecutionPlanCapsule displays them immediately on open.
-    val hasPlanProgress = prefixMessages.any { msg -> msg.structuredBlocks.any { it is StructuredBlock.PlanProgress } } ||
-        activeTurn?.blocks?.any { it is StructuredBlock.PlanProgress } == true
-    if (snapshotTodos.isNotEmpty() && !hasPlanProgress) {
+    if (snapshotTodos.isNotEmpty() &&
+        prefixMessages.none { msg -> msg.structuredBlocks.any { it is StructuredBlock.PlanProgress } } &&
+        activeTurn?.blocks?.none { it is StructuredBlock.PlanProgress } != false
+    ) {
         val planSeq = (durableEvents.lastKeyOrNull() ?: 0) + 1
         val planBlock = buildPlanProgressBlock(
             id = "dsh-todo-snapshot",
