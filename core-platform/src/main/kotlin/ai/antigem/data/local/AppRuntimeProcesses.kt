@@ -15,8 +15,19 @@ object AppRuntimeProcesses {
         }.getOrNull()
 
         fun environment(name: String): String? = runCatching {
-            File(directory, "environ").readBytes().toString(Charsets.UTF_8).split('\u0000')
-                .firstOrNull { it.startsWith("$name=") }?.substringAfter('=')?.takeIf(String::isNotBlank)
+            val env = File(directory, "environ").readBytes().toString(Charsets.UTF_8)
+            val prefix = "$name="
+            var start = 0
+            while (start < env.length) {
+                val separator = env.indexOf('\u0000', start)
+                val end = if (separator < 0) env.length else separator
+                if (end - start >= prefix.length && env.startsWith(prefix, start)) {
+                    return@runCatching env.substring(env.indexOf('=', start) + 1, end).takeIf(String::isNotBlank)
+                }
+                if (separator < 0) break
+                start = separator + 1
+            }
+            null
         }.getOrNull()
     }
 

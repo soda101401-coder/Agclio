@@ -60,6 +60,18 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
     class Turn(val id: String) {
         internal var projectionVersion = 0L
         val items = LinkedHashMap<String, Item>()
+        private var compactionCountVersion = -1L
+        private var cachedCompactionCount = 0
+
+        internal fun contextCompactionItemCount(): Int {
+            // Live item mutations already bump the turn's projection version.
+            if (compactionCountVersion != projectionVersion) {
+                cachedCompactionCount = items.values.count { it.type == "contextCompaction" }
+                compactionCountVersion = projectionVersion
+            }
+            return cachedCompactionCount
+        }
+
         /** The turn this one belongs to (a review runs as an inner turn of the review/start turn). */
         var rootTurnId: String? = null
         /** The model that ran this turn (live: the chat's model when it started; history: Codex's record). */

@@ -154,7 +154,7 @@ private fun formatSafetyBufferingNotice(sb: SafetyBufferingState): String {
 internal fun CodexTranscript.buildContextWindowStateImpl(): ContextWindowState {
     val current = lastContextTokens?.let { MetricValue.lastKnown(it, lastContextUpdatedAtMs) } ?: MetricValue.unknown()
     val maxCtx = modelContextWindow?.let { MetricValue.exact(it, lastContextUpdatedAtMs) } ?: MetricValue.unknown()
-    val itemCompactions = turns.values.sumOf { t -> t.items.values.count { it.type == "contextCompaction" } }
+    val itemCompactions = turns.values.sumOf(Turn::contextCompactionItemCount)
     val count = maxOf(compactionRecords.size, itemCompactions)
     val activeModel = turns.values.lastOrNull { it.model != null }?.model ?: model
     return ContextWindowState(
