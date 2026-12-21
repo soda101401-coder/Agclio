@@ -66,6 +66,8 @@ subprojects {
         "androidx.lifecycle:lifecycle-common-jvm:$androidxLifecycleVersion",
         "androidx.navigationevent:navigationevent:$androidxNavigationeventVersion",
         "androidx.navigationevent:navigationevent-android:$androidxNavigationeventVersion",
+        "androidx.navigationevent:navigationevent-compose:$androidxNavigationeventVersion",
+        "androidx.navigationevent:navigationevent-compose-android:$androidxNavigationeventVersion",
         "com.squareup.okhttp3:okhttp:$okhttpVersion",
         "com.squareup.okhttp3:okhttp-android:$okhttpVersion",
         "com.squareup.okio:okio:$okioVersion",
