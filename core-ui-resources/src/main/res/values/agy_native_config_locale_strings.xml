@@ -50,4 +50,14 @@
     <string name="agclio_agy_native_header_format">Enter headers as Name: value.</string>
     <string name="agclio_agy_native_command_required">Enter a valid start command.</string>
     <string name="agclio_agy_native_env_format">Enter environment variables as KEY=value.</string>
+    <string name="agclio_agy_native_mcp_cli_command_failed">The native AGY MCP command failed.</string>
+    <string name="agclio_agy_native_mcp_cli_list">CLI MCP servers (including plugins)</string>
+    <string name="agclio_agy_native_mcp_cli_list_scope">Native global list · enable or disable servers</string>
+    <string name="agclio_agy_native_mcp_cli_page">Native AGY MCP</string>
+    <string name="agclio_agy_native_mcp_cli_running">Running the native AGY command…</string>
+    <string name="agclio_agy_native_mcp_cli_empty">The CLI returned no list content</string>
+    <string name="agclio_agy_native_mcp_cli_name">Native MCP name from the list</string>
+    <string name="agclio_agy_native_mcp_cli_name_example">For example, github</string>
+    <string name="agclio_agy_native_mcp_cli_enable">Enable</string>
+    <string name="agclio_agy_native_mcp_cli_disable">Disable</string>
 </resources>

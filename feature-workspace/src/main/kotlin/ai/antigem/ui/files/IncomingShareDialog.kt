@@ -145,7 +145,8 @@ fun IncomingShareDialog(
 
         is ShareStep.Saving -> DsBottomSheet(
             onDismiss = {},
-            skipPartiallyExpanded = true
+            skipPartiallyExpanded = true,
+            dismissible = false
         ) {
             Column(
                 modifier = Modifier

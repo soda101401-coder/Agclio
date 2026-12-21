@@ -235,7 +235,8 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
         ) {
             Column(Modifier.fillMaxSize().background(AppColors.current.terminalBg).imePadding()) {
                 Column(Modifier.fillMaxWidth().background(AppColors.current.editorBg)
-                    .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(title, style = AgclioDesign.typography.rowTitle,
                             color = AppColors.current.editorText, modifier = Modifier.weight(1f))

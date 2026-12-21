@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
@@ -12,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
@@ -157,27 +159,27 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
                 if (change != null) onChanged()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                error = failure.message ?: "AGY MCP 原生命令失败。"
+                error = failure.message ?: context.getString(R.string.agclio_agy_native_mcp_cli_command_failed)
                 if (change != null) onChanged()
             }
         }
     }
     DsSettingsGroup(1) {
-        DsSettingsRow(title = "CLI MCP 列表（含插件）", subtitle = "原生全局列表 · 启用与停用",
+        DsSettingsRow(title = stringResource(R.string.agclio_agy_native_mcp_cli_list), subtitle = stringResource(R.string.agclio_agy_native_mcp_cli_list_scope),
             icon = DsRoundedIcons.Mcp, enabled = enabled && !loading, showChevron = true,
             onClick = { open = true; output = null; server = ""; read() })
     }
     if (open) SettingsSubPage(
-        title = "AGY 原生 MCP",
+        title = stringResource(R.string.agclio_agy_native_mcp_cli_page),
         onBack = { if (!loading) open = false }
     ) {
-        if (loading) DsLoadingRow(label = "正在执行 AGY 原生命令…")
+        if (loading) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_mcp_cli_running))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         output?.let { raw ->
             DsGroupedCard {
                 SelectionContainer {
                     Text(
-                        raw.ifBlank { "CLI 未返回列表内容" },
+                        if (raw.isBlank()) stringResource(R.string.agclio_agy_native_mcp_cli_empty) else raw,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md)
                     )
@@ -186,16 +188,16 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
             DsTextField(
                 value = server,
                 onValueChange = { server = it },
-                label = "列表中的 MCP 原生名称",
+                label = stringResource(R.string.agclio_agy_native_mcp_cli_name),
                 enabled = !loading,
                 singleLine = true,
-                placeholder = "例如 github",
+                placeholder = stringResource(R.string.agclio_agy_native_mcp_cli_name_example),
                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             val valid = !loading && enabled && AgyNativePluginManager.validName(server.trim())
             DsActionPair(
-                secondaryLabel = "停用",
-                primaryLabel = "启用",
+                secondaryLabel = stringResource(R.string.agclio_agy_native_mcp_cli_disable),
+                primaryLabel = stringResource(R.string.agclio_agy_native_mcp_cli_enable),
                 onSecondary = { read(false) },
                 onPrimary = { read(true) },
                 primaryEnabled = valid,
