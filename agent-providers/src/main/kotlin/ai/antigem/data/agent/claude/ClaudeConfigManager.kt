@@ -393,7 +393,12 @@ class ClaudeConfigManager(
         scope.launch { loadMcpNow(cwd, targetRuntimeId, target) }
     }
 
-    fun addMcp(req: ClaudeMcpAddRequest, cwd: String?, targetRuntimeId: String? = client.settingsRuntimeId()) {
+    fun addMcp(
+        req: ClaudeMcpAddRequest,
+        cwd: String?,
+        targetRuntimeId: String?,
+        unconfirmedMessage: String,
+    ) {
         val target = mcpTargetKey(cwd, targetRuntimeId)
         scope.launch {
             if (!mcpTargetCurrent(target)) return@launch
@@ -411,12 +416,16 @@ class ClaudeConfigManager(
                 return@launch
             }
             setMcpOp(req.name, "正在连接…")
-            loadMcpNow(cwd, targetRuntimeId, target)
+            val servers = loadMcpNow(cwd, targetRuntimeId, target)
             if (!mcpTargetCurrent(target)) return@launch
             setMcpOp(req.name, null)
-            val added = _mcpServers.value.find { it.name == req.name }
+            val added = servers?.singleOrNull { it.name == req.name && it.scope == req.scope.ifBlank { "user" } }
+            if (added == null) {
+                _messages.tryEmit(unconfirmedMessage)
+                return@launch
+            }
             _messages.tryEmit(
-                when (added?.status) {
+                when (added.status) {
                     "connected" -> "「${req.name}」已连接 · ${added.tools.size} 个工具"
                     "failed" -> "「${req.name}」已添加，但连接失败"
                     else -> "已添加「${req.name}」"
@@ -443,24 +452,22 @@ class ClaudeConfigManager(
         }
     }
 
-    private suspend fun loadMcpNow(cwd: String?, targetRuntimeId: String?, target: Pair<String, String?>) {
-        if (!mcpTargetCurrent(target)) return
+    private suspend fun loadMcpNow(
+        cwd: String?,
+        targetRuntimeId: String?,
+        target: Pair<String, String?>,
+    ): List<ClaudeMcpServer>? {
+        if (!mcpTargetCurrent(target)) return null
         _mcpLoading.value = true
         val result = client.mcpServers(cwd, targetRuntimeId)
-        if (!mcpTargetCurrent(target)) return
-        result.onSuccess {
-            if (it.success) {
-                _mcpServers.value = it.servers
-                _mcpError.value = null
-            } else {
-                _mcpServers.value = emptyList()
-                _mcpError.value = "MCP 状态查询失败：${it.error}"
-            }
-        }.onFailure {
-            _mcpServers.value = emptyList()
-            _mcpError.value = "MCP 状态查询失败：${it.message}"
-        }
+        if (!mcpTargetCurrent(target)) return null
+        val response = result.getOrNull()
+        val servers = response?.takeIf { it.success }?.servers
+        _mcpServers.value = servers.orEmpty()
+        _mcpError.value = if (servers != null) null else
+            "MCP 状态查询失败：${response?.error ?: result.exceptionOrNull()?.message}"
         _mcpLoading.value = false
+        return servers
     }
 
     // ---------------------------------------------------------------- plugins

@@ -357,6 +357,14 @@ internal fun AcpChatBackend.sendImpl(
     }
     if (!guardedInitialSend) retainSubmittedUser()
     val promptStartedAt = android.os.SystemClock.elapsedRealtime()
+    suspend fun observeSubmittedPrompt(
+        remainsOriginal: () -> Boolean = { true },
+        submit: suspend () -> JsonObject,
+    ): JsonObject = if (showDeliveryFeedback) observePromptDelivery(
+        id, current.conversation.sessionId, executor, checkpointUser.id, optimisticAssistant.id,
+        userRetained = { (!guardedInitialSend || firstWritten) && remainsOriginal() },
+        submit = submit,
+    ) else submit()
     val result = if (current.provider.id == "agy" && client.supportsAgyPromptSteering) coroutineScope {
         val chain = AgyAcpPromptChain(
             scope = this,
@@ -381,16 +389,14 @@ internal fun AcpChatBackend.sendImpl(
         executor.nativePromptChain = chain
         try {
             check(chain.start(blocks))
-            chain.awaitFinal()
+            // Supplement requests settle their own rows; don't tag the original with their outcome.
+            observeSubmittedPrompt(remainsOriginal = { !chain.hasSuccessor }) { chain.awaitFinal() }
         } finally {
             executor.nativePromptChain = null
         }
     } else {
         change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
-        if (showDeliveryFeedback) observePromptDelivery(
-            id, current.conversation.sessionId, executor, checkpointUser.id, optimisticAssistant.id,
-            userRetained = { !guardedInitialSend || firstWritten },
-        ) { submitNative(blocks) } else submitNative(blocks)
+        observeSubmittedPrompt { submitNative(blocks) }
     }
     if (executors[id] !== executor || stateOrNull(id)?.promptTurnId != optimisticUser.id) return@run
     // ACP v1 ends the foreground turn when session/prompt returns.

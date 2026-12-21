@@ -277,6 +277,10 @@ internal fun JsonObject?.updatedAcpConfigOptions(response: JsonObject): JsonObje
         JsonObject(orEmpty() + ("configOptions" to it))
     }
 
+/** Only an observed value under the same unambiguous native option can confirm the write. */
+internal fun JsonObject.observedAcpConfigValue(id: String): JsonPrimitive? =
+    acpConfigOptions().firstOrNull { it.string("id") == id }?.get("currentValue") as? JsonPrimitive
+
 private fun JsonObject.acpConfigOptions(): List<JsonObject> {
     val options = (get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     // A duplicate or reserved ID cannot be written unambiguously by selectOptionImpl.

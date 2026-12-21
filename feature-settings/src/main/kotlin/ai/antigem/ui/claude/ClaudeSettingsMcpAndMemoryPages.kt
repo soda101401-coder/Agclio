@@ -141,7 +141,10 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
             addDraft = null
         },
         onAdd = { req ->
-            deps.config.addMcp(req, cwd, targetRuntimeId)
+            deps.config.addMcp(
+                req, cwd, targetRuntimeId,
+                unconfirmedMessage = context.getString(R.string.claude_mcp_add_unconfirmed, req.name),
+            )
             showAddCard = false
             addDraft = null
         }

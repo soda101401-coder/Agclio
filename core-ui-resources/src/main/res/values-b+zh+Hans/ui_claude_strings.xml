@@ -195,6 +195,7 @@
     <string name="claude_settings_screen_claude_will_no_longer_be_able_to">"Claude 将无法再使用其工具。"</string>
     <string name="claude_settings_screen_stdio">"工作室"</string>
     <string name="claude_settings_screen_add_mcp_server">"添加 MCP 服务器"</string>
+    <string name="claude_mcp_add_unconfirmed">Claude 已接受添加「%1$s」的请求，但尚未在此作用域确认。请刷新后再试。</string>
     <string name="claude_settings_screen_transport">"交通"</string>
     <string name="claude_settings_screen_available_in">"可用于"</string>
     <string name="claude_settings_screen_command_and_arguments">"命令和参数"</string>

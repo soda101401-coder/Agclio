@@ -27,6 +27,8 @@ internal class AgyAcpPromptChain(
     private var current: Pending? = null
     private var awaiting: Pending? = null
     private var finished = false
+    var hasSuccessor = false
+        private set
 
     val canSteer: Boolean
         get() = current?.let { it === awaiting && it.dispatched && !it.response.isCompleted } == true
@@ -50,6 +52,7 @@ internal class AgyAcpPromptChain(
                 onSettled?.invoke(reply)
             }
         }
+        if (current != null) hasSuccessor = true
         current = next
         if (awaiting == null) awaiting = next
         onReady(false)

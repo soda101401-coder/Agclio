@@ -127,14 +127,16 @@ internal fun AcpChatBackend.submitAcpControl(
                         withContext(Dispatchers.Main.immediate) {
                             if (owns()) {
                                 val setup = state(id).transcript.setup.updatedAcpConfigOptions(reply)
-                                if (setup == null) {
-                                    outcome = AgentControlWriteState.AwaitingNative
-                                    controlNotice("ACP 设置已提交，原生配置状态暂未确认。")
-                                } else {
+                                if (setup != null) {
                                     change(id, persist = true) {
                                         it.copy(transcript = it.transcript.copy(setup = setup, selectedMode = setup.nativeMode()))
                                     }
+                                }
+                                if (setup?.observedAcpConfigValue(request.optionId) == value.value) {
                                     outcome = AgentControlWriteState.Accepted
+                                } else {
+                                    outcome = AgentControlWriteState.AwaitingNative
+                                    controlNotice("ACP 设置已提交，原生配置状态暂未确认。")
                                 }
                             }
                         }
