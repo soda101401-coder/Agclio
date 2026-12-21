@@ -330,7 +330,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     internal suspend fun verifyLocation(location: McpLocation) = checkLocation(location, requireRunning = true)
 
-    internal fun sameServer(a: McpLocation?, b: McpLocation): Boolean =
+    fun sameServer(a: McpLocation?, b: McpLocation): Boolean =
         a != null && a.base == b.base && a.native == b.native && a.runtimeId == b.runtimeId && a.connection == b.connection
 
     // Native HTTP dispatch already checks the exact generation in the Rust proxy.

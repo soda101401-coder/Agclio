@@ -416,10 +416,9 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         }
 
         private suspend fun cleanupTeamMcp() {
-            if (request.teamMcpEndpoint != null) {
-                withContext(NonCancellable) {
-                    removeDshTeamMcp(rpc, childId)
-                }
+            val endpoint = request.teamMcpEndpoint ?: return
+            withContext(NonCancellable) {
+                removeDshTeamMcp(rpc, childId, endpoint)
             }
         }
     }

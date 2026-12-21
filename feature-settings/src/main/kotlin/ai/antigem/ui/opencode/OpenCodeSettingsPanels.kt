@@ -188,7 +188,7 @@ internal fun OpenCodeDefaultShellPanel(
                 val target = client.mcpLocation(null)
                 if (target.isNative && !target.isNativeConnected) error("请先启动当前环境的 OpenCode 服务。")
                 if (change) {
-                    check(previous == target && previousSettings != null) { "OpenCode 连接已变化，请刷新后重试。" }
+                    check(client.sameServer(previous, target) && previousSettings != null) { "OpenCode 连接已变化，请刷新后重试。" }
                     check(value == null || previousSettings.options.any { it.path == value && it.acceptable }) {
                         "当前 Shell 不可用，请刷新后重试。"
                     }
@@ -198,7 +198,7 @@ internal fun OpenCodeDefaultShellPanel(
                     }, target).getOrThrow()
                 }
                 val confirmed = readOpenCodeShellSettings(client, target)
-                check(client.mcpLocation(null) == target) { "OpenCode 连接已变化，请刷新。" }
+                check(client.sameServer(target, client.mcpLocation(null))) { "OpenCode 连接已变化，请刷新。" }
                 location = target
                 settings = confirmed
                 if (change && confirmed.selected != value) {

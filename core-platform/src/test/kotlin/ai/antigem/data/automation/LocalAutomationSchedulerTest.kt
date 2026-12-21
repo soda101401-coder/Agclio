@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -43,6 +44,44 @@ class LocalAutomationSchedulerTest {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         assertEquals(expected, next)
+    }
+
+    @Test
+    fun dailyGapUsesSameOccurrenceWhenScheduledYesterdayOrToday() {
+        val zone = TimeZone.getTimeZone("America/New_York")
+        val task = LocalAutomationTask(name = "Digest", prompt = "check", scheduleType = AutomationScheduleType.DAILY,
+            dailyHour = 2, dailyMinute = 30)
+        val occurrence = Instant.parse("2027-03-14T07:30:00Z").toEpochMilli()
+        for (now in listOf("2027-03-13T13:00:00Z", "2027-03-14T06:00:00Z")) {
+            assertEquals(occurrence, computeNextRunAtMs(task, Instant.parse(now).toEpochMilli(), zone))
+        }
+        val finishedAt = occurrence + 60_000L
+        val (finished, _) = applyRunOutcome(task, AutomationRunStatus.SUCCESS, finishedAt, timeZone = zone)
+        assertEquals(Instant.parse("2027-03-15T06:30:00Z").toEpochMilli(), finished.nextRunAtMs)
+    }
+
+    @Test
+    fun dailyGapRespectsNonHourOffsetChange() {
+        val zone = TimeZone.getTimeZone("Australia/Lord_Howe")
+        val task = LocalAutomationTask(name = "Digest", prompt = "check", scheduleType = AutomationScheduleType.DAILY,
+            dailyHour = 2, dailyMinute = 15)
+        assertEquals(Instant.parse("2027-10-02T15:45:00Z").toEpochMilli(),
+            computeNextRunAtMs(task, Instant.parse("2027-10-02T00:00:00Z").toEpochMilli(), zone))
+        assertEquals(Instant.parse("2027-10-03T15:15:00Z").toEpochMilli(),
+            computeNextRunAtMs(task, Instant.parse("2027-10-02T16:00:00Z").toEpochMilli(), zone))
+    }
+
+    @Test
+    fun dailyOverlapHasOneConsistentOccurrenceAndFinishAdvancesTheDate() {
+        val zone = TimeZone.getTimeZone("America/New_York")
+        val task = LocalAutomationTask(name = "Digest", prompt = "check", scheduleType = AutomationScheduleType.DAILY,
+            dailyHour = 1, dailyMinute = 30)
+        val occurrence = Instant.parse("2027-11-07T06:30:00Z").toEpochMilli()
+        for (now in listOf("2027-11-06T13:00:00Z", "2027-11-07T05:00:00Z", "2027-11-07T05:45:00Z")) {
+            assertEquals(occurrence, computeNextRunAtMs(task, Instant.parse(now).toEpochMilli(), zone))
+        }
+        val (finished, _) = applyRunOutcome(task, AutomationRunStatus.SUCCESS, occurrence, timeZone = zone)
+        assertEquals(Instant.parse("2027-11-08T06:30:00Z").toEpochMilli(), finished.nextRunAtMs)
     }
 
     @Test

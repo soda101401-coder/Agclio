@@ -9,10 +9,11 @@ import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
+import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import android.app.Application
 import android.util.Log
@@ -22,7 +23,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.ConcurrentHashMap
 
 private val dshTeamMcpMutex = Mutex()
@@ -33,14 +33,12 @@ internal fun dshTeamMcpServerName(sessionId: String): String =
 internal suspend fun upsertDshTeamMcp(
     rpc: DshRpcClient,
     sessionId: String,
-    endpoint: RustPublicServices.TeamMcpEndpoint,
+    endpoint: TeamMcpEndpoint,
 ): String = dshTeamMcpMutex.withLock {
     val serverName = dshTeamMcpServerName(sessionId)
     val ns = rpc.describeSettings().firstOrNull { it.ns == DshBackendService.MCP_MANAGER_NAMESPACE }
         ?: error("DSH mcp-manager settings namespace unavailable")
-    val configJson = JsonObject(
-        teamMcpConfig(endpoint, AgentKind.DSH) + ("enabled" to JsonPrimitive(true))
-    )
+    val configJson = teamMcpConfig(endpoint, AgentKind.DSH)
     rpc.mutateSettings(
         ns = DshBackendService.MCP_MANAGER_NAMESPACE,
         ops = listOf(DshSettingsOp.Set(listOf("servers", serverName), configJson)),
@@ -49,24 +47,37 @@ internal suspend fun upsertDshTeamMcp(
     serverName
 }
 
+/** Removing an override can restore a base entry. Only remove the unchanged row we installed. */
+internal fun dshTeamMcpRemovalRevision(
+    namespace: DshSettingsNamespace,
+    serverName: String,
+    endpoint: TeamMcpEndpoint,
+): Int? {
+    val base = namespace.base ?: return null
+    val baseServers = base["servers"]
+    if (!namespace.writable || (baseServers != null && (baseServers !is JsonObject || serverName in baseServers))) return null
+    val owned = (namespace.user?.get("servers") as? JsonObject)?.get(serverName)
+    return namespace.revision?.takeIf { owned == teamMcpConfig(endpoint, AgentKind.DSH) }
+}
+
 internal suspend fun removeDshTeamMcp(
     rpc: DshRpcClient,
     sessionId: String,
+    endpoint: TeamMcpEndpoint,
 ) = dshTeamMcpMutex.withLock {
     val serverName = dshTeamMcpServerName(sessionId)
     runCatching {
         val ns = rpc.describeSettings().firstOrNull { it.ns == DshBackendService.MCP_MANAGER_NAMESPACE }
             ?: return@withLock
-        val servers = ns.value["servers"] as? JsonObject
-        if (servers?.containsKey(serverName) != true) return@withLock
+        val revision = dshTeamMcpRemovalRevision(ns, serverName, endpoint) ?: return@withLock
         rpc.mutateSettings(
             ns = DshBackendService.MCP_MANAGER_NAMESPACE,
             ops = listOf(DshSettingsOp.Unset(listOf("servers", serverName))),
-            expectedRevision = ns.revision,
+            expectedRevision = revision,
         )
     }.onFailure {
         if (it is CancellationException) throw it
-        Log.w("DshLocalTeam", "Unable to remove DSH team MCP $serverName: ${it.message}")
+        Log.w("DshLocalTeam", "Unable to remove DSH team MCP $serverName")
     }
 }
 
@@ -85,7 +96,7 @@ class DshLocalTeam internal constructor(private val dsh: DshChatBackend) {
     suspend fun cancelChild(rootId: String, childId: String): Boolean =
         runtime?.cancelChild(rootId, childId) ?: false
 
-    private val registeredRoots = ConcurrentHashMap.newKeySet<String>()
+    private val registeredRoots = ConcurrentHashMap<String, NativeTeamRuntime.Enrollment>()
 
     internal suspend fun onSessionCreated(
         sessionId: String,
@@ -135,7 +146,7 @@ class DshLocalTeam internal constructor(private val dsh: DshChatBackend) {
                 canDispatch = { canDispatch(sessionId) },
                 deliver = { text, mode -> deliver(sessionId, rpc, text, mode) },
             )
-            registeredRoots.add(sessionId)
+            registeredRoots[sessionId] = enrollment
             registered = true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -145,33 +156,32 @@ class DshLocalTeam internal constructor(private val dsh: DshChatBackend) {
             if (!registered) {
                 withContext(NonCancellable) {
                     runCatching { teamRuntime.revoke(enrollment) }
-                    if (mcpAttached) removeDshTeamMcp(rpc, sessionId)
+                    if (mcpAttached) removeDshTeamMcp(rpc, sessionId, enrollment.endpoint)
                 }
             }
         }
     }
 
     internal suspend fun onSessionClosed(sessionId: String, rpc: DshRpcClient?) {
-        val wasRegistered = registeredRoots.remove(sessionId)
-        runtime?.stopRoot(sessionId)
-        if (wasRegistered && rpc != null) {
+        val enrollment = registeredRoots.remove(sessionId) ?: return
+        runtime?.stopRoot(sessionId, enrollment)
+        if (rpc != null) {
             withContext(NonCancellable) {
-                removeDshTeamMcp(rpc, sessionId)
+                removeDshTeamMcp(rpc, sessionId, enrollment.endpoint)
             }
         }
     }
 
     internal suspend fun onDisconnect(rpc: DshRpcClient?) {
-        val ids = registeredRoots.toList()
-        registeredRoots.clear()
-        val teamRuntime = runtime
-        for (id in ids) {
-            teamRuntime?.stopRoot(id)
+        val registrations = registeredRoots.entries.filter { (id, enrollment) ->
+            registeredRoots.remove(id, enrollment)
         }
-        if (rpc != null && ids.isNotEmpty()) {
+        val teamRuntime = runtime
+        for ((id, enrollment) in registrations) teamRuntime?.stopRoot(id, enrollment)
+        if (rpc != null && registrations.isNotEmpty()) {
             withContext(NonCancellable) {
-                for (id in ids) {
-                    removeDshTeamMcp(rpc, id)
+                for ((id, enrollment) in registrations) {
+                    removeDshTeamMcp(rpc, id, enrollment.endpoint)
                 }
             }
         }

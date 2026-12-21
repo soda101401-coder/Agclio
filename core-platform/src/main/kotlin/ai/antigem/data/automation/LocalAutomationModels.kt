@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.util.Calendar
+import java.time.Instant
 import java.util.TimeZone
 import java.util.UUID
 
@@ -120,17 +120,15 @@ fun computeNextRunAtMs(
             nowMs + mins * 60_000L
         }
         AutomationScheduleType.DAILY -> {
-            val cal = Calendar.getInstance(timeZone).apply {
-                timeInMillis = nowMs
-                set(Calendar.HOUR_OF_DAY, task.dailyHour.coerceIn(0, 23))
-                set(Calendar.MINUTE, task.dailyMinute.coerceIn(0, 59))
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            if (cal.timeInMillis <= nowMs) {
-                cal.add(Calendar.DAY_OF_YEAR, 1)
-            }
-            cal.timeInMillis
+            val zone = timeZone.toZoneId()
+            val localDate = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            val hour = task.dailyHour.coerceIn(0, 23)
+            val minute = task.dailyMinute.coerceIn(0, 59)
+            // Resolve each date separately; a DST gap must not shift the following day.
+            fun dueAt(daysAhead: Long): Long = localDate.plusDays(daysAhead).atTime(hour, minute)
+                .atZone(zone).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+            val today = dueAt(0)
+            if (today > nowMs) today else dueAt(1)
         }
         AutomationScheduleType.ONCE -> {
             if (task.onceAtMs > nowMs) task.onceAtMs else 0L
