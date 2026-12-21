@@ -49,7 +49,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import java.util.UUID
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsSegmentOption
 
 /** Standard Claude Code hook lifecycle events. Custom/unknown keys in settings.json are preserved too. */
 val CLAUDE_STANDARD_HOOK_EVENTS: List<String> = listOf(
