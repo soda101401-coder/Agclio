@@ -3,6 +3,7 @@ package ai.antigem.data.remote
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.services.withAgyHub
+import ai.antigem.data.remote.services.withAgyHubCascade
 import exa.language_server_pb.GetSlashCommandsRequest
 import exa.language_server_pb.SlashCommandDefinition
 import exa.language_server_pb.SlashCommandType
@@ -23,7 +24,7 @@ object SlashCommandsCache {
     enum class Source { NATIVE, UNAVAILABLE }
     data class Snapshot(val scope: Scope? = null, val items: List<SlashCommandItem> = emptyList(),
                         val source: Source = Source.UNAVAILABLE)
-    private data class Key(val scope: Scope, val host: String?, val generation: Long?,
+    private data class Key(val scope: Scope, val runtimeId: String?, val host: String?, val generation: Long?,
                            val accountRevision: Long, val executionRevision: Long, val bridge: String)
     private val mutex = Mutex()
     @Volatile private var selectedScope: Scope? = null
@@ -37,10 +38,12 @@ object SlashCommandsCache {
 
     private fun binding(scope: Scope): Key? {
         if (scope.hubUrl != AuthPreferences.currentHubUrl) return null
-        val rpc = LocalServerManager.currentAgyHubRpcBinding()
+        val rpc = if (scope.cascadeId.isBlank()) LocalServerManager.currentAgyHubRpcBinding()
+            else LocalServerManager.agyHubRpcBindingForCascade(scope.cascadeId)
         if (LocalServerManager.ownsAgyHub() && rpc == null) return null
-        return Key(scope, rpc?.hostGeneration, rpc?.generation,
-            LocalServerManager.agyHubPreviewStatus.value.accountRevision,
+        return Key(scope, rpc?.runtimeId, rpc?.hostGeneration, rpc?.generation,
+            rpc?.let { LocalServerManager.agyHubAccountRevision(it.runtimeId) }
+                ?: LocalServerManager.agyHubPreviewStatus.value.accountRevision,
             AgyAccounts.executionGeneration, AuthPreferences.currentBridgeHttpUrl)
     }
 
@@ -56,7 +59,7 @@ object SlashCommandsCache {
         return SlashCommandItem(name, "/$name", value.description.ifBlank { value.title }, type,
             info.plugin?.name?.takeIf { it.isNotBlank() }, info.definition_path,
             value.arguments.joinToString(" ") { arg ->
-                if (arg.required) "<"+arg.name+">" else "["+arg.name+"]"
+                if (arg.required && arg.default_value.isBlank()) "<"+arg.name+">" else "["+arg.name+"]"
             })
     }
 
@@ -81,13 +84,16 @@ object SlashCommandsCache {
             }
             if (!forceRefresh && key == origin &&
                 android.os.SystemClock.elapsedRealtime() - fetchedAt < 30_000L) return@withLock _snapshot.value.items
-            val native = withAgyHub(hubUrl) { client ->
-                client.GetSlashCommands().execute(GetSlashCommandsRequest(
-                    cascade_id = selected.cascadeId,
-                    workspace_uris = listOf(selected.workspaceUri).filter { it.isNotBlank() && selected.projectId.isBlank() },
-                    project_id = selected.projectId,
-                    enable_personal = true
-                )).commands.mapNotNull(::mapDefinition)
+            val request = GetSlashCommandsRequest(
+                cascade_id = selected.cascadeId,
+                workspace_uris = listOf(selected.workspaceUri).filter { it.isNotBlank() && selected.projectId.isBlank() },
+                project_id = selected.projectId,
+                enable_personal = true
+            )
+            val native = if (selected.cascadeId.isBlank()) withAgyHub(hubUrl) { client ->
+                client.GetSlashCommands().execute(request).commands.mapNotNull(::mapDefinition)
+            } else withAgyHubCascade(hubUrl, selected.cascadeId) { client ->
+                client.GetSlashCommands().execute(request).commands.mapNotNull(::mapDefinition)
             }
             // A Hub without GetSlashCommands has not negotiated executable commands.
             // Do not advertise CLI-only built-ins or discovered skills as executable.

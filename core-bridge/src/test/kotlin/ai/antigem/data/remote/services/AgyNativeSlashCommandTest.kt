@@ -1,5 +1,6 @@
 package ai.antigem.data.remote.services
 
+import ai.antigem.data.remote.SlashCommandsCache
 import exa.language_server_pb.SlashCommandArgument
 import exa.language_server_pb.SlashCommandDefinition
 import exa.language_server_pb.SlashCommandInfo
@@ -20,6 +21,18 @@ class AgyNativeSlashCommandTest {
         assertEquals(1, items.size)
         assertEquals(command.info, items.single().item?.slash_command?.info)
         assertEquals("", items.single().text)
+    }
+
+    @Test fun compactWithNativeDefaultDoesNotRequireUserArgument() {
+        val command = definition("compact", SlashCommandArgument(
+            name = "message", required = true, default_value = "auto"
+        ))
+        assertEquals("[message]", SlashCommandsCache.mapDefinition(command)?.argumentHint)
+        assertEquals(command.info, AgyChatService.nativeSlashItems("/compact", listOf(command), compactAction = true)
+            .single().item?.slash_command?.info)
+        val required = definition("compact", SlashCommandArgument(name = "message", required = true))
+        assertEquals("<message>", SlashCommandsCache.mapDefinition(required)?.argumentHint)
+        assertTrue(runCatching { AgyChatService.nativeSlashItems("/compact", listOf(required), compactAction = true) }.isFailure)
     }
 
     @Test fun compactNeverFallsBackToASameNamedSkillOnRefresh() {

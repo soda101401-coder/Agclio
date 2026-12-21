@@ -386,8 +386,6 @@ class AgyChatService {
                     project_id = compactScope?.projectId.orEmpty(),
                     enable_personal = true
                 )).commands
-                if (compactScope != null) check(ai.antigem.data.remote.SlashCommandsCache.getCachedSync(compactScope)
-                    .any { it.command == "/compact" && it.type == "command" && it.pluginName.isNullOrBlank() })
                 nativeSlashItems(promptText, definitions, compactAction = compactScope != null)
             }
             client.SendUserCascadeMessage().execute(req.copy(items = items))
