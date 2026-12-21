@@ -91,7 +91,13 @@ object GlobalContext {
     val builtInTemplate: StateFlow<String?> = _builtInTemplate.asStateFlow()
 
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
-    val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
+    private val entriesState = _entries.asStateFlow()
+    private var entriesLoaded = false
+    val entries: StateFlow<List<Entry>>
+        get() {
+            loadEntries()
+            return entriesState
+        }
 
     /** chat id → fingerprint of the first-message context it got (oldest first, trimmed). */
     private val sent = LinkedHashMap<String, String>()
@@ -104,7 +110,15 @@ object GlobalContext {
         ai.antigem.data.render.RenderBundle.init(context)
         _builtInEnabled.value = p.getBoolean("builtin_enabled", true)
         _builtInTemplate.value = p.getString("builtin_template", null)
-        _entries.value = runCatching {
+        sp = p
+    }
+
+    /** User instruction bodies are needed by settings and outgoing prompts, not the first frame. */
+    @Synchronized
+    private fun loadEntries() {
+        if (entriesLoaded) return
+        val p = sp ?: return
+        val loaded = runCatching {
             val arr = JSONArray(p.getString("entries", "[]"))
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
@@ -125,7 +139,8 @@ object GlobalContext {
                 )
             }
         }.getOrDefault(emptyList())
-        sp = p
+        entriesLoaded = true
+        _entries.value = loaded
     }
 
     // The initial screen does not use first-message delivery receipts.
@@ -155,13 +170,13 @@ object GlobalContext {
     }
 
     fun upsert(entry: Entry) {
-        val list = _entries.value.toMutableList()
+        val list = entries.value.toMutableList()
         val i = list.indexOfFirst { it.id == entry.id }
         if (i >= 0) list[i] = entry else list += entry
         saveEntries(list)
     }
 
-    fun delete(id: String) = saveEntries(_entries.value.filter { it.id != id })
+    fun delete(id: String) = saveEntries(entries.value.filter { it.id != id })
 
     private fun saveEntries(list: List<Entry>) {
         _entries.value = list
@@ -218,10 +233,10 @@ object GlobalContext {
     // ------------------------------------------------------------------ what goes where
 
     private fun active(agent: String? = null, modelId: String? = null, workspaceUri: String? = null): List<Entry> =
-        _entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() && it.matches(agent, modelId, workspaceUri) }
+        entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() && it.matches(agent, modelId, workspaceUri) }
 
     /** Only explicitly native entries are eligible; runtime facts and rendering hints stay in the App. */
-    fun nativeEntries(): List<Entry> = _entries.value.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
+    fun nativeEntries(): List<Entry> = entries.value.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
 
     private fun entriesBlock(list: List<Entry>): String = list.joinToString("\n\n") { e ->
         (if (e.title.isNotBlank()) "### ${e.title.trim()}\n" else "") + e.text.trim()

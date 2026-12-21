@@ -217,7 +217,9 @@ object AppStorageCleaner {
         return targets.filter { it.first.isDirectory && !isSymlink(it.first) }
     }
 
-    private fun shouldCleanLinuxCacheFile(file: File, root: File, isAptOrTmp: Boolean, now: Long): Boolean {
+    private fun shouldCleanLinuxCacheFile(
+        file: File, root: File, isAptOrTmp: Boolean, now: Long, scanned: BasicFileAttributes? = null
+    ): Boolean {
         if (CacheJanitor.isActiveLockOrSocket(file.name)) return false
         if (!isAptOrTmp) return true
         // For apt/archives: clean .deb files and files inside partial/
@@ -225,14 +227,15 @@ object AppStorageCleaner {
             return file.name.endsWith(".deb") || file.parentFile?.name == "partial"
         }
         // For tmp/: only clean files older than LINUX_TMP_GRACE_MS
-        return (now - file.lastModified()) > LINUX_TMP_GRACE_MS
+        val modified = scanned?.lastModifiedTime()?.toMillis() ?: file.lastModified()
+        return (now - modified) > LINUX_TMP_GRACE_MS
     }
 
     private fun scanLinuxPackageCacheBytes(filesDir: File, now: Long): Long {
         var total = 0L
         linuxPackageCacheDirs(filesDir).forEach { (dir, isAptOrTmp) ->
             walkRegularFiles(dir) { file, attrs ->
-                if (shouldCleanLinuxCacheFile(file.toFile(), dir, isAptOrTmp, now)) {
+                if (shouldCleanLinuxCacheFile(file.toFile(), dir, isAptOrTmp, now, attrs)) {
                     total += attrs.size()
                 }
             }

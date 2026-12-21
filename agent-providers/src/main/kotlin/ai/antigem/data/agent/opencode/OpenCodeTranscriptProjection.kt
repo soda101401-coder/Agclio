@@ -384,8 +384,7 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
             if (p.streaming) lastStreamingPart = p
             if (p.kind == Part.Kind.TOOL) {
                 val tt = toolTypeFor(p.toolName)
-                val desc = describeTool(p.toolName, p.toolInput)
-                val cat = tt.toSemanticCategory(p.toolName, desc)
+                val cat = tt.toSemanticCategory(p.toolName)
                 counts[cat] = (counts[cat] ?: 0) + 1
                 if (p.toolStatus == "RUNNING") {
                     lastRunningTool = p
@@ -415,7 +414,7 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
                 val tool = lastRunningTool!!
                 val desc = describeTool(tool.toolName, tool.toolInput)
                 targetObject = extractTargetObject(tool.toolName, tool.toolInput, desc)
-                AgentRunPhase.fromToolCategory(toolTypeFor(tool.toolName).toSemanticCategory(tool.toolName, desc))
+                AgentRunPhase.fromToolCategory(toolTypeFor(tool.toolName).toSemanticCategory(tool.toolName))
             }
             lastStreamingPart?.kind == Part.Kind.REASONING -> AgentRunPhase.THINKING
             lastStreamingPart?.kind == Part.Kind.TEXT -> AgentRunPhase.GENERATING
