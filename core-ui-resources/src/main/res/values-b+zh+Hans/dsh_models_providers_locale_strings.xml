@@ -18,6 +18,7 @@
     <string name="agclio_dsh_models_remove_settings_only_warning">只移除此提供方的设置，不修改凭据。你可以稍后重新添加。</string>
     <string name="agclio_dsh_models_remove">移除</string>
     <string name="agclio_dsh_models_remove_failed">无法移除提供方。</string>
+    <string name="agclio_dsh_models_key_cleared_remove_failed">已清除保存的 API Key，但未确认移除提供方设置。%1$s</string>
     <string name="agclio_dsh_models_config_error">配置异常</string>
     <string name="agclio_dsh_models_key_ready">已配 Key</string>
     <string name="agclio_dsh_models_key_missing">待配 Key</string>

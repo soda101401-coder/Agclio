@@ -240,13 +240,17 @@ class CodexChatBackend(
     /** Chats this backend sent a message to (their replies get a live copy when they run while not on screen). */
     internal val sentTo = HashSet<String>()
     /** The chat's history is loading: nothing half loaded goes on screen meanwhile. */
-    internal var loadingHistory = false
+    internal var loadingHistory: CodexHistoryFocus? = null
+    internal var latestHistoryRead: CodexHistoryRead? = null
     internal var attachedId: String? = null
     /**
      * The chat the screen asked for last, set at once on the caller's thread. The worker catches up later: a slower load
      * of a chat opened before must not show its result (or end the loading state) for the chat opened after it.
      */
-    @Volatile internal var wantedId: String? = null
+    @Volatile internal var historyFocus = CodexHistoryFocus(null)
+    internal var wantedId: String?
+        get() = historyFocus.id
+        set(value) { historyFocus = CodexHistoryFocus(value) }
     /** Threads that exist in Codex (a new chat exists only in the app until its first message). */
     internal val created = java.util.Collections.synchronizedSet(HashSet<String>())
     internal val running = HashSet<String>()

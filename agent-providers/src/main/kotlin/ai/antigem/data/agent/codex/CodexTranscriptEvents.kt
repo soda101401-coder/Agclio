@@ -174,7 +174,10 @@ private fun fillFromJson(item: Item, o: JsonObject) {
 
 private fun CodexTranscript.turn(id: String?): Turn? {
     if (id.isNullOrBlank()) return null
-    return turns.getOrPut(id) { Turn(id).also { it.startedAt = System.currentTimeMillis() } }
+    return turns.getOrPut(id) {
+        historyLifecycleRevision++
+        Turn(id).also { it.startedAt = System.currentTimeMillis() }
+    }
         .also { it.projectionVersion++ }
 }
 

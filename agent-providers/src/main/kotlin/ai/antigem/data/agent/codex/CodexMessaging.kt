@@ -189,7 +189,8 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
     _selectedModelId.value = conv.modelId
     syncEfforts()
     submittedControls = controlRevisions()
-    wantedId = id
+    val focus = CodexHistoryFocus(id)
+    historyFocus = focus
     _conversationError.value = null
     _isLoadingConversation.value = true
     _pendingApprovals.value = emptyList()
@@ -206,7 +207,7 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
     if (!keepVisibleHistory) _messages.value = emptyList()
     backendScope.launch(worker) {
         // another chat was opened meanwhile: this one's load is no longer wanted
-        if (wantedId != id) return@launch
+        if (historyFocus !== focus) return@launch
         // Rereading the attached thread must not replace its live transcript with an empty one.
         if (attachedId != id) switchTo(id)
         if (id.startsWith("codex-new-")) {
@@ -214,90 +215,20 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
             emitNow()
         } else {
             created.add(id)
-            loadingHistory = true
+            loadingHistory = focus
             val result = try {
                 reload(id, restoreChoices = true)
             } finally {
-                loadingHistory = false
+                if (loadingHistory === focus) loadingHistory = null
             }
-            if (result.shouldPublish(keepVisibleHistory)) emitNow()
+            if (historyFocus === focus && result.shouldPublish(keepVisibleHistory)) emitNow()
         }
-        if (wantedId == id) {
+        if (historyFocus === focus) {
             _isLoadingConversation.value = false
             // With a visible transcript the empty-screen retry card is not mounted.
             if (keepVisibleHistory) _conversationError.value?.let(_toasts::tryEmit)
         }
     }
-}
-
-/** Loads the chat's turns (without loading the thread in Codex: reading needs no subscription). On [worker]. */
-internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean = false, completedTurnId: String? = null): CodexHistoryReload {
-    val modelRevisionAtStart = modelSelectionRevision.get()
-    val nativeRevisionAtStart = nativeControlsRevision
-    val reloadStartedAt = System.nanoTime()
-    val binding = try {
-        client.captureLocalBinding(id)
-    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        Log.w(TAG, "Codex reload bind failed for $id: ${failure.message}", failure)
-        if (attachedId == id) _conversationError.value = "无法连接此会话的 Codex 实例：${conciseCodexError(failure.message)}"
-        return CodexHistoryReload.NOT_APPLIED
-    }
-    val (readResponse, read, turns) = readCodexHistorySnapshot(id, completedTurnOnly = completedTurnId != null) { method, params ->
-        client.rpc(method, params, binding = binding)
-    }.getOrElse { error ->
-        Log.w(TAG, "Codex history read failed for $id: ${error.message}", error)
-        if (attachedId == id && wantedId == id) _conversationError.value = "无法加载此聊天：${conciseCodexError(error.message)}"
-        return CodexHistoryReload.NOT_APPLIED
-    }
-    if (attachedId != id) return CodexHistoryReload.NOT_APPLIED
-    val active = read.o("status").str("type") == "active"
-    if (completedTurnId != null && (active || transcript.isTurnActive || turnStartedAt > reloadStartedAt)) return CodexHistoryReload.NOT_APPLIED
-    // a turn started while this was loading: the snapshot is older than what is on screen, its end reloads again
-    if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return CodexHistoryReload.NOT_APPLIED
-    // each turn's model and token use: Codex's record on disk (history has neither)
-    val meta = client.turnsMeta(id, binding).getOrNull()
-    if (attachedId != id || wantedId != id) return CodexHistoryReload.NOT_APPLIED
-    if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) {
-        _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
-        return CodexHistoryReload.NOT_APPLIED
-    }
-    val settings = JsonObject(read + readResponse)
-    if (nativeControlsRevision == nativeRevisionAtStart) rememberCodexSessionControls(id, settings, binding)
-    recordSessionSettings(id, settings, fromSettings = false, binding = binding)
-    if (attachedId != id || wantedId != id) return CodexHistoryReload.NOT_APPLIED
-    if (completedTurnId != null) {
-        if (transcript.isTurnActive || turnStartedAt > reloadStartedAt) return CodexHistoryReload.NOT_APPLIED
-        val completed = turns.singleOrNull()?.takeIf { it.str("id") == completedTurnId }
-        if (completed == null || !transcript.mergeCompletedTurn(completed)) {
-            return reload(id)
-        }
-        meta?.get(completedTurnId)?.let { transcript.applyMeta(mapOf(completedTurnId to it)) }
-    } else {
-        transcript.loadHistory(turns.asReversed(), active)
-        meta?.let { transcript.applyMeta(it) }
-    }
-    transcript.model = read.str("model")
-    if (restoreChoices && nativeControlsRevision == nativeRevisionAtStart) {
-        // Current thread settings take precedence over historical turn metadata.
-        // Preserve any next-turn choice that has not yet been dispatched.
-        val last = turns.firstNotNullOfOrNull { t -> t.str("id")?.let { meta?.get(it) }?.takeIf { it.model != null } }
-        if (modelSelectionRevision.get() == modelRevisionAtStart && modelRevisionAtStart == submittedControls.first) {
-            (read.str("model") ?: readResponse.str("model") ?: last?.model)?.takeIf { it.isNotBlank() }?.let { _selectedModelId.value = it }
-        }
-        _efforts.value = modelEfforts[_selectedModelId.value].orEmpty()
-    }
-    if (active) running.add(id) else running.remove(id)
-    val catalogUpdated = updateThreadSummary(id, read, binding)
-    if (!catalogUpdated) conversationCatalog.publish()
-    refreshQueue(id)
-    emitNow()
-    // Optional feature discovery must not block chat history or mark it as failed.
-    if (completedTurnId == null) backendScope.launch(worker) {
-        if (attachedId == id && wantedId == id && !_goalBusy.value) readGoal(id)
-    }
-    return if (catalogUpdated) CodexHistoryReload.TRANSCRIPT_AND_CATALOG else CodexHistoryReload.TRANSCRIPT_ONLY
 }
 
 internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit,
@@ -651,6 +582,7 @@ internal fun CodexChatBackend.switchTo(id: String?) {
         (transcript.isTurnActive || (transcript.hasPendingSupplements && shadows.size < MAX_SHADOWS))) {
         shadows[left] = transcript
     }
+    latestHistoryRead = null
     transcript = id?.let { shadows.remove(it) } ?: CodexTranscript(id.orEmpty(), application)
     transcript.threadId = id.orEmpty()
     attachedId = id

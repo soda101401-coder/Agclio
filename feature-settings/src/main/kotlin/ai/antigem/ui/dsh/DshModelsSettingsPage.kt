@@ -38,7 +38,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 
@@ -72,9 +74,16 @@ fun DshModelsSettingsPage(
     var addMode by remember { mutableStateOf(AddProviderMode.CATALOG) }
     var pendingRemove by remember(backend, connected) { mutableStateOf<ProviderRowState?>(null) }
 
-    fun reload(refreshCatalog: Boolean = false) {
+    var reloadJob by remember(backend, connected) { mutableStateOf<Job?>(null) }
+
+    fun reload(refreshCatalog: Boolean = false, priorFailure: String? = null) {
         if (!backend.connected.value) return
-        scope.launch {
+        reloadJob?.cancel()
+        reloadJob = scope.launch {
+            fun reportReadFailure(message: String) {
+                feedback = (priorFailure?.let { "$it\n$message" } ?: message) to false
+            }
+
             loading = true
             try {
                 val providersDef = async { backend.listProviders() }
@@ -85,15 +94,15 @@ fun DshModelsSettingsPage(
                 }
 
                 val registered = providersDef.await().getOrElse { err ->
-                    feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_read_failed)) to false
+                    reportReadFailure(err.message ?: context.getString(R.string.agclio_dsh_models_read_failed))
                     return@launch
                 }
                 val directory = configDef.await().getOrElse { err ->
-                    feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_read_failed)) to false
+                    reportReadFailure(err.message ?: context.getString(R.string.agclio_dsh_models_read_failed))
                     return@launch
                 }
                 val nsMap = settingsDef.await().getOrElse { err ->
-                    feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_config_failed)) to false
+                    reportReadFailure(err.message ?: context.getString(R.string.agclio_dsh_models_config_failed))
                     return@launch
                 }.associateBy { it.ns }
 
@@ -136,7 +145,7 @@ fun DshModelsSettingsPage(
                         val result = backend.describeCredentials(batch)
                         val error = result.exceptionOrNull()
                         if (error != null) {
-                            feedback = (error.message ?: context.getString(R.string.agclio_dsh_models_config_failed)) to false
+                            reportReadFailure(error.message ?: context.getString(R.string.agclio_dsh_models_config_failed))
                             return@launch
                         }
                         putAll(result.getOrThrow())
@@ -178,7 +187,7 @@ fun DshModelsSettingsPage(
                 }
                 namespaces = nsMap
             } finally {
-                loading = false
+                if (isActive) loading = false
             }
         }
     }
@@ -390,7 +399,17 @@ fun DshModelsSettingsPage(
                         feedback = context.getString(R.string.agclio_dsh_models_removed, target.entry.displayName) to true
                         reload(refreshCatalog = true)
                     }.onFailure { err ->
-                        feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_remove_failed)) to false
+                        val message = err.message ?: context.getString(R.string.agclio_dsh_models_remove_failed)
+                        if (credRef == null) {
+                            feedback = message to false
+                        } else {
+                            editingProvider = null
+                            snapshotRows = null
+                            namespaces = emptyMap()
+                            val partial = context.getString(R.string.agclio_dsh_models_key_cleared_remove_failed, message)
+                            feedback = partial to false
+                            reload(refreshCatalog = true, priorFailure = partial)
+                        }
                     }
                 }
             },

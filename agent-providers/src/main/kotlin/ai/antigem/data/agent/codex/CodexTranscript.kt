@@ -111,6 +111,8 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
     internal val errorCards = mutableListOf<Pair<Long, Pair<String, String>>>()
     /** A prompt was sent and its turn has not started yet. */
     internal var awaitingStart = false
+    /** Native starts/terminal events and locally observed lifecycle changes supersede a suspended history read. */
+    internal var historyLifecycleRevision = 0L
 
     /** The model of the chat (Codex does not say per reply). */
     var model: String? = null
@@ -188,7 +190,10 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
             clientId, text, attachmentNames, System.currentTimeMillis(), images,
             if (startsTurn) null else SupplementDelivery.SENDING
         )
-        if (startsTurn) awaitingStart = true
+        if (startsTurn) {
+            awaitingStart = true
+            historyLifecycleRevision++
+        }
     }
 
     fun hasLocalSupplement(clientId: String) = localPrompts[clientId]?.supplementDelivery != null
@@ -218,23 +223,31 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
 
     fun removeLocalPrompt(clientId: String) {
         localPrompts.remove(clientId)
+        if (awaitingStart) historyLifecycleRevision++
         awaitingStart = false
     }
 
     /** A failure the app found itself (could not send…): an error card at the end. */
     fun addError(title: String, message: String) {
         errorCards.add(System.currentTimeMillis() to (title to message))
+        if (awaitingStart) historyLifecycleRevision++
         awaitingStart = false
     }
 
     /** Applies one notification of this thread; true when something visible changed. */
-    fun apply(method: String, p: JsonObject): Boolean = applyImpl(method, p)
+    fun apply(method: String, p: JsonObject): Boolean = applyImpl(method, p).also { changed ->
+        if (changed && (method == "turn/started" || method == "turn/completed" ||
+                method == "thread/compacted" || method == "error")) historyLifecycleRevision++
+    }
 
     /** Codex's record of each turn (model, token use, duration), which history leaves out. */
     fun applyMeta(meta: Map<String, CodexTurnMeta>) = applyMetaImpl(meta)
 
     /** Codex says the thread is idle: nothing can still be running (a lost turn/completed would otherwise spin forever). */
-    fun settleAll() = settleAllImpl()
+    fun settleAll() {
+        historyLifecycleRevision++
+        settleAllImpl()
+    }
 
     /** The turn holding item [itemId] (a chat message id: a user message, or the first item of a reply). */
     fun turnOfItem(itemId: String): Turn? {

@@ -94,8 +94,11 @@ internal fun SharedMcpContent(
     var showPresets by remember { mutableStateOf(false) }
 
     suspend fun refresh() { snapshot = manager.snapshot(agyWorkspace) }
-    fun perform(action: suspend () -> Unit) {
-        if (busy) return
+    fun perform(onSkipped: () -> Unit = {}, action: suspend () -> Unit) {
+        if (busy) {
+            onSkipped()
+            return
+        }
         busy = true
         failed = false
         scope.launch {
@@ -154,7 +157,7 @@ internal fun SharedMcpContent(
                     failed = true; done(); return@AgentMcpAddCard
                 }
             )
-            perform {
+            perform(onSkipped = done) {
                 try {
                     manager.add(def)
                     draft = null
@@ -467,7 +470,7 @@ internal fun SharedMcpContent(
                     failed = true; done(); return@AgentMcpServerEditor
                 }
             )
-            perform {
+            perform(onSkipped = done) {
                 try {
                     if (old == null) manager.add(def) else manager.replace(def.copy(id = old.id))
                     draft = null

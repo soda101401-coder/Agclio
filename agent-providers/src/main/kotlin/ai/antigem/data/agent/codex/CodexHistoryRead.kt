@@ -1,9 +1,13 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.agent.codex.CodexChatBackend.Companion.TAG
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
+import ai.antigem.data.local.RustCodexRuntime
+import android.util.Log
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -15,12 +19,25 @@ internal data class CodexHistorySnapshot(
     val turns: List<JsonObject>,
 )
 
+/** Identity, not only the thread ID: reopening A must not accept work from the earlier A. */
+internal class CodexHistoryFocus(val id: String?)
+
+internal class CodexHistoryRead(
+    val focus: CodexHistoryFocus,
+    val transcript: CodexTranscript,
+    val full: Boolean,
+) {
+    val lifecycle = transcript.historyLifecycleRevision
+    var inFlight = true
+}
+
 internal enum class CodexHistoryReload(val transcriptApplied: Boolean, val catalogUpdated: Boolean) {
     NOT_APPLIED(false, false),
+    LIVE_ADVANCED(false, false),
     TRANSCRIPT_ONLY(true, false),
     TRANSCRIPT_AND_CATALOG(true, true);
 
-    fun shouldPublish(keepVisibleHistory: Boolean): Boolean = transcriptApplied || !keepVisibleHistory
+    fun shouldPublish(keepVisibleHistory: Boolean): Boolean = transcriptApplied || this == LIVE_ADVANCED || !keepVisibleHistory
 }
 
 /** Hold paged reads off the live transcript until every requested page succeeds. */
@@ -51,4 +68,121 @@ internal suspend fun readCodexHistorySnapshot(
         cursor = page.str("nextCursor")
     } while (!completedTurnOnly && cursor != null && ++pages < 4)
     return Result.success(CodexHistorySnapshot(response, thread, turns))
+}
+
+/** Loads the chat's turns (without loading the thread in Codex: reading needs no subscription). On [worker]. */
+internal suspend fun CodexChatBackend.reload(
+    id: String,
+    restoreChoices: Boolean = false,
+    completedTurnId: String? = null,
+    retryAfterLiveUpdate: Boolean = true,
+): CodexHistoryReload {
+    val focus = historyFocus
+    val target = transcript
+    if (attachedId != id || focus.id != id) return CodexHistoryReload.NOT_APPLIED
+    // The completed-turn refresh reads one page only. It must not supplant a full history load.
+    if (completedTurnId != null && latestHistoryRead?.let {
+            it.inFlight && it.full && it.focus === focus && it.transcript === target
+        } == true) return CodexHistoryReload.NOT_APPLIED
+    val ticket = CodexHistoryRead(focus, target, full = completedTurnId == null)
+    latestHistoryRead = ticket
+    val result = try {
+        readHistory(id, restoreChoices, completedTurnId, ticket)
+    } finally {
+        ticket.inFlight = false
+    }
+    if (result == CodexHistoryReload.LIVE_ADVANCED && ticket.full && retryAfterLiveUpdate) {
+        ticket.inFlight = true // Keep priority over a one-page completion read until the retry starts.
+        // The selection's caller can show the live rows immediately. Try a new full read once,
+        // not the single-turn reconciliation, so initial history is not silently truncated.
+        backendScope.launch(worker) {
+            ticket.inFlight = false
+            if (latestHistoryRead === ticket && historyFocus === focus && transcript === target) {
+                reload(id, restoreChoices, retryAfterLiveUpdate = false)
+            }
+        }
+    }
+    return result
+}
+
+private suspend fun CodexChatBackend.readHistory(
+    id: String,
+    restoreChoices: Boolean,
+    completedTurnId: String?,
+    ticket: CodexHistoryRead,
+): CodexHistoryReload {
+    fun superseded(): CodexHistoryReload? = when {
+        latestHistoryRead !== ticket || historyFocus !== ticket.focus || attachedId != id || transcript !== ticket.transcript ->
+            CodexHistoryReload.NOT_APPLIED
+        transcript.historyLifecycleRevision != ticket.lifecycle -> CodexHistoryReload.LIVE_ADVANCED
+        else -> null
+    }
+    val modelRevisionAtStart = modelSelectionRevision.get()
+    val nativeRevisionAtStart = nativeControlsRevision
+    val binding = try {
+        client.captureLocalBinding(id)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        superseded()?.let { return it }
+        Log.w(TAG, "Codex reload bind failed for $id: ${failure.message}", failure)
+        _conversationError.value = "无法连接此会话的 Codex 实例：${conciseCodexError(failure.message)}"
+        return CodexHistoryReload.NOT_APPLIED
+    }
+    superseded()?.let { return it }
+    val (readResponse, read, turns) = readCodexHistorySnapshot(id, completedTurnOnly = completedTurnId != null) { method, params ->
+        client.rpc(method, params, binding = binding)
+    }.getOrElse { error ->
+        superseded()?.let { return it }
+        Log.w(TAG, "Codex history read failed for $id: ${error.message}", error)
+        _conversationError.value = "无法加载此聊天：${conciseCodexError(error.message)}"
+        return CodexHistoryReload.NOT_APPLIED
+    }
+    superseded()?.let { return it }
+    val active = read.o("status").str("type") == "active"
+    if (completedTurnId != null && (active || transcript.isTurnActive)) return CodexHistoryReload.NOT_APPLIED
+    // Turn metadata reads disk or crosses the bridge. The worker can deliver live events meanwhile.
+    val meta = client.turnsMeta(id, binding).getOrNull()
+    superseded()?.let { return it }
+    if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) {
+        _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
+        return CodexHistoryReload.NOT_APPLIED
+    }
+    val settings = JsonObject(read + readResponse)
+    superseded()?.let { return it }
+    if (nativeControlsRevision == nativeRevisionAtStart) rememberCodexSessionControls(id, settings, binding)
+    recordSessionSettings(id, settings, fromSettings = false, binding = binding)
+    if (completedTurnId != null) {
+        if (transcript.isTurnActive) return CodexHistoryReload.NOT_APPLIED
+        val completed = turns.singleOrNull()?.takeIf { it.str("id") == completedTurnId }
+        if (completed == null || !transcript.mergeCompletedTurn(completed)) {
+            return reload(id)
+        }
+        meta?.get(completedTurnId)?.let { transcript.applyMeta(mapOf(completedTurnId to it)) }
+    } else {
+        transcript.loadHistory(turns.asReversed(), active)
+        meta?.let { transcript.applyMeta(it) }
+    }
+    transcript.model = read.str("model")
+    if (restoreChoices && nativeControlsRevision == nativeRevisionAtStart) {
+        // Current thread settings take precedence over historical turn metadata.
+        // Preserve any next-turn choice that has not yet been dispatched.
+        val last = turns.firstNotNullOfOrNull { t -> t.str("id")?.let { meta?.get(it) }?.takeIf { it.model != null } }
+        if (modelSelectionRevision.get() == modelRevisionAtStart && modelRevisionAtStart == submittedControls.first) {
+            (read.str("model") ?: readResponse.str("model") ?: last?.model)?.takeIf { it.isNotBlank() }?.let { _selectedModelId.value = it }
+        }
+        _efforts.value = modelEfforts[_selectedModelId.value].orEmpty()
+    }
+    if (active) running.add(id) else running.remove(id)
+    val catalogUpdated = updateThreadSummary(id, read, binding)
+    if (!catalogUpdated) conversationCatalog.publish()
+    // The history is committed; auxiliary queue I/O cannot hold up terminal reconciliation.
+    ticket.inFlight = false
+    refreshQueue(id)
+    emitNow()
+    // Optional feature discovery must not block chat history or mark it as failed.
+    if (completedTurnId == null) backendScope.launch(worker) {
+        if (historyFocus === ticket.focus && attachedId == id && !_goalBusy.value) readGoal(id)
+    }
+    return if (catalogUpdated) CodexHistoryReload.TRANSCRIPT_AND_CATALOG else CodexHistoryReload.TRANSCRIPT_ONLY
 }

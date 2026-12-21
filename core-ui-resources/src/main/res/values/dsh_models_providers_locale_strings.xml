@@ -18,6 +18,7 @@
     <string name="agclio_dsh_models_remove_settings_only_warning">Removes provider settings and leaves credentials unchanged. You can add it again later.</string>
     <string name="agclio_dsh_models_remove">Remove</string>
     <string name="agclio_dsh_models_remove_failed">Could not remove the provider.</string>
+    <string name="agclio_dsh_models_key_cleared_remove_failed">The saved API key was cleared, but removal of the provider settings was not confirmed. %1$s</string>
     <string name="agclio_dsh_models_config_error">Configuration error</string>
     <string name="agclio_dsh_models_key_ready">Key set</string>
     <string name="agclio_dsh_models_key_missing">Key not set</string>

@@ -799,7 +799,7 @@ internal fun CodexChatBackend.emitNowImpl() {
     val id = attachedId ?: return
     // a chat opened before the one now wanted: nothing of it goes on screen
     if (wantedId != null && wantedId != id) return
-    if (loadingHistory) return
+    if (loadingHistory === historyFocus) return
     val mine = pendingAll.values.filter { it.threadId == id }
     val awaiting = mine.filter { !it.isQuestion }.mapNotNull { it.itemId }.toSet()
     val question = mine.firstOrNull { it.isQuestion }?.let { q ->
