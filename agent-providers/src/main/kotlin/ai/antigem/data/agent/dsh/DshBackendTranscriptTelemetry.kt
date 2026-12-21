@@ -251,7 +251,11 @@ internal fun DshBackendService.publishFollowTranscript(
         hydrateHistoricalImages(sessionId, missingImages, transcript)
     }
     updateTelemetry(sessionId, msgs)
-    _trajectory.value = transcript.buildTrajectorySnapshot()
+    // Projection-only frames do not change the events or stream timings in the ledger.
+    if (transcript.trajectoryNeedsPublish) {
+        _trajectory.value = transcript.buildTrajectorySnapshot()
+        transcript.trajectoryNeedsPublish = false
+    }
     val rawUpdatedTitle = transcript.sessionTitle?.trim()?.takeIf { it.isNotBlank() }
     val existingTitle = _currentConversation.value?.takeIf { it.id == sessionId }?.title
         ?: _conversations.value.firstOrNull { it.id == sessionId }?.title

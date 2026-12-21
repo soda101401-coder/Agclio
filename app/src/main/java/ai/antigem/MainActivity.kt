@@ -354,7 +354,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            val isInstalledState by remember(context) { RuntimeEnvironments.observeInstalled(context) }
+            val isInstalledState by chatViewModel.isLocalToolsInstalled
                 .collectAsState(initial = remember(context) { RuntimeEnvironments.current(context).isInstalled })
             val remoteMode by remember { appAuthPrefs.observeRemoteMode() }
                 .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)

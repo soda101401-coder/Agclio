@@ -89,11 +89,16 @@ internal class RuntimeHostTail(private val limit: Int = RuntimeHostProtocol.MAX_
     private val decoder = Charsets.UTF_8.newDecoder()
         .onMalformedInput(CodingErrorAction.REPLACE)
         .onUnmappableCharacter(CodingErrorAction.REPLACE)
+    private var decoded = CharBuffer.allocate(0)
     private var pending = ByteArray(0)
     private var finished = false
 
     fun append(text: String) {
         value.append(text)
+        trim()
+    }
+
+    private fun trim() {
         if (value.length > limit) {
             var cut = value.length - limit
             // Keep the retained suffix on a Unicode code point boundary.
@@ -119,12 +124,14 @@ internal class RuntimeHostTail(private val limit: Int = RuntimeHostProtocol.MAX_
 
     private fun decode(input: ByteBuffer, end: Boolean) {
         // UTF-8 never produces more UTF-16 units than the number of input bytes.
-        val output = CharBuffer.allocate(input.remaining().coerceAtLeast(1))
-        decoder.decode(input, output, end).let { check(it.isUnderflow) }
-        if (end) decoder.flush(output).let { check(it.isUnderflow) }
+        val required = input.remaining().coerceAtLeast(1)
+        if (decoded.capacity() < required) decoded = CharBuffer.allocate(required)
+        decoded.clear()
+        decoder.decode(input, decoded, end).let { check(it.isUnderflow) }
+        if (end) decoder.flush(decoded).let { check(it.isUnderflow) }
         pending = ByteArray(input.remaining()).also { input.get(it) }
-        output.flip()
-        append(output.toString())
+        value.append(decoded.array(), 0, decoded.position())
+        trim()
     }
 
     override fun toString() = value.toString()

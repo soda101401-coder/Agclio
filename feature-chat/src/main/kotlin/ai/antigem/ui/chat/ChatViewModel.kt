@@ -750,7 +750,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val chatFontScale = authPreferences.chatFontScale
     val agyHubUrl = authPreferences.agyHubUrl
 
+    // The Activity and chat both show the same runtime readiness; probe it once per update.
     val isLocalToolsInstalled = RuntimeEnvironments.observeInstalled(getApplication())
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 
     val groupChatsByWorkspace: StateFlow<Boolean> = authPreferences.groupChatsByWorkspace
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)

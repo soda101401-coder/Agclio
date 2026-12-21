@@ -56,6 +56,7 @@ class DshTranscript(
     internal var agentTeamState: DshAgentTeamState? = null
     internal val attemptStartTimes = HashMap<String, Long>()
     internal val attemptFirstTokenTimes = HashMap<String, Long>()
+    internal var trajectoryNeedsPublish = true
     internal var turnStartedAtMs: Long? = null
     internal var nativeTurn: Int? = null
     internal var terminalConfirmed = false

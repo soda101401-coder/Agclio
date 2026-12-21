@@ -62,6 +62,7 @@ private fun DshTranscript.applyLiveProjectionFields(obj: JsonObject) {
 
 private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
     durableEvents.clear()
+    trajectoryNeedsPublish = true
     clearDraft()
     autoCompactionThreshold = null
     compacting = false
@@ -148,6 +149,7 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
     val isNewEvent = fromSnapshot || seq !in durableEvents
     val fresh = !fromSnapshot && isNewEvent && seq > cursorSeq
     durableEvents[seq] = event
+    trajectoryNeedsPublish = true
     if (fresh) {
         cursorSeq = seq
         steering.observe(seq, event)
@@ -341,7 +343,9 @@ private fun DshTranscript.applyAssistantStream(frame: JsonObject) {
             }
             clearDraft()
             draftAttemptId = attemptId
-            if (attemptId != null) attemptStartTimes.putIfAbsent(attemptId, frameTime)
+            if (attemptId != null && attemptStartTimes.putIfAbsent(attemptId, frameTime) == null) {
+                trajectoryNeedsPublish = true
+            }
             return
         }
         "end" -> {
@@ -361,7 +365,7 @@ private fun DshTranscript.applyAssistantStream(frame: JsonObject) {
     if (attemptId != null && attemptId != draftAttemptId) {
         clearDraft()
         draftAttemptId = attemptId
-        attemptStartTimes.putIfAbsent(attemptId, frameTime)
+        if (attemptStartTimes.putIfAbsent(attemptId, frameTime) == null) trajectoryNeedsPublish = true
     }
     val chunk = (inner["chunk"] as? JsonObject) ?: inner
     val isVisibleDelta = when (chunk.str("type")) {
@@ -373,6 +377,7 @@ private fun DshTranscript.applyAssistantStream(frame: JsonObject) {
         compacting = false
         if (attemptId != null && attemptId !in attemptFirstTokenTimes) {
             attemptFirstTokenTimes[attemptId] = frameTime
+            trajectoryNeedsPublish = true
         }
     }
     applyAssistantChunk(chunk)
