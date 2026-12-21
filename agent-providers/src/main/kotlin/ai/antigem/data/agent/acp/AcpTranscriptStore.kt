@@ -13,6 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
 /** Ordered background writes. Chat snapshots and the append-only protocol trace have separate lifetimes. */
@@ -137,6 +138,7 @@ internal class AcpTranscriptStore(
         file.writeBytes(tail)
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun load(): List<AcpChatBackend.Transcript> {
         directory.mkdirs()
         directory.listFiles().orEmpty().filter { it.name.endsWith(".ndjson") || it.name.endsWith(".ndjson.1") }
@@ -161,7 +163,7 @@ internal class AcpTranscriptStore(
             .filter(::validId)
             .mapNotNull { id ->
                 runCatching {
-                    snapshot(id).openRead().use { json.decodeFromString<AcpChatBackend.Transcript>(it.readBytes().decodeToString()) }
+                    snapshot(id).openRead().use { json.decodeFromStream<AcpChatBackend.Transcript>(it) }
                         .takeIf { it.conversation.id == id }
                 }.onFailure { Log.w(TAG, "Could not read ACP snapshot $id", it) }.getOrNull()
             }.toList()

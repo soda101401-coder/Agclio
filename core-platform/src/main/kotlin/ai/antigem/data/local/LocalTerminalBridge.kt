@@ -216,14 +216,8 @@ class LocalTerminalBridge private constructor() {
         try {
             val em = session.terminalSession.emulator
             val fullTranscript = em?.screen?.getTranscriptText() ?: ""
-            val allLines = fullTranscript.lines()
             val lastExec = sessionExecutions[session.id]?.lastOrNull()
-
-            val outputText = if (lastExec != null && lastExec.startLineOffset in allLines.indices) {
-                allLines.drop(lastExec.startLineOffset).takeLast(maxLines).joinToString("\n")
-            } else {
-                allLines.takeLast(maxLines).joinToString("\n")
-            }
+            val outputText = terminalExecutionTail(fullTranscript, maxLines, lastExec?.startLineOffset ?: 0)
 
             val cleanOutput = ANSI_REGEX.replace(outputText, "").trim()
 
@@ -359,4 +353,39 @@ class LocalTerminalBridge private constructor() {
             Result.failure(e)
         }
     }
+}
+
+/** Keep the existing logical-line rules without materializing the entire scrollback. */
+internal fun terminalExecutionTail(text: String, maxLines: Int, startLineOffset: Int): String {
+    require(maxLines >= 0) { "Requested element count $maxLines is less than zero." }
+    if (maxLines == 0) return ""
+
+    // A recorded offset can be invalid after scrollback is cleared/truncated.
+    // As before, an invalid offset uses the whole available transcript.
+    var from = 0
+    var skip = startLineOffset
+    if (skip > 0) for (i in text.indices) {
+        val c = text[i]
+        if (c == '\r' || c == '\n' && (i == 0 || text[i - 1] != '\r')) {
+            if (--skip == 0) {
+                from = i + if (c == '\r' && i < text.lastIndex && text[i + 1] == '\n') 2 else 1
+                break
+            }
+        }
+    }
+
+    var i = text.lastIndex
+    var remaining = maxLines
+    while (i >= from) {
+        val c = text[i]
+        if (c == '\r' || c == '\n') {
+            if (--remaining == 0) {
+                from = i + 1
+                break
+            }
+            if (c == '\n' && i > from && text[i - 1] == '\r') i--
+        }
+        i--
+    }
+    return text.substring(from).replace("\r\n", "\n").replace('\r', '\n')
 }

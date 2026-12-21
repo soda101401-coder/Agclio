@@ -39,7 +39,7 @@ internal fun observeLocalTokenUsage(
     currentConversation: StateFlow<Conversation?>,
     registry: AgentBackendRegistry,
 ) {
-    TokenUsageStatsStore.init(context)
+    TokenUsageStatsStore.init(context, onlyWhenCollecting = true)
     scope.launch {
         TokenUsageStatsStore.collectionStart.flatMapLatest { started ->
             if (started == null) return@flatMapLatest emptyFlow()

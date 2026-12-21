@@ -306,20 +306,23 @@ object TokenUsageStatsStore {
     private val _ledger = MutableStateFlow(TokenUsageLedger())
     val ledger: StateFlow<TokenUsageLedger> = _ledger.asStateFlow()
 
-    fun init(context: Context) {
+    fun init(context: Context, onlyWhenCollecting: Boolean = false) {
         synchronized(lock) {
             if (prefs != null) return
             val app = context.applicationContext
             val settings = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val salt = settings.getString(KEY_SALT, null)
+            val collectionStart = settings.getLong(KEY_START, 0L).takeIf { salt != null && it > 0L }
+            // The startup observer does not need retained statistics while collection is off.
+            if (onlyWhenCollecting && collectionStart == null) return
             val file = AtomicFile(File(app.noBackupFilesDir, FILE_NAME))
             val loaded = readFromDisk(file)
-            val salt = settings.getString(KEY_SALT, null)
             prefs = settings
             storageFile = file
             state = TokenUsageLedgerState(salt ?: "").apply {
                 if (loaded != null) load(loaded.first, if (salt == null) emptyMap() else loaded.second)
             }
-            _collectionStart.value = settings.getLong(KEY_START, 0L).takeIf { salt != null && it > 0L }
+            _collectionStart.value = collectionStart
             _ledger.value = TokenUsageLedger(state?.snapshotBuckets().orEmpty())
         }
     }
