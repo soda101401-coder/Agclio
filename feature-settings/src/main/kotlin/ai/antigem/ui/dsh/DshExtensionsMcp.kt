@@ -243,9 +243,8 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                 val live = liveByName[name]
                 val isConfigured = cfg != null
                 val enabled = (cfg?.get("enabled") as? JsonPrimitive)?.booleanOrNull ?: !(live?.isDisabled ?: false)
-                val transport = (cfg?.get("transport") as? JsonPrimitive)?.contentOrNull
-                    ?: if (cfg?.get("url") != null) "streamable-http" else if (cfg?.get("command") != null) "stdio" else "plugin"
-                val endpoint = (cfg?.get("url") as? JsonPrimitive)?.contentOrNull
+                val transport = cfg?.dshMcpTransport() ?: "plugin"
+                val endpoint = (cfg?.get("url") as? JsonPrimitive)?.contentOrNull?.takeUnless { transport == "stdio" }
                     ?: (cfg?.get("command") as? JsonPrimitive)?.contentOrNull?.let { cmd ->
                         val args = (cfg["args"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
                         (listOf(cmd) + args).joinToString(" ")
@@ -413,9 +412,11 @@ private fun DshMcpEditorExpandCard(
         val switchedWhileOpen = lastInitialName != initialName && initialConfig != null
         lastInitialName = initialName
         lastInitialConfig = initialConfig
-        val initialStdio = initialConfig?.let { cfg ->
-            cfg["transport"]?.toString()?.contains("stdio") == true || cfg["command"] != null
-        } ?: false
+        val initialStdio = when (val transport = initialConfig?.dshMcpTransport()) {
+            "stdio" -> true
+            "streamable-http", null -> false
+            else -> transport.contains("stdio") || initialConfig?.get("command") != null
+        }
         transportTab = if (initialStdio) 1 else 0
         name = initialName.orEmpty()
         url = initialConfig?.get("url")?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
@@ -608,6 +609,15 @@ private fun DshMcpEditorExpandCard(
         )
     }
 }
+
+// DSH resolves both transport schemas into one object; irrelevant fields may be present as empty strings.
+private fun JsonObject.dshMcpTransport(): String? =
+    (get("transport") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        ?: when {
+            (get("url") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true -> "streamable-http"
+            (get("command") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true -> "stdio"
+            else -> null
+        }
 
 private fun jsonObjectLines(element: JsonElement, delimiter: Char): String {
     val entries = (element as? JsonObject)?.entries ?: return ""
