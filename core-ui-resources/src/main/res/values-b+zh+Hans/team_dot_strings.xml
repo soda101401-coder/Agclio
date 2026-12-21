@@ -292,4 +292,17 @@
     <string name="team_dot_discussion_pace_balanced">默认</string>
     <string name="team_dot_discussion_pace_lively">活跃</string>
     <string name="team_dot_discussion_pace_hint">只影响纯聊天里的闲聊。你抛出话题后，成员可以互相接话，没新内容就停。</string>
+    <string name="team_dot_schedule_pending">请确认「%1$s」的执行计划。</string>
+    <string name="team_dot_schedule_invalid">无法生成执行计划。请说明任务内容和执行时间后再试。</string>
+    <string name="team_dot_schedule_confirm_title">创建定时任务？</string>
+    <string name="team_dot_schedule_confirm_body">%1$s\n%2$s · %3$s\n工作目录：%4$s\n\n%5$s</string>
+    <string name="team_dot_schedule_interval">每 %1$d 分钟</string>
+    <string name="team_dot_schedule_daily">每天 %1$s</string>
+    <string name="team_dot_schedule_first_run">保存后立即排队执行一轮。</string>
+    <string name="team_dot_schedule_confirm">创建任务</string>
+    <string name="team_dot_schedule_cancel">取消</string>
+    <string name="team_dot_schedule_cancelled">已取消创建定时任务。</string>
+    <string name="team_dot_schedule_saved">已创建「%1$s」。下次运行：%2$s。可在「定时任务」里管理。</string>
+    <string name="team_dot_schedule_queued">首次执行已排队。</string>
+    <string name="team_dot_schedule_save_failed">保存失败。请检查本机运行环境、Agent 账号和工作目录后再试。</string>
 </resources>

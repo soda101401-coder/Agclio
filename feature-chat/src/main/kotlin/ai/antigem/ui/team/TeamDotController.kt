@@ -96,6 +96,7 @@ internal class TeamDotController(
     internal val coordinatorRunning = MutableStateFlow(false)
     internal val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
     internal val pendingAttachments = MutableStateFlow<List<TeamDotAttachment>>(emptyList())
+    internal val scheduleProposal = MutableStateFlow<DotScheduleProposal?>(null)
     internal val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
     internal val pendingUploadJobs = ConcurrentHashMap<String, Job>()
     private val seenWakeupMessageIds = object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {

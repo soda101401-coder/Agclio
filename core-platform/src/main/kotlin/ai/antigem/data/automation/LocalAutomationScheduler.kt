@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 import ai.antigem.data.local.AgentPersistentStorage
@@ -271,26 +272,62 @@ object LocalAutomationScheduler {
 
     fun upsertTask(context: Context, task: LocalAutomationTask, keepBinding: Boolean = false) {
         val app = context.applicationContext
-        update(app) { state ->
-            val old = state.tasks.singleOrNull { it.id == task.id }
-            require(task.engine != AutomationEngine.INSPECTION && old?.engine != AutomationEngine.INSPECTION)
-            require((old?.revision ?: 0L) == task.revision && old?.activeRun.orEmpty().isEmpty())
+        update(app) { state -> saveTask(app, state, task, keepBinding) }
+    }
+
+    /** Commits one reviewed task and returns its saved schedule before reporting success. */
+    suspend fun createTask(
+        context: Context,
+        task: LocalAutomationTask,
+        runtimeId: String,
+        profile: String,
+        runImmediately: Boolean
+    ): LocalAutomationTask = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        require(task.revision == 0L && task.enabled)
+        require(!runImmediately || task.scheduleType != AutomationScheduleType.ONCE)
+        var saved: LocalAutomationTask? = null
+        edit(app) { state ->
             val runtime = RuntimeEnvironments.current(app)
-            val base = task.copy(
-                revision = task.revision + 1,
-                name = task.name.trim().ifEmpty { task.engine.displayName },
-                prompt = task.prompt.trim().also { require(it.isNotEmpty()) },
-                workingDir = task.workingDir.trim().ifEmpty { runtime.homePath },
-                manualPending = false, consecutiveFailures = 0, pausedByCircuitBreaker = false
-            )
-            val binding = checkNotNull(binding(app, runtime, base, AgentPersistentStorage.activeProfile(app)))
-            // A timing-only edit must not silently adopt a different account or environment.
-            require(!keepBinding || old?.binding == binding)
-            val next = computeNextRunAtMs(base, System.currentTimeMillis())
-            require(!base.enabled || next > 0L)
-            val saved = base.copy(binding = binding, nextRunAtMs = next)
-            if (old == null) state.copy(tasks = listOf(saved) + state.tasks) else state.replace(saved)
+            require(runtime.id == runtimeId && AgentPersistentStorage.activeProfile(app) == profile)
+            require(state.tasks.none { it.id == task.id })
+            saveTask(
+                app, state, task, keepBinding = false,
+                runtime = runtime, profile = profile, runImmediately = runImmediately
+            ).also { updated ->
+                saved = updated.tasks.single { it.id == task.id }
+            }
         }
+        if (runImmediately) wake(app) {}
+        checkNotNull(saved)
+    }
+
+    private fun saveTask(
+        app: Context,
+        state: AutomationLedger,
+        task: LocalAutomationTask,
+        keepBinding: Boolean,
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(app),
+        profile: String = AgentPersistentStorage.activeProfile(app),
+        runImmediately: Boolean = false
+    ): AutomationLedger {
+        val old = state.tasks.singleOrNull { it.id == task.id }
+        require(task.engine != AutomationEngine.INSPECTION && old?.engine != AutomationEngine.INSPECTION)
+        require((old?.revision ?: 0L) == task.revision && old?.activeRun.orEmpty().isEmpty())
+        val base = task.copy(
+            revision = task.revision + 1,
+            name = task.name.trim().ifEmpty { task.engine.displayName },
+            prompt = task.prompt.trim().also { require(it.isNotEmpty()) },
+            workingDir = task.workingDir.trim().ifEmpty { runtime.homePath },
+            manualPending = runImmediately, consecutiveFailures = 0, pausedByCircuitBreaker = false
+        )
+        val binding = checkNotNull(binding(app, runtime, base, profile))
+        // A timing-only edit must not silently adopt a different account or environment.
+        require(!keepBinding || old?.binding == binding)
+        val next = computeNextRunAtMs(base, System.currentTimeMillis())
+        require(!base.enabled || next > 0L)
+        val saved = base.copy(binding = binding, nextRunAtMs = next)
+        return if (old == null) state.copy(tasks = listOf(saved) + state.tasks) else state.replace(saved)
     }
 
     fun toggleTask(context: Context, taskId: String, enabled: Boolean) {

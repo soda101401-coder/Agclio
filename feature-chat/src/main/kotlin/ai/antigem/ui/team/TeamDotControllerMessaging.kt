@@ -421,13 +421,18 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
         ?: activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }
     val displayName = _uiState.value.coordinatorDisplayName
     val userBubbleId = "user-${UUID.randomUUID()}"
+    val scheduling = if (voiceDirective == null && text.isNotBlank()) {
+        dotScheduleContext(appContext, activeCoordinator, userBubbleId)
+    } else null
 
     val basePrompt = if (replyTo != null) {
         "[Replying to ${replyTo.senderName}: \"${replyTo.snippet}\"]\n$text"
     } else {
         text
     }
-    val outboundPrompt = if (!voiceDirective.isNullOrBlank()) {
+    val outboundPrompt = if (scheduling != null) {
+        scheduling.prompt(basePrompt, now)
+    } else if (!voiceDirective.isNullOrBlank()) {
         "[Voice call style]\n${voiceDirective.trim()}\n\n$basePrompt"
     } else {
         basePrompt
@@ -477,7 +482,8 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                     buildIsolatedSoloInitialPrompt(
                         threadId = threadId,
                         triggerUserId = userBubbleId,
-                        userText = outboundPrompt,
+                        userText = basePrompt,
+                        outboundPrompt = outboundPrompt,
                         activeCoordinator = activeCoordinator,
                         config = config,
                         enabledPool = enabledPool,
@@ -494,7 +500,9 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                     convStore.bindBackendConversation(threadId, sessionId)
                 },
                 onText = { raw ->
-                    val cleaned = cleanDotReplyText(raw)
+                    val cleaned = if (scheduling != null && isDotScheduleReply(raw, streaming = true)) {
+                        ""
+                    } else cleanDotReplyText(raw)
                     if (cleaned.isNotEmpty()) {
                         latestStreamed = cleaned
                         coordinatorTyping.value = false
@@ -516,7 +524,17 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             )
             when (result) {
                 is DotGroupTurnResult.Completed -> {
-                    val finalText = cleanDotReplyText(result.text).ifEmpty { latestStreamed }
+                    var awaitingScheduleConfirmation = false
+                    val finalText = if (scheduling != null && isDotScheduleReply(result.text)) {
+                        val draft = parseDotScheduleReply(result.text, scheduling, System.currentTimeMillis())
+                        if (draft == null || convStore.activeThreadId.value != threadId ||
+                            !scheduleProposal.compareAndSet(null, DotScheduleProposal(scheduling, draft, threadId, pendingId))) {
+                            appContext.getString(ai.antigem.core.resources.R.string.team_dot_schedule_invalid)
+                        } else {
+                            awaitingScheduleConfirmation = true
+                            appContext.getString(ai.antigem.core.resources.R.string.team_dot_schedule_pending, draft.task.name)
+                        }
+                    } else cleanDotReplyText(result.text).ifEmpty { latestStreamed }
                     if (finalText.isNotEmpty()) {
                         convStore.upsertMessage(
                             threadId,
@@ -528,7 +546,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                                 groupStatus = GroupBubbleStatus.COMPLETED,
                                 stableKey = pendingId,
                             ),
-                            persist = true,
+                            persist = !awaitingScheduleConfirmation,
                         )
                         onVoiceStreamingText?.invoke(finalText, false)
                     } else {
@@ -538,7 +556,9 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 }
 
                 is DotGroupTurnResult.Aborted -> {
-                    val partial = cleanDotReplyText(result.partialText).ifEmpty { latestStreamed }
+                    val partial = if (scheduling != null && isDotScheduleReply(result.partialText, streaming = true)) {
+                        latestStreamed
+                    } else cleanDotReplyText(result.partialText).ifEmpty { latestStreamed }
                     if (partial.isNotEmpty()) {
                         convStore.upsertMessage(
                             threadId,
@@ -627,6 +647,7 @@ private suspend fun TeamDotController.buildIsolatedSoloInitialPrompt(
     threadId: String,
     triggerUserId: String,
     userText: String,
+    outboundPrompt: String,
     activeCoordinator: AgentKind,
     config: TeamDotConfig,
     enabledPool: Set<AgentKind>,
@@ -690,6 +711,6 @@ private suspend fun TeamDotController.buildIsolatedSoloInitialPrompt(
             }
         }
         appendLine()
-        append(userText)
+        append(outboundPrompt)
     }
 }

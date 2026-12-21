@@ -151,6 +151,7 @@ internal fun TeamDotConversation(
     modifier: Modifier = Modifier,
 ) {
     val state by controller.uiState.collectAsStateWithLifecycle()
+    TeamDotScheduleConfirmation(controller, state.activeThreadId)
     var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
     var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }
     var replyFromSwipe by remember(state.activeThreadId) { mutableStateOf(false) }

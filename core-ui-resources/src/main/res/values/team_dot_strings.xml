@@ -292,4 +292,17 @@
     <string name="team_dot_discussion_pace_balanced">Balanced</string>
     <string name="team_dot_discussion_pace_lively">Lively</string>
     <string name="team_dot_discussion_pace_hint">For casual Pure Chat only. Members can reply to each other after you start a topic. They stop when there is nothing new to add.</string>
+    <string name="team_dot_schedule_pending">Review the schedule for %1$s.</string>
+    <string name="team_dot_schedule_invalid">The schedule could not be proposed. Try asking again with a time and task.</string>
+    <string name="team_dot_schedule_confirm_title">Create scheduled task?</string>
+    <string name="team_dot_schedule_confirm_body">%1$s\n%2$s · %3$s\nWorking directory: %4$s\n\n%5$s</string>
+    <string name="team_dot_schedule_interval">Every %1$d minutes</string>
+    <string name="team_dot_schedule_daily">Daily at %1$s</string>
+    <string name="team_dot_schedule_first_run">Also queue the first run now.</string>
+    <string name="team_dot_schedule_confirm">Create task</string>
+    <string name="team_dot_schedule_cancel">Cancel</string>
+    <string name="team_dot_schedule_cancelled">Scheduled task cancelled.</string>
+    <string name="team_dot_schedule_saved">Created %1$s. Next run: %2$s. Manage it under Scheduled Tasks.</string>
+    <string name="team_dot_schedule_queued">The first run is queued.</string>
+    <string name="team_dot_schedule_save_failed">The task could not be saved. Check the local runtime, agent account and working directory, then ask again.</string>
 </resources>
