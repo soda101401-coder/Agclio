@@ -541,10 +541,17 @@ class ClaudeConfigManager(
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             val label = body.plugin.ifBlank { body.name ?: body.source ?: action }.substringBefore('@')
             runCatching { performPluginAction(action, body, origin) }
-                .onSuccess { _messages.tryEmit("${pluginActionDone(action)} $label") }
+                .onSuccess { confirmed ->
+                    if (origin == client.settingsScope()) {
+                        _messages.tryEmit(if (confirmed) "${pluginActionDone(action)} $label"
+                            else "$label：原生插件状态尚未确认，请刷新后核对。")
+                    }
+                }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
-                    _messages.tryEmit("$label：${actionZh(action)}失败：${it.message}")
+                    if (origin == client.settingsScope()) {
+                        _messages.tryEmit("$label：${actionZh(action)}失败：${it.message}")
+                    }
                 }
         }
     }
@@ -573,7 +580,7 @@ class ClaudeConfigManager(
         performPluginAction(if (body.plugin.isBlank()) "marketplace-add" else "install", body, origin)
     }
 
-    private suspend fun performPluginAction(action: String, body: ClaudePluginAction, origin: String) {
+    private suspend fun performPluginAction(action: String, body: ClaudePluginAction, origin: String): Boolean {
         val runtimeId = client.settingsRuntimeId()
         if (pluginsOrigin != origin) {
             loadPlugins()
@@ -582,18 +589,32 @@ class ClaudeConfigManager(
         val key = body.plugin.ifBlank { body.name ?: body.source ?: action }
         check(key !in _pluginOps.value) { "Plugin is busy" }
         _pluginOps.value = _pluginOps.value + (key to action)
-        try {
+        return try {
             pluginMutex.withLock {
                 check(origin == client.settingsScope() && pluginsOrigin == origin) {
                     "Claude 插件操作环境已切换，请重新选择。"
                 }
                 val result = client.pluginAction(action, body, runtimeId)
-                if (result.getOrNull()?.success == true) onPluginsChanged()
-                if (origin == client.settingsScope()) client.plugins(runtimeId).onSuccess {
-                    if (origin == client.settingsScope()) { pluginsOrigin = origin; _plugins.value = it }
+                if (result.getOrNull()?.success == true && origin == client.settingsScope()) onPluginsChanged()
+                val inventory = if (origin == client.settingsScope()) {
+                    client.plugins(runtimeId).getOrNull()?.takeIf { it.success }
+                } else null
+                if (inventory != null && origin == client.settingsScope()) {
+                    pluginsOrigin = origin
+                    _plugins.value = inventory
                 }
                 val receipt = result.getOrThrow()
                 check(receipt.success) { receipt.error?.lines()?.lastOrNull { it.isNotBlank() } ?: "$action failed" }
+                val expectedEnabled = when (action) {
+                    "enable" -> true
+                    "disable" -> false
+                    else -> return@withLock true
+                }
+                // CLI acceptance is not the enabled state of this exact inventory row.
+                val targetScope = body.scope?.takeIf(String::isNotBlank) ?: return@withLock false
+                inventory?.plugins?.installed?.singleOrNull {
+                    it.key == body.plugin && it.scope == targetScope
+                }?.enabled == expectedEnabled
             }
         } finally {
             _pluginOps.value = _pluginOps.value - key

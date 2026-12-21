@@ -434,12 +434,14 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
                 put("text", (listOf(args) + notes).filter { it.isNotBlank() }.joinToString("\n\n"))
                 if (files.isNotEmpty()) put("files", JsonArray(files))
             }, slashLocation)
-            if (r.isFailure) {
+            val commandError = r.exceptionOrNull()
+            if (commandError != null) {
+                if (isDecisiveOpenCodePromptRejection(commandError)) onNotSent(conv.id)
                 if (busy) {
                     removePendingQueued(conv.id, msgId)
-                    _toasts.tryEmit("OpenCode 没能执行 /$slashName：${r.exceptionOrNull()?.message ?: "未知错误"}")
+                    _toasts.tryEmit("OpenCode 没能执行 /$slashName：${commandError.message ?: "未知错误"}")
                 } else {
-                    fail(conv.id, msgId, "OpenCode 没能执行 /$slashName", r.exceptionOrNull())
+                    fail(conv.id, msgId, "OpenCode 没能执行 /$slashName", commandError)
                 }
             } else if (busy) {
                 if (attachedId == conv.id) refreshNativeInbox(conv.id, slashLocation)

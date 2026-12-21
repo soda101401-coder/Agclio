@@ -339,6 +339,7 @@ object PaseoProtocol {
                 "agent.config.apply.response",
                 mapOf(
                     "agentId" to agentId,
+                    "expectedProvider" to settings.provider,
                     "config" to optionalMap(
                         "modelId" to settings.model,
                         "modeId" to settings.modeId,

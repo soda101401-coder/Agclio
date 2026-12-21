@@ -36,6 +36,33 @@ class PaseoProtocolTest {
     }
 
     @Test
+    fun liveConfigEditsNameTheProviderThatOfferedTheControl() {
+        val provider = "custom-native"
+        val choices = listOf(
+            PaseoAgentSettings(provider, model = "model-a") to mapOf("modelId" to "model-a"),
+            PaseoAgentSettings(provider, thinkingOptionId = "medium") to mapOf("thinkingOptionId" to "medium"),
+            PaseoAgentSettings(provider, modeId = "plan") to mapOf("modeId" to "plan"),
+            PaseoAgentSettings(provider, features = mapOf("nativeToggle" to false)) to
+                mapOf("options" to mapOf("nativeToggle" to false)),
+        )
+
+        for ((settings, config) in choices) {
+            val request = PaseoProtocol.agentUpdate("agent-1", settings = settings).single()
+            assertEquals("agent.config.apply.request", request.type)
+            assertEquals("agent.config.apply.response", request.expectedResponseType)
+            assertEquals(mapOf("agentId" to "agent-1", "expectedProvider" to provider, "config" to config),
+                request.fields)
+        }
+    }
+
+    @Test
+    fun metadataRenameIsNotAProviderConfigEdit() {
+        val rename = PaseoProtocol.agentUpdate("agent-1", name = "Review draft").single()
+        assertEquals("update_agent_request", rename.type)
+        assertEquals(mapOf("agentId" to "agent-1", "name" to "Review draft"), rename.fields)
+    }
+
+    @Test
     fun selectionPersistence_roundTrip() {
         val state = PaseoSelectionState(
             hostId = "host-1",
