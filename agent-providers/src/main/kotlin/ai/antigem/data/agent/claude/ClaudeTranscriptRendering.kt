@@ -241,6 +241,7 @@ private fun ClaudeTranscript.assistantMessage(
     val contentParts = mutableListOf<String>()
     val thoughts = mutableListOf<String>()
     val toolCalls = mutableListOf<ToolCall>()
+    var seenToolIds: HashSet<String>? = null
     val blocks = mutableListOf<StructuredBlock>()
     val lastToolIndex = turn.parts.indexOfLast { it is Part.Tool }
     val lastTextIndex = if (turn.isStreaming) -1 else turn.parts.indexOfLast { it is Part.Text }
@@ -270,7 +271,8 @@ private fun ClaudeTranscript.assistantMessage(
             }
             is Part.Tool -> {
                 val tool = tools[part.toolUseId] ?: continue
-                if (toolCalls.none { it.id == tool.id }) {
+                val seen = seenToolIds ?: hashSetOf<String>().also { seenToolIds = it }
+                if (seen.add(tool.id)) {
                     val call = tool.toToolCall()
                     toolCalls.add(call)
                     contentParts.add("<!-- tool_call:${tool.id} -->")

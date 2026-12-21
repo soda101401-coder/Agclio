@@ -300,10 +300,12 @@ object ThemeTokens {
 
     fun hex(argb: Long): String = "#%08X".format(argb and 0xFFFFFFFFL)
 
+    private val hexColorPattern by lazy { Regex("[0-9a-fA-F]{6}|[0-9a-fA-F]{8}") }
+
     /** "#RRGGBB", "#AARRGGBB", "RRGGBB" or "0xAARRGGBB" → ARGB, or null. */
     fun parse(text: String): Long? {
         val t = text.trim().removePrefix("#").removePrefix("0x").removePrefix("0X")
-        if (!t.matches(Regex("[0-9a-fA-F]{6}|[0-9a-fA-F]{8}"))) return null
+        if (!t.matches(hexColorPattern)) return null
         val v = t.toLong(16)
         return if (t.length == 6) (0xFF000000L or v) else v
     }

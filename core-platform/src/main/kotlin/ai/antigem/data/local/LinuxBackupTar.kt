@@ -93,7 +93,7 @@ internal object LinuxBackupTar {
         var bytes = 0L
         val buffer = ByteArray(64 * 1024)
         fun add() { check(); require(++entries <= MAX_ENTRIES) { "Too many guest entries" } }
-        TarArchiveOutputStream(GZIPOutputStream(output.buffered()), "UTF-8").use { tar ->
+        TarArchiveOutputStream(GZIPOutputStream(output.buffered(), 64 * 1024), "UTF-8").use { tar ->
             tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
             tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
             tar.setAddPaxHeadersForNonAsciiNames(true)
