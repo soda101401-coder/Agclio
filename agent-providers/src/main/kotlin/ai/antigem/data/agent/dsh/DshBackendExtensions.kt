@@ -264,14 +264,29 @@ internal suspend fun DshBackendService.configuredMcpServersImpl(): Result<Map<St
     }.toMap()
 }
 
-internal suspend fun DshBackendService.upsertMcpServerImpl(name: String, config: JsonObject): Result<Unit> = withRpc { client ->
-    val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
-        ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
-    client.mutateSettings(
-        ns = MCP_MANAGER_NAMESPACE,
-        ops = listOf(DshSettingsOp.Set(listOf("servers", name), config)),
-        expectedRevision = ns.revision
+internal suspend fun DshBackendService.upsertMcpServerImpl(
+    name: String,
+    config: JsonObject,
+    replaceExisting: Boolean,
+): Result<Unit> = withRpc(replaySafe = false) { client ->
+    val readFailed = context.getString(R.string.agclio_dsh_mcp_read_failed)
+    val before = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE } ?: error(readFailed)
+    val revision = before.revision ?: error(readFailed)
+    val servers = before.value["servers"] as? JsonObject ?: error(readFailed)
+    if (replaceExisting) {
+        check(servers[name] is JsonObject) { context.getString(R.string.agclio_dsh_mcp_rename_source_missing) }
+    } else {
+        check(name !in servers) { context.getString(R.string.agclio_dsh_mcp_rename_name_in_use) }
+    }
+    val after = mutateDshSettingsWithReceipt(
+        client, MCP_MANAGER_NAMESPACE, listOf(DshSettingsOp.Set(listOf("servers", name), config)), revision,
     )
+    val effective = (after.value["servers"] as? JsonObject)?.get(name) as? JsonObject
+    // The raw user layer retains declarations whose effective values may be resolved by DSH.
+    val saved = (after.user?.get("servers") as? JsonObject)?.get(name) as? JsonObject ?: effective
+    check(effective != null && saved != null && config.all { (key, value) -> saved[key] == value }) {
+        context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)
+    }
 }
 
 internal suspend fun DshBackendService.renameMcpServerImpl(

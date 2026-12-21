@@ -374,8 +374,8 @@ class DshChatBackend(
 
     suspend fun configuredMcpServers(): Result<Map<String, JsonObject>> = service.configuredMcpServers()
 
-    suspend fun upsertMcpServer(name: String, config: JsonObject): Result<Unit> =
-        service.upsertMcpServer(name, config)
+    suspend fun upsertMcpServer(name: String, config: JsonObject, replaceExisting: Boolean = false): Result<Unit> =
+        service.upsertMcpServer(name, config, replaceExisting)
 
     suspend fun renameMcpServer(previousName: String, name: String, config: JsonObject): Result<Unit> =
         service.renameMcpServer(previousName, name, config)

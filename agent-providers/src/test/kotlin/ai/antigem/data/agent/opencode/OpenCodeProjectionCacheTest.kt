@@ -117,6 +117,91 @@ class OpenCodeProjectionCacheTest {
     }
 
     @Test
+    fun nativeTurnOutcomeSurvivesStepErrorAndStoredHistoryReload() {
+        val outcomes = mapOf(
+            "interrupted" to AgentRunPhase.INTERRUPTED,
+            "succeeded" to AgentRunPhase.COMPLETED,
+            "failed" to AgentRunPhase.FAILED
+        )
+        val prompt = obj("""{"id":"p1","type":"user","time":{"created":1},"text":"Start"}""")
+        for ((outcome, expected) in outcomes) {
+            val transcript = OpenCodeTranscript("chat")
+            transcript.loadHistory(listOf(prompt), false)
+            transcript.executionTurnId = "native-turn"
+            transcript.apply("session.execution.started", obj("""{"sessionID":"chat"}"""))
+            transcript.apply("session.step.started", obj("""{"assistantMessageID":"a1","started":2}"""))
+            val error = if (outcome == "interrupted") {
+                """{"type":"aborted","message":"Step interrupted"}"""
+            } else {
+                """{"type":"unknown","message":"Provider step failed"}"""
+            }
+            transcript.apply("session.step.failed", obj("""{"assistantMessageID":"a1","error":$error}"""))
+            val active = transcript.buildRunSnapshot("chat")
+            assertTrue(active.isActive)
+            assertFalse(active.terminalConfirmed)
+            val data = when (outcome) {
+                "interrupted" -> obj("""{"sessionID":"chat","reason":"user"}""")
+                "failed" -> obj("""{"sessionID":"chat","error":$error}""")
+                else -> obj("""{"sessionID":"chat"}""")
+            }
+            transcript.apply("session.execution.$outcome", data)
+            val stored = obj("""{"id":"a1","type":"assistant","time":{"created":2,"completed":3},"error":$error}""")
+            repeat(2) { pass ->
+                if (pass == 1) assertTrue(transcript.mergeRecentHistory(listOf(prompt, stored)))
+                val result = transcript.buildRunSnapshot("chat")
+                assertEquals(outcome, expected, result.phase)
+                assertEquals("native-turn", result.turnId)
+                assertTrue(result.terminalConfirmed)
+                assertTrue(replies(transcript).single().structuredBlocks.any { it is StructuredBlock.ErrorDetail })
+            }
+            transcript.executionTurnId = "next-native-turn"
+            transcript.apply("session.execution.started", obj("""{"sessionID":"chat"}"""))
+            assertEquals(AgentRunPhase.WAITING_MODEL, transcript.buildRunSnapshot("chat").phase)
+            assertFalse(transcript.buildRunSnapshot("chat").terminalConfirmed)
+        }
+    }
+
+    @Test
+    fun historyOnlyStepErrorDoesNotConfirmNativeTurnFailure() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(obj("""{"id":"a1","type":"assistant","time":{"created":2,"completed":3},
+            "error":{"type":"unknown","message":"Provider step failed"}}""")), false)
+        val result = transcript.buildRunSnapshot("chat")
+        assertEquals(AgentRunPhase.FAILED, result.phase)
+        assertFalse(result.terminalConfirmed)
+    }
+
+    @Test
+    fun inferredStopRemainsUnconfirmedUntilNativeResultArrives() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.executionTurnId = "native-turn"
+        transcript.apply("session.execution.started", obj("""{"sessionID":"chat"}"""))
+        transcript.apply("session.step.started", obj("""{"assistantMessageID":"a1","started":2}"""))
+        transcript.apply("session.step.failed", obj("""{"assistantMessageID":"a1","error":
+            {"type":"aborted","message":"Step interrupted"}}"""))
+        transcript.endInterruptedTurn(nativeConfirmed = false)
+        assertFalse(transcript.isTurnActive)
+        val inferred = transcript.buildRunSnapshot("chat")
+        assertEquals(AgentRunPhase.FAILED, inferred.phase)
+        assertEquals("native-turn", inferred.turnId)
+        assertFalse(inferred.terminalConfirmed)
+        transcript.apply("session.execution.interrupted", obj("""{"sessionID":"chat","reason":"user"}"""))
+        val native = transcript.buildRunSnapshot("chat")
+        assertEquals(inferred.copy(
+            phase = AgentRunPhase.INTERRUPTED,
+            updatedAtMs = native.updatedAtMs,
+            terminalConfirmed = true,
+        ), native)
+
+        val noStepError = OpenCodeTranscript("chat")
+        noStepError.executionTurnId = "other-turn"
+        noStepError.apply("session.execution.started", obj("""{"sessionID":"chat"}"""))
+        noStepError.endInterruptedTurn(nativeConfirmed = false)
+        assertEquals(AgentRunPhase.INTERRUPTED, noStepError.buildRunSnapshot("chat").phase)
+        assertFalse(noStepError.buildRunSnapshot("chat").terminalConfirmed)
+    }
+
+    @Test
     fun rejectedPromptEndsLocalTurnWithoutWaitingForNativeEvent() {
         val transcript = OpenCodeTranscript("chat")
         transcript.addLocalPrompt("p1", "First", emptyList())

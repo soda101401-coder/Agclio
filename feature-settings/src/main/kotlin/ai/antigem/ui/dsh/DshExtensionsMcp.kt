@@ -144,8 +144,11 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         busyServer = null
                     } else {
                         busyServer = editingTarget
-                        val update = if (name == editingTarget) backend.upsertMcpServer(name, config)
-                            else backend.renameMcpServer(editingTarget, name, config)
+                        val update = if (name == editingTarget) {
+                            backend.upsertMcpServer(name, config, replaceExisting = true)
+                        } else {
+                            backend.renameMcpServer(editingTarget, name, config)
+                        }
                         update.onSuccess {
                             probeResults = probeResults - editingTarget - name
                             feedback = resources.getString(R.string.agclio_dsh_mcp_updated_named, name) to true

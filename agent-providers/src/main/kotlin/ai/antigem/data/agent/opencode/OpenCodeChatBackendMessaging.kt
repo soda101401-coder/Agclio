@@ -575,7 +575,8 @@ internal suspend fun OpenCodeChatBackend.interruptImpl(id: String): Result<Unit>
             if (attachedId != id || turnStartedAt == started) {
                 if (running.remove(id)) conversationCatalog.publish()
                 if (attachedId == id && transcript.isTurnActive) {
-                    transcript.apply("session.execution.interrupted", JsonObject(emptyMap()))
+                    // The active list confirms inactivity, not the outcome of the turn.
+                    transcript.endInterruptedTurn(nativeConfirmed = false)
                     emitNow()
                 }
             }

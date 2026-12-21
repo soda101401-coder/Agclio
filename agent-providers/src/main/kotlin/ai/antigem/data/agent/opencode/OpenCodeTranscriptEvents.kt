@@ -203,11 +203,7 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
             isRateLimited = false
             endTurn(null)
         }
-        "session.execution.interrupted" -> {
-            lastTurnOutcome = "interrupted"
-            nativeOutcome = lastTurnOutcome
-            endTurn(null)
-        }
+        "session.execution.interrupted" -> endInterruptedTurn(nativeConfirmed = true)
         "session.execution.failed" -> {
             lastTurnOutcome = "failed"
             nativeOutcome = lastTurnOutcome
@@ -442,6 +438,12 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
 }
 
 // ------------------------------------------------------------------ turn & metadata helpers
+
+internal fun OpenCodeTranscript.endInterruptedTurn(nativeConfirmed: Boolean) {
+    lastTurnOutcome = "interrupted"
+    nativeOutcome = if (nativeConfirmed) lastTurnOutcome else null
+    endTurn(null)
+}
 
 internal fun OpenCodeTranscript.endTurn(error: JsonObject?) {
     isTurnActive = false

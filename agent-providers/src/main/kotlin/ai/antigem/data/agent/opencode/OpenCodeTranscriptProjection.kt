@@ -410,6 +410,7 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
 
     val opCounts = counts.entries.map { OperationSummaryCount(it.key, it.value) }
     var targetObject: String? = null
+    val hasNativeOutcome = lastTurnOutcome != null && lastTurnOutcome == nativeOutcome
     val phase = when {
         compacting -> AgentRunPhase.COMPACTING
         pendingPermissions.isNotEmpty() -> AgentRunPhase.WAITING_APPROVAL
@@ -427,7 +428,8 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
             lastStreamingPart?.kind == Part.Kind.TEXT -> AgentRunPhase.GENERATING
             else -> AgentRunPhase.WAITING_MODEL
         }
-        lastTurnOutcome == "failed" || trailingSteps.any { it.error != null } -> AgentRunPhase.FAILED
+        // A native turn result outranks step errors, which can include interrupted assistant records.
+        lastTurnOutcome == "failed" || (!hasNativeOutcome && trailingSteps.any { it.error != null }) -> AgentRunPhase.FAILED
         lastTurnOutcome == "interrupted" -> AgentRunPhase.INTERRUPTED
         lastTurnOutcome == "succeeded" -> AgentRunPhase.COMPLETED
         else -> AgentRunPhase.IDLE
