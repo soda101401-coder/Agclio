@@ -64,6 +64,7 @@ fun ChatCommandRunDialog(command: String, onDismiss: () -> Unit) {
                         .background(AppColors.current.editorBg)
                         .statusBarsPadding()
                         .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         .imePadding()
                 ) {
                     IdeExecutionRunnerSheet(request = running, onClose = onDismiss)

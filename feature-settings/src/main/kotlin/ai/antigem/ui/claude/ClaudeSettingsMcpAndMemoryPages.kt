@@ -406,7 +406,7 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
     val settingsError by deps.config.settingsError.collectAsState()
     // the project Claude chats run in: the open project, otherwise the bridge's default workspace
     val cwd = activeProjectPath()
-    val projectName = cwd?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: "默认工作区"
+    val projectName = cwd?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.claude_memory_settings_default_workspace)
     var scope by remember { mutableStateOf("user") }
     var text by remember { mutableStateOf("") }
     var openNote by remember { mutableStateOf<String?>(null) }
@@ -420,9 +420,9 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
     val native = settings
     val customDirHint = (native?.get("autoMemoryDirectory") as? JsonPrimitive)
         ?.takeIf { it.isString }
-        ?.let { "自定义记忆目录：${it.content}。目录管理以 CLI 为准。" }
+        ?.let { stringResource(R.string.claude_memory_settings_custom_dir, it.content) }
     SettingsSection(
-        title = "自动记忆配置",
+        title = stringResource(R.string.claude_memory_settings_auto_config),
         footer = customDirHint,
     ) {
         SettingsContentCard {
@@ -435,14 +435,14 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
             }
             when {
                 native == null -> if (settingsError != null) DsHintBanner(text = settingsError.orEmpty(), tone = DsStatusTone.DANGER)
-                    else DsLoadingRow("正在读取 Claude 配置…")
-                selected == null -> Hint("原生字段格式未知，请在 CLI 配置中检查。")
+                    else DsLoadingRow(stringResource(R.string.claude_memory_settings_reading_config))
+                selected == null -> Hint(stringResource(R.string.claude_memory_settings_unknown_field_format))
                 else -> DsOptionRow(
-                    title = "自动记忆",
+                    title = stringResource(R.string.claude_memory_settings_auto),
                     options = listOf(
-                        DsSegmentOption("inherit", "继承默认"),
-                        DsSegmentOption("true", "启用"),
-                        DsSegmentOption("false", "停用")
+                        DsSegmentOption("inherit", stringResource(R.string.claude_memory_settings_inherit_default)),
+                        DsSegmentOption("true", stringResource(R.string.claude_memory_settings_enable)),
+                        DsSegmentOption("false", stringResource(R.string.claude_memory_settings_disable))
                     ),
                     selected = selected,
                     onSelect = { next ->
@@ -499,7 +499,7 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
                                 if (canShare) {
                                     DsActionPair(
                                         secondaryLabel = stringResource(R.string.browser_screen_delete),
-                                        primaryLabel = "复制到公共项目记忆",
+                                        primaryLabel = stringResource(R.string.claude_memory_settings_copy_public),
                                         onSecondary = { noteToDelete = f.name },
                                         onPrimary = { noteToShare = Triple(a.dir, f, storageScope) }
                                     )
@@ -515,7 +515,7 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
                         }
                     }
                 }
-                AgentCliPath(a.dir, title = "记忆目录")
+                AgentCliPath(a.dir, title = stringResource(R.string.claude_memory_settings_directory))
             }
         }
     }
@@ -526,7 +526,7 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
     ) {
         SettingsContentCard {
             DsOptionRow(
-                title = "作用域",
+                title = stringResource(R.string.claude_memory_settings_scope),
                 options = listOf(
                     DsSegmentOption("user", stringResource(R.string.claude_settings_screen_all_projects)),
                     DsSegmentOption("project", projectName)
@@ -561,10 +561,12 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
                             DsLoadingRow(stringResource(R.string.bridge_ui_checking))
                         }
                     } else {
-                        Hint(
-                            (if (currentScope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
-                                m.path + if (!m.exists) "（保存时创建）" else ""
-                        )
+                        val pathLabel = if (currentScope == "user") {
+                            stringResource(R.string.claude_memory_settings_user_path, m.path)
+                        } else {
+                            stringResource(R.string.claude_memory_settings_project_path, projectName, m.path)
+                        }
+                        Hint(pathLabel + if (!m.exists) stringResource(R.string.claude_memory_settings_created_on_save) else "")
                         Spacer(Modifier.height(6.dp))
                         DsTextField(
                             value = text,
@@ -594,10 +596,10 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
         }
         val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, cwd, note.content, capturedScope)
         DsConfirmDialog(
-            title = "共享原生记忆",
-            message = "将 ${note.name} 复制为当前项目的公共记忆，保留 Claude 原文。不自动发送给其他 Agent。",
-            confirmLabel = "复制",
-            dismissLabel = "取消",
+            title = stringResource(R.string.claude_memory_settings_share_native),
+            message = stringResource(R.string.claude_memory_settings_share_native_message, note.name),
+            confirmLabel = stringResource(R.string.copy_text),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = review.ready && cwd != null,
             onConfirm = {
                 val project = cwd

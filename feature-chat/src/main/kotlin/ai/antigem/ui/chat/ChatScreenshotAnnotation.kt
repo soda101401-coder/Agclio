@@ -345,8 +345,8 @@ private fun ScreenshotCanvas(
     enabled: Boolean,
     onBox: (ScreenshotBox) -> Unit,
 ) {
-    var start by remember { mutableStateOf<Offset?>(null) }
-    var end by remember { mutableStateOf<Offset?>(null) }
+    var start by remember(enabled, boxes.size) { mutableStateOf<Offset?>(null) }
+    var end by remember(enabled, boxes.size) { mutableStateOf<Offset?>(null) }
     val currentOnBox by rememberUpdatedState(onBox)
     val markPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val image = remember(bitmap) { bitmap.asImageBitmap() }
