@@ -41,11 +41,18 @@ internal fun OpenCodeTranscript.toChatMessagesImpl(conversationId: String): List
     val out = mutableListOf<ChatMessage>()
     val retained = HashSet<AssistantProjectionKey>()
     val group = mutableListOf<Msg>()
+    val formToolKeys = if (pendingForms.isEmpty()) emptySet() else
+        pendingForms.values.mapNotNullTo(HashSet()) { form -> form.toolCallId?.let { "tool:$it" } }
     // [trailing]: the replies after the last prompt (only those can be the one streaming now)
     fun flush(trailing: Boolean = false) {
         if (group.isNotEmpty()) {
-            // A form can target an older step; keep pending form projections live.
-            val message = if (!(trailing && isTurnActive) && pendingForms.isEmpty()) {
+            // A form can replace a still-running tool in an older turn. The
+            // newest reply can also display a form with no matching tool.
+            val needsLiveForm = pendingForms.isNotEmpty() && (trailing || group.last().completed == null ||
+                (formToolKeys.isNotEmpty() && group.any { step -> step.parts.any { part ->
+                    part.kind == Part.Kind.TOOL && part.toolStatus == "RUNNING" && part.key in formToolKeys
+                } }))
+            val message = if (!(trailing && isTurnActive) && !needsLiveForm) {
                 val key = AssistantProjectionKey(conversationId, trailing,
                     group.map { StepVersion(it.id, it.projectionVersion) })
                 retained.add(key)

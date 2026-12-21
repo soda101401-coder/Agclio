@@ -61,15 +61,15 @@ class TmuxControlParser(
         var segmentStart = offset
         for (i in offset until end) {
             if (data[i] == 0x0A.toByte()) { // '\n'
-                if (i > segmentStart) rawLineBuffer.write(data, segmentStart, i - segmentStart)
-                segmentStart = i + 1
-                var lineBytes = rawLineBuffer.toByteArray()
-                rawLineBuffer.reset()
-                // Strip trailing '\r' (0x0D) if present
-                if (lineBytes.isNotEmpty() && lineBytes[lineBytes.size - 1] == 0x0D.toByte()) {
-                    lineBytes = lineBytes.copyOf(lineBytes.size - 1)
+                if (rawLineBuffer.size() == 0) {
+                    processRawLine(data, segmentStart, i - segmentStart)
+                } else {
+                    if (i > segmentStart) rawLineBuffer.write(data, segmentStart, i - segmentStart)
+                    val line = rawLineBuffer.toByteArray()
+                    rawLineBuffer.reset()
+                    processRawLine(line, 0, line.size)
                 }
-                processRawLine(lineBytes)
+                segmentStart = i + 1
             }
         }
         if (segmentStart < end) rawLineBuffer.write(data, segmentStart, end - segmentStart)
@@ -78,24 +78,23 @@ class TmuxControlParser(
     /**
      * Processes a single raw binary line received from tmux -CC.
      */
-    private fun processRawLine(line: ByteArray) {
-        if (line.isEmpty()) return
-
-        var startIndex = 0
-        var len = line.size
+    private fun processRawLine(line: ByteArray, offset: Int, length: Int) {
+        var startIndex = offset
+        var len = length
+        if (len > 0 && line[startIndex + len - 1] == 0x0D.toByte()) len--
 
         // Strip initial \033P1000p DCS preamble if present on the first line
         if (len >= 7 &&
-            line[0] == 0x1B.toByte() &&
-            line[1] == 'P'.code.toByte() &&
-            line[2] == '1'.code.toByte() &&
-            line[3] == '0'.code.toByte() &&
-            line[4] == '0'.code.toByte() &&
-            line[5] == '0'.code.toByte() &&
-            line[6] == 'p'.code.toByte()
+            line[offset] == 0x1B.toByte() &&
+            line[offset + 1] == 'P'.code.toByte() &&
+            line[offset + 2] == '1'.code.toByte() &&
+            line[offset + 3] == '0'.code.toByte() &&
+            line[offset + 4] == '0'.code.toByte() &&
+            line[offset + 5] == '0'.code.toByte() &&
+            line[offset + 6] == 'p'.code.toByte()
         ) {
             activateControlMode()
-            startIndex = 7
+            startIndex += 7
             len -= 7
         }
 

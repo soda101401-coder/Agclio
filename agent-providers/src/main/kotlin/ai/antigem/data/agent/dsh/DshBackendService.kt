@@ -2,6 +2,9 @@ package ai.antigem.data.agent.dsh
 
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlWriteState
+import ai.antigem.data.agent.AppTitleLanguage
+import ai.antigem.data.agent.resolveAppTitleLanguage
+import ai.antigem.data.agent.workspaceUri
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -337,12 +340,18 @@ class DshBackendService(
 
     val defaultPermissionPreset: StateFlow<String> get() = preferences.defaultPermissionPreset
 
-    internal fun DshSessionSummary.toConversation(): Conversation {
+    internal fun mapSessionSummaries(sessions: List<DshSessionSummary>): List<Conversation> {
+        if (sessions.isEmpty()) return emptyList()
+        // One locale snapshot for a native list, not a LocaleManager RPC per row.
+        val appLang = resolveAppTitleLanguage(context)
+        return sessions.map { it.toConversation(appLang) }
+    }
+
+    private fun DshSessionSummary.toConversation(appLang: AppTitleLanguage): Conversation {
         val isSubagent = !parentSessionId.isNullOrBlank() || origin == "subagent"
         val resolvedTitle = run {
             val remoteTitle = title?.trim()?.takeIf { it.isNotBlank() }
-            val appLang = ai.antigem.data.agent.resolveAppTitleLanguage(context)
-            val cachedZh = if (!isSubagent && appLang == ai.antigem.data.agent.AppTitleLanguage.ZH_HANS) {
+            val cachedZh = if (!isSubagent && appLang == AppTitleLanguage.ZH_HANS) {
                 preferredLocalizedTitles[sessionId]?.takeIf { ai.antigem.data.agent.containsCjk(it) }
             } else null
             when {
@@ -354,6 +363,7 @@ class DshBackendService(
                 else -> DEFAULT_SESSION_TITLE
             }
         }
+        val directory = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, cwd)
         return Conversation(
             id = sessionId,
             title = resolvedTitle,
@@ -367,8 +377,8 @@ class DshBackendService(
             subagentRole = if (isSubagent) (title ?: "子任务") else null,
             subagentTypeName = if (isSubagent) "DSH Subagent" else null,
             nestingDepth = if (isSubagent) 1 else 0,
-            workspaceUri = ai.antigem.data.agent.appWorkspaceUri(context, cwd),
-            workingDirectory = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, cwd).takeIf { it.isNotBlank() }
+            workspaceUri = workspaceUri(directory),
+            workingDirectory = directory.takeIf { it.isNotBlank() }
         )
     }
 

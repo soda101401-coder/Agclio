@@ -209,7 +209,7 @@ internal suspend fun DshBackendService.refreshCatalogAndSessionsImpl(coalesce: B
                     val sessions = client.listSessions()
                     val dotRegistry = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(context)
                     val mapped = applySessionBadges(
-                        dotRegistry.filterMainBranch(sessions.map { it.toConversation() })
+                        dotRegistry.filterMainBranch(mapSessionSummaries(sessions))
                     )
                     _conversations.value = mapped
                     bootCache.saveConversations(currentCacheOrigin(), mapped)

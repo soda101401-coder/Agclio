@@ -58,6 +58,47 @@ class OpenCodeProjectionCacheTest {
     }
 
     @Test
+    fun pendingQuestionReprojectsOnlyTheAffectedReplies() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(
+            obj("""{"id":"p1","type":"user","time":{"created":1},"text":"First"}"""),
+            obj("""{"id":"a1","type":"assistant","time":{"created":2,"completed":3},"content":[{"type":"text","text":"Old"}]}"""),
+            obj("""{"id":"p2","type":"user","time":{"created":4},"text":"Second"}"""),
+            obj("""{"id":"a2","type":"assistant","time":{"created":5,"completed":6},"content":[{"type":"tool","id":"asking","name":"question","state":{"status":"running"}}]}"""),
+            obj("""{"id":"p3","type":"user","time":{"created":7},"text":"Now"}"""),
+            obj("""{"id":"a3","type":"assistant","time":{"created":8},"content":[{"type":"text","text":"Live"}]}"""),
+        ), true)
+        val before = replies(transcript)
+        val linked = OpenCodeTranscript.Form("linked", "chat", "Earlier question",
+            listOf(obj("""{"key":"answer","type":"string","title":"Continue?"}""")),
+            obj("""{"kind":"question","tool":{"id":"asking"}}"""))
+        val unlinked = OpenCodeTranscript.Form("unlinked", "chat", "Current question",
+            listOf(obj("""{"key":"answer","type":"string","title":"Specify"}""")),
+            obj("""{"kind":"question"}"""))
+        transcript.addForm(linked)
+        transcript.addForm(unlinked)
+
+        val pending = replies(transcript)
+        assertSame(before[0], pending[0])
+        assertEquals(listOf("linked"), pending[1].structuredBlocks.filterIsInstance<StructuredBlock.InteractionRequest>().map { it.nativeEventId })
+        assertEquals(listOf("unlinked"), pending[2].structuredBlocks.filterIsInstance<StructuredBlock.InteractionRequest>().map { it.nativeEventId })
+        assertEquals(listOf("answer"), linked.questionKeys)
+        assertEquals(listOf("answer"), unlinked.questionKeys)
+        assertTrue(pending[2].structuredBlocks.filterIsInstance<StructuredBlock.Text>().single().isIntermediate)
+
+        transcript.apply("session.text.delta", obj("""{"assistantMessageID":"a3","delta":" delta"}"""))
+        val streaming = replies(transcript)
+        assertSame(before[0], streaming[0])
+        assertTrue(streaming[2].content.contains("Live delta"))
+        transcript.removeForm("linked")
+        transcript.removeForm("unlinked")
+        val dismissed = replies(transcript)
+        assertSame(before[0], dismissed[0])
+        assertEquals(listOf("tool:asking"), dismissed[1].structuredBlocks.filterIsInstance<StructuredBlock.InteractionRequest>().map { it.nativeEventId })
+        assertTrue(dismissed[2].structuredBlocks.none { it is StructuredBlock.InteractionRequest })
+    }
+
+    @Test
     fun permissionAndEndTurnInvalidateCachedToolState() {
         val transcript = OpenCodeTranscript("chat")
         transcript.loadHistory(listOf(
