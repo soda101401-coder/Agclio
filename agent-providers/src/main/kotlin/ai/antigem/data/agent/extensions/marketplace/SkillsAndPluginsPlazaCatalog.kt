@@ -404,11 +404,11 @@ object PluginsPlazaAggregator {
             .getOrDefault(emptyList())
 
     private suspend fun loadAgyPlugins(manager: AgyNativePluginManager): List<UnifiedPluginItem> {
-        val installedByName = manager.inspect().plugins
-            .associateBy { it.name }
+        val installedById = manager.inspect().plugins
+            .associateBy { it.qualifiedId }
 
         val items = mutableListOf<UnifiedPluginItem>()
-        val seenNames = LinkedHashSet<String>()
+        val seenIds = LinkedHashSet<String>()
 
         for (marketplace in AgyPluginMarketplace.entries) {
             val catalog = runCatching { manager.fetchMarketplaceCatalog(marketplace, forceRefresh = false) }
@@ -419,8 +419,9 @@ object PluginsPlazaAggregator {
                 AgyPluginMarketplace.PARTNER -> "AGY Partners"
             }
             for (plugin in catalog) {
-                val installed = installedByName[plugin.name]
-                seenNames.add(plugin.name)
+                val installId = "${plugin.name}@${marketplace.source}"
+                val installed = installedById[installId]
+                seenIds.add(installId)
                 items += UnifiedPluginItem(
                     id = "agy:${marketplace.source}:${plugin.name}",
                     name = plugin.name,
@@ -430,7 +431,7 @@ object PluginsPlazaAggregator {
                     logoUrl = plugin.logoUrl,
                     targetAgent = AgentKind.AGY,
                     sourceLabel = sourceLabel,
-                    installSpec = "${plugin.name}@${marketplace.source}",
+                    installSpec = installId,
                     installed = installed != null,
                     enabled = installed?.enabled,
                     agyMarketplace = marketplace.source
@@ -438,18 +439,18 @@ object PluginsPlazaAggregator {
             }
         }
 
-        for ((name, installed) in installedByName) {
-            if (name in seenNames) continue
+        for ((id, installed) in installedById) {
+            if (id in seenIds) continue
             items += UnifiedPluginItem(
-                id = "agy:local:$name",
-                name = name,
-                displayName = name,
+                id = "agy:local:$id",
+                name = installed.name,
+                displayName = installed.name,
                 description = "",
                 category = "",
                 logoUrl = null,
                 targetAgent = AgentKind.AGY,
                 sourceLabel = installed.source?.takeIf { it.isNotBlank() } ?: "AGY Installed",
-                installSpec = name,
+                installSpec = id,
                 installed = true,
                 enabled = installed.enabled,
                 agyMarketplace = installed.source

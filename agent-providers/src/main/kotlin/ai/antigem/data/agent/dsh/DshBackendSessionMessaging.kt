@@ -261,7 +261,7 @@ internal suspend fun DshBackendService.refreshPresetsImpl() {
 
 internal suspend fun DshBackendService.ensureActiveSessionIdImpl(
     dotProfile: ai.antigem.data.context.DotSessionProfile?,
-): Result<String> = withRpc {
+): Result<String> = withRpc(replaySafe = false) {
     _currentConversation.value?.id?.takeIf { it.isNotBlank() }
         ?: createAndSelectSessionImpl(dotProfile = dotProfile).getOrThrow()
 }
@@ -303,7 +303,7 @@ internal fun DshBackendService.resolveRuntimeCwd(rawPath: String?): String? {
 internal suspend fun DshBackendService.createAndSelectSessionImpl(
     cwd: String? = null,
     dotProfile: ai.antigem.data.context.DotSessionProfile? = null,
-): Result<String> = withRpc { client ->
+): Result<String> = withRpc(replaySafe = false) { client ->
     val draftPrompt = pendingOptimisticMessage?.takeIf { it.sessionId.isBlank() }
     val effectiveCwd = resolveRuntimeCwd(
         cwd?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
@@ -323,6 +323,12 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(
     val draftPermission = permission?.id
     val staged = dotMinimalPreset ?: agent?.id
     val created = client.createSession(cwd = effectiveCwd, agentPreset = staged)
+    suspend fun discardUnconfirmed(failure: Exception): Nothing {
+        withContext(NonCancellable) {
+            runCatching { client.archiveSession(created.sessionId) }.exceptionOrNull()?.let(failure::addSuppressed)
+        }
+        throw failure
+    }
     if (staged != null) check(created.agentPreset == staged) { "DSH did not confirm agent preset $staged." }
     val desiredModel = _selectedModelId.value
     if (desiredModel.contains(':')) {
@@ -332,9 +338,14 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(
             requestedEffort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() },
             notifyOnAdjust = true
         )
-        runCatching {
-            client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
-        }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
+        try {
+            val selected = client.selectConfirmedModel(created.sessionId, provider, model, effort)
+            check(selected.compositeId == desiredModel && (effort == null || selected.reasoningEffort == effort)) {
+                "DSH 未确认所选模型或推理档位，请重新选择后重试。"
+            }
+        } catch (failure: Exception) {
+            discardUnconfirmed(failure)
+        }
     }
     val desiredPerm = if (dotProfile?.disableTools == true) "read-only" else (draftPermission ?: resolvePreferredPermissionPreset())
     val confirmed = if (draftPermission != null || dotProfile?.disableTools == true) {
@@ -343,10 +354,7 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(
                 check(it == desiredPerm) { "DSH did not confirm the requested permission preset." }
             }
         } catch (failure: Exception) {
-            withContext(NonCancellable) {
-                runCatching { client.archiveSession(created.sessionId) }.exceptionOrNull()?.let(failure::addSuppressed)
-            }
-            throw failure
+            discardUnconfirmed(failure)
         }
     } else if (desiredPerm.isNotEmpty()) {
         runCatching { client.setPermissionPreset(created.sessionId, desiredPerm) }

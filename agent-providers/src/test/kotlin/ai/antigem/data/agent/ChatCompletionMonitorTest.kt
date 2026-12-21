@@ -7,6 +7,7 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.OperationSummaryCount
 import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.ToolSemanticCategory
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -45,5 +46,18 @@ class ChatCompletionMonitorTest {
         assertEquals(AgentRunPhase.WAITING_MODEL, live.phase)
         assertEquals(3L, live.startedAtMs)
         assertEquals(emptyList<OperationSummaryCount>(), live.operationCounts)
+    }
+    @Test fun nativeWaitingToolsRemainVisibleBeforeRunStateArrives() {
+        for ((type, status, phase) in listOf(
+            Triple(ToolType.BASH, "PENDING_APPROVAL", AgentRunPhase.WAITING_APPROVAL),
+            Triple(ToolType.ASK_CHOICE, "AWAITING_CHOICE", AgentRunPhase.WAITING_INPUT),
+        )) {
+            val assistant = command.copy(toolCalls = listOf(ToolCall(toolType = type, command = "request", status = status)))
+            for (streaming in listOf(false, true)) {
+                assertEquals(phase, ChatCompletionMonitor.deriveFrontendSnapshot(
+                    chat, listOf(prompt, assistant), isStreaming = streaming, displayName = "",
+                )?.phase)
+            }
+        }
     }
 }

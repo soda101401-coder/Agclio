@@ -11,6 +11,7 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.OperationSummaryCount
 import ai.antigem.domain.model.ToolCall
@@ -308,10 +309,13 @@ object ChatCompletionMonitor {
         val allTools = assistantMessages.flatMap { it.toolCalls }
 
         val pendingApproval = allTools.lastOrNull {
-            it.status.equals("PENDING", ignoreCase = true) || it.status.equals("AWAITING_APPROVAL", ignoreCase = true)
+            ExecutionState.fromLegacyStatus(it.status) == ExecutionState.WAITING_APPROVAL ||
+                it.status.equals("PENDING", ignoreCase = true) || it.status.equals("AWAITING_APPROVAL", ignoreCase = true)
         }
         val pendingQuestion = allTools.lastOrNull {
-            it.toolType == ToolType.ASK_CHOICE && it.status.equals("RUNNING", ignoreCase = true)
+            it.toolType == ToolType.ASK_CHOICE &&
+                (ExecutionState.fromLegacyStatus(it.status) == ExecutionState.WAITING_INPUT ||
+                    it.status.equals("RUNNING", ignoreCase = true))
         }
         val runningTool = allTools.lastOrNull { it.status.equals("RUNNING", ignoreCase = true) }
         val streamingMsg = assistantMessages.lastOrNull { it.isStreaming }

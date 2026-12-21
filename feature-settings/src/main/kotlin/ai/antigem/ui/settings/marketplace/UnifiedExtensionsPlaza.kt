@@ -399,10 +399,9 @@ internal fun UnifiedExtensionsPlaza(
                     AgentKind.AGY -> {
                         val runtimeId = checkNotNull(skillsTarget.runtimeId)
                         val market = AgyPluginMarketplace.entries.single { it.source == item.agyMarketplace }
-                        check(agyNative.inspect().plugins.none { it.name == item.name })
-                        check(agyNative.installOfficial(runtimeId, item.name, market).plugins.any { it.name == item.name }) {
-                            context.getString(R.string.ext_plaza_unconfirmed)
-                        }
+                        val installId = "${item.name}@${market.source}"
+                        check(agyNative.inspect().plugins.none { it.qualifiedId == installId })
+                        agyNative.installOfficial(runtimeId, item.name, market)
                     }
                     AgentKind.CLAUDE -> {
                         val mgr = claude ?: error("Claude Code 未启用")
