@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="agclio_chat_approval_allow">允许</string>
     <string name="agclio_chat_approval_allow_once">允许一次</string>
     <string name="agclio_chat_approval_always">始终允许 %1$s</string>
     <string name="agclio_chat_opencode_approval_remember">OpenCode 会为这个项目记住</string>
@@ -28,6 +29,7 @@
     <string name="agclio_chat_codex_approval_network_allow">始终允许访问 %1$s</string>
     <string name="agclio_chat_codex_approval_network_deny">始终禁止访问 %1$s</string>
     <string name="agclio_chat_native_form_unsupported">暂不支持此原生表单格式。</string>
+    <string name="agclio_chat_paseo_permission_title">Paseo 权限请求</string>
     <string name="agclio_chat_paseo_question_title">Paseo 问答</string>
     <string name="agclio_chat_native_question_unsupported">暂不支持此原生问答格式。</string>
     <string name="agclio_chat_codex_mcp_request_title">Codex MCP 请求</string>

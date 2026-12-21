@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="agclio_chat_approval_allow">Allow</string>
     <string name="agclio_chat_approval_allow_once">Allow once</string>
     <string name="agclio_chat_approval_always">Always allow %1$s</string>
     <string name="agclio_chat_opencode_approval_remember">OpenCode will remember this for the project</string>
@@ -28,6 +29,7 @@
     <string name="agclio_chat_codex_approval_network_allow">Always allow access to %1$s</string>
     <string name="agclio_chat_codex_approval_network_deny">Always block access to %1$s</string>
     <string name="agclio_chat_native_form_unsupported">This native form is not supported yet.</string>
+    <string name="agclio_chat_paseo_permission_title">Paseo permission request</string>
     <string name="agclio_chat_paseo_question_title">Paseo question</string>
     <string name="agclio_chat_native_question_unsupported">This native question format is not supported yet.</string>
     <string name="agclio_chat_codex_mcp_request_title">Codex MCP request</string>

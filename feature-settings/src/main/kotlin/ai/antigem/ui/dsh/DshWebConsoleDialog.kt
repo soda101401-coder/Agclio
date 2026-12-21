@@ -90,6 +90,7 @@ internal fun DshWebConsoleDialog(
 
     DsFullScreenDialog(
         onDismissRequest = onDismiss,
+        dismissOnBackPress = !canGoBack,
     ) {
         BackHandler(enabled = canGoBack) { webViewRef?.goBack() }
         Column(

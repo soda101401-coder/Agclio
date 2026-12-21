@@ -94,4 +94,9 @@
     <string name="open_code_mcp_catalog_copy_template">Copy template</string>
     <string name="open_code_mcp_catalog_tools_title">Tool catalog</string>
     <string name="open_code_mcp_catalog_tools_description">The public OpenCode HTTP API does not provide a separate MCP tools/list endpoint. OpenCode’s native MCP client and Code Mode handle tool discovery, parameter schemas, approval, and execution. Agclio does not connect to the MCP servers a second time or infer a complete catalog from chat history. It shows the tool execution records returned by OpenCode; calls inside Code Mode may not appear as separate rows.</string>
+    <string name="open_code_default_shell_title">Default shell</string>
+    <string name="open_code_default_shell_footer">This setting applies only to the current OpenCode service, not to the Agclio terminal or other agents.</string>
+    <string name="open_code_default_shell_loading">Reading the default shell…</string>
+    <string name="open_code_default_shell_auto">Select automatically</string>
+    <string name="open_code_default_shell_active">Currently active</string>
 </resources>

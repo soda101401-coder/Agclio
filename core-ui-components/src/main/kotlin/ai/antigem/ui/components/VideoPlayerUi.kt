@@ -807,22 +807,28 @@ private fun SeekBar(c: VideoPlayerController, onScrub: (Float?) -> Unit, modifie
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     fun fraction(x: Float) = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    drag = fraction(down.position.x)
-                    onScrub(drag)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                        drag = fraction(change.position.x)
+                    try {
+                        drag = fraction(down.position.x)
                         onScrub(drag)
-                        change.consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: return@awaitEachGesture
+                            if (!change.pressed) {
+                                // Compose delivers system cancellation as a consumed release.
+                                if (change.isConsumed) return@awaitEachGesture
+                                change.consume()
+                                break
+                            }
+                            drag = fraction(change.position.x)
+                            onScrub(drag)
+                            change.consume()
+                        }
+                        drag?.let { c.seekTo((it * duration).toInt()) }
+                    } finally {
+                        drag = null
+                        onScrub(null)
                     }
-                    drag?.let { c.seekTo((it * duration).toInt()) }
-                    drag = null
-                    onScrub(null)
                 }
             }
     ) {

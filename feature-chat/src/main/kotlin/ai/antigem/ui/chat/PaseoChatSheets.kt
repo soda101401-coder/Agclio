@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.core.resources.R
+import android.content.res.Resources
 import androidx.compose.ui.res.stringResource
 
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -178,6 +179,7 @@ internal fun PaseoSubmissionStatus(submission: PaseoSubmission, canRestore: Bool
 
 internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
     agent: ai.antigem.domain.model.AgentKind,
+    resources: Resources,
     onAction: (ai.antigem.data.agent.paseo.PaseoPermissionAction) -> Unit,
 ): ai.antigem.ui.agents.ApprovalItem {
     val primaryActionIndex = actions.indexOfFirst {
@@ -186,18 +188,24 @@ internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
             it.behavior.equals("allow_once", ignoreCase = true)
     }.takeIf { it >= 0 } ?: actions.indexOfFirst { !it.behavior.equals("deny", ignoreCase = true) }
     val nativeActions = actions.mapIndexed { index, action ->
+        val denied = action.behavior.equals("deny", ignoreCase = true)
         val kind = when {
-            action.behavior.equals("deny", ignoreCase = true) -> ai.antigem.ui.designsystem.DsButtonKind.DANGER
+            denied -> ai.antigem.ui.designsystem.DsButtonKind.DANGER
             index == primaryActionIndex -> ai.antigem.ui.designsystem.DsButtonKind.PRIMARY
             else -> ai.antigem.ui.designsystem.DsButtonKind.SECONDARY
         }
-        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) } to kind
+        val label = if (action.id != null) action.label else resources.getString(
+            if (denied) R.string.agent_approval_panel_deny else R.string.agclio_chat_approval_allow
+        )
+        ai.antigem.ui.agents.ApprovalChoice(label) { onAction(action) } to kind
     }
     return ai.antigem.ui.agents.ApprovalItem(
         key = "$serverId:$key",
         agent = agent,
         icon = DsRoundedIcons.Security,
-        title = request.optString("title").ifBlank { request.optString("name", "Paseo 权限请求") },
+        title = request.optString("title").ifBlank { request.optString("name") }.ifBlank {
+            resources.getString(R.string.agclio_chat_paseo_permission_title)
+        },
         reason = request.optString("description").takeIf { it.isNotBlank() },
         // nativeActions owns the entire visible action set; no synthetic approval/deny buttons.
         primary = nativeActions.getOrNull(primaryActionIndex)?.first

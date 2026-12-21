@@ -226,8 +226,8 @@ internal fun OpenCodeDefaultShellPanel(
     }
 
     SettingsSection(
-        title = "默认 Shell",
-        footer = "OpenCode 命令使用的 Shell 由当前服务管理，不改变 Agclio 终端或其他 Agent 的配置。"
+        title = stringResource(R.string.open_code_default_shell_title),
+        footer = stringResource(R.string.open_code_default_shell_footer)
     ) {
         DsGroupedCard {
             val hasHeaderStatus = (busy && settings == null) || failure != null
@@ -236,15 +236,15 @@ internal fun OpenCodeDefaultShellPanel(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (busy && settings == null) DsLoadingRow(label = "正在读取默认 Shell…")
+                    if (busy && settings == null) DsLoadingRow(label = stringResource(R.string.open_code_default_shell_loading))
                     failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
                 }
             }
             settings?.let { current ->
                 if (hasHeaderStatus) DsHairlineDivider()
                 DsSettingsRow(
-                    title = "自动选择",
-                    subtitle = if (current.selected == null) "当前生效" else null,
+                    title = stringResource(R.string.open_code_default_shell_auto),
+                    subtitle = if (current.selected == null) stringResource(R.string.open_code_default_shell_active) else null,
                     enabled = !busy && current.selected != null,
                     trailing = if (current.selected == null) {
                         { Icon(DsRoundedIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }

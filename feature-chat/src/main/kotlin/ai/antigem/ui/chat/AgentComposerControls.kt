@@ -293,9 +293,9 @@ internal fun AgentComposerRequests(
     val pendingApprovals = if (state.isAgyChat && activeControls == null && !state.isPaseoChat)
         viewModel.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val approvalItems = when {
-        state.isPaseoChat -> remember(state.activeConversationKey, currentConv?.agent, state.paseoPermission, viewModel) {
+        state.isPaseoChat -> remember(state.activeConversationKey, currentConv?.agent, state.paseoPermission, viewModel, locales) {
             listOfNotNull(state.paseoPermission?.takeUnless { it.isQuestion }?.let { pending ->
-                pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY) { action ->
+                pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY, resources) { action ->
                     viewModel.paseoBackend.answerPermission(pending, action)
                 }
             })
