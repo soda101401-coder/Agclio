@@ -399,6 +399,11 @@ object ThemeManager {
     fun find(idOrName: String?): AppTheme? {
         val q = idOrName?.trim().orEmpty()
         if (q.isEmpty()) return null
+        // The first frame normally needs one default, not the theme picker's full catalog.
+        when (q) {
+            BuiltInThemes.LIGHT_DEFAULT -> return BuiltInThemes.default(dark = false)
+            BuiltInThemes.DARK_DEFAULT -> return BuiltInThemes.default(dark = true)
+        }
         val builtIn = BuiltInThemes.all
         val custom = customThemes
         (builtIn.firstOrNull { it.id == q } ?: custom.firstOrNull { it.id == q })?.let { return it }

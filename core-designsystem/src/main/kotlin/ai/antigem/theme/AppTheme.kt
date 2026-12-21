@@ -402,7 +402,7 @@ object BuiltInThemes {
 
     /** Blue accent variant; neutral surfaces and semantic status colors stay unchanged. */
     private fun blueAccent(dark: Boolean): AppTheme {
-        val neutral = pureNeutral(dark)
+        val neutral = default(dark)
         val accent = if (dark) 0xFF6485FF else 0xFF4166E8
         val m = neutral.colors.toMutableMap()
         val overrides = mapOf(
@@ -423,16 +423,19 @@ object BuiltInThemes {
         )
     }
 
+    private val neutralLight by lazy { pureNeutral(false) }
+    private val neutralDark by lazy { pureNeutral(true) }
+
     val all: List<AppTheme> by lazy {
         listOf(
-            pureNeutral(false),
-            pureNeutral(true),
+            neutralLight,
+            neutralDark,
             blueAccent(false),
             blueAccent(true)
         )
     }
 
-    fun default(dark: Boolean): AppTheme = all.first { it.id == if (dark) DARK_DEFAULT else LIGHT_DEFAULT }
+    fun default(dark: Boolean): AppTheme = if (dark) neutralDark else neutralLight
 
     /**
      * A built-in theme's place among the recommended ones of its side: 0 = the default (also the top pick);

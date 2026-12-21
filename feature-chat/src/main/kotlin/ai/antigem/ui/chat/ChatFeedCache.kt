@@ -92,6 +92,7 @@ object ChatFeedCache {
      */
     class SessionParser {
         private val items = HashMap<MessageKey, CachedMessage>()
+        private var retainedMessages: List<ChatMessage>? = null
         internal data class Prefix(
             val messages: List<ChatMessage>,
             val feed: List<ChatFeedItem>,
@@ -144,6 +145,17 @@ object ChatFeedCache {
         }
 
         internal fun retain(messages: List<ChatMessage>) {
+            val previous = retainedMessages
+            retainedMessages = messages
+            if (previous != null && previous.size <= messages.size) {
+                // A stream delta or a pure append leaves all previous message keys in the feed.
+                // Content changes still go through getOrParse's full message comparison.
+                val current = messages.iterator()
+                if (previous.all { old ->
+                        val next = current.next()
+                        old === next || (old.id == next.id && old.conversationId == next.conversationId)
+                    }) return
+            }
             val keys = messages.mapTo(HashSet(), ::keyOf)
             items.keys.retainAll(keys)
         }

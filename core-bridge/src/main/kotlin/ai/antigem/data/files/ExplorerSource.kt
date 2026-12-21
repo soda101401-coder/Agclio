@@ -141,7 +141,7 @@ object PhoneSource : ExplorerSource {
         return count
     }
 
-    private fun entryOf(f: File): ExplorerEntry {
+    private fun entryOf(f: File, includeChildCounts: Boolean = true): ExplorerEntry {
         val isDir = f.isDirectory
         val symlink = runCatching { f.canonicalPath != f.absolutePath }.getOrDefault(false)
         return ExplorerEntry(
@@ -153,7 +153,7 @@ object PhoneSource : ExplorerSource {
             ext = if (isDir) "" else f.extension.lowercase(),
             symlink = symlink,
             mode = entryMode(f, isDir),
-            childCount = if (isDir) childCount(f) else 0
+            childCount = if (isDir && includeChildCounts) childCount(f) else 0
         )
     }
 
@@ -164,14 +164,19 @@ object PhoneSource : ExplorerSource {
         else "无法打开 ${f.absolutePath}"
     }
 
-    override suspend fun list(dir: String): Result<ExplorerListing> = withContext(Dispatchers.IO) {
+    override suspend fun list(dir: String): Result<ExplorerListing> = listDirectory(dir, includeChildCounts = true)
+
+    // Transfer walks the directory itself and only needs paths, sizes, and types.
+    internal suspend fun listForTransfer(dir: String): Result<ExplorerListing> = listDirectory(dir, includeChildCounts = false)
+
+    private suspend fun listDirectory(dir: String, includeChildCounts: Boolean): Result<ExplorerListing> = withContext(Dispatchers.IO) {
         val d = resolve(dir)
         runCatching { requirePhonePath(d) }.exceptionOrNull()?.let { return@withContext Result.failure(it) }
         if (!d.isDirectory) return@withContext Result.failure(Exception(if (d.exists()) "${d.name} 不是文件夹" else "${d.absolutePath} 不存在"))
         val files = d.listFiles() ?: return@withContext Result.failure(Exception(noAccess(d)))
         val items = files.mapNotNull { file ->
             coroutineContext.ensureActive()
-            if (runCatching { requirePhonePath(file) }.isSuccess) entryOf(file) else null
+            if (runCatching { requirePhonePath(file) }.isSuccess) entryOf(file, includeChildCounts) else null
         }
         Result.success(ExplorerListing(d.absolutePath, d.parent ?: "/", home, items))
     }
@@ -537,7 +542,7 @@ object CrossTransfer {
             coroutineContext.ensureActive()
             require(depth <= 128 && visited.add(path)) { "文件目录过深或存在循环。" }
             val listing = (if (side == ExplorerSide.BRIDGE) FileExplorerApi.listScoped(path, bridgeScope, sourceMarker)
-                else PhoneSource.list(path)).getOrThrow()
+                else PhoneSource.listForTransfer(path)).getOrThrow()
             for (e in listing.entries) {
                 require(e.path == listing.path.trimEnd('/') + "/" + e.name) { "文件列表路径不一致。" }
                 add(e, "$rel/${e.name}")
@@ -571,7 +576,7 @@ object CrossTransfer {
         val to = if (from == ExplorerSide.PHONE) ExplorerSide.BRIDGE else ExplorerSide.PHONE
         val destMarker = if (to == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(destDir)) else null
         val existing = (if (to == ExplorerSide.BRIDGE) FileExplorerApi.listScoped(destDir, bridgeScope, destMarker)
-            else PhoneSource.list(destDir)).getOrElse { return FsResult(false, error = it.message ?: "无法打开目标文件夹") }
+            else PhoneSource.listForTransfer(destDir)).getOrElse { return FsResult(false, error = it.message ?: "无法打开目标文件夹") }
         val destPath = existing.path
         val taken = existing.entries.map { it.name }.toMutableSet()
         // the name each selected item gets there
