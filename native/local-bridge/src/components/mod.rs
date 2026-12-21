@@ -34,7 +34,7 @@ use sha2::{Digest, Sha256, Sha512};
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{self, BufRead, Read, Write},
+    io::{self, BufRead, BufWriter, Read, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -178,12 +178,13 @@ where
             .unwrap_or(0)
     ));
     let download_result = async {
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create_new(true)
             .write(true)
             .open(&partial)
             .map_err(|e| e.to_string())?;
         let _ = fs::set_permissions(&partial, fs::Permissions::from_mode(0o600));
+        let mut file = BufWriter::with_capacity(64 * 1024, file);
         log(&format!("Downloading {}", rel.url));
 
         let mut resp = client

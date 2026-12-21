@@ -33,12 +33,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import ai.antigem.theme.AgclioDesign
@@ -652,13 +652,7 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
     val adb by ai.antigem.data.adb.AdbConnectManager.state.collectAsState()
     val shellReady by ai.antigem.data.adb.LinuxShizukuBridge.ready.collectAsState()
     val connected = adb.connectedDevice
-    var automationAllowed by remember { mutableStateOf(ai.antigem.data.automation.AndroidAutomation.isServiceRunning()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            automationAllowed = ai.antigem.data.automation.AndroidAutomation.isServiceRunning()
-            delay(1000)
-        }
-    }
+    val automationAllowed by AutomationControl.accessibilityRunning.collectAsState()
     val automationTasks by ai.antigem.data.automation.LocalAutomationScheduler.tasks.collectAsState()
     val enabledAutomations = automationTasks.count { it.enabled }
     val c = ai.antigem.theme.AppColors

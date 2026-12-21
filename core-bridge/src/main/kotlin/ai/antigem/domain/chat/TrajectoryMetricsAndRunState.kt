@@ -289,9 +289,9 @@ private fun TrajectoryEngine.summarizeLiveSubagentActivity(): Pair<Int, String?>
     }
     if (activeEntries.isEmpty()) return 0 to null
     val (_, latestSteps) = activeEntries.last()
-    val sorted = latestSteps.toSortedMap()
-    val targetEntry = sorted.entries.lastOrNull { isStepStatusActive(it.value.status) }
-        ?: sorted.entries.lastOrNull()
+    val entries = latestSteps.entries
+    val targetEntry = entries.asSequence().filter { isStepStatusActive(it.value.status) }.maxByOrNull { it.key }
+        ?: entries.maxByOrNull { it.key }
     val summary = targetEntry?.let { (stepIdx, step) ->
         val tb = step.task_boundary
         when {
