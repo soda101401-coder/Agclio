@@ -100,6 +100,7 @@ internal data class ProviderRowState(
     val removable: Boolean,
     val apiKeyEnv: String?,
     val credential: DshCredentialInfo?,
+    val clearCredentialRef: String?,
     val removableCredentialRef: String?,
     val currentBaseUrl: String?,
     val currentProtocol: String?,
@@ -323,7 +324,7 @@ internal fun EditProviderSubPage(
             DsKeyValueCard(rows = infoRows)
         }
 
-        val canClearKey = row.credential?.configured == true && row.credential.writable
+        val canClearKey = row.clearCredentialRef != null
         val canRemoveProvider = row.removable && onRemove != null
         if (canClearKey || canRemoveProvider) {
             SettingsSection(title = stringResource(R.string.agclio_dsh_models_danger)) {
@@ -350,7 +351,8 @@ internal fun EditProviderSubPage(
         }
     }
 
-    if (confirmClearKey) {
+    val clearCredentialRef = row.clearCredentialRef
+    if (confirmClearKey && clearCredentialRef != null) {
         DsConfirmDialog(
             title = stringResource(R.string.agclio_dsh_models_clear_key_title),
             message = stringResource(R.string.agclio_dsh_models_clear_warning, row.entry.displayName),
@@ -362,8 +364,7 @@ internal fun EditProviderSubPage(
                 confirmClearKey = false
                 scope.launch {
                     onBusyChange(true)
-                    val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
-                    val res = backend.unsetCredential(keyRef)
+                    val res = backend.unsetCredential(clearCredentialRef)
                     onBusyChange(false)
                     res.onSuccess { onSuccess(context.getString(R.string.agclio_dsh_models_cleared, row.entry.displayName)) }
                         .onFailure { err -> onError(err.message ?: context.getString(R.string.agclio_dsh_models_clear_failed)) }

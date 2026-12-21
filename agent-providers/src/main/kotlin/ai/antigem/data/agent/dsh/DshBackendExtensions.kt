@@ -14,6 +14,7 @@ import ai.antigem.protocol.dsh.DshPluginBundle
 import ai.antigem.protocol.dsh.DshPluginEntry
 import ai.antigem.protocol.dsh.DshPluginOperationResult
 import ai.antigem.protocol.dsh.DshPluginRegistries
+import ai.antigem.protocol.dsh.DshProtocolException
 import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshCredentialInfo
 import ai.antigem.protocol.dsh.DshDiscoveredModel
@@ -25,6 +26,7 @@ import ai.antigem.protocol.dsh.DshJobOutputFrame
 import ai.antigem.protocol.dsh.DshProviderInfo
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -34,6 +36,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import java.io.IOException
 import ai.antigem.data.agent.dsh.DshBackendService.*
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.MCP_MANAGER_NAMESPACE
@@ -44,13 +47,13 @@ internal suspend fun DshBackendService.listPluginBundlesImpl(): Result<List<DshP
 
 internal suspend fun DshBackendService.listPluginEntriesImpl(): Result<List<DshPluginEntry>> = withRpc { it.listPluginEntries() }
 
-internal suspend fun DshBackendService.setPluginEntryEnabledImpl(entryId: String, enabled: Boolean): Result<DshPluginOperationResult> = withRpc { client ->
+internal suspend fun DshBackendService.setPluginEntryEnabledImpl(entryId: String, enabled: Boolean): Result<DshPluginOperationResult> = withPluginMutation { client ->
     val res = client.setPluginEntryEnabled(entryId, enabled)
     refreshSlashCommandsAndSkills()
     res
 }
 
-internal suspend fun DshBackendService.setPluginBundleEnabledImpl(name: String, enabled: Boolean): Result<DshPluginOperationResult> = withRpc { client ->
+internal suspend fun DshBackendService.setPluginBundleEnabledImpl(name: String, enabled: Boolean): Result<DshPluginOperationResult> = withPluginMutation { client ->
     val res = client.setPluginBundleEnabled(name, enabled)
     refreshSlashCommandsAndSkills()
     res
@@ -63,31 +66,57 @@ internal suspend fun DshBackendService.installPluginBundleImpl(
 ): Result<DshPluginOperationResult> {
     val requestId = java.util.UUID.randomUUID().toString()
     _pluginInstallRequestId.value = requestId
-    return withRpc { client ->
-        val result = client.installPluginBundle(spec = spec, enabled = enabled, registry = registry, requestId = requestId)
-        refreshSlashCommandsAndSkills()
-        result
-    }.also {
-        if (_pluginInstallRequestId.value == requestId) _pluginInstallRequestId.value = null
+    return try {
+        withPluginMutation { client ->
+            val result = client.installPluginBundle(spec = spec, enabled = enabled, registry = registry, requestId = requestId)
+            refreshSlashCommandsAndSkills()
+            result
+        }
+    } finally {
+        _pluginInstallRequestId.compareAndSet(requestId, null)
     }
 }
 
-internal suspend fun DshBackendService.cancelPluginInstallImpl(): Result<Unit> = withRpc { client ->
+internal suspend fun DshBackendService.cancelPluginInstallImpl(): Result<Unit> {
     val requestId = _pluginInstallRequestId.value
-        ?: throw IllegalStateException("当前没有正在进行的插件安装")
-    client.cancelPluginInstall(requestId)
+        ?: return Result.failure(IllegalStateException(context.getString(R.string.agclio_dsh_plugins_cancel_not_running)))
+    return withPluginMutation { client ->
+        when (client.cancelPluginInstall(requestId)) {
+            "cancelled" -> Unit
+            "too-late" -> error(context.getString(R.string.agclio_dsh_plugins_cancel_too_late))
+            "not-running" -> error(context.getString(R.string.agclio_dsh_plugins_cancel_not_running))
+            else -> error(context.getString(R.string.agclio_dsh_plugins_write_unconfirmed))
+        }
+    }
 }
 
-internal suspend fun DshBackendService.removePluginBundleImpl(name: String): Result<DshPluginOperationResult> = withRpc { client ->
+internal suspend fun DshBackendService.removePluginBundleImpl(name: String): Result<DshPluginOperationResult> = withPluginMutation { client ->
     val res = client.removePluginBundle(name)
     refreshSlashCommandsAndSkills()
     res
 }
 
-internal suspend fun DshBackendService.updatePluginBundleImpl(name: String, version: String): Result<DshPluginOperationResult> = withRpc { client ->
+internal suspend fun DshBackendService.updatePluginBundleImpl(name: String, version: String): Result<DshPluginOperationResult> = withPluginMutation { client ->
     val res = client.updatePluginBundle(name, version)
     refreshSlashCommandsAndSkills()
     res
+}
+
+// The host may have already changed the profile when the response is lost.
+private suspend fun <T> DshBackendService.withPluginMutation(
+    block: suspend (DshRpcClient) -> T
+): Result<T> = withRpc(replaySafe = false) { client ->
+    try {
+        block(client)
+    } catch (failure: Exception) {
+        val unconfirmed = when (failure) {
+            is DshConnection.HttpStatusException -> failure.statusCode == 408 || failure.statusCode >= 500
+            is IOException, is DshProtocolException, is SerializationException -> true
+            else -> false
+        }
+        if (!unconfirmed) throw failure
+        throw IllegalStateException(context.getString(R.string.agclio_dsh_plugins_write_unconfirmed), failure)
+    }
 }
 
 internal suspend fun DshBackendService.pluginRegistriesImpl(): Result<DshPluginRegistries> = withRpc { it.pluginRegistries() }

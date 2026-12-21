@@ -71,8 +71,12 @@ class DshRpcClient(
     @Volatile
     internal var preferredModelCatalogMethod: String? = null
 
-    suspend fun call(endpoint: String, args: JsonObject = buildJsonObject {}): JsonElement {
-        return when (val outcome = connection.callRpc(endpoint, args)) {
+    suspend fun call(
+        endpoint: String,
+        args: JsonObject = buildJsonObject {},
+        replaySafe: Boolean = true
+    ): JsonElement {
+        return when (val outcome = connection.callRpc(endpoint, args, replaySafe)) {
             is DshRpcOutcome.Ok -> outcome.value
             is DshRpcOutcome.Error -> throw outcome.error
         }

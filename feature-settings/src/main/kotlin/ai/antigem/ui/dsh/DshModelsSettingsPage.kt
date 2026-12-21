@@ -159,8 +159,10 @@ fun DshModelsSettingsPage(
                     val baseProfile = ns?.base?.jsonObjectAt(entry.settingsPath)
                     val envRef = valueProfile?.str("apiKeyEnv")?.takeIf { it.isNotBlank() }
                     val effectiveRef = envRef ?: deriveKeyRef(entry.provider)
-                    val cred = creds[effectiveRef]
-                        ?: entry.nativeAuth?.env?.firstNotNullOfOrNull { creds[it] }
+                    val nativeAuth = entry.nativeAuth
+                    val shownCredentialRef = if (envRef != null || nativeAuth == null) effectiveRef
+                        else nativeAuth.env.firstOrNull { it !in entry.baseURLEnv && creds[it]?.configured == true }
+                    val cred = shownCredentialRef?.let(creds::get)
                     val configured = (valueProfile != null && valueProfile.isNotEmpty()) ||
                         entry.provider in activeIds ||
                         cred?.configured == true
@@ -177,6 +179,10 @@ fun DshModelsSettingsPage(
                         removable = removable,
                         apiKeyEnv = envRef,
                         credential = cred,
+                        clearCredentialRef = shownCredentialRef?.takeIf {
+                            // Don't extend deletion to a newly discovered provider alias.
+                            it == effectiveRef && cred?.configured == true && cred.writable && cred.source == "file"
+                        },
                         removableCredentialRef = envRef?.takeIf { ref ->
                             ref == deriveKeyRef(entry.provider) && creds[ref]?.let { it.configured && it.writable } == true
                         },

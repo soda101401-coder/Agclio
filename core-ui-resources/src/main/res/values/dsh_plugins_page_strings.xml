@@ -10,9 +10,12 @@
     <string name="agclio_dsh_plugins_auth_link_unavailable">No authorization link is available</string>
     <string name="agclio_dsh_plugins_market">Marketplace</string>
     <string name="agclio_dsh_plugins_close">Close</string>
-    <string name="agclio_dsh_plugins_installing_can_cancel">Installing plugin. You can cancel at any time.</string>
+    <string name="agclio_dsh_plugins_installing_can_cancel">Installing plugin. You can cancel before it is applied.</string>
     <string name="agclio_dsh_plugins_cancel_install">Cancel installation</string>
     <string name="agclio_dsh_plugins_cancelled_install">Installation canceled</string>
+    <string name="agclio_dsh_plugins_write_unconfirmed">DSH could not confirm the plugin operation. Refresh the plugin list before trying again.</string>
+    <string name="agclio_dsh_plugins_cancel_too_late">The installation is already applying and can no longer be canceled.</string>
+    <string name="agclio_dsh_plugins_cancel_not_running">DSH did not find an active installation to cancel.</string>
     <string name="agclio_dsh_plugins_cancel_install_failed">Could not cancel installation</string>
     <string name="agclio_dsh_plugins_install_action">Install plugin</string>
     <string name="agclio_dsh_plugins_more">More actions</string>

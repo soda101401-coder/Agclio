@@ -43,6 +43,8 @@ class DotGroupRuntime internal constructor(
     private class MemberSlot {
         val lock = Mutex()
         var session: MemberSession? = null
+        // Includes callers waiting for lock; changed only inside members.compute.
+        var reservedTurns: Int = 0
     }
 
     private data class MemberSession(
@@ -82,6 +84,29 @@ class DotGroupRuntime internal constructor(
         }
     }
 
+    private suspend inline fun withMemberTurn(
+        key: MemberKey,
+        action: (MemberSlot) -> DotGroupTurnResult,
+    ): DotGroupTurnResult {
+        val slot = checkNotNull(members.compute(key) { _, current ->
+            (current ?: MemberSlot()).also { it.reservedTurns++ }
+        })
+        try {
+            return slot.lock.withLock { action(slot) }
+        } finally {
+            members.computeIfPresent(key) { _, current ->
+                if (current !== slot) return@computeIfPresent current
+                current.reservedTurns--
+                if (current.reservedTurns != 0 || !current.lock.tryLock()) return@computeIfPresent current
+                try {
+                    current.takeIf { it.session != null }
+                } finally {
+                    current.lock.unlock()
+                }
+            }
+        }
+    }
+
     private suspend fun closeSession(slot: MemberSlot, automatic: Boolean = false): Boolean {
         val session = slot.session ?: return true
         val child = session.child
@@ -111,12 +136,13 @@ class DotGroupRuntime internal constructor(
             if (slot.lock.tryLock()) {
                 try {
                     val session = slot.session
-                    if (session != null) {
-                        if (remote || session.runtimeId != runtimeId || session.profileId != profileId) {
-                            retire(key, slot)
-                        } else if (now - session.lastActiveMs > SESSION_IDLE_MS &&
-                            closeSession(slot, automatic = true)) {
-                            members.remove(key, slot)
+                    if (session != null && (remote || session.runtimeId != runtimeId || session.profileId != profileId)) {
+                        retire(key, slot)
+                    } else if (session == null || (now - session.lastActiveMs > SESSION_IDLE_MS &&
+                            closeSession(slot, automatic = true))) {
+                        // Cleanup can suspend while a fresh turn is already waiting for this slot.
+                        members.computeIfPresent(key) { _, current ->
+                            current.takeUnless { it === slot && it.reservedTurns == 0 }
                         }
                     }
                 } finally {
@@ -169,12 +195,11 @@ class DotGroupRuntime internal constructor(
                 AgentPersistentStorage.activeProfile(app) == profileId
         }
         evictSessions(System.currentTimeMillis(), runtime.id, profileId)
-        val slot = members.computeIfAbsent(key) { MemberSlot() }
         val effort = reasoningEffort.takeIf { kind == AgentKind.CLAUDE || kind == AgentKind.CODEX }
-        fun ownsSlot() = members[key] === slot && binding.isLive()
 
-        slot.lock.withLock {
-            if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(null)
+        withMemberTurn(key) { slot ->
+            fun ownsSlot() = members[key] === slot && binding.isLive()
+            if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
             var sessionId: String? = null
             var streamedText = ""
             val stream: suspend (String) -> Unit = { partial ->
@@ -192,7 +217,7 @@ class DotGroupRuntime internal constructor(
                     cached.modelId == modelId && cached.effort == effort && cached.pureChat == pureChat &&
                     cached.cwd == cwd && cached.nativeRoot == nativeRoot
                 if (!sameConfig && !closeSession(slot, automatic = true)) {
-                    return@withLock DotGroupTurnResult.Failed(cached?.child?.id,
+                    return@withMemberTurn DotGroupTurnResult.Failed(cached?.child?.id,
                         "The current team is still working or its state is unconfirmed. Try the new settings after it finishes.")
                 }
                 if (sameConfig && cached != null && (cached.turnCount >= MAX_TURNS ||
@@ -215,9 +240,9 @@ class DotGroupRuntime internal constructor(
                 } else {
                     val available = provider.profiles(binding, kind).filter { it.available }
                     val resolved = resolveGroupProfile(available, modelId, displayName)
-                        ?: return@withLock DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
+                        ?: return@withMemberTurn DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
                     val prompt = initialPrompt()
-                    if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(null)
+                    if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
                     val request = TeamChildSpawnRequest(
                         parentSessionId = roomId,
                         rootSessionId = roomId,
@@ -237,7 +262,7 @@ class DotGroupRuntime internal constructor(
                     DotIsolatedSessionRegistry.get(app).register(child.id)
                     session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat, cwd, nativeRoot)
                     slot.session = session
-                    if (!ownsSlot()) return@withLock DotGroupTurnResult.Aborted(child.id)
+                    if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length
                     onSession(child.id)
                     outcome = if (attachments.isEmpty()) child.run(prompt, update = {}, onText = stream) else child.runWithAttachments(prompt, attachments, update = {}, onText = stream)
@@ -261,8 +286,10 @@ class DotGroupRuntime internal constructor(
                 DotGroupTurnResult.Failed(sessionId, e.message?.takeIf { it.isNotBlank() } ?: "Failed to run $displayName")
             } finally {
                 _activeTurnCount.update { (it - 1).coerceAtLeast(0) }
-                if (!binding.isLive()) closeSession(slot)
-                if (slot.session == null) members.remove(key, slot)
+                if (!binding.isLive()) {
+                    closeSession(slot)
+                    members.remove(key, slot)
+                }
             }
         }
     }

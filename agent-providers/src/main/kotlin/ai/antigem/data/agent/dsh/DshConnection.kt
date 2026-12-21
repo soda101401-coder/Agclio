@@ -14,9 +14,11 @@ import okhttp3.OkHttpClient
 import java.io.EOFException
 import java.net.Proxy
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.BufferedSink
 import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
@@ -104,14 +106,23 @@ class DshConnection(
     }
 
     /** Sends a unary Typert Remote RPC call (`POST /api/<endpoint>`). */
-    suspend fun callRpc(endpoint: String, args: JsonObject): DshRpcOutcome = withContext(Dispatchers.IO) {
-        val bodyJson = DshProtocol.encodeRpcRequest(endpoint, args)
+    suspend fun callRpc(
+        endpoint: String,
+        args: JsonObject,
+        replaySafe: Boolean = true
+    ): DshRpcOutcome = withContext(Dispatchers.IO) {
+        val body = DshProtocol.encodeRpcRequest(endpoint, args).toRequestBody(JSON_MEDIA_TYPE)
         val req = baseRequestBuilder("$baseUrl/api/$endpoint")
-            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .post(if (replaySafe) body else object : RequestBody() {
+                override fun contentType() = body.contentType()
+                override fun contentLength() = body.contentLength()
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+            })
             .header("Accept", "application/json")
             .build()
 
-        executeWithEofRetry {
+        fun execute(): DshRpcOutcome =
             httpClient.newCall(req).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 if (resp.code == 401 || resp.code == 403) {
@@ -122,7 +133,7 @@ class DshConnection(
                 }
                 DshProtocol.decodeRpcResponse(text)
             }
-        }
+        if (replaySafe) executeWithEofRetry(::execute) else execute()
     }
 
     /**

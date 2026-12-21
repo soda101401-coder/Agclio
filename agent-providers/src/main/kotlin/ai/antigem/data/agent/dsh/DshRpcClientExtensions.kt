@@ -54,7 +54,8 @@ internal suspend fun DshRpcClient.setPluginBundleEnabledImpl(
             buildJsonObject {
                 put("name", JsonPrimitive(name))
                 put("enabled", JsonPrimitive(enabled))
-            }
+            },
+            replaySafe = false
         )
     )
 
@@ -68,7 +69,8 @@ internal suspend fun DshRpcClient.setPluginEntryEnabledImpl(
             buildJsonObject {
                 put("id", JsonPrimitive(entryId))
                 put("enabled", JsonPrimitive(enabled))
-            }
+            },
+            replaySafe = false
         )
     )
 
@@ -89,18 +91,26 @@ internal suspend fun DshRpcClient.installPluginBundleImpl(
             buildJsonObject {
                 put("spec", JsonPrimitive(spec.trim()))
                 put("options", options)
-            }
+            },
+            replaySafe = false
         )
     )
 }
 
-internal suspend fun DshRpcClient.cancelPluginInstallImpl(requestId: String) {
-    call("pluginManager/cancelInstall", buildJsonObject { put("requestId", JsonPrimitive(requestId)) })
-}
+internal suspend fun DshRpcClient.cancelPluginInstallImpl(requestId: String): String? =
+    (call(
+        "pluginManager/cancelInstall",
+        buildJsonObject { put("requestId", JsonPrimitive(requestId)) },
+        replaySafe = false
+    ) as? JsonObject)?.get("status")?.let { (it as? JsonPrimitive)?.contentOrNull }
 
 internal suspend fun DshRpcClient.removePluginBundleImpl(name: String): DshPluginOperationResult =
     DshExtensionsProtocol.decodePluginOperationResult(
-        call("pluginManager/removeBundle", buildJsonObject { put("name", JsonPrimitive(name)) })
+        call(
+            "pluginManager/removeBundle",
+            buildJsonObject { put("name", JsonPrimitive(name)) },
+            replaySafe = false
+        )
     )
 
 internal suspend fun DshRpcClient.updatePluginBundleImpl(
@@ -113,7 +123,8 @@ internal suspend fun DshRpcClient.updatePluginBundleImpl(
             buildJsonObject {
                 put("name", JsonPrimitive(name))
                 put("version", JsonPrimitive(version))
-            }
+            },
+            replaySafe = false
         )
     )
 
