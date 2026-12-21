@@ -150,7 +150,9 @@ class AgyChatBackend(
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
     /** The model each chat was last given (the picker shows it when the chat is opened). */
-    internal val chatModels = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal val chatModels by lazy {
+        java.util.concurrent.ConcurrentHashMap(AgyChatModelPrefs.loadAll(application))
+    }
 
     init {
         // the usage pill under a reply names its model, as the "Switched to …" divider does
@@ -211,7 +213,6 @@ class AgyChatBackend(
     fun dismissSideQuestion() = dismissSideQuestionImpl()
 
     init {
-        chatModels.putAll(AgyChatModelPrefs.loadAll(application))
         // moving a model to another quota group, or switching the pill between 5h and 7d, updates the pill right away
         ai.antigem.domain.model.ModelGroupPrefs.init(application)
         restoreBootCache()

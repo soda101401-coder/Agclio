@@ -114,12 +114,15 @@ object CacheJanitor {
 
         // Enforce a unified total budget across preview + transfer folders (keeping the newest file).
         val managedFiles = mutableListOf<Pair<File, Long>>()
+        val managedDirectories = mutableListOf<File>()
         (PREVIEW_FOLDERS + TRANSFER_FOLDERS).forEach { folder ->
             val dir = File(cacheDir, folder)
             if (!dir.isDirectory) return@forEach
             dir.walkBottomUp().forEach { entry ->
-                if (entry.isFile && !entry.name.endsWith(".part")) {
-                    managedFiles.add(entry to entry.lastModified())
+                if (entry.isFile) {
+                    if (!entry.name.endsWith(".part")) managedFiles.add(entry to entry.lastModified())
+                } else if (entry != dir && entry.isDirectory) {
+                    managedDirectories.add(entry)
                 }
             }
         }
@@ -128,8 +131,9 @@ object CacheJanitor {
             total += file.length()
             if (i > 0 && total > totalBudgetBytes) file.delete()
         }
-        (PREVIEW_FOLDERS + TRANSFER_FOLDERS).forEach { folder ->
-            pruneEmptyDirs(File(cacheDir, folder))
+        // Recheck emptiness after budget deletions, in the already collected child-first order.
+        managedDirectories.forEach { directory ->
+            if (directory.isDirectory && directory.list().isNullOrEmpty()) directory.delete()
         }
     }
 

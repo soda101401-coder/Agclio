@@ -95,8 +95,11 @@ internal fun TrajectoryEngine.applyTurnCosts(turns: List<ChatTurn>): List<ChatTu
 }
 
 /** The model that generated a turn: the last step that names one (the enum name, as in AiModel.id). */
-internal fun turnModel(steps: Iterable<Step>): String? =
-    steps.mapNotNull { stepModel(it) }.lastOrNull()
+internal fun turnModel(steps: Iterable<Step>): String? {
+    var model: String? = null
+    for (step in steps) stepModel(step)?.let { model = it }
+    return model
+}
 
 /**
  * The model that wrote a step (the enum name, as in AiModel.id). Cloud chats (Remote Agents) always report
@@ -141,22 +144,22 @@ internal fun computeTurnUsageStats(
     isLive: Boolean
 ): TurnUsageStats? {
     val allStepsList = steps.toList()
-    val plannerSteps = allStepsList.filter {
-        it.type == CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE &&
-        it.status == CortexStepStatus.CORTEX_STEP_STATUS_DONE &&
-        it.metadata?.model_usage != null
-    }
+    val plannerSteps = ArrayList<Step>()
+    var earliestStart: Long? = null
+    var latestEnd: Long? = null
+    for (step in allStepsList) {
+        val metadata = step.metadata
+        if (step.type == CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE &&
+            step.status == CortexStepStatus.CORTEX_STEP_STATUS_DONE && metadata?.model_usage != null
+        ) plannerSteps.add(step)
 
-    val startTimes = allStepsList.mapNotNull {
-        parseTimestampToMillis(it.metadata?.created_at) ?: parseTimestampToMillis(it.metadata?.started_at)
+        val start = parseTimestampToMillis(metadata?.created_at) ?: parseTimestampToMillis(metadata?.started_at)
+        val end = parseTimestampToMillis(metadata?.completed_at) ?: parseTimestampToMillis(metadata?.finished_generating_at)
+        if (start != null && (earliestStart == null || start < earliestStart)) earliestStart = start
+        if (end != null && (latestEnd == null || end > latestEnd)) latestEnd = end
     }
-    val endTimes = allStepsList.mapNotNull {
-        parseTimestampToMillis(it.metadata?.completed_at) ?: parseTimestampToMillis(it.metadata?.finished_generating_at)
-    }
-    val durationMs = if (startTimes.isNotEmpty() && endTimes.isNotEmpty()) {
-        val start = startTimes.minOrNull() ?: 0L
-        val end = endTimes.maxOrNull() ?: 0L
-        if (end >= start) end - start else 0L
+    val durationMs = if (earliestStart != null && latestEnd != null && latestEnd >= earliestStart) {
+        latestEnd - earliestStart
     } else 0L
 
     if (plannerSteps.isEmpty() && durationMs == 0L) return null
@@ -231,7 +234,7 @@ internal fun computeTurnUsageStats(
         tokensPerSecond = tokensPerSecond,
         costUsd = totalCost,
         source = MetricSource.EXACT,
-        updatedAtMs = endTimes.maxOrNull() ?: now,
+        updatedAtMs = latestEnd ?: now,
         isLive = isLive,
         requests = requests
     )
