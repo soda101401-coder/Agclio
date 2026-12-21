@@ -168,22 +168,31 @@ fun CloudFileExplorerPausedNotice(
     onResumed = onResumed
 )
 
-/** Ports a web server in the chat probably listens on (from the agent's commands and their output), most recent first. */
-fun cloudPreviewPorts(messages: List<ChatMessage>): List<Int> {
-    val patterns = listOf(
+private val previewPortPatterns by lazy {
+    listOf(
         Regex("""(?:--port|-p|PORT=|--listen)[ =]?(\d{2,5})\b"""),
         Regex("""(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,5})\b"""),
         Regex("""http\.server\s+(\d{2,5})\b"""),
         Regex("""(?:port|Port|PORT)\s+(\d{2,5})\b""")
     )
+}
+
+/** Ports a web server in the chat probably listens on (from the agent's commands and their output), most recent first. */
+fun cloudPreviewPorts(messages: List<ChatMessage>): List<Int> {
+    val patterns = previewPortPatterns
     val found = LinkedHashSet<Int>()
-    messages.asReversed().forEach { m ->
-        m.toolCalls.asReversed().forEach { t ->
-            val text = t.command + "\n" + t.output.takeLast(4000)
-            patterns.forEach { re -> re.findAll(text).forEach { r -> r.groupValues[1].toIntOrNull()?.takeIf { it in 80..65535 }?.let(found::add) } }
+    for (message in messages.asReversed()) {
+        for (tool in message.toolCalls.asReversed()) {
+            val text = tool.command + "\n" + tool.output.takeLast(4000)
+            for (pattern in patterns) {
+                for (match in pattern.findAll(text)) {
+                    val port = match.groupValues[1].toIntOrNull() ?: continue
+                    if (port in 80..65535 && found.add(port) && found.size == 6) return found.toList()
+                }
+            }
         }
     }
-    return found.toList().take(6)
+    return found.toList()
 }
 
 /**

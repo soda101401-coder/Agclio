@@ -317,6 +317,8 @@ object BuiltInThemes {
     const val DARK_DEFAULT = "neutral_dark"
     const val NEUTRAL_LIGHT = "neutral_light"
     const val NEUTRAL_DARK = "neutral_dark"
+    private const val BLUE_ACCENT_LIGHT = "blue_accent_light"
+    private const val BLUE_ACCENT_DARK = "blue_accent_dark"
 
     /** How many themes at the top of each side's list are marked as recommended (the first is the default). */
     const val RECOMMENDED_COUNT = 1
@@ -418,26 +420,27 @@ object BuiltInThemes {
         )
         m.putAll(overrides)
         return neutral.copy(
-            id = if (dark) "blue_accent_dark" else "blue_accent_light",
+            id = if (dark) BLUE_ACCENT_DARK else BLUE_ACCENT_LIGHT,
             name = if (dark) "靛蓝 · 深色" else "靛蓝 · 浅色",
             about = "中性界面与明亮靛蓝强调色",
             colors = m
         )
     }
 
-    private val neutralLight by lazy { pureNeutral(false) }
-    private val neutralDark by lazy { pureNeutral(true) }
+    private val neutralLight = lazy { pureNeutral(false) }
+    private val neutralDark = lazy { pureNeutral(true) }
+    private val themesById = mapOf(
+        NEUTRAL_LIGHT to neutralLight,
+        NEUTRAL_DARK to neutralDark,
+        BLUE_ACCENT_LIGHT to lazy { blueAccent(false) },
+        BLUE_ACCENT_DARK to lazy { blueAccent(true) }
+    )
 
-    val all: List<AppTheme> by lazy {
-        listOf(
-            neutralLight,
-            neutralDark,
-            blueAccent(false),
-            blueAccent(true)
-        )
-    }
+    val all: List<AppTheme> by lazy { themesById.values.map { it.value } }
 
-    fun default(dark: Boolean): AppTheme = if (dark) neutralDark else neutralLight
+    internal fun findById(id: String): AppTheme? = themesById[id]?.value
+
+    fun default(dark: Boolean): AppTheme = if (dark) neutralDark.value else neutralLight.value
 
     /**
      * A built-in theme's place among the recommended ones of its side: 0 = the default (also the top pick);

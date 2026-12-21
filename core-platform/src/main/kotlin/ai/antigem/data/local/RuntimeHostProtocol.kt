@@ -111,8 +111,13 @@ internal class RuntimeHostTail(private val limit: Int = RuntimeHostProtocol.MAX_
     fun append(bytes: ByteArray, count: Int) {
         require(count in 0..bytes.size)
         check(!finished)
-        val input = if (pending.isEmpty()) ByteBuffer.wrap(bytes, 0, count)
-            else ByteBuffer.wrap(pending + bytes.copyOf(count))
+        val input = if (pending.isEmpty()) {
+            ByteBuffer.wrap(bytes, 0, count)
+        } else {
+            val combined = pending.copyOf(pending.size + count)
+            bytes.copyInto(combined, destinationOffset = pending.size, endIndex = count)
+            ByteBuffer.wrap(combined)
+        }
         decode(input, end = false)
     }
 
