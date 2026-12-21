@@ -87,5 +87,5 @@ private suspend fun OpenCodeChatBackend.writeLivePermission(
         it.str("id") == id && !it.str("agent").isNullOrBlank() && it["permissions"] is JsonArray
     }
     val observed = refreshEffectivePermission(id, location, confirmed, ownsRequest)
-    return if (observed == mode) AgentControlWriteState.Accepted else AgentControlWriteState.Unconfirmed
+    return if (observed?.mode == mode) AgentControlWriteState.Accepted else AgentControlWriteState.Unconfirmed
 }

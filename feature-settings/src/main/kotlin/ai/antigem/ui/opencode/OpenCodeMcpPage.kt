@@ -122,7 +122,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
-    var pendingRemoveMcp by remember { mutableStateOf<String?>(null) }
+    var pendingRemoveMcp by remember { mutableStateOf<Pair<String, OpenCodeBridgeClient.McpLocation>?>(null) }
     val revision by backend.mcpRevision.collectAsState()
     var location by remember { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
     val directory = location?.directory
@@ -352,7 +352,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                                     destructive = true,
                                     onClick = {
                                         srvMenuOpen = false
-                                        pendingRemoveMcp = srv.name
+                                        pendingRemoveMcp = current?.let { srv.name to it }
                                     }
                                 )
                             }
@@ -466,7 +466,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         }
     })
 
-    pendingRemoveMcp?.let { name ->
+    pendingRemoveMcp?.let { (name, target) ->
         DsConfirmDialog(
             title = "移除 MCP 服务「$name」？",
             message = "移除后 OpenCode 将不再连接该 MCP 服务。",
@@ -477,8 +477,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
             onConfirm = {
                 pendingRemoveMcp = null
                 scope.launch {
-                    val targetLoc = location ?: return@launch
-                    backend.client.removeMcp(name, location = targetLoc)
+                    backend.client.removeMcp(name, location = target)
                         .onSuccess { AppToastHelper.showToast("$name 已移除", ChatToastType.SUCCESS) }
                         .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
                     reload()

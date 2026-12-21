@@ -142,7 +142,7 @@ object RustOpenCodeRuntime {
     }
 
     suspend fun config(context: Context, action: String, id: String = "", value: JSONObject? = null,
-        runtimeId: String? = null): JSONObject =
+        runtimeId: String? = null, validateBinding: ((Connection?) -> Unit)? = null): JSONObject =
         withContext(Dispatchers.IO) {
             val runtime = selected(context, runtimeId)
             suspend fun request(host: RustLocalBridge.Session, binding: Binding? = null): JSONObject =
@@ -162,6 +162,7 @@ object RustOpenCodeRuntime {
                 val host = LocalServerManager.ensureRustHost(context)
                 val binding = instance.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }
                     ?: nativeBinding(host, runtime)
+                validateBinding?.invoke(binding?.connection)
                 request(host, binding)
             }
         }

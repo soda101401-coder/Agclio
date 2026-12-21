@@ -262,14 +262,22 @@ internal fun OpenCodeChatBackend.selectAgentImpl(agentId: String) {
             _toasts.tryEmit("无法切换到 $agentId：${result.exceptionOrNull()?.message}")
             return@updateNativeControls
         }
-        // Complete the same native action on its pinned route; no permission command can interleave.
-        if (hasPreset) {
+        // switchAgent acknowledges with an empty body. Reuse the existing preset only
+        // if the same native session actually reports the requested Agent.
+        val syncPreset = hasPreset && readNativeControlState(conv.id, location)?.agent == agentId
+        if (syncPreset) {
             client.api("PATCH", "/session/${conv.id}", buildJsonObject {
                 put("permissions", sessionRules ?: JsonArray(emptyList()))
             }, location).onFailure { _toasts.tryEmit("无法同步审批设置：${it.message}") }
         }
-        if (refreshEffectivePermission(conv.id, location) == null && isCurrentNativeSession(conv.id))
-            _toasts.tryEmit("Agent 已切换，实际会话设置暂未确认。")
+        val observed = refreshEffectivePermission(conv.id, location)
+        if (!isCurrentNativeSession(conv.id) || !ownsFocusedSession(location)) return@updateNativeControls
+        when {
+            observed == null -> _toasts.tryEmit("Agent 切换已提交，实际会话设置暂未确认。")
+            observed.agent != agentId -> _toasts.tryEmit("OpenCode 回读的 Agent 与请求不一致。")
+            hasPreset && (!syncPreset || observed.mode != mode) ->
+                _toasts.tryEmit("审批预设未确认同步，请检查当前会话设置。")
+        }
     }
 }
 
@@ -289,7 +297,7 @@ internal suspend fun OpenCodeChatBackend.readNativeControlState(
 }
 
 internal suspend fun OpenCodeChatBackend.refreshEffectivePermission(id: String, location: OpenCodeBridgeClient.McpLocation,
-    confirmed: JsonObject? = null, ownsRequest: (() -> Boolean)? = null): String? {
+    confirmed: JsonObject? = null, ownsRequest: (() -> Boolean)? = null): OpenCodeControlState? {
     val sequence = ++permissionReadSequence
     val native = readNativeControlState(id, location, confirmed, strict = ownsRequest != null) ?: return null
     currentCoroutineContext().ensureActive()
@@ -297,7 +305,7 @@ internal suspend fun OpenCodeChatBackend.refreshEffectivePermission(id: String, 
         ownsRequest?.invoke() == false) return null
     _agent.value = native.agent
     effectivePermissionMode.value = native.mode
-    return native.mode
+    return native
 }
 
 internal fun OpenCodeChatBackend.scheduleEffectivePermission(id: String, scope: OpenCodeBridgeClient.McpLocation,

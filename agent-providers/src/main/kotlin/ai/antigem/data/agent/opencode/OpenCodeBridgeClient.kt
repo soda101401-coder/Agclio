@@ -196,8 +196,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         nativeHttp: OkHttpClient = directClient,
         scopedNative: Boolean? = null,
         maxResponseBytes: Long? = null,
-        runtimeId: String? = null
+        runtimeId: String? = null,
+        mcpDeletionLocation: McpLocation? = null
     ): String = withContext(Dispatchers.IO) {
+        if (mcpDeletionLocation != null && !mcpDeletionLocation.native) checkRequestLocation(mcpDeletionLocation)
         val path = request.url.encodedPath
         val native = scopedNative ?: usesRustRuntime()
         val direct = binding != null || (native && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/")))
@@ -222,8 +224,14 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                     it.writeTo(buffer)
                     org.json.JSONObject(buffer.readUtf8())
                 }
-                if (native) return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body, runtimeId).toString()
+                if (native) return@withContext RustOpenCodeRuntime.config(
+                    nativeContext(), action, id, body, runtimeId,
+                    validateBinding = mcpDeletionLocation?.let { target ->
+                        { current -> check(current == target.connection) { "OpenCode 服务已变化，请刷新后重试。" } }
+                    }
+                ).toString()
                 val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                check(mcpDeletionLocation == null || mcpDeletionLocation.base == base) { "OpenCode 远程连接已切换" }
                 val header = AuthPreferences.currentFramedHeader
                 fun verify() = check(managedRemote() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
                     header == AuthPreferences.currentFramedHeader) { "OpenCode 远程连接已切换" }
@@ -885,8 +893,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     suspend fun removeMcp(name: String, location: McpLocation? = null): Result<Unit> = runCatching {
         if (location != null) checkLocation(location, requireRunning = false)
-        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name")).delete().build(),
-            runtimeId = location?.runtimeId, scopedNative = location?.native)).obj()
+        val target = url("/mcp/$name")
+        if (location != null && !location.native) {
+            check(target == "${location.base}/api/opencode/mcp/$name") { "OpenCode 远程连接已切换" }
+        }
+        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(target).delete().build(),
+            runtimeId = location?.runtimeId, scopedNative = location?.native, mcpDeletionLocation = location)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Could not remove the MCP server")
     }
 
