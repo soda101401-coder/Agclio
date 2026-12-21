@@ -11,6 +11,7 @@ import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.SettingsTopBar
 import ai.antigem.ui.settings.SettingsSwitch
 import ai.antigem.ui.settings.SettingsDesign
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -28,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,6 +100,7 @@ private fun ProjectCheckpointsScopedScreen(
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val settings by ProjectCheckpoints.settings.collectAsState()
     val changes by ProjectCheckpoints.changes.collectAsState()
     var projects by remember { mutableStateOf<List<CheckpointProjectInfo>?>(null) }
@@ -275,24 +278,22 @@ private fun ProjectCheckpointsScopedScreen(
 
                 if (!managing && s != null) {
                     SectionLabel(stringResource(R.string.settings_checkpoint_retention))
-                    val durationOptions = listOf(
-                        DsSegmentOption(7, "7 天"),
-                        DsSegmentOption(30, "30 天"),
-                        DsSegmentOption(90, "90 天"),
-                        DsSegmentOption(0, "从不")
-                    )
+                    val durationOptions = listOf(7, 30, 90).map { days ->
+                        DsSegmentOption(days, pluralStringResource(R.plurals.project_checkpoints_days, days, days))
+                    } + DsSegmentOption(0, stringResource(R.string.project_checkpoints_keep_indefinitely))
+                    val unlimitedLabel = stringResource(R.string.status_card_checkpoint_unlimited)
                     val perChatOptions = listOf(
                         DsSegmentOption(50, "50"),
                         DsSegmentOption(100, "100"),
                         DsSegmentOption(200, "200"),
-                        DsSegmentOption(0, "不限制")
+                        DsSegmentOption(0, unlimitedLabel)
                     )
                     val projectLimitOptions = listOf(
                         DsSegmentOption(200, "200 MB"),
                         DsSegmentOption(500, "500 MB"),
                         DsSegmentOption(1024, "1 GB"),
                         DsSegmentOption(2048, "2 GB"),
-                        DsSegmentOption(0, "不限制")
+                        DsSegmentOption(0, unlimitedLabel)
                     )
                     val fileLimitOptions = listOf(
                         DsSegmentOption(5, "5 MB"),
@@ -301,7 +302,7 @@ private fun ProjectCheckpointsScopedScreen(
                         DsSegmentOption(100, "100 MB")
                     )
                     val maxProjectLabel = projectLimitOptions.firstOrNull { it.value == s.maxProjectMb }?.label
-                        ?: if (s.maxProjectMb <= 0) "不限制" else "${s.maxProjectMb} MB"
+                        ?: if (s.maxProjectMb <= 0) unlimitedLabel else "${s.maxProjectMb} MB"
                     val maxFileLabel = fileLimitOptions.firstOrNull { it.value == s.maxFileMb }?.label
                         ?: "${s.maxFileMb} MB"
                     DsGroupedCard {
@@ -325,7 +326,7 @@ private fun ProjectCheckpointsScopedScreen(
                     DsGroupedCard {
                         Column(Modifier.padding(vertical = 2.dp)) {
                             DsOptionRow(
-                                title = "每个项目占用空间",
+                                title = stringResource(R.string.project_checkpoints_project_storage_limit),
                                 options = projectLimitOptions,
                                 selected = s.maxProjectMb,
                                 selectedLabel = maxProjectLabel,
@@ -333,7 +334,7 @@ private fun ProjectCheckpointsScopedScreen(
                             )
                             DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                             DsOptionRow(
-                                title = "跳过大于此大小的文件",
+                                title = stringResource(R.string.project_checkpoints_file_size_limit),
                                 options = fileLimitOptions,
                                 selected = s.maxFileMb,
                                 selectedLabel = maxFileLabel,
@@ -400,7 +401,12 @@ private fun ProjectCheckpointsScopedScreen(
             cleanFor = null
             scope.launch {
                 ProjectCheckpoints.delete(p.path, olderThanDays = days, storage = storage).fold(
-                    { r -> AppToastHelper.showToast("已删除 ${r.deleted} 个检查点 · 释放 ${formatBytes((r.sizeBefore - r.sizeAfter).coerceAtLeast(0))}", ChatToastType.SUCCESS) },
+                    { r ->
+                        val freed = formatBytes((r.sizeBefore - r.sizeAfter).coerceAtLeast(0))
+                        AppToastHelper.showToast(context.resources.getQuantityString(
+                            R.plurals.project_checkpoints_deleted, r.deleted, r.deleted, freed
+                        ), ChatToastType.SUCCESS)
+                    },
                     ::toastError
                 )
             }
@@ -410,8 +416,7 @@ private fun ProjectCheckpointsScopedScreen(
         var forget by remember(p.path) { mutableStateOf(false) }
         DsConfirmDialog(
             title = stringResource(R.string.project_checkpoints_screen_delete_all_checkpoints),
-            message = "将删除 ${p.name} 的所有检查点（释放 ${formatBytes(p.sizeBytes)}）。项目自身的文件和 git 不受影响。" +
-                "若项目仍处于开启状态，下一条消息会重新开始创建检查点。",
+            message = stringResource(R.string.project_checkpoints_delete_all_body, p.name, formatBytes(p.sizeBytes)),
             confirmLabel = stringResource(R.string.browser_screen_delete_all),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -421,7 +426,9 @@ private fun ProjectCheckpointsScopedScreen(
                 if (historyFor?.path == p.path) historyFor = null
                 scope.launch {
                     ProjectCheckpoints.delete(p.path, all = true, forget = forget, storage = storage).fold(
-                        { AppToastHelper.showToast("${p.name} 的所有检查点已删除", ChatToastType.SUCCESS) }, ::toastError
+                        { AppToastHelper.showToast(context.getString(
+                            R.string.project_checkpoints_deleted_all, p.name
+                        ), ChatToastType.SUCCESS) }, ::toastError
                     )
                 }
             }
@@ -573,8 +580,8 @@ private fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onPi
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DsOptionRow(
                 title = stringResource(R.string.settings_checkpoint_duration),
-                options = listOf(1 to "1 天", 3 to "3 天", 7 to "7 天", 30 to "30 天").map { (d, label) ->
-                    DsSegmentOption(d, label)
+                options = listOf(1, 3, 7, 30).map { d ->
+                    DsSegmentOption(d, pluralStringResource(R.plurals.project_checkpoints_days, d, d))
                 },
                 selected = days,
                 onSelect = { days = it }

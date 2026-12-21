@@ -230,6 +230,9 @@
     <string name="team_dot_group_files_none">No shared files yet</string>
     <string name="team_dot_group_files_count">%1$d shared files</string>
     <string name="team_dot_group_files_add_action">Add</string>
+    <string name="team_dot_group_file_remove_label">Delete %1$s</string>
+    <string name="team_dot_group_file_remove_title">Delete shared file?</string>
+    <string name="team_dot_group_file_remove_message">“%1$s” will be deleted from the group’s shared files.</string>
     <string name="team_dot_group_file_title_label">Title</string>
     <string name="team_dot_group_file_title_placeholder">e.g. PRD, API Spec, Notes</string>
     <string name="team_dot_group_file_content_label">Content</string>

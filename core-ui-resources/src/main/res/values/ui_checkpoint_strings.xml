@@ -42,6 +42,19 @@
     <string name="project_checkpoints_screen_you_can_change_this_any_time_in">"You can change this any time in Settings → Project checkpoints."</string>
     <string name="project_checkpoints_screen_keep_checkpoints">"Keep checkpoints"</string>
     <string name="project_checkpoints_screen_not_for_this_project">"Not for this project"</string>
+    <plurals name="project_checkpoints_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="project_checkpoints_keep_indefinitely">Never expires</string>
+    <string name="project_checkpoints_project_storage_limit">Space per project</string>
+    <string name="project_checkpoints_file_size_limit">Skip files larger than</string>
+    <string name="project_checkpoints_delete_all_body">Delete all checkpoints for %1$s and free %2$s? Project files and Git are unaffected. If checkpoints are still enabled for this project, the next message starts creating them again.</string>
+    <plurals name="project_checkpoints_deleted">
+        <item quantity="one">Deleted %1$d checkpoint · freed %2$s</item>
+        <item quantity="other">Deleted %1$d checkpoints · freed %2$s</item>
+    </plurals>
+    <string name="project_checkpoints_deleted_all">Deleted all checkpoints for %1$s</string>
     <string name="agclio_history_export_markdown">Export saved Markdown</string>
     <string name="agclio_history_export_complete">History exported.</string>
     <string name="agclio_history_export_failed">Could not export history.</string>

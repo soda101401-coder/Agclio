@@ -42,6 +42,17 @@
     <string name="project_checkpoints_screen_you_can_change_this_any_time_in">"你可以随时在“设置”→“项目检查点”中更改此设置。"</string>
     <string name="project_checkpoints_screen_keep_checkpoints">"保留检查点"</string>
     <string name="project_checkpoints_screen_not_for_this_project">"不适合这个项目"</string>
+    <plurals name="project_checkpoints_days">
+        <item quantity="other">%1$d 天</item>
+    </plurals>
+    <string name="project_checkpoints_keep_indefinitely">从不</string>
+    <string name="project_checkpoints_project_storage_limit">每个项目占用空间</string>
+    <string name="project_checkpoints_file_size_limit">跳过大于此大小的文件</string>
+    <string name="project_checkpoints_delete_all_body">将删除 %1$s 的所有检查点（释放 %2$s）。项目自身的文件和 git 不受影响。若项目仍处于开启状态，下一条消息会重新开始创建检查点。</string>
+    <plurals name="project_checkpoints_deleted">
+        <item quantity="other">已删除 %1$d 个检查点 · 释放 %2$s</item>
+    </plurals>
+    <string name="project_checkpoints_deleted_all">%1$s 的所有检查点已删除</string>
     <string name="agclio_history_export_markdown">导出已保存的 Markdown</string>
     <string name="agclio_history_export_complete">历史记录已导出。</string>
     <string name="agclio_history_export_failed">无法导出历史记录。</string>

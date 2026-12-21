@@ -171,7 +171,7 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
     }
     if (open) SettingsSubPage(
         title = stringResource(R.string.agclio_agy_native_mcp_cli_page),
-        onBack = { if (!loading) open = false }
+        onBack = { if (!loading || output == null) open = false }
     ) {
         if (loading) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_mcp_cli_running))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

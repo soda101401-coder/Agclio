@@ -277,6 +277,7 @@ internal fun TeamDotGroupInfoSheet(
     if (showFiles) {
         DsBottomSheet(onDismiss = { showFiles = false }, skipPartiallyExpanded = true) {
             TeamDotGroupFilesContent(
+                threadId = state.activeThreadId,
                 files = state.groupFiles,
                 onBack = { showFiles = false },
                 onAddFile = onAddGroupFile,

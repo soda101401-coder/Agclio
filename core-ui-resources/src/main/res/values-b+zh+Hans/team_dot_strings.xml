@@ -230,6 +230,9 @@
     <string name="team_dot_group_files_none">暂无群文件</string>
     <string name="team_dot_group_files_count">共 %1$d 份共享资料</string>
     <string name="team_dot_group_files_add_action">添加</string>
+    <string name="team_dot_group_file_remove_label">删除 %1$s</string>
+    <string name="team_dot_group_file_remove_title">删除群文件？</string>
+    <string name="team_dot_group_file_remove_message">将从群文件中删除「%1$s」。</string>
     <string name="team_dot_group_file_title_label">资料标题</string>
     <string name="team_dot_group_file_title_placeholder">例如：PRD、接口文档、会议背景</string>
     <string name="team_dot_group_file_content_label">资料内容</string>

@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsFormFieldRow
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun TeamDotGroupFilesContent(
+    threadId: String,
     files: List<TeamDotGroupFile>,
     onBack: () -> Unit,
     onAddFile: (title: String, content: String) -> Unit,
@@ -45,6 +47,7 @@ internal fun TeamDotGroupFilesContent(
     var adding by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
+    var pendingRemovalId by remember(threadId) { mutableStateOf<String?>(null) }
 
     DsSheetHeader(
         title = stringResource(R.string.team_dot_group_files_title),
@@ -140,15 +143,32 @@ internal fun TeamDotGroupFilesContent(
                     trailing = {
                         DsIconButton(
                             icon = DsRoundedIcons.Delete,
-                            label = stringResource(R.string.team_dot_action_delete),
+                            label = stringResource(R.string.team_dot_group_file_remove_label, f.title),
                             tint = MaterialTheme.colorScheme.error,
                             iconSize = 18.dp,
-                            onClick = { onRemoveFile(f.id) },
+                            onClick = { pendingRemovalId = f.id },
                         )
                     },
                 )
             }
         }
         DsSectionFooter(text = stringResource(R.string.team_dot_group_files_footer))
+    }
+
+    files.firstOrNull { it.id == pendingRemovalId }?.let { file ->
+        DsConfirmDialog(
+            title = stringResource(R.string.team_dot_group_file_remove_title),
+            message = stringResource(R.string.team_dot_group_file_remove_message, file.title),
+            confirmLabel = stringResource(R.string.team_dot_action_delete),
+            dismissLabel = stringResource(R.string.team_dot_clear_history_cancel),
+            destructive = true,
+            onConfirm = {
+                if (pendingRemovalId == file.id) {
+                    pendingRemovalId = null
+                    onRemoveFile(file.id)
+                }
+            },
+            onDismiss = { pendingRemovalId = null },
+        )
     }
 }
