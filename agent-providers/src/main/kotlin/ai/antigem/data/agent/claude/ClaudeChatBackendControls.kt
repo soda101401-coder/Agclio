@@ -161,7 +161,7 @@ internal fun ClaudeChatBackend.selectDefaultChatOptionImpl(config: ClaudeConfigM
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun ClaudeChatBackend.observeChatOptionsImpl(modelId: String): Flow<List<AgentControl>> {
     val custom = providerOf(modelId).isNotEmpty()
-    val modelInfo = modelInfos.map { models -> models.firstOrNull { it.value == modelId && !it.disabled }.takeUnless { custom } }
+    val modelInfo = modelInfos.map { models -> models.chatModelInfo(modelId) }
         .distinctUntilChanged()
     val reasoning = combine(modelInfo, effort, appliedEffort, thinkingEnabled) { info, selected, applied, thinking ->
         val levels = info?.supportedEffortLevels.orEmpty()
@@ -257,8 +257,7 @@ internal fun ClaudeChatBackend.selectChatOptionImpl(conversationId: String?, mod
     val conv = store.currentConversation.value ?: return
     if (conv.id != conversationId || conv.agent != kind || conv.acpProvider != null || conv.paseo ||
         selectedModelId.value != modelId) return
-    val custom = providerOf(modelId).isNotEmpty()
-    val info = modelInfos.value.firstOrNull { it.value == modelId && !it.disabled }.takeUnless { custom }
+    val info = modelInfos.value.chatModelInfo(modelId)
     when (optionId) {
         "reasoning" -> if (info?.supportedEffortLevels.orEmpty().isNotEmpty() &&
             (choiceId == "default" || choiceId in info?.supportedEffortLevels.orEmpty()))
@@ -347,7 +346,7 @@ internal fun ClaudeChatBackend.selectModelImpl(modelId: String) {
             controlsTouched = true
             val previousEffort = _effort.value
             setSelectedModel(modelId)
-            val info = _modelInfos.value.find { it.value == modelId }
+            val info = _modelInfos.value.chatModelInfo(modelId)
             val levels = info?.supportedEffortLevels.orEmpty()
             if (!processLive) {
                 val nextEffort = configuredEffort(modelId)
@@ -446,8 +445,7 @@ internal fun ClaudeChatBackend.setEffortImpl(level: String?) {
         controlMutex.withLock {
             if (store.currentConversation.value?.id != owner || attachedId != owner ||
                 _selectedModelId.value != modelId) return@withLock
-            val supported = _modelInfos.value.firstOrNull { it.value == modelId && !it.disabled }
-                ?.supportedEffortLevels.orEmpty()
+            val supported = _modelInfos.value.chatModelInfo(modelId)?.supportedEffortLevels.orEmpty()
             if (level != null && supported.isNotEmpty() && level !in supported) {
                 _controlMessages.tryEmit("当前模型不支持「${effortName(level)}」推理强度")
                 return@withLock
@@ -551,7 +549,7 @@ internal fun ClaudeChatBackend.setPermissionModeImpl(
             if (requested == current && expected == null) return@withLock AgentControlWriteState.Accepted
             val selected = binding.modelId
             val customProvider = providerOf(selected).isNotEmpty()
-            val supportsAuto = !customProvider && _modelInfos.value.firstOrNull { it.value == selected }?.supportsAutoMode == true
+            val supportsAuto = _modelInfos.value.chatModelInfo(selected)?.supportsAutoMode == true
             val validatedMode = RustPermissionManager.claudePermissionParams(
                 application, requested, customProvider, supportsAuto
             ).getOrElse { err ->
@@ -682,11 +680,21 @@ internal fun ClaudeChatBackend.selectResolvedModel(resolved: String) {
         return
     }
     val infos = _modelInfos.value
-    val current = infos.find { it.value == _selectedModelId.value }
-    if (current?.value == resolved || current?.resolvedModel == resolved) return
-    val match = infos.firstOrNull { it.value == resolved } ?: infos.firstOrNull { it.resolvedModel == resolved && it.value != "default" }
-        ?: infos.firstOrNull { it.resolvedModel == resolved }
+    val selected = _selectedModelId.value
+    if (selected == resolved || infos.firstOrNull { it.value == selected }?.resolvedModel == resolved) return
+    val match = infos.firstOrNull { it.value == resolved } ?: infos.resolvedCatalogModel(resolved)
     setSelectedModel(match?.value ?: resolved)
+}
+
+private fun List<ClaudeModelInfo>.resolvedCatalogModel(modelId: String): ClaudeModelInfo? {
+    return firstOrNull { it.resolvedModel == modelId && it.value != "default" }
+        ?: firstOrNull { it.resolvedModel == modelId }
+}
+
+/** Use native catalog metadata without rewriting a pinned model ID to its floating alias. */
+private fun List<ClaudeModelInfo>.chatModelInfo(modelId: String): ClaudeModelInfo? {
+    if (providerOf(modelId).isNotEmpty()) return null
+    return (firstOrNull { it.value == modelId } ?: resolvedCatalogModel(modelId))?.takeUnless { it.disabled }
 }
 
 /** New chats start with the settings.json defaults (the Chat defaults page). */

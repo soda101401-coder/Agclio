@@ -588,7 +588,7 @@ internal suspend fun PaseoChatBackend.cancelAndVerify(id: String, target: okhttp
             if (!client.ownsSocket(target)) return false
             val current = (fetched.optJSONObject("payload") ?: fetched).optJSONObject("agent") ?: return false
             applySnapshot(current)
-            if (isFinalStoppedSnapshot(current)) {
+            if (isSettledPaseoSnapshot(current)) {
                 setAgentRunning(id, false)
                 return true
             }
@@ -598,7 +598,7 @@ internal suspend fun PaseoChatBackend.cancelAndVerify(id: String, target: okhttp
     catch (_: Exception) { false }
 }
 
-private fun isFinalStoppedSnapshot(agent: JSONObject): Boolean =
+internal fun isSettledPaseoSnapshot(agent: JSONObject): Boolean =
     agent.optString("status") in setOf("idle", "error", "closed") && agent.isNull("activeTurn")
 
 // Native provider options, not a Paseo-wide sandbox or approval policy.

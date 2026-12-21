@@ -511,11 +511,13 @@ internal suspend fun PaseoChatBackend.refreshTimeline(id: String) = withContext(
         var payload: JSONObject
         var epoch: String
         var end: Long
+        var phaseBeforePage: AgentRunSnapshot?
         while (true) {
             val after = cursor
             val request = JSONObject().put("agentId", id).put("direction", if (after == null) "tail" else "after")
                 .put("limit", if (after == null) 0 else 200).put("projection", "projected")
             after?.let { request.put("cursor", JSONObject().put("epoch", it.epoch).put("seq", it.seq)) }
+            phaseBeforePage = turnPhases.value[id]
             val response = client.request("fetch_agent_timeline_request", request)
             payload = response.optJSONObject("payload") ?: response
             check(payload.isNull("error")) { payload.optString("error") }
@@ -549,7 +551,16 @@ internal suspend fun PaseoChatBackend.refreshTimeline(id: String) = withContext(
             replica.messages.clear()
             replica.messages.addAll(messages)
             replica.revision++
-            if (isAgentRunning(id) && replica.messages.lastOrNull()?.role == MessageRole.ASSISTANT) {
+            // Settled history can replace a cached live tail, including when a terminal event
+            // arrived after that cache was copied. Prefer the newer live observation.
+            val phase = turnPhases.value[id]
+            val settled = (if (phase !== phaseBeforePage) phase?.terminalConfirmed == true
+                else payload.optJSONObject("agent")?.let {
+                    it.optString("id") == id && isSettledPaseoSnapshot(it)
+                } == true) && replica.pending.none { it.position.epoch != epoch || it.position.seq > end }
+            if (settled) {
+                replica.messages.replaceAll(::finishPaseoNarration)
+            } else if (isAgentRunning(id) && replica.messages.lastOrNull()?.role == MessageRole.ASSISTANT) {
                 val last = replica.messages.lastIndex
                 replica.messages[last] = replica.messages[last].copy(isStreaming = true)
             }
@@ -574,7 +585,9 @@ internal suspend fun PaseoChatBackend.refreshTimeline(id: String) = withContext(
             publishTimeline(id)
             true
         }
-        if (installed) payload.optJSONObject("agent")?.let { applySnapshot(it) }
+        if (installed && turnPhases.value[id] === phaseBeforePage) {
+            payload.optJSONObject("agent")?.let { applySnapshot(it) }
+        }
     } catch (timeout: TimeoutCancellationException) {
         if (store.currentConversation.value?.id == id) _error.value = "读取 Paseo 会话超时。"
     } catch (cancelled: CancellationException) {

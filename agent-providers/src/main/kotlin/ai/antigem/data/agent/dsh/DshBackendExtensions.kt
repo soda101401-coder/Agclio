@@ -273,14 +273,23 @@ internal suspend fun DshBackendService.renameMcpServerImpl(
     }
 }
 
-internal suspend fun DshBackendService.removeMcpServerImpl(name: String): Result<Unit> = withRpc { client ->
-    val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
-        ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
-    client.mutateSettings(
-        ns = MCP_MANAGER_NAMESPACE,
-        ops = listOf(DshSettingsOp.Unset(listOf("servers", name))),
-        expectedRevision = ns.revision
-    )
+internal suspend fun DshBackendService.removeMcpServerImpl(name: String): Result<Unit> = withRpc(replaySafe = false) { client ->
+    val readFailed = context.getString(R.string.agclio_dsh_mcp_read_failed)
+    val before = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE } ?: error(readFailed)
+    val servers = before.value["servers"] as? JsonObject ?: error(readFailed)
+    if (name !in servers) return@withRpc
+    val revision = before.revision ?: error(readFailed)
+    val base = before.base ?: error(readFailed)
+    // Unset would reset an inherited server's override and could re-enable the base entry.
+    check((base["servers"] as? JsonObject)?.containsKey(name) != true) {
+        context.getString(R.string.agclio_dsh_mcp_remove_inherited)
+    }
+    val after = mutateDshSettingsWithReceipt(
+        client, MCP_MANAGER_NAMESPACE, listOf(DshSettingsOp.Unset(listOf("servers", name))), revision,
+    ).value["servers"] as? JsonObject
+    check(after != null && name !in after) {
+        context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)
+    }
 }
 
 internal suspend fun DshBackendService.setMcpServerEnabledImpl(name: String, enabled: Boolean): Result<Unit> = withRpc { client ->
