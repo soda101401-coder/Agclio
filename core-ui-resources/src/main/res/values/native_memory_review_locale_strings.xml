@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_native_memory_review_runtime_changed">The runtime changed. Close and reopen this review.</string>
+    <string name="agclio_native_memory_review_read_failed">Could not check shared copies.</string>
+    <string name="agclio_native_memory_review_loading">Checking shared memories from this source…</string>
+    <string name="agclio_native_memory_review_empty">No verifiable shared memories from this source</string>
+    <string name="agclio_native_memory_review_summary">Matching memories: %1$d. Sources changed: %2$d. Copies edited: %3$d. Existing copies stay unchanged. Only new excerpts are added.</string>
+    <string name="agclio_native_memory_review_comparison">Compare with source</string>
+    <string name="agclio_native_memory_review_records">Records: %1$d</string>
+    <string name="agclio_native_memory_review_source_changed">Source changed</string>
+    <string name="agclio_native_memory_review_source_unchanged">Source unchanged</string>
+    <string name="agclio_native_memory_review_copy_edited">Copy edited</string>
+    <string name="agclio_native_memory_review_copy_unedited">Copy unedited</string>
+    <string name="agclio_native_memory_review_excerpt_exists">Original excerpt still present</string>
+    <string name="agclio_native_memory_review_excerpt_missing">Original excerpt not found</string>
+    <string name="agclio_native_memory_review_excerpt_unknown">Original excerpt status unknown</string>
+    <string name="agclio_native_memory_review_more">See Shared Memory for the remaining %1$d.</string>
+</resources>

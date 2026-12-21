@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_native_memory_review_runtime_changed">运行环境已切换，请关闭后重新读取。</string>
+    <string name="agclio_native_memory_review_read_failed">无法检查公共副本。</string>
+    <string name="agclio_native_memory_review_loading">正在核对同源公共记忆…</string>
+    <string name="agclio_native_memory_review_empty">未发现可核验的同源公共记忆</string>
+    <string name="agclio_native_memory_review_summary">发现 %1$d 条同源公共记忆；来源变化 %2$d 条，公共副本已编辑 %3$d 条。原有副本保持不变，只有新的原文片段才会新增。</string>
+    <string name="agclio_native_memory_review_comparison">来源对照</string>
+    <string name="agclio_native_memory_review_records">%1$d 条记录</string>
+    <string name="agclio_native_memory_review_source_changed">来源版本变化</string>
+    <string name="agclio_native_memory_review_source_unchanged">来源版本一致</string>
+    <string name="agclio_native_memory_review_copy_edited">副本已编辑</string>
+    <string name="agclio_native_memory_review_copy_unedited">副本未编辑</string>
+    <string name="agclio_native_memory_review_excerpt_exists">原文仍存在</string>
+    <string name="agclio_native_memory_review_excerpt_missing">未找到原文</string>
+    <string name="agclio_native_memory_review_excerpt_unknown">原文状态未知</string>
+    <string name="agclio_native_memory_review_more">其余 %1$d 条请在公共记忆中查看。</string>
+</resources>
