@@ -150,7 +150,7 @@ internal object AgentLiveUpdateNotification {
         val contentKey = when (count) {
             0 -> ""
             1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$rawTitle|$rawContent|$titleText|$contentText|$chipText"
-            else -> "multi|$count|${attentionTarget?.conversationId}|${attentionTarget?.phase}|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$titleText|$contentText|$chipText|$subText"
+            else -> "multi|$count|${primary?.conversationId}|${attentionTarget?.conversationId}|${attentionTarget?.phase}|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$titleText|$contentText|$chipText|$subText"
         }
         val previousCount = lastCount
         val wasIdle = previousCount <= 0
@@ -457,7 +457,7 @@ internal object AgentLiveUpdateNotification {
         val launch = app.packageManager.getLaunchIntentForPackage(app.packageName) ?: return null
         val intent = Intent(launch).apply {
             if (!conversationId.isNullOrBlank()) {
-                putExtra(ChatRunNotification.EXTRA_CONVERSATION, conversationId)
+                ChatRunNotification.bindConversation(this, conversationId)
             }
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }

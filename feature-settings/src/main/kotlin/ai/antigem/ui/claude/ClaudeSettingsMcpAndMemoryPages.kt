@@ -383,7 +383,12 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
-                deps.config.removeMcp(srv.name, srv.scope, cwd, targetRuntimeId)
+                deps.config.removeMcp(
+                    srv.name, srv.scope, cwd, targetRuntimeId,
+                    removedMessage = context.getString(R.string.codex_mcp_page_removed, srv.name),
+                    removedFromScopeMessage = context.getString(R.string.claude_mcp_removed_from_scope, srv.name),
+                    unconfirmedMessage = context.getString(R.string.claude_mcp_remove_unconfirmed, srv.name),
+                )
                 toDelete = null
             },
             onDismiss = { toDelete = null }

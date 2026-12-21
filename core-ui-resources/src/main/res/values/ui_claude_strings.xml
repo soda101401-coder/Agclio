@@ -192,7 +192,9 @@
     <string name="claude_settings_screen_checking_mcp_servers">"Checking MCP servers…"</string>
     <string name="claude_settings_screen_no_mcp_servers_yet">"No MCP servers yet"</string>
     <string name="claude_settings_screen_url">"URL: %1$s"</string>
-    <string name="claude_settings_screen_claude_will_no_longer_be_able_to">"Claude will no longer be able to use its tools."</string>
+    <string name="claude_settings_screen_claude_will_no_longer_be_able_to">This removes only the configuration in this scope.</string>
+    <string name="claude_mcp_removed_from_scope">Removed %1$s from this scope. A server with the same name is still listed in another scope.</string>
+    <string name="claude_mcp_remove_unconfirmed">Removal of %1$s is not confirmed. Refresh before retrying.</string>
     <string name="claude_settings_screen_stdio">"Stdio"</string>
     <string name="claude_settings_screen_add_mcp_server">"Add MCP server"</string>
     <string name="claude_mcp_add_unconfirmed">Claude accepted the add request for %1$s, but it is not confirmed in this scope. Refresh before retrying.</string>

@@ -192,7 +192,9 @@
     <string name="claude_settings_screen_checking_mcp_servers">"正在检查 MCP 服务器…"</string>
     <string name="claude_settings_screen_no_mcp_servers_yet">"还没有 MCP 服务器"</string>
     <string name="claude_settings_screen_url">"URL：%1$s"</string>
-    <string name="claude_settings_screen_claude_will_no_longer_be_able_to">"Claude 将无法再使用其工具。"</string>
+    <string name="claude_settings_screen_claude_will_no_longer_be_able_to">此操作仅移除当前作用域的配置。</string>
+    <string name="claude_mcp_removed_from_scope">已从此作用域移除「%1$s」，其他作用域仍有同名服务。</string>
+    <string name="claude_mcp_remove_unconfirmed">尚未确认「%1$s」已移除。请刷新后再试。</string>
     <string name="claude_settings_screen_stdio">"工作室"</string>
     <string name="claude_settings_screen_add_mcp_server">"添加 MCP 服务器"</string>
     <string name="claude_mcp_add_unconfirmed">Claude 已接受添加「%1$s」的请求，但尚未在此作用域确认。请刷新后再试。</string>

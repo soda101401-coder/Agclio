@@ -461,21 +461,27 @@ internal fun OpenCodeChatBackend.updateSessionModel(
 ) {
     val ref = modelRefJson(modelId, variant) ?: return
     updateNativeControls(conv.id, model = true) { location ->
+        fun owns() = isCurrentNativeSession(conv.id) && ownsFocusedSession(location)
         if (expectedModel != null && _selectedModelId.value != expectedModel) return@updateNativeControls
         val result = client.post("/session/${conv.id}/model", buildJsonObject { put("model", ref) }, location)
         if (result.isFailure) {
-            _toasts.tryEmit("无法切换模型或推理档位：${result.exceptionOrNull()?.message}")
+            if (owns()) _toasts.tryEmit("无法切换模型或推理档位：${result.exceptionOrNull()?.message}")
             return@updateNativeControls
         }
         val readRevision = nativeControlLane.modelRevision
         val session = client.get("/session/${conv.id}", location).getOrElse {
-            if (isCurrentNativeSession(conv.id)) _toasts.tryEmit("模型设置已提交，当前状态暂未确认：${it.message}")
+            if (owns()) _toasts.tryEmit("模型设置已提交，当前状态暂未确认：${it.message}")
             return@updateNativeControls
         }.obj().o("data")
         // The native event delivered during the read is already the fresher projection.
-        if (readRevision != nativeControlLane.modelRevision || !isCurrentNativeSession(conv.id)) return@updateNativeControls
-        if (session?.str("id") != conv.id || !publishNativeModelControl(conv.id, location, session.o("model")))
-            _toasts.tryEmit("模型设置已提交，CLI 尚未返回实际模型。")
+        if (readRevision != nativeControlLane.modelRevision || !owns()) return@updateNativeControls
+        val observed = session.o("model")
+        when {
+            session?.str("id") != conv.id || !publishNativeModelControl(conv.id, location, observed) ->
+                _toasts.tryEmit("模型设置已提交，CLI 尚未返回实际模型。")
+            OpenCodeTranscript.modelRef(observed) != modelId || observed.str("variant") != ref.str("variant") ->
+                _toasts.tryEmit("OpenCode 回读的模型或推理档位与请求不一致。")
+        }
     }
 }
 

@@ -117,9 +117,7 @@ class ChatRunNotification(private val app: Application) {
         }
         if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val intent = (app.packageManager.getLaunchIntentForPackage(app.packageName) ?: Intent()).apply {
-            action = OPEN_ACTION
-            data = Uri.Builder().scheme("antigem").authority("live-run").appendPath(id).build()
-            putExtra(EXTRA_CONVERSATION, id)
+            bindConversation(this, id)
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val pending = PendingIntent.getActivity(app, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -179,5 +177,11 @@ class ChatRunNotification(private val app: Application) {
         const val EXTRA_CONVERSATION = "run_conversation_id"
         private const val CHANNEL = "agent_run_updates"
         private const val NOTIFICATION_ID = 7351
+
+        internal fun bindConversation(intent: Intent, id: String) {
+            intent.action = OPEN_ACTION
+            intent.data = Uri.Builder().scheme("antigem").authority("live-run").appendPath(id).build()
+            intent.putExtra(EXTRA_CONVERSATION, id)
+        }
     }
 }

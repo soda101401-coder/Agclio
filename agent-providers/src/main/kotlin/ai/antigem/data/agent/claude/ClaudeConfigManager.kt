@@ -434,21 +434,38 @@ class ClaudeConfigManager(
         }
     }
 
-    fun removeMcp(name: String, scopeName: String?, cwd: String?, targetRuntimeId: String? = client.settingsRuntimeId()) {
+    fun removeMcp(
+        name: String,
+        scopeName: String?,
+        cwd: String?,
+        targetRuntimeId: String?,
+        removedMessage: String,
+        removedFromScopeMessage: String,
+        unconfirmedMessage: String,
+    ) {
         val target = mcpTargetKey(cwd, targetRuntimeId)
         scope.launch {
             if (!mcpTargetCurrent(target)) return@launch
             setMcpOp(name, "正在移除…")
             val result = client.removeMcpServer(name, scopeName, cwd, targetRuntimeId)
             if (!mcpTargetCurrent(target)) return@launch
-            result.onSuccess {
-                if (it.success) {
-                    _messages.tryEmit("已移除「$name」")
-                    _mcpServers.value = _mcpServers.value.filter { s -> s.name != name }
-                } else _messages.tryEmit(it.error ?: "移除失败")
-            }.onFailure { _messages.tryEmit("移除失败：${it.message}") }
+            val error = result.fold(
+                { if (it.success) null else it.error ?: "移除失败" },
+                { "移除失败：${it.message}" }
+            )
+            if (error != null) _messages.tryEmit(error)
+            val servers = loadMcpNow(cwd, targetRuntimeId, target)
+            if (!mcpTargetCurrent(target)) return@launch
             setMcpOp(name, null)
-            loadMcpNow(cwd, targetRuntimeId, target)
+            if (error != null) return@launch
+            val remaining = servers?.filter { it.name == name }
+            _messages.tryEmit(when {
+                remaining == null -> unconfirmedMessage
+                remaining.isEmpty() -> removedMessage
+                remaining.any { scopeName.isNullOrBlank() || it.scope.isNullOrBlank() || it.scope == scopeName } ->
+                    unconfirmedMessage
+                else -> removedFromScopeMessage
+            })
         }
     }
 
