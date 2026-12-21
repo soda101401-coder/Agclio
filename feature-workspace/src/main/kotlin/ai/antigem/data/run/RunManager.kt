@@ -304,7 +304,7 @@ object RunPanel {
 
     fun setVisible(visible: Boolean) {
         _visible.value = visible
-        markSeen()
+        if (visible) markSeen()
     }
 
     fun markSeen() {

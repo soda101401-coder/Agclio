@@ -27,6 +27,9 @@
     <string name="phone_review">Review phone action</string>
     <string name="phone_once">Allow once</string>
     <string name="phone_reject">Deny</string>
+    <string name="phone_accessibility_consent_title">Allow Android Automation?</string>
+    <string name="phone_accessibility_consent_message">Turning on the Accessibility service automatically gives every enabled local model access to the Android Automation MCP phone tools. These tools can read the screen, including messages, verification codes, and passwords; tap and type; and install or uninstall apps.\n\nYou can turn the service off at any time in system Accessibility settings.</string>
+    <string name="phone_accessibility_consent_continue">Continue</string>
     <string name="phone_guide">After enabling Accessibility above, every enabled local model receives the Android phone tools automatically. Open a new or restored chat if a model was already running. Use /automation to start.</string>
     <string name="phone_guide_shell">Use Shizuku or ADB for system commands. Installing APKs from Linux paths requires ADB.</string>
     <string name="phone_acp_http_only">ACP · HTTP only</string>

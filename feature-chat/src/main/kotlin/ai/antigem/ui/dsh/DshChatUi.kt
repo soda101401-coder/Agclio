@@ -79,6 +79,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -475,6 +477,7 @@ private fun DshJobsDialog(
                                         role = Role.Button,
                                         onClick = { selectedJobId = job.id }
                                     )
+                                    .semantics { selected = active }
                                     .heightIn(min = AgclioDesign.sizes.touchTarget)
                                     .padding(
                                         horizontal = AgclioDesign.spacing.lg,

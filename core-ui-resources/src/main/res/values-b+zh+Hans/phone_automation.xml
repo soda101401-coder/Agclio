@@ -27,6 +27,9 @@
     <string name="phone_review">确认手机操作</string>
     <string name="phone_once">允许一次</string>
     <string name="phone_reject">拒绝</string>
+    <string name="phone_accessibility_consent_title">授予 Android 自动化权限？</string>
+    <string name="phone_accessibility_consent_message">开启无障碍服务后，所有已启用的本机模型都会自动获得 Android 自动化 MCP 的手机控制工具，可读取本机屏幕（包含聊天消息、验证码和密码）并执行点击、输入、安装/卸载应用等操作。\n\n你可以随时在系统无障碍设置中关闭该服务。</string>
+    <string name="phone_accessibility_consent_continue">继续开启</string>
     <string name="phone_guide">开启上方无障碍服务后，所有已启用的本机模型会自动获得 Android 手机工具；已经运行中的模型新开或恢复对话即可生效。用 /automation 开始。</string>
     <string name="phone_guide_shell">系统命令可使用 Shizuku 或 ADB。直接安装 Linux 路径中的 APK 仍需 ADB。</string>
     <string name="phone_acp_http_only">通用 ACP · 需 HTTP</string>
