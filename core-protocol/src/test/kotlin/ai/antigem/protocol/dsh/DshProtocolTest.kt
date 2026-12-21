@@ -10,6 +10,23 @@ import org.junit.Test
 
 class DshProtocolTest {
     @Test
+    fun mcpProbeReadsNativeToolNamesAndKeepsLegacyFallback() {
+        fun decode(json: String) =
+            DshExtensionsProtocol.decodeMcpProbeResult(DshProtocol.json.parseToJsonElement(json))
+
+        val native = decode(
+            """{"ok":true,"serverInfo":{"name":"test","version":"1"},"toolNames":["lookup","ping"],"closeConfirmed":true}"""
+        )
+        assertEquals(listOf("lookup", "ping"), native.toolNames)
+        assertEquals("test", native.serverName)
+        assertTrue(native.ok)
+        assertEquals(emptyList<String>(), decode("""{"ok":true,"toolNames":[],"tools":["old"]}""").toolNames)
+        assertEquals(listOf("old", "legacy"), decode(
+            """{"status":"ok","tools":["old",{"name":"legacy"}]}"""
+        ).toolNames)
+    }
+
+    @Test
     fun providerSettingsMutationReceiptUsesItsOwnRevision() {
         val direct = DshProtocol.json.parseToJsonElement(
             """{"ns":"llm-pi-ai","revision":8,"value":{"providers":{"test":{"baseURL":"https://example.test"}}}}"""

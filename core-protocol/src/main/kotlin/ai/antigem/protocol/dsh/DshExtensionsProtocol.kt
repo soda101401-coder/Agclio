@@ -163,7 +163,7 @@ object DshExtensionsProtocol {
         val obj = element as? JsonObject ?: return DshMcpProbeResult(ok = false, errorMessage = "无效响应")
         val ok = obj.bool("ok") == true || obj.str("status") == "ok"
         val serverInfo = obj["serverInfo"] as? JsonObject
-        val tools = (obj["tools"] as? JsonArray)?.mapNotNull { el ->
+        val tools = ((obj["toolNames"] as? JsonArray) ?: (obj["tools"] as? JsonArray))?.mapNotNull { el ->
             when (el) {
                 is JsonPrimitive -> el.contentOrNull
                 is JsonObject -> el.str("name")
