@@ -7,6 +7,8 @@ import ai.antigem.ui.designsystem.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +57,8 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
             DsSpacedColumn(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp), verticalSpacing = 12.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.agy_native_terminals_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.agy_native_terminals_title), style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f).semantics { heading() })
                     DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), enabled = !busy,
                         onClick = { operation { reload() } })
                 }

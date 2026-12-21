@@ -21,6 +21,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,7 +114,8 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
                         Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                     ) {
-                        Text(details, style = MaterialTheme.typography.titleMedium)
+                        Text(details, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() })
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                             ExecutionDiagnosticDetails(report)
                         }

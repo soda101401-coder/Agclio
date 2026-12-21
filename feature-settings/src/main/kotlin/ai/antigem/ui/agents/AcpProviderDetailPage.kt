@@ -140,6 +140,7 @@ internal fun AcpProviderDetailPage(
             initialCommand = command,
             sessionTitle = title,
         )
+        onBack() // Remove the provider dialog window before showing the terminal route.
         navigator.navigateTo(AppRoute.Terminal)
     }
 

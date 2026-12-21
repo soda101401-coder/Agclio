@@ -224,11 +224,19 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
     var skill by remember { mutableStateOf(initial?.skill.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val hasUnsavedChanges = name != initial?.name.orEmpty() || description != initial?.description.orEmpty() ||
+        expansion != initial?.expansion.orEmpty() || pluginId != initial?.pluginId.orEmpty() ||
+        skill != initial?.skill.orEmpty()
 
     SettingsEditor(
         title = if (initial == null) stringResource(R.string.custom_slash_commands_screen_new_slash_command)
             else stringResource(R.string.custom_slash_commands_screen_edit, initial.name),
-        onBack = onDismiss,
+        onBack = {
+            if (!confirmDelete && !confirmDiscard) {
+                if (hasUnsavedChanges) confirmDiscard = true else onDismiss()
+            }
+        },
         onSave = {
             runCatching { CustomSlashCommands.save(CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId.trim(), skill.trim()), initial?.name) }
                 .onSuccess { onDismiss() }.onFailure { error = it.message }
@@ -286,7 +294,17 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             )
         }
     }
-    if (confirmDelete && initial != null) {
+    if (confirmDiscard) {
+        DsConfirmDialog(
+            title = stringResource(R.string.agclio_context_ui_discard_title),
+            message = stringResource(R.string.agclio_context_ui_unsaved),
+            confirmLabel = stringResource(R.string.agclio_context_ui_discard),
+            dismissLabel = stringResource(R.string.agclio_context_ui_continue),
+            onConfirm = { confirmDiscard = false; onDismiss() },
+            onDismiss = { confirmDiscard = false },
+            destructive = true
+        )
+    } else if (confirmDelete && initial != null) {
         DsConfirmDialog(
             title = stringResource(R.string.custom_slash_commands_screen_delete, initial.name),
             confirmLabel = stringResource(R.string.browser_screen_delete),
