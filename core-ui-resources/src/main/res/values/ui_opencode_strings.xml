@@ -2,6 +2,12 @@
 <resources>
     <string name="open_code_mcp_page_refreshing">Refreshing MCP servers…</string>
     <string name="open_code_mcp_page_client_id_required">OAuth client ID required</string>
+    <string name="open_code_mcp_page_connection_failed">Could not connect to the MCP server.</string>
+    <string name="open_code_mcp_page_operation_failed">The MCP operation failed.</string>
+    <string name="open_code_mcp_page_load_config_first">Load the MCP configuration for the target environment first.</string>
+    <string name="open_code_mcp_page_remove_body">OpenCode will no longer connect to this MCP server.</string>
+    <string name="open_code_mcp_page_save_failed">Could not save the MCP server.</string>
+    <string name="open_code_mcp_page_remove_failed">Could not remove the MCP server.</string>
     <string name="open_code_mcp_page_native_config">From your OpenCode config</string>
     <string name="open_code_mcp_page_config_disabled">Disabled in configuration</string>
     <string name="open_code_mcp_page_it_runs_on_the_server_in_opencode">"It runs on the server, in OpenCode's environment."</string>

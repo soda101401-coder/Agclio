@@ -230,6 +230,11 @@ internal fun CodexGoalCardContent(
             )
         }
 
+        val beginEditing: () -> Unit = {
+            objective = goal.objective
+            budget = goal.tokenBudget?.toString().orEmpty()
+            editing = true
+        }
         if (goal.status != "complete") {
             DsActionPair(
                 secondaryLabel = stringResource(R.string.chat_codex_goal_edit_short),
@@ -237,9 +242,7 @@ internal fun CodexGoalCardContent(
                     else stringResource(R.string.chat_codex_goal_resume),
                 secondaryEnabled = loaded && !busy,
                 primaryEnabled = loaded && !busy,
-                onSecondary = {
-                    editing = true
-                },
+                onSecondary = beginEditing,
                 onPrimary = {
                     backend.goalAction(if (goal.status == "active") "pause" else "resume")
                 }
@@ -250,9 +253,7 @@ internal fun CodexGoalCardContent(
                 kind = DsButtonKind.SECONDARY,
                 enabled = loaded && !busy,
                 modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    editing = true
-                }
+                onClick = beginEditing
             )
         }
         DsDangerRow(

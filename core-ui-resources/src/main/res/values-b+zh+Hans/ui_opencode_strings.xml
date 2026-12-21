@@ -2,6 +2,12 @@
 <resources>
     <string name="open_code_mcp_page_refreshing">正在同步 MCP 服务器…</string>
     <string name="open_code_mcp_page_client_id_required">需要 OAuth 客户端 ID</string>
+    <string name="open_code_mcp_page_connection_failed">MCP 连接失败</string>
+    <string name="open_code_mcp_page_operation_failed">MCP 操作失败</string>
+    <string name="open_code_mcp_page_load_config_first">请先读取目标环境的 MCP 配置。</string>
+    <string name="open_code_mcp_page_remove_body">移除后 OpenCode 将不再连接该 MCP 服务。</string>
+    <string name="open_code_mcp_page_save_failed">无法保存 MCP 服务。</string>
+    <string name="open_code_mcp_page_remove_failed">无法移除 MCP 服务。</string>
     <string name="open_code_mcp_page_native_config">来自你的 OpenCode 配置</string>
     <string name="open_code_mcp_page_config_disabled">配置已停用</string>
     <string name="open_code_mcp_page_it_runs_on_the_server_in_opencode">"它在 OpenCode 环境中的服务器上运行。"</string>

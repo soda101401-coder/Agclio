@@ -137,6 +137,7 @@ internal fun TeamDotHubSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
     ) {
+        BackHandler(enabled = activePage != DotHubPage.PROFILE, onBack = navigateBack)
         when (activePage) {
             DotHubPage.PROFILE -> DotProfileFeedPage(
                 state = state,

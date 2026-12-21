@@ -190,13 +190,13 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                 if (enable && actual?.status == "needs_auth" && actualIntegrationId != null) {
                     signingIn = backend.client.mcpIntegration(actualIntegrationId, current).getOrThrow() to current
                 } else if (actual?.status == "failed") {
-                    error = actual.error ?: "MCP 连接失败"
+                    error = actual.error ?: context.getString(R.string.open_code_mcp_page_connection_failed)
                 }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            AppToastHelper.showToast(failure.message ?: "MCP 操作失败", ChatToastType.ERROR)
+            AppToastHelper.showToast(failure.message ?: context.getString(R.string.open_code_mcp_page_operation_failed), ChatToastType.ERROR)
         } finally {
             busyName = null
         }
@@ -212,10 +212,10 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         return McpDraft(name = name, url = "http://127.0.0.1:$port$path", headers = lines(deviceHeaders))
     }
     val presets = listOf(
-        OpenCodeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
-        OpenCodeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
-        OpenCodeMcpPreset("网页预览", "检查并操作应用内网页开发预览", DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
-        OpenCodeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", DsRoundedIcons.Palette,
+        OpenCodeMcpPreset(stringResource(R.string.shared_mcp_terminal), stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
+        OpenCodeMcpPreset(stringResource(R.string.shared_mcp_theme), stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
+        OpenCodeMcpPreset(stringResource(R.string.shared_mcp_web_preview), stringResource(R.string.codex_mcp_page_web_preview_desc), DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
+        OpenCodeMcpPreset("Stitch", stringResource(R.string.codex_mcp_page_stitch_desc), DsRoundedIcons.Palette,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
     )
 
@@ -228,7 +228,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                 } else if (location != null && !loading) {
                     draft = McpDraft()
                 } else {
-                    AppToastHelper.showToast("请先读取目标环境的 MCP 配置。", ChatToastType.INFO)
+                    AppToastHelper.showToast(context.getString(R.string.open_code_mcp_page_load_config_first), ChatToastType.INFO)
                 }
             },
             contentDescription = stringResource(R.string.codex_mcp_page_add_an_mcp_server)
@@ -259,10 +259,15 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                 val r = if (saved.remote) backend.client.addRemoteMcp(saved.name.trim(), saved.url.trim(), fields, target, disabled = saved.disabled)
                 else backend.client.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), fields, target, disabled = saved.disabled)
                 r.onSuccess {
-                    AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
+                    AppToastHelper.showToast(context.getString(R.string.codex_mcp_page_saved, saved.name.trim()), ChatToastType.SUCCESS)
                     draft = null
                     reload()
-                }.onFailure { AppToastHelper.showToast("无法保存：${it.message}", ChatToastType.ERROR) }
+                }.onFailure { failure ->
+                    val message = failure.message?.takeIf(String::isNotBlank)?.let {
+                        context.getString(R.string.codex_mcp_page_save_failed, it)
+                    } ?: context.getString(R.string.open_code_mcp_page_save_failed)
+                    AppToastHelper.showToast(message, ChatToastType.ERROR)
+                }
                 done()
             }
         }
@@ -468,8 +473,8 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
 
     pendingRemoveMcp?.let { (name, target) ->
         DsConfirmDialog(
-            title = "移除 MCP 服务「$name」？",
-            message = "移除后 OpenCode 将不再连接该 MCP 服务。",
+            title = stringResource(R.string.codex_mcp_page_remove_title, name),
+            message = stringResource(R.string.open_code_mcp_page_remove_body),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -478,8 +483,13 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                 pendingRemoveMcp = null
                 scope.launch {
                     backend.client.removeMcp(name, location = target)
-                        .onSuccess { AppToastHelper.showToast("$name 已移除", ChatToastType.SUCCESS) }
-                        .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
+                        .onSuccess { AppToastHelper.showToast(context.getString(R.string.codex_mcp_page_removed, name), ChatToastType.SUCCESS) }
+                        .onFailure { failure ->
+                            val message = failure.message?.takeIf(String::isNotBlank)?.let {
+                                context.getString(R.string.codex_mcp_page_remove_failed, it)
+                            } ?: context.getString(R.string.open_code_mcp_page_remove_failed)
+                            AppToastHelper.showToast(message, ChatToastType.ERROR)
+                        }
                     reload()
                 }
             }
@@ -539,7 +549,7 @@ private fun OpenCodeMcpExpandCard(
                     label = stringResource(R.string.browser_screen_name),
                     value = d.name,
                     onValueChange = { d = d.copy(name = it) },
-                    placeholder = "例如 filesystem 或 github",
+                    placeholder = stringResource(R.string.codex_mcp_page_name_example),
                     enabled = displayInitial.isNew && !saving,
                     isError = d.name.isNotBlank() && !nameOk,
                     isValid = d.name.isNotBlank() && nameOk,
@@ -550,8 +560,8 @@ private fun OpenCodeMcpExpandCard(
                 else -> {
                     val disabled = d.disabled ?: false
                     DsSettingsRow(
-                        title = "配置中启用",
-                        subtitle = "与当前连接状态独立，重启后仍生效",
+                        title = stringResource(R.string.codex_mcp_page_config_enabled),
+                        subtitle = stringResource(R.string.codex_mcp_page_config_enabled_desc),
                         trailing = {
                             DsSwitch(
                                 checked = !disabled,
