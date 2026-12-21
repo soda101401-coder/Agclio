@@ -116,7 +116,11 @@ internal class TeamDotController(
     internal var pendingCoordinatorBubbleId: String? = null
     internal var pendingCoordinatorThreadId: String? = null
 
-    internal val _uiState = MutableStateFlow(TeamDotUiState(coordinatorAgent = coordinatorAgent.value))
+    internal val _uiState = MutableStateFlow(TeamDotUiState(
+        coordinatorAgent = coordinatorAgent.value,
+        activeThreadId = convStore.activeThreadId.value,
+        mode = activeMode(),
+    ))
     val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
 
     init {

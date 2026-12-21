@@ -48,7 +48,12 @@ internal class TeamDotConversationStore private constructor(private val appConte
     val activeThreadId: StateFlow<String> = _activeThreadId.asStateFlow()
 
     private val _activeMessages = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
-    val activeMessages: StateFlow<List<TeamDotThreadItem>> = _activeMessages.asStateFlow()
+    private var activeMessagesLoaded = true
+    val activeMessages: StateFlow<List<TeamDotThreadItem>>
+        get() = synchronized(lock) {
+            readActiveMessagesLocked()
+            _activeMessages.asStateFlow()
+        }
 
     private val _hiddenBackendConversationIds = MutableStateFlow<Set<String>>(emptySet())
     val hiddenBackendConversationIds: StateFlow<Set<String>> = _hiddenBackendConversationIds.asStateFlow()
@@ -80,7 +85,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         val meta = ensureModeStream(mode)
         if (_activeThreadId.value != meta.id) {
             _activeThreadId.value = meta.id
-            _activeMessages.value = loadMessagesLocked(meta.id)
+            setActiveMessagesLocked(loadMessagesLocked(meta.id))
             saveIndexLocked()
         }
         meta
@@ -98,7 +103,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
 
     fun clearThreadMessages(id: String) = synchronized(lock) {
         if (_threads.value.none { it.id == id }) return@synchronized
-        if (_activeThreadId.value == id) _activeMessages.value = emptyList()
+        if (_activeThreadId.value == id) setActiveMessagesLocked(emptyList())
         _threads.update { list ->
             list.map {
                 if (it.id == id) {
@@ -134,7 +139,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private fun appendMessageToThreadLocked(threadId: String, item: TeamDotThreadItem) {
         val isActive = threadId == _activeThreadId.value
         val updated = if (isActive) {
-            (_activeMessages.value + item).takeLast(MAX_PERSISTED_MESSAGES)
+            (readActiveMessagesLocked() + item).takeLast(MAX_PERSISTED_MESSAGES)
         } else {
             (loadMessagesLocked(threadId) + item).takeLast(MAX_PERSISTED_MESSAGES)
         }
@@ -155,7 +160,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
 
     private fun upsertMessageInThreadLocked(threadId: String, item: TeamDotThreadItem, persist: Boolean) {
         val isActive = threadId == _activeThreadId.value
-        val current = if (isActive) _activeMessages.value else loadMessagesLocked(threadId)
+        val current = if (isActive) readActiveMessagesLocked() else loadMessagesLocked(threadId)
         val idx = current.indexOfFirst { it.id == item.id }
         val updated = if (idx >= 0) {
             current.toMutableList().also { it[idx] = item }
@@ -177,7 +182,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
     fun promoteMessage(threadId: String, fromId: String, item: TeamDotThreadItem, persist: Boolean = true) = synchronized(lock) {
         val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
         val isActive = id == _activeThreadId.value
-        val current = if (isActive) _activeMessages.value else loadMessagesLocked(id)
+        val current = if (isActive) readActiveMessagesLocked() else loadMessagesLocked(id)
         val existingIdx = current.indexOfFirst { it.id == item.id }
         val fromIdx = current.indexOfFirst { it.id == fromId }
         val updated = when {
@@ -199,7 +204,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
     fun removeMessage(threadId: String, itemId: String, persist: Boolean = false) = synchronized(lock) {
         val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
         val isActive = id == _activeThreadId.value
-        val current = if (isActive) _activeMessages.value else loadMessagesLocked(id)
+        val current = if (isActive) readActiveMessagesLocked() else loadMessagesLocked(id)
         if (current.none { it.id == itemId }) return@synchronized
         val updated = current.filterNot { it.id == itemId }
         if (isActive) _activeMessages.value = updated
@@ -233,7 +238,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
     }
 
     fun messagesOfThread(threadId: String): List<TeamDotThreadItem> = synchronized(lock) {
-        if (_activeThreadId.value == threadId) _activeMessages.value else loadMessagesLocked(threadId)
+        if (_activeThreadId.value == threadId) readActiveMessagesLocked() else loadMessagesLocked(threadId)
     }
 
     fun boundBackendConversationIds(threadId: String): Set<String> = synchronized(lock) {
@@ -390,7 +395,8 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 _threads.value = loadedThreads
                 val targetId = canonicalStreamId(activeMode)
                 _activeThreadId.value = targetId
-                _activeMessages.value = loadMessagesLocked(targetId)
+                // The developer history only needs the index and its isolation IDs at startup.
+                activeMessagesLoaded = false
                 recomputeHiddenIdsLocked()
             }
         }
@@ -416,6 +422,16 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private fun readLegacyMessagesLocked(): List<TeamDotThreadItem> {
         if (!legacyHistoryFile.exists()) return emptyList()
         return parseMessagesJson(runCatching { legacyHistoryFile.readText(Charsets.UTF_8) }.getOrNull())
+    }
+
+    private fun readActiveMessagesLocked(): List<TeamDotThreadItem> {
+        if (!activeMessagesLoaded) setActiveMessagesLocked(loadMessagesLocked(_activeThreadId.value))
+        return _activeMessages.value
+    }
+
+    private fun setActiveMessagesLocked(messages: List<TeamDotThreadItem>) {
+        activeMessagesLoaded = true
+        _activeMessages.value = messages
     }
 
     private fun loadMessagesLocked(threadId: String): List<TeamDotThreadItem> {

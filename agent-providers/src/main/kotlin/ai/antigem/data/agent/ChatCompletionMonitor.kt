@@ -142,20 +142,24 @@ object ChatCompletionMonitor {
             FrontendChatObservation(currentConv, msgs, modelName, streaming)
         }
 
+        // Index only on catalog emissions, not every foreground message/notification update.
+        val catalogById = source.allConversations.map { conversations ->
+            conversations.associateByTo(LinkedHashMap()) { it.id }
+        }
         combine(
-            source.allConversations,
+            catalogById,
             source.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged(),
             source.activeRunStates,
             frontendFlow,
             combine(island, xiaomiCustomIsland, ai.antigem.data.automation.AutomationControl.status) { a, b, phone -> Triple(a, b, phone) }
         ) { convs, hubOnline, runStates, frontend, _ ->
             Quad(convs, hubOnline, runStates, frontend)
-        }.collect { (convs, hubOnline, runStates, frontend) ->
+        }.collect { (catalog, hubOnline, runStates, frontend) ->
             val mergedStates = LinkedHashMap<String, AgentRunSnapshot>()
-            val convById = convs.associateByTo(LinkedHashMap()) { it.id }
-            frontend.conversation?.let { convById.putIfAbsent(it.id, it) }
-
             val frontendConv = frontend.conversation
+            val convById = if (frontendConv != null && frontendConv.id !in catalog) {
+                LinkedHashMap(catalog).apply { put(frontendConv.id, frontendConv) }
+            } else catalog
             val frontendSnapshot = frontendConv?.let { conv ->
                 deriveFrontendSnapshot(
                     conversation = conv,

@@ -462,7 +462,7 @@ object RustClaudeRuntime {
         check(runtimes.isNotEmpty()) { "Claude 运行环境不可用。" }
         val rows = linkedMapOf<String, JSONObject>()
         for (runtime in runtimes) {
-            val catalog = JSONObject(checkNotNull(manage("history-list", targetRuntimeId = runtime.id)))
+            val catalog = checkNotNull(manageResult("history-list", targetRuntimeId = runtime.id) { it })
             check(catalog.optBoolean("success", true)) { "Claude 会话目录读取失败。" }
             val sessions = catalog.getJSONArray("sessions")
             for (i in 0 until sessions.length()) {
@@ -479,6 +479,15 @@ object RustClaudeRuntime {
      * Null means the local Rust runtime is not selected, never a failed write.
      */
     suspend fun manage(operation: String, cwd: String? = null, args: JSONObject = JSONObject(), targetRuntimeId: String? = null): String? =
+        manageResult(operation, cwd, args, targetRuntimeId, JSONObject::toString)
+
+    private suspend fun <T> manageResult(
+        operation: String,
+        cwd: String? = null,
+        args: JSONObject = JSONObject(),
+        targetRuntimeId: String? = null,
+        resultOf: (JSONObject) -> T,
+    ): T? =
         withContext(Dispatchers.IO) {
             val context = app ?: return@withContext null
             if (AuthPreferences.isRemoteEndpoint()) return@withContext null
@@ -737,7 +746,7 @@ object RustClaudeRuntime {
                     else -> error("Unknown Claude management operation")
                 }
                 check(LocalServerManager.isCurrentRustHost(host) && selected(context, runtime.id)?.identity == runtime.identity)
-                result.toString()
+                resultOf(result)
                 } finally { use?.close() }
             }
         }

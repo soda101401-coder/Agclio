@@ -219,8 +219,9 @@ internal fun TeamDotController.observeUnifiedState() {
         ) { snap, connected, runtimeSessions, enabled, coord ->
             ControlSlice(snap, connected, runtimeSessions, enabled, coord)
         }
+        val activeMessages = withContext(Dispatchers.IO) { convStore.activeMessages }
         val convFlow = combine(
-            convStore.activeMessages,
+            activeMessages,
             convStore.threads,
             convStore.activeThreadId,
         ) { messages, threads, activeThreadId ->
