@@ -35,6 +35,7 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
 import ai.antigem.ui.settings.SettingsSheet
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,6 +92,7 @@ internal fun AgentTeamRoleEditorScreen(
 ) {
     val context = LocalContext.current
     val isNew = existingRole == null
+    val originalConfig = remember(existingRole?.id) { existingRole?.config }
     var displayName by remember(existingRole?.id) {
         mutableStateOf(existingRole?.config?.displayName.orEmpty())
     }
@@ -121,6 +123,18 @@ internal fun AgentTeamRoleEditorScreen(
     var showModelSheet by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmDiscard by remember(existingRole?.id) { mutableStateOf(false) }
+    val hasUnsavedChanges = displayName != originalConfig?.displayName.orEmpty() ||
+        roleIdInput != originalConfig?.id.orEmpty() ||
+        agentKind != (originalConfig?.agentKind ?: AgentKind.AGY) ||
+        acpProviderId != originalConfig?.acpProviderId?.trim()?.takeIf { it.isNotEmpty() } ||
+        modelId != originalConfig?.modelId.orEmpty() ||
+        summary != originalConfig?.summary.orEmpty() ||
+        enabled != (originalConfig?.enabled ?: false) ||
+        markdownContent != existingRole?.markdownContent.orEmpty()
+    val requestDismiss: () -> Unit = {
+        if (hasUnsavedChanges) confirmDiscard = true else onDismiss()
+    }
 
     val allAcpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsState()
     val customAcpProviders = remember(allAcpProviders) {
@@ -157,9 +171,12 @@ internal fun AgentTeamRoleEditorScreen(
     val scrollState = rememberScrollState()
 
     DsFullScreenDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         systemBarSurfaceColor = background,
+        dismissOnBackPress = !hasUnsavedChanges,
     ) {
+        // A dirty Back opens confirmation without committing the editor's exit animation.
+        BackHandler(enabled = hasUnsavedChanges, onBack = requestDismiss)
         DsPageFrame(
             containerColor = background,
             insets = WindowInsets.safeDrawing,
@@ -176,7 +193,7 @@ internal fun AgentTeamRoleEditorScreen(
                         },
                         navigationIcon = DsRoundedIcons.Back,
                         navigationDescription = stringResource(R.string.agent_approval_panel_back),
-                        onNavigateBack = onDismiss,
+                        onNavigateBack = requestDismiss,
                         scrolled = scrollState.value > 0,
                     ) {
                         DsButton(
@@ -518,6 +535,18 @@ internal fun AgentTeamRoleEditorScreen(
                 )
             }
         }
+    }
+
+    if (confirmDiscard) {
+        DsConfirmDialog(
+            title = stringResource(R.string.agclio_context_ui_discard_title),
+            message = stringResource(R.string.agclio_context_ui_unsaved),
+            confirmLabel = stringResource(R.string.agclio_context_ui_discard),
+            dismissLabel = stringResource(R.string.agclio_context_ui_continue),
+            destructive = true,
+            onConfirm = { confirmDiscard = false; onDismiss() },
+            onDismiss = { confirmDiscard = false },
+        )
     }
 
     if (confirmDelete && existingRole != null && onDelete != null) {

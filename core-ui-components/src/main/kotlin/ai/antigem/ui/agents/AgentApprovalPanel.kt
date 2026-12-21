@@ -338,8 +338,9 @@ private fun ApprovalBody(
             )
         }
         if (!item.preview.isNullOrBlank()) {
+            var previewOverflows by remember(item.key, item.preview) { mutableStateOf(false) }
             val isLongPreview = item.preview.length > 90 || item.preview.count { it == '\n' } >= 2
-            val canTogglePreview = isLongPreview || !item.reason.isNullOrBlank()
+            val canTogglePreview = isLongPreview || !item.reason.isNullOrBlank() || previewExpanded || previewOverflows
             val insetShape = RoundedCornerShape(AgclioDesign.radii.md)
             Surface(
                 shape = insetShape,
@@ -349,7 +350,12 @@ private fun ApprovalBody(
                     .fillMaxWidth()
                     .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
                     .clip(insetShape)
-                    .clickable(enabled = canTogglePreview) {
+                    .clickable(
+                        enabled = canTogglePreview,
+                        onClickLabel = if (!canTogglePreview) null else stringResource(
+                            if (previewExpanded) R.string.notice_collapse_details else R.string.notice_expand_details
+                        ),
+                    ) {
                         previewExpanded = !previewExpanded
                     }
             ) {
@@ -362,6 +368,7 @@ private fun ApprovalBody(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = if (previewExpanded) Int.MAX_VALUE else 3,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!previewExpanded) previewOverflows = it.didOverflowHeight },
                         modifier = if (previewExpanded) {
                             Modifier
                                 .fillMaxWidth()
