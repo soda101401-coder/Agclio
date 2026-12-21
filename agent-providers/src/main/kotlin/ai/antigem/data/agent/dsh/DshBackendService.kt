@@ -570,6 +570,8 @@ class DshBackendService(
     suspend fun cancelConnectorOperation(key: String, id: String): Result<Unit> = cancelConnectorOperationImpl(key, id)
     suspend fun configuredMcpServers(): Result<Map<String, JsonObject>> = configuredMcpServersImpl()
     suspend fun upsertMcpServer(name: String, config: JsonObject): Result<Unit> = upsertMcpServerImpl(name, config)
+    suspend fun renameMcpServer(previousName: String, name: String, config: JsonObject): Result<Unit> =
+        renameMcpServerImpl(previousName, name, config)
     suspend fun removeMcpServer(name: String): Result<Unit> = removeMcpServerImpl(name)
     suspend fun setMcpServerEnabled(name: String, enabled: Boolean): Result<Unit> = setMcpServerEnabledImpl(name, enabled)
     suspend fun ensureMemoryMcpAttached(force: Boolean = false): Result<Boolean> = ensureMemoryMcpAttachedImpl(force)

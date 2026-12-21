@@ -29,7 +29,9 @@
     <string name="agclio_dsh_mcp_connected_success">Connection successful</string>
     <string name="agclio_dsh_mcp_unknown_error">Unknown error</string>
     <string name="agclio_dsh_mcp_save_failed">Could not save MCP configuration</string>
-    <string name="agclio_dsh_mcp_rename_remove_failed">Could not remove the previous configuration after renaming</string>
+    <string name="agclio_dsh_mcp_rename_source_missing">The original MCP server is no longer in settings. Refresh the list.</string>
+    <string name="agclio_dsh_mcp_rename_name_in_use">That MCP server name is already in use.</string>
+    <string name="agclio_dsh_mcp_rename_inherited">This MCP server is inherited from the DSH profile and cannot be renamed here.</string>
     <string name="agclio_dsh_mcp_update_failed">Could not update MCP configuration</string>
     <string name="agclio_dsh_mcp_remove_title">Delete MCP server</string>
     <string name="agclio_dsh_mcp_edit_title">Edit DSH MCP server</string>

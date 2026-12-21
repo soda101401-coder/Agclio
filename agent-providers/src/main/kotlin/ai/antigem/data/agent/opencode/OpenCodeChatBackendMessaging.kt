@@ -124,7 +124,13 @@ internal fun OpenCodeChatBackend.selectConversationImpl(id: String) {
 
 /** Loads the chat's messages, pending approvals and questions from OpenCode (on [worker]). */
 internal suspend fun OpenCodeChatBackend.reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null, recentOnly: Boolean = false): Boolean {
-    val reloadStartedAt = System.nanoTime()
+    val turnAtStart = turnStartedAt
+    val executionSeqAtStart = transcript.executionSeq
+    val wasActive = transcript.isTurnActive
+    // History and active state are separate reads. A newer observed turn or
+    // terminal event must keep its live messages and interactions.
+    fun stillCurrent() = attachedId == id && turnStartedAt == turnAtStart &&
+        transcript.executionSeq == executionSeqAtStart && transcript.isTurnActive == wasActive
     val permissionSequenceAtStart = permissionReadSequence
     val modelRevisionAtStart = nativeControlLane.modelRevision
     val scope = capturedScope ?: try {
@@ -132,12 +138,12 @@ internal suspend fun OpenCodeChatBackend.reload(id: String, capturedScope: OpenC
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (error: Exception) {
-        if (attachedId == id) _conversationError.value = "无法连接此会话的 OpenCode 实例：${error.message}"
+        if (stillCurrent()) _conversationError.value = "无法连接此会话的 OpenCode 实例：${error.message}"
         return false
     }
     val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, if (recentOnly) 1 else 10)
         .getOrElse { e ->
-            if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
+            if (stillCurrent()) _conversationError.value = "无法加载此聊天：${e.message}"
             return false
         }
     val items = history.items
@@ -149,25 +155,24 @@ internal suspend fun OpenCodeChatBackend.reload(id: String, capturedScope: OpenC
         Triple(statusRead.await(), sessionRead.await(), permissionRead.await() to formRead.await())
     }
     if (activeStatus == null) {
-        if (attachedId == id) _notice.value = "暂无法确认 CLI 任务状态，等待重新同步。"
+        if (stillCurrent()) _notice.value = "暂无法确认 CLI 任务状态，等待重新同步。"
         return false
     }
     val active = activeStatus.containsKey(id)
     val (perms, forms) = interactions
     try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return false }
-    if (attachedId != id) return false
-    if (!history.complete && !recentOnly) _conversationError.value = "历史尚未全部读取，当前仅显示最近一部分消息。"
+    if (!stillCurrent()) return false
     refreshNativeInbox(id, scope)
-    if (attachedId != id) return false
     try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return false }
-    // a turn started while this was loading (a message sent right after the last reply): the snapshot is older than
-    // what is on screen, and the turn's end loads it again
-    if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return false
+    if (!stillCurrent()) return false
     if (recentOnly) {
-        if (active || transcript.isTurnActive || turnStartedAt > reloadStartedAt) return false
+        if (active || transcript.isTurnActive) return false
         if (history.complete) transcript.loadHistory(items, false)
         else if (!transcript.mergeRecentHistory(items)) return reload(id, scope)
-    } else transcript.loadHistory(items, active)
+    } else {
+        transcript.loadHistory(items, active)
+        if (!history.complete) _conversationError.value = "历史尚未全部读取，当前仅显示最近一部分消息。"
+    }
     permissionScope = scope.takeIf { perms != null }
     formScope = scope.takeIf { forms != null }
     if (perms != null) {

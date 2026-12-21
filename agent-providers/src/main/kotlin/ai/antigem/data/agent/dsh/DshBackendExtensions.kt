@@ -108,6 +108,15 @@ internal suspend fun DshBackendService.mutateSettingsImpl(
     ops: List<DshSettingsOp>,
     expectedRevision: Int? = null
 ): Result<DshSettingsNamespace> = withRpc(replaySafe = false) { client ->
+    mutateDshSettingsWithReceipt(client, ns, ops, expectedRevision)
+}
+
+private suspend fun DshBackendService.mutateDshSettingsWithReceipt(
+    client: DshRpcClient,
+    ns: String,
+    ops: List<DshSettingsOp>,
+    expectedRevision: Int?,
+): DshSettingsNamespace {
     val result = try {
         client.mutateSettings(ns = ns, ops = ops, expectedRevision = expectedRevision)
     } catch (cancelled: CancellationException) {
@@ -119,7 +128,7 @@ internal suspend fun DshBackendService.mutateSettingsImpl(
     val receipt = (result as? JsonObject)?.takeIf { it["value"] is JsonObject }
         ?.let(DshExtensionsProtocol::decodeSettingsNamespace)
         ?.takeIf { it.ns == ns && it.revision != null }
-    if (receipt != null) return@withRpc receipt
+    if (receipt != null) return receipt
 
     // An older daemon may acknowledge the write without returning its effective settings.
     val readbackMessage = context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)
@@ -130,7 +139,7 @@ internal suspend fun DshBackendService.mutateSettingsImpl(
     } catch (failure: Exception) {
         throw IllegalStateException(readbackMessage, failure)
     }
-    confirmed ?: error(readbackMessage)
+    return confirmed ?: error(readbackMessage)
 }
 
 internal suspend fun DshBackendService.listProvidersImpl(): Result<List<DshProviderInfo>> = withRpc { it.listProviders() }
@@ -234,6 +243,34 @@ internal suspend fun DshBackendService.upsertMcpServerImpl(name: String, config:
         ops = listOf(DshSettingsOp.Set(listOf("servers", name), config)),
         expectedRevision = ns.revision
     )
+}
+
+internal suspend fun DshBackendService.renameMcpServerImpl(
+    previousName: String,
+    name: String,
+    config: JsonObject,
+): Result<Unit> = withRpc(replaySafe = false) { client ->
+    val before = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
+        ?: error(context.getString(R.string.agclio_dsh_mcp_read_failed))
+    val revision = before.revision ?: error(context.getString(R.string.agclio_dsh_mcp_read_failed))
+    val servers = before.value["servers"] as? JsonObject
+        ?: error(context.getString(R.string.agclio_dsh_mcp_read_failed))
+    val base = before.base ?: error(context.getString(R.string.agclio_dsh_mcp_read_failed))
+    check(servers[previousName] is JsonObject) {
+        context.getString(R.string.agclio_dsh_mcp_rename_source_missing)
+    }
+    check(name !in servers) { context.getString(R.string.agclio_dsh_mcp_rename_name_in_use) }
+    // Upstream Unset restores a profile's inherited value instead of deleting it.
+    check((base["servers"] as? JsonObject)?.containsKey(previousName) != true) {
+        context.getString(R.string.agclio_dsh_mcp_rename_inherited)
+    }
+    val after = mutateDshSettingsWithReceipt(client, MCP_MANAGER_NAMESPACE, listOf(
+        DshSettingsOp.Set(listOf("servers", name), config),
+        DshSettingsOp.Unset(listOf("servers", previousName)),
+    ), revision).value["servers"] as? JsonObject
+    check(after != null && after[name] is JsonObject && previousName !in after) {
+        context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)
+    }
 }
 
 internal suspend fun DshBackendService.removeMcpServerImpl(name: String): Result<Unit> = withRpc { client ->

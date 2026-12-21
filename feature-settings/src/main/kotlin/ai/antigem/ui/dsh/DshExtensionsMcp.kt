@@ -144,22 +144,16 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         busyServer = null
                     } else {
                         busyServer = editingTarget
-                        backend.upsertMcpServer(name, config)
-                            .onSuccess {
-                                var removeError: String? = null
-                                if (name != editingTarget) {
-                                    backend.removeMcpServer(editingTarget)
-                                        .onFailure { removeError = it.message ?: resources.getString(R.string.agclio_dsh_mcp_rename_remove_failed) }
-                                }
-                                probeResults = probeResults - editingTarget - name
-                                feedback = if (removeError != null) {
-                                    removeError!! to false
-                                } else {
-                                    resources.getString(R.string.agclio_dsh_mcp_updated_named, name) to true
-                                }
-                                reload()
-                            }
-                            .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_update_failed)) to false }
+                        val update = if (name == editingTarget) backend.upsertMcpServer(name, config)
+                            else backend.renameMcpServer(editingTarget, name, config)
+                        update.onSuccess {
+                            probeResults = probeResults - editingTarget - name
+                            feedback = resources.getString(R.string.agclio_dsh_mcp_updated_named, name) to true
+                            reload()
+                        }.onFailure {
+                            feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_update_failed)) to false
+                            if (name != editingTarget) reload()
+                        }
                         busyServer = null
                     }
                 }

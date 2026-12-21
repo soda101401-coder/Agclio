@@ -329,7 +329,9 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(
         }
         throw failure
     }
-    if (staged != null) check(created.agentPreset == staged) { "DSH did not confirm agent preset $staged." }
+    if (staged != null && created.agentPreset != staged) {
+        discardUnconfirmed(IllegalStateException("DSH did not confirm agent preset $staged."))
+    }
     val desiredModel = _selectedModelId.value
     if (desiredModel.contains(':')) {
         val (provider, model) = desiredModel.split(':', limit = 2)
@@ -361,7 +363,9 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(
             .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "apply default permission preset failed: ${it.message}") }
             .getOrNull()
     } else null
-    if (draftPrompt != null) check(draftPrompt === pendingOptimisticMessage) { "SESSION_CHANGED" }
+    if (draftPrompt != null && draftPrompt !== pendingOptimisticMessage) {
+        discardUnconfirmed(IllegalStateException("SESSION_CHANGED"))
+    }
     selectSessionImpl(created.sessionId,
         initialCwd = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, effectiveCwd).takeIf { it.isNotBlank() },
         confirmedPermission = confirmed,
