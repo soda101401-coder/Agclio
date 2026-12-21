@@ -27,6 +27,8 @@ import kotlinx.coroutines.withTimeout
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.navigation.AppRoute
+import ai.antigem.navigation.LocalAppNavigator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -134,8 +136,21 @@ internal fun IndependentLinuxSettings(
         )
     }
     detail?.let { distro ->
+        val navigator = LocalAppNavigator.current
         SettingsSubPage(title = distro.title, onBack = { detail = null }) {
-            IndependentLinuxDetail(cardBg, onOpenTerminal, distro, hasInstalledImage = distro in installed)
+            IndependentLinuxDetail(
+                cardBg = cardBg,
+                onOpenTerminal = {
+                    detail = null
+                    onOpenTerminal()
+                },
+                selected = distro,
+                hasInstalledImage = distro in installed,
+                onOpenFiles = {
+                    detail = null
+                    navigator.navigateTo(AppRoute.Files)
+                },
+            )
         }
     }
 }
@@ -435,7 +450,8 @@ private fun IndependentLinuxDetail(
     cardBg: Color,
     onOpenTerminal: () -> Unit,
     selected: LinuxTerminalRuntime,
-    hasInstalledImage: Boolean
+    hasInstalledImage: Boolean,
+    onOpenFiles: () -> Unit,
 ) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
@@ -638,7 +654,7 @@ private fun IndependentLinuxDetail(
                 DsSectionHeader(stringResource(R.string.linux_settings_system))
                 LinuxSystemManagementSettings(cardBg, selected, openPolicy,
                     enabled = installed && !busy && !interrupted && !savingExecutor, onOpenTerminal = onOpenTerminal,
-                    onOpenNetwork = { page = LinuxDetailPage.NETWORK })
+                    onOpenFiles = onOpenFiles, onOpenNetwork = { page = LinuxDetailPage.NETWORK })
             }
             FeatureGuideRow(title = stringResource(R.string.linux_guide_title),
                 subtitle = stringResource(R.string.linux_guide_subtitle), onClick = { showGuide = true })

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_skills_panel_github_instructions">Enter a repository address, then select the skills with a SKILL.md file.</string>
+    <string name="agent_skills_panel_marketplace_claude">This is a Claude Code plugin marketplace. Add it under Plugins → Marketplace.</string>
+    <string name="agent_skills_panel_marketplace_generic">This is a plugin marketplace. Add it under Plugins → Marketplace.</string>
+    <string name="agent_skills_panel_repository_plugin">This repository contains a plugin. Install it from GitHub in the Plugins tab.</string>
+    <string name="agent_skills_panel_read_failed">Could not list skills.</string>
+    <string name="agent_skills_panel_repository_failed">Could not read the repository.</string>
+    <string name="agent_skills_panel_no_skills_reason">The repository has no folders containing SKILL.md.</string>
+    <string name="agent_skills_panel_repository_empty">No skills found in %1$s. No folder contains SKILL.md.</string>
+    <string name="agent_skills_panel_whole_repository">(Entire repository)</string>
+    <string name="agent_skills_panel_add_failed">Could not add the skills.</string>
+    <string name="agent_skills_panel_your_skills">Your skills</string>
+    <string name="agent_skills_panel_your_skills_count">Your skills (%1$d)</string>
+    <string name="agent_skills_panel_directory">Skills directory</string>
+    <string name="agent_skills_panel_empty">No skills installed</string>
+    <string name="agent_skills_panel_updated">Updated %1$s. Start a new chat to use it.</string>
+    <string name="agent_skills_panel_update_failed">Could not update %1$s.</string>
+    <string name="agent_skills_panel_assignment_failed">Could not change the skill assignment.</string>
+    <string name="agent_skills_panel_new_chats_hint">Changes to skills take effect in new chats.</string>
+    <string name="agent_skills_panel_remove_body">This deletes the folder %1$s.</string>
+    <string name="agent_skills_panel_remove_unrestorable_body">This deletes the folder %1$s. It was not added from GitHub and cannot be downloaded again.</string>
+    <string name="agent_skills_panel_removed">Removed %1$s.</string>
+    <string name="agent_skills_panel_remove_failed">Could not remove %1$s.</string>
+    <plurals name="agent_skills_panel_added_done">
+        <item quantity="one">Added %1$d skill. Start a new chat to use it.</item>
+        <item quantity="other">Added %1$d skills. Start a new chat to use them.</item>
+    </plurals>
+    <plurals name="agent_skills_panel_added_replace_done">
+        <item quantity="one">Added %1$d skill (%2$d replaced). Start a new chat to use it.</item>
+        <item quantity="other">Added %1$d skills (%2$d replaced). Start a new chat to use them.</item>
+    </plurals>
+</resources>

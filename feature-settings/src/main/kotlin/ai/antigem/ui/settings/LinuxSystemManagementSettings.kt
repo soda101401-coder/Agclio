@@ -11,8 +11,6 @@ import androidx.compose.material3.MaterialTheme
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.data.files.ExplorerNav
-import ai.antigem.navigation.AppRoute
-import ai.antigem.navigation.LocalAppNavigator
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
@@ -42,7 +40,7 @@ private typealias PackageConfirmation = LinuxSystemManagement.PackagePlan
 @Composable
 internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalRuntime,
     policy: LinuxExecPolicy?, enabled: Boolean, onOpenTerminal: () -> Unit,
-    onOpenNetwork: () -> Unit) {
+    onOpenFiles: () -> Unit, onOpenNetwork: () -> Unit) {
     var section by remember(distro) { mutableStateOf<SystemSection?>(null) }
     DsSettingsGroup(SystemSection.entries.size + 1, containerColor = cardBg) { index ->
         if (index == SystemSection.entries.size) {
@@ -64,7 +62,7 @@ internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalR
     val item = section
     if (item != null && policy != null) {
         SettingsSubPage(title = distro.title + " · " + stringResource(item.label), onBack = { section = null }) {
-            LinuxSystemSection(cardBg, distro, policy, item) {
+            LinuxSystemSection(cardBg, distro, policy, item, onOpenFiles) {
                 section = null
                 onOpenTerminal()
             }
@@ -74,10 +72,9 @@ internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalR
 
 @Composable
 private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
-    section: SystemSection, onOpenTerminal: () -> Unit) {
+    section: SystemSection, onOpenFiles: () -> Unit, onOpenTerminal: () -> Unit) {
     val resources = LocalResources.current
     val context = LocalContext.current
-    val navigator = LocalAppNavigator.current
     val scope = rememberCoroutineScope()
     var work by remember { mutableStateOf<Job?>(null) }
     var submitting by remember { mutableStateOf(false) }
@@ -335,7 +332,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                                 perform {
                                     val scoped = withContext(Dispatchers.IO) { RustPublicServices.systemExplorerPath(context, distro, path) }
                                     ExplorerNav.open("screen", scoped)
-                                    navigator.navigateTo(AppRoute.Files)
+                                    onOpenFiles()
                                 }
                             }
                         )

@@ -137,6 +137,9 @@ internal fun ChatBtwSideQuestionCard(
                         .clickable(
                             interactionSource = headerInteraction,
                             indication = null,
+                            onClickLabel = stringResource(
+                                if (expanded) R.string.agclio_status_collapse else R.string.agclio_status_expand,
+                            ),
                             role = Role.Button,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

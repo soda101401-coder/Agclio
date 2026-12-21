@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_skills_panel_github_instructions">输入仓库地址，选择包含 SKILL.md 的技能。</string>
+    <string name="agent_skills_panel_marketplace_claude">此仓库是 Claude Code 插件市场：请在「插件 → 市场」中添加。</string>
+    <string name="agent_skills_panel_marketplace_generic">此仓库是插件市场：请在「插件 → 市场」中添加。</string>
+    <string name="agent_skills_panel_repository_plugin">此仓库是一个插件：请在「插件」标签页中（从 GitHub）安装。</string>
+    <string name="agent_skills_panel_read_failed">无法列出技能</string>
+    <string name="agent_skills_panel_repository_failed">无法读取仓库</string>
+    <string name="agent_skills_panel_no_skills_reason">它没有技能（没有 SKILL.md 所在文件夹）</string>
+    <string name="agent_skills_panel_repository_empty">在 %1$s 中未找到技能（没有包含 SKILL.md 的文件夹）。</string>
+    <string name="agent_skills_panel_whole_repository">（整个仓库）</string>
+    <string name="agent_skills_panel_add_failed">无法添加技能</string>
+    <string name="agent_skills_panel_your_skills">你的技能</string>
+    <string name="agent_skills_panel_your_skills_count">你的技能（%1$d）</string>
+    <string name="agent_skills_panel_directory">技能目录</string>
+    <string name="agent_skills_panel_empty">暂无已安装技能</string>
+    <string name="agent_skills_panel_updated">%1$s 已更新。开始新对话即可使用。</string>
+    <string name="agent_skills_panel_update_failed">无法更新 %1$s</string>
+    <string name="agent_skills_panel_assignment_failed">无法修改技能分配</string>
+    <string name="agent_skills_panel_new_chats_hint">添加、更新或移除后，新对话生效。</string>
+    <string name="agent_skills_panel_remove_body">这将删除文件夹 %1$s。</string>
+    <string name="agent_skills_panel_remove_unrestorable_body">这将删除文件夹 %1$s。它不是从 GitHub 添加的，无法重新下载。</string>
+    <string name="agent_skills_panel_removed">%1$s 已移除</string>
+    <string name="agent_skills_panel_remove_failed">无法移除 %1$s</string>
+    <plurals name="agent_skills_panel_added_done">
+        <item quantity="other">已添加 %1$d 个技能。开始新对话即可使用。</item>
+    </plurals>
+    <plurals name="agent_skills_panel_added_replace_done">
+        <item quantity="other">已添加 %1$d 个技能（替换了 %2$d 个）。开始新对话即可使用。</item>
+    </plurals>
+</resources>

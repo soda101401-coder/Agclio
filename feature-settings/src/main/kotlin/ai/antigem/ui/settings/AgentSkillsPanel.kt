@@ -90,12 +90,12 @@ private fun PanelHint(text: String, modifier: Modifier = Modifier) {
 }
 
 /** What the plugin formats a repository holds mean for [agent], when it has no skills to add. */
-private fun pluginHint(agent: AgentKind?, kinds: List<String>): String? {
+private fun pluginHintRes(agent: AgentKind?, kinds: List<String>): Int? {
     if (kinds.isEmpty()) return null
     return when (agent) {
-        AgentKind.CLAUDE -> if ("claude-marketplace" in kinds) "此仓库是 Claude Code 插件市场：请在「插件 → 市场」中添加。" else null
-        AgentKind.CODEX -> if ("codex-plugin" in kinds || "claude-marketplace" in kinds) "此仓库是插件市场：请在「插件 → 市场」中添加。" else null
-        AgentKind.AGY -> if ("agy-plugin" in kinds || "claude-plugin" in kinds || "claude-marketplace" in kinds) "此仓库是一个插件：请在「插件」标签页中（从 GitHub）安装。" else null
+        AgentKind.CLAUDE -> if ("claude-marketplace" in kinds) R.string.agent_skills_panel_marketplace_claude else null
+        AgentKind.CODEX -> if ("codex-plugin" in kinds || "claude-marketplace" in kinds) R.string.agent_skills_panel_marketplace_generic else null
+        AgentKind.AGY -> if ("agy-plugin" in kinds || "claude-plugin" in kinds || "claude-marketplace" in kinds) R.string.agent_skills_panel_repository_plugin else null
         AgentKind.OPENCODE, AgentKind.DSH, null -> null
     }
 }
@@ -129,6 +129,7 @@ internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boole
 @Composable
 private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean,
     skillsTarget: AgentSkillsClient.Target, inventoryRevision: Int, onChanged: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var skillQuery by remember(agent) { mutableStateOf("") }
     var skills by remember { mutableStateOf<List<AgentSkillDto>?>(null) }
@@ -151,7 +152,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         loading = true
         AgentSkillsClient.list(agent, skillsTarget)
             .onSuccess { skills = it.skills; dir = it.dir; loadError = null }
-            .onFailure { loadError = it.message ?: "无法列出技能" }
+            .onFailure { loadError = it.message ?: context.getString(R.string.agent_skills_panel_read_failed) }
         loading = false
     }
     LaunchedEffect(agent, inventoryRevision) { reload() }
@@ -173,11 +174,11 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                     picked.clear()
                     res.skills.forEach { picked[it.path] = true }
                     // no skills, and no plugin this agent's Plugins page can take: an AI agent can set it up
-                    if (res.skills.isEmpty() && pluginHint(agent, res.pluginKinds) == null) aiSetup = text to "它没有技能（没有 SKILL.md 所在文件夹）"
+                    if (res.skills.isEmpty() && pluginHintRes(agent, res.pluginKinds) == null) aiSetup = text to context.getString(R.string.agent_skills_panel_no_skills_reason)
                 }
                 .onFailure {
                     if (it is CancellationException) throw it
-                    val why = it.message ?: "无法读取仓库"
+                    val why = it.message ?: context.getString(R.string.agent_skills_panel_repository_failed)
                     findError = why
                     // a typo in the link is fixed by hand; anything else (private repository, GitHub limits…) an agent may manage
                     if (!why.startsWith("Use owner/repo") && !why.startsWith("Invalid")) aiSetup = text to why
@@ -189,7 +190,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
     if (showAdd && showInstalled) DsSettingsGroup(1) {
         DsSettingsRow(
-            title = "从 GitHub 添加技能",
+            title = stringResource(R.string.agclio_agent_github_skills),
             icon = DsRoundedIcons.Add,
             showChevron = true,
             onClick = { addSheetOpen = true }
@@ -197,7 +198,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
     val addSkillBody: @Composable () -> Unit = {
     SettingsContentCard {
-        PanelHint("输入仓库地址，选择包含 SKILL.md 的技能。")
+        PanelHint(stringResource(R.string.agent_skills_panel_github_instructions))
         Spacer(Modifier.height(AgclioDesign.spacing.sm))
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(
@@ -211,7 +212,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                     findError = null
                 },
                 singleLine = true,
-                placeholder = "owner/repo 或 GitHub URL",
+                placeholder = stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { find() }),
                 modifier = Modifier.weight(1f),
@@ -235,10 +236,11 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         found?.let { (inspectedSource, res) ->
             Spacer(Modifier.height(AgclioDesign.spacing.md))
             if (res.skills.isEmpty()) {
-                Text("在 ${res.repo}" + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "") + " 中未找到技能（没有包含 SKILL.md 的文件夹）。",
+                val location = res.repo + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "")
+                Text(stringResource(R.string.agent_skills_panel_repository_empty, location),
                     style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface)
-                pluginHint(agent, res.pluginKinds)?.let { PanelHint(it, Modifier.padding(top = AgclioDesign.spacing.xs)) }
-                if (agent != null) SetupWithAiLink(accent) { aiSetup = inspectedSource to "它没有技能（没有 SKILL.md 所在文件夹）" }
+                pluginHintRes(agent, res.pluginKinds)?.let { PanelHint(stringResource(it), Modifier.padding(top = AgclioDesign.spacing.xs)) }
+                if (agent != null) SetupWithAiLink(accent) { aiSetup = inspectedSource to context.getString(R.string.agent_skills_panel_no_skills_reason) }
             } else {
                 val count = picked.values.count { it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,7 +268,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                             Text(s.name, style = AgclioDesign.typography.rowTitle)
                             if (s.description.isNotBlank()) Text(s.description, style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(s.path.ifBlank { "（整个仓库）" } + if (s.id != s.path.substringAfterLast('/')) "  →  ${s.id}" else "",
+                            Text(s.path.ifBlank { stringResource(R.string.agent_skills_panel_whole_repository) } + if (s.id != s.path.substringAfterLast('/')) "  →  ${s.id}" else "",
                                 style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             when {
                                 s.sameSource -> Text(stringResource(R.string.agent_skills_panel_already_added_adding_it_again_updates_it), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -290,11 +292,12 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                             scope.launch {
                                 AgentSkillsClient.install(agent, inspectedSource, paths, replace = true, target = skillsTarget)
                                     .onSuccess { r ->
+                                        val installed = r.installed.size
                                         val updated = r.replaced.size
-                                        toast(buildString {
-                                            append("已添加 ${r.installed.size} 个技能")
-                                            if (updated > 0) append("（替换了 $updated 个）")
-                                            append("。开始新对话即可使用。")
+                                        toast(if (updated > 0) {
+                                            context.resources.getQuantityString(R.plurals.agent_skills_panel_added_replace_done, installed, installed, updated)
+                                        } else {
+                                            context.resources.getQuantityString(R.plurals.agent_skills_panel_added_done, installed, installed)
                                         })
                                         found = null
                                         source = ""
@@ -302,8 +305,9 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                         onChanged()
                                     }
                                     .onFailure { e ->
-                                    toast(e.message ?: "无法添加技能", ok = false)
-                                    aiSetup = inspectedSource to (e.message ?: "添加技能失败")
+                                    val reason = e.message ?: context.getString(R.string.agent_skills_panel_add_failed)
+                                    toast(reason, ok = false)
+                                    aiSetup = inspectedSource to reason
                                 }
                                 installing = false
                             }
@@ -320,7 +324,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
     if (showAdd && showInstalled && addSheetOpen) {
         SettingsSheet(
-            title = "从 GitHub 添加技能",
+            title = stringResource(R.string.agclio_agent_github_skills),
             onDismiss = { if (!installing) addSheetOpen = false }
         ) {
             addSkillBody()
@@ -331,11 +335,11 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     if (showInstalled) SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                PanelTitle("你的技能" + (skills?.let { "（${it.size}）" } ?: ""))
+                PanelTitle(skills?.let { stringResource(R.string.agent_skills_panel_your_skills_count, it.size) } ?: stringResource(R.string.agent_skills_panel_your_skills))
                 // The storage path is secondary to the installed count.
             }
         }
-        AgentCliPath(dir, title = "技能目录")
+        AgentCliPath(dir, title = stringResource(R.string.agent_skills_panel_directory))
         if (!loading) loadError?.let {
             DsHintBanner(
                 text = it,
@@ -346,7 +350,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         when {
             loading || (list == null && loadError == null) ->
                 DsLoadingRow(label = stringResource(R.string.agclio_skills_loading))
-            list != null && list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Skills, title = "暂无已安装技能")
+            list != null && list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Skills, title = stringResource(R.string.agent_skills_panel_empty))
         }
         val query = skillQuery.trim()
         val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
@@ -380,7 +384,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = s.source?.repo ?: if (s.kind == "plugin") "插件" else "本地",
+                            text = s.source?.repo ?: stringResource(if (s.kind == "plugin") R.string.agclio_agent_skill_installed else R.string.settings_local),
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -417,8 +421,8 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                             busy[s.id] = "update"
                                             scope.launch {
                                                 AgentSkillsClient.update(agent, s.id, skillsTarget)
-                                                    .onSuccess { toast("${s.name} 已更新。开始新对话即可使用。"); reload(); onChanged() }
-                                                    .onFailure { toast(it.message ?: "无法更新 ${s.name}", ok = false) }
+                                                    .onSuccess { toast(context.getString(R.string.agent_skills_panel_updated, s.name)); reload(); onChanged() }
+                                                    .onFailure { toast(it.message ?: context.getString(R.string.agent_skills_panel_update_failed, s.name), ok = false) }
                                                 busy.remove(s.id)
                                             }
                                         }
@@ -469,7 +473,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                 scope.launch {
                                     AgentSkillsClient.assignShared(target, s.id, !enabled, target = skillsTarget)
                                         .onSuccess { reload(); onChanged() }
-                                        .onFailure { toast(it.message ?: "无法修改技能分配", ok = false) }
+                                        .onFailure { toast(it.message ?: context.getString(R.string.agent_skills_panel_assignment_failed), ok = false) }
                                     busy.remove(s.id)
                                 }
                             }
@@ -490,7 +494,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 }
             }
         }
-        if (!list.isNullOrEmpty()) PanelHint("添加、更新或移除后，新对话生效。")
+        if (!list.isNullOrEmpty()) PanelHint(stringResource(R.string.agent_skills_panel_new_chats_hint))
     }
 
     if (agent != null) aiSetup?.let { (src, why) -> SetupWithAiDialog(src, agent, why) { aiSetup = null } }
@@ -498,7 +502,10 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     confirmRemove?.let { s ->
         DsConfirmDialog(
             title = stringResource(R.string.claude_providers_page_remove, s.name.toString()),
-            message = "这将删除文件夹 ${s.path}" + if (s.source == null) "。它不是从 GitHub 添加的，无法重新下载。" else "。",
+            message = stringResource(
+                if (s.source == null) R.string.agent_skills_panel_remove_unrestorable_body else R.string.agent_skills_panel_remove_body,
+                s.path
+            ),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
@@ -506,8 +513,8 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 busy[s.id] = "remove"
                 scope.launch {
                     AgentSkillsClient.remove(agent, s.id, skillsTarget)
-                        .onSuccess { toast("${s.name} 已移除"); reload(); onChanged() }
-                        .onFailure { toast(it.message ?: "无法移除 ${s.name}", ok = false) }
+                        .onSuccess { toast(context.getString(R.string.agent_skills_panel_removed, s.name)); reload(); onChanged() }
+                        .onFailure { toast(it.message ?: context.getString(R.string.agent_skills_panel_remove_failed, s.name), ok = false) }
                     busy.remove(s.id)
                 }
             },
