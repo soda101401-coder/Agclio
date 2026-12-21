@@ -252,9 +252,13 @@ class SharedMcpManager(
     private fun matches(def: SharedMcpDefinition, agent: AgentKind, entry: Native): Boolean =
         entry.writable && entry.config != null && matchesMcpConfig(expected(def, agent), entry.config)
 
+    private fun hasSavedOpenCodeEntry(def: SharedMcpDefinition, entries: Map<String, Native>): Boolean =
+        entries[def.nativeName]?.writable == true || entries[def.legacyNativeName]?.writable == true
+
     private fun state(def: SharedMcpDefinition, agent: AgentKind, scope: String, entries: Map<String, Native>?): SharedMcpState {
         if (entries == null) return SharedMcpState.UNAVAILABLE
         val tracked = targetKey(scope, agent) in def.assignments
+        if (agent == AgentKind.OPENCODE && tracked && !hasSavedOpenCodeEntry(def, entries)) return SharedMcpState.MISSING
         val entry = nativeEntryKey(def, entries)?.let { entries[it] }
         return when {
             entry == null -> if (tracked) SharedMcpState.MISSING else SharedMcpState.OFF
@@ -465,12 +469,16 @@ class SharedMcpManager(
                 val actual = read(agent)[def.nativeName]
                 check(actual != null && matches(def, agent, actual)) { "Native configuration written but could not be verified" }
             } else {
-                if (entry != null) {
+                val missingOpenCodeOverlay = agent == AgentKind.OPENCODE && key in def.assignments && !hasSavedOpenCodeEntry(def, entries)
+                if (entry != null && !missingOpenCodeOverlay) {
                     check(key in def.assignments && matches(def, agent, entry)) { "Native MCP changed outside the catalog; no configuration removed" }
                     checkScope(scope)
                     write(def, agent, false, checkNotNull(entryKey))
                     checkScope(scope)
-                    check(entryKey !in read(agent)) { "Native configuration removal could not be verified" }
+                    val after = read(agent)
+                    check(if (agent == AgentKind.OPENCODE) !hasSavedOpenCodeEntry(def, after) else entryKey !in after) {
+                        "Native configuration removal could not be verified"
+                    }
                 }
                 record(false)
             }

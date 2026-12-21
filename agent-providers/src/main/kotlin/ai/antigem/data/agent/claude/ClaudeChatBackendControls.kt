@@ -110,7 +110,7 @@ internal fun ClaudeChatBackend.defaultChatOptions(settings: JsonObject?, models:
     val selectableModels = models.filterNot { it.disabled }
     val modelInfo = selectableModels.firstOrNull { it.value == model }
         ?: selectableModels.singleOrNull { it.resolvedModel == model }
-    val levels = modelInfo?.supportedEffortLevels.orEmpty()
+    val levels = modelInfo?.supportedEffortLevels.orEmpty().filterNot { it == CLAUDE_SESSION_MAX_EFFORT }
     val effort = claudeConfiguredEffort(settings, modelInfo, model)?.takeIf { it in levels } ?: "default"
     val thinking = (settings["alwaysThinkingEnabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull?.toBooleanStrictOrNull()
     return buildList {
@@ -736,6 +736,9 @@ internal fun ClaudeChatBackend.configuredEffort(modelId: String): String? {
 }
 
 
+// Claude accepts max for the active session, but not in either saved effort field.
+private const val CLAUDE_SESSION_MAX_EFFORT = "max"
+
 /** Native modelSettings takes precedence over the legacy top-level effortLevel. */
 private fun canonicalClaudeModelSettingsKey(value: String): String =
     value.trim().lowercase().replace(Regex("-(\\d+m)$"), "[$1]")
@@ -744,16 +747,15 @@ private fun claudeEffortSettingsKeys(info: ClaudeModelInfo?, modelId: String): L
     listOfNotNull(info?.resolvedModel, info?.value, modelId).filter { it.isNotBlank() }.distinct()
 
 internal fun claudeConfiguredEffort(settings: JsonObject, info: ClaudeModelInfo?, modelId: String): String? {
+    fun JsonElement?.savedEffort() = (this as? JsonPrimitive)?.takeIf { it.isString && it.content != CLAUDE_SESSION_MAX_EFFORT }?.content
     val models = settings["modelSettings"] as? JsonObject
     for (key in claudeEffortSettingsKeys(info, modelId)) {
-        val exact = (models?.get(key) as? JsonObject)?.get("effortLevel") as? JsonPrimitive
-        if (exact?.isString == true) return exact.content
+        (models?.get(key) as? JsonObject)?.get("effortLevel").savedEffort()?.let { return it }
         val canonical = canonicalClaudeModelSettingsKey(key)
         val entry = models?.entries?.firstOrNull { canonicalClaudeModelSettingsKey(it.key) == canonical }?.value as? JsonObject
-        val value = entry?.get("effortLevel") as? JsonPrimitive
-        if (value?.isString == true) return value.content
+        entry?.get("effortLevel").savedEffort()?.let { return it }
     }
-    return (settings["effortLevel"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    return settings["effortLevel"].savedEffort()
 }
 
 internal fun claudeWriteConfiguredEffort(settings: JsonObject, info: ClaudeModelInfo?, modelId: String, value: JsonElement?): JsonObject {

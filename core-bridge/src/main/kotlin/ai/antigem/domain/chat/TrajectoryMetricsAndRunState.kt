@@ -330,7 +330,25 @@ private fun TrajectoryEngine.resolveStepPhase(stepIdx: Int, step: Step, activeSl
     } ?: Triple(AgentRunPhase.WAITING_MODEL, "", null)
 }
 
-internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate) {
+internal fun TrajectoryEngine.activeSlashCommand(): String? = parseLeadingSlashCommand(
+    pendingUserTurn?.text
+        ?: completedTurns.lastOrNull { it is ChatTurn.User && !it.isSupplement }?.let { (it as ChatTurn.User).text }
+)
+
+internal fun TrajectoryEngine.currentRunCompacting(slashCommand: String?): Boolean {
+    if (!isRunning) return false
+    val steps = activeStepsMap.values
+    return steps.any {
+        it.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT && isStepStatusActive(it.status)
+    } || (slashCommand == "compact" && steps.none { step ->
+        isStepStatusActive(step.status) &&
+            step.type != CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT &&
+            step.type != CortexStepType.CORTEX_STEP_TYPE_USER_INPUT &&
+            (step.type != CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE || !step.planner_response?.response.isNullOrBlank())
+    })
+}
+
+internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate, isCompacting: Boolean) {
     val now = System.currentTimeMillis()
     val prev = _contextState.value
     val cwu = update.context_window_usage
@@ -384,16 +402,6 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate)
         }
         lastEstimatedAfterCompaction = cwu.estimated_after_compaction
     }
-
-    val activeSlashCommand = parseLeadingSlashCommand(
-        pendingUserTurn?.text
-            ?: completedTurns.lastOrNull { it is ChatTurn.User && !it.isSupplement }?.let { (it as ChatTurn.User).text }
-    )
-    val isCompacting = isRunning && (
-        activeStepsMap.values.any {
-            it.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT && isStepStatusActive(it.status)
-        } || activeSlashCommand == "compact"
-    )
 
     val currentModel = turnModel(activeStepsMap.values)
         ?: completedTurns.filterIsInstance<ChatTurn.Assistant>().lastOrNull()?.modelId
@@ -539,7 +547,9 @@ internal fun TrajectoryEngine.updateSessionUsageSummary(currentTurns: List<ChatT
 
 internal fun TrajectoryEngine.updateRunState(
     update: AgentStateUpdate,
-    liveTerminationReason: ExecutorTerminationReason?
+    liveTerminationReason: ExecutorTerminationReason?,
+    activeSlashCommand: String?,
+    isCompacting: Boolean,
 ) {
     val now = System.currentTimeMillis()
     val sortedActiveSteps = activeStepsMap.toSortedMap()
@@ -596,22 +606,6 @@ internal fun TrajectoryEngine.updateRunState(
     val operationCounts = categoryCounts.entries.map { (cat, count) ->
         OperationSummaryCount(category = cat, count = count)
     }
-
-    val activeSlashCommand = parseLeadingSlashCommand(
-        pendingUserTurn?.text
-            ?: completedTurns.lastOrNull { it is ChatTurn.User && !it.isSupplement }?.let { (it as ChatTurn.User).text }
-    )
-    val hasActiveNonCheckpointWork = sortedActiveSteps.values.any { step ->
-        isStepStatusActive(step.status) &&
-            step.type != CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT &&
-            step.type != CortexStepType.CORTEX_STEP_TYPE_USER_INPUT &&
-            (step.type != CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE || !step.planner_response?.response.isNullOrBlank())
-    }
-    val isCompacting = isRunning && (
-        sortedActiveSteps.values.any {
-            it.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT && isStepStatusActive(it.status)
-        } || (activeSlashCommand == "compact" && !hasActiveNonCheckpointWork)
-    )
 
     val modelReq = update.execution_status?.model_request
     val initLabel = update.execution_status?.initialization?.takeIf { it.isNotBlank() }

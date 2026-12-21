@@ -512,14 +512,16 @@ internal fun TrajectoryEngine.ingestAgentStateUpdateImpl(update: AgentStateUpdat
 
     val result = getTurns()
     _turns.value = result
-    updateContextWindowState(update)
+    val activeSlashCommand = activeSlashCommand()
+    val isCompacting = currentRunCompacting(activeSlashCommand)
+    updateContextWindowState(update, isCompacting)
     updateSessionUsageSummary(result)
     // Rehydration can carry earlier executions in the same trajectory. Match the native result
     // to the currently observed turn's step boundary before calling it terminal.
     val currentTermination = executorMeta?.takeIf {
         !daemonRunning && !daemonCanceling && daemonIdle && it.last_step_idx >= activeTurnStartStep
     }?.termination_reason
-    updateRunState(update, currentTermination)
+    updateRunState(update, currentTermination, activeSlashCommand, isCompacting)
     return result
 }
 
