@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.protocol.dsh.DshModelSelection
+import ai.antigem.protocol.dsh.DshModelSpec
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlTransition
@@ -13,6 +14,19 @@ import org.junit.Test
 
 class DshSessionControlProjectionTest {
     private fun obj(json: String) = Json.parseToJsonElement(json).jsonObject
+
+    @Test fun draftEffortUsesOnlyNativeDefaultsForTheSelectedModel() {
+        val model = DshModelSpec("provider", "Provider", "model", "Model",
+            reasoningEfforts = listOf("off", "low", "high"), defaultReasoningEffort = "low")
+        val profile = DshModelSelection("provider", "model", "high")
+        assertEquals("high", model.dshReasoningEffort(null, profile))
+        assertEquals("high", model.dshReasoningEffort("unsupported", profile))
+        assertEquals("off", model.dshReasoningEffort("off", profile))
+        assertEquals("low", model.dshReasoningEffort(null, profile.copy(provider = "other")))
+        assertEquals("low", model.dshReasoningEffort(null, profile.copy(provider = "Provider")))
+        assertEquals("low", model.dshReasoningEffort(null, profile.copy(reasoningEffort = "unsupported")))
+        assertNull(model.copy(defaultReasoningEffort = null).dshReasoningEffort(null))
+    }
 
     @Test fun onlyAnExplicitNativeSuccessConfirmsTheCommand() {
         assertEquals(AgentControlWriteState.Accepted, dshCommandWriteState(obj("""{"result":{"kind":"success"}}""")))

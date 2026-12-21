@@ -61,10 +61,12 @@ internal fun DshBackendService.permissionPresetDisplayLabel(id: String): String 
 internal fun DshBackendService.resolveValidatedReasoningEffort(
     compositeModelId: String,
     requestedEffort: String?,
-    notifyOnAdjust: Boolean
+    notifyOnAdjust: Boolean,
+    draft: Boolean = false,
 ): String? {
     val candidate = requestedEffort?.trim()?.takeIf { it.isNotEmpty() }
-    val allModels = _modelCatalog.value.providers.asSequence().flatMap { it.models.asSequence() }
+    val catalog = _modelCatalog.value
+    val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
     val spec = allModels.firstOrNull { it.compositeId.equals(compositeModelId, ignoreCase = true) }
         ?: allModels.firstOrNull { it.modelId.equals(compositeModelId, ignoreCase = true) }
         ?: return candidate
@@ -77,14 +79,12 @@ internal fun DshBackendService.resolveValidatedReasoningEffort(
         }
         return null
     }
-    if (candidate != null && candidate in supported) return candidate
-    val fallback = spec.defaultReasoningEffort?.takeIf { it in supported } ?: supported.first()
-    if (notifyOnAdjust && candidate != null && candidate != fallback) {
-        _toasts.tryEmit(
-            "当前模型不支持「${reasoningEffortLabel(candidate)}」推理档位，已切换为「${reasoningEffortLabel(fallback)}」"
-        )
+    val resolved = spec.dshReasoningEffort(candidate, catalog.defaultSelection.takeIf { draft })
+    if (notifyOnAdjust && candidate != null && candidate != resolved) {
+        val next = resolved?.let { "「${reasoningEffortLabel(it)}」" } ?: "模型默认档位"
+        _toasts.tryEmit("当前模型不支持「${reasoningEffortLabel(candidate)}」推理档位，已切换为$next")
     }
-    return fallback
+    return resolved
 }
 
 internal fun DshBackendService.resolvePreferredPermissionPreset(
@@ -338,7 +338,8 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(
         val effort = resolveValidatedReasoningEffort(
             compositeModelId = desiredModel,
             requestedEffort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() },
-            notifyOnAdjust = true
+            notifyOnAdjust = true,
+            draft = true,
         )
         try {
             val selected = client.selectConfirmedModel(created.sessionId, provider, model, effort)

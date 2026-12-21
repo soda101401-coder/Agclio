@@ -162,7 +162,7 @@ private suspend fun DshBackendService.changeDshModelSelection(
         require(parts.size == 2) { "模型 ID 格式应为 provider:model" }
         val (provider, name) = parts
         val validatedEffort = resolveValidatedReasoningEffort(
-            chosen, effort ?: reasoningEffort.value.ifBlank { null }, notifyOnAdjust = true,
+            chosen, effort ?: reasoningEffort.value.ifBlank { null }, notifyOnAdjust = true, draft = target == null,
         )
         val selected = if (target != null) {
             target.client.selectConfirmedModel(target.nativeId, provider, name, validatedEffort).also { checkOwner(afterModelWrite = expectedModel == null) }

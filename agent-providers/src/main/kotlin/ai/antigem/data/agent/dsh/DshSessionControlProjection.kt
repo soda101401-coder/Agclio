@@ -4,6 +4,7 @@ import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlTransition
 import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.protocol.dsh.DshModelSelection
+import ai.antigem.protocol.dsh.DshModelSpec
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +27,16 @@ internal data class DshDraftAgentPreset(val owner: DshDraftControlOwner, val wor
 
     fun isFor(binding: AgentControlBinding?, actualWorkspace: String? = binding?.workspaceId): Boolean =
         binding != null && binding.owner == owner && binding.workspaceId == workspace && workspace == actualWorkspace
+}
+
+/** Follow a native profile only for its own model; no declaration means no explicit override. */
+internal fun DshModelSpec.dshReasoningEffort(
+    selected: String?, profileDefault: DshModelSelection? = null,
+): String? {
+    val profileEffort = profileDefault?.takeIf { it.provider == providerId && it.model == modelId }?.reasoningEffort
+    return selected?.takeIf { it in reasoningEfforts }
+        ?: profileEffort?.takeIf { it in reasoningEfforts }
+        ?: defaultReasoningEffort?.takeIf { it in reasoningEfforts }
 }
 
 internal data class DshSessionControlState(

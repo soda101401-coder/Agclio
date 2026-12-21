@@ -311,11 +311,11 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
     suspend fun renameWorkspace(workspaceId: String, title: String?) = request(PaseoProtocol.workspaceRename(workspaceId, title))
     suspend fun archiveWorkspace(workspaceId: String) = request(PaseoProtocol.workspaceArchive(workspaceId))
 
-    suspend fun createAgent(input: PaseoAgentCreate): JSONObject = try {
-        request(PaseoProtocol.agentCreate(input))
+    suspend fun createAgent(input: PaseoAgentCreate, expectedSocket: WebSocket): JSONObject = try {
+        request(PaseoProtocol.agentCreate(input), expectedSocket = expectedSocket)
     } catch (error: IllegalStateException) {
         if (!error.isUnsupportedModernRequest()) throw error
-        request(PaseoProtocol.legacyAgentCreate(input))
+        request(PaseoProtocol.legacyAgentCreate(input), expectedSocket = expectedSocket)
     }
 
     suspend fun sendPrompt(
@@ -327,10 +327,11 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         sourceAgentServerId: String? = null,
         sessionMode: String? = null,
         images: List<Map<String, String>> = emptyList(),
-        attachments: List<Map<String, Any?>> = emptyList()
+        attachments: List<Map<String, Any?>> = emptyList(),
+        expectedSocket: WebSocket
     ) = request(PaseoProtocol.sendPrompt(
         agentId, prompt, messageId, activeTurnBehavior, sourceAgentId, sourceAgentServerId, sessionMode, images, attachments
-    ))
+    ), expectedSocket = expectedSocket)
 
     suspend fun listCommands(agentId: String, draftConfig: Map<String, Any?>? = null, expectedSocket: WebSocket? = null) =
         request(PaseoProtocol.listCommands(agentId, draftConfig), expectedSocket = expectedSocket)

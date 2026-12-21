@@ -352,18 +352,18 @@ class ClaudeConfigManager(
     }
 
     // Shared catalog uses the same native CLI configuration endpoint.
-    suspend fun nativeMcpServers(): List<ClaudeMcpServer> =
-        client.mcpServers().getOrThrow().let {
+    suspend fun nativeMcpServers(runtimeId: String): List<ClaudeMcpServer> =
+        client.mcpServers(targetRuntimeId = runtimeId).getOrThrow().let {
             check(it.success) { "Claude MCP configuration unavailable" }
             it.servers
         }
 
-    suspend fun addNativeMcp(request: ClaudeMcpAddRequest) {
-        check(client.addMcpServer(request).getOrThrow().success) { "Claude MCP add failed" }
+    suspend fun addNativeMcp(request: ClaudeMcpAddRequest, runtimeId: String) {
+        check(client.addMcpServer(request, runtimeId).getOrThrow().success) { "Claude MCP add failed" }
     }
 
-    suspend fun removeNativeMcp(name: String) {
-        check(client.removeMcpServer(name, "user", null).getOrThrow().success) { "Claude MCP remove failed" }
+    suspend fun removeNativeMcp(name: String, runtimeId: String) {
+        check(client.removeMcpServer(name, "user", null, runtimeId).getOrThrow().success) { "Claude MCP remove failed" }
     }
 
     fun mcpTargetKey(cwd: String?, targetRuntimeId: String?): Pair<String, String?> =

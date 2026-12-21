@@ -429,7 +429,7 @@ class DshChatBackend(
         combine(
             combine(modelCatalog, service.preferences.reasoningEffort, currentConversation, service._sessionControls) { catalog, draftEffort, chat, projection ->
                 val live = chat?.let { projection?.displayedModel(it.id, catalog.defaultSelection) }
-                Triple(catalog, if (chat == null) draftEffort else live?.reasoningEffort.orEmpty(), chat == null || live?.compositeId == modelId)
+                Triple(catalog, if (chat == null) draftEffort else live?.reasoningEffort.orEmpty(), chat?.let { live?.compositeId == modelId })
             },
             combine(permissionPresets, activePermissionPreset, currentConversation) { presets, active, chat ->
                 Triple(presets, active, chat == null)
@@ -458,7 +458,7 @@ class DshChatBackend(
                     )
                 }
             }
-        ) { (catalog, selectedEffort, confirmedModel), (permPresets, activePerm, draft), presetControl, planControl ->
+        ) { (catalog, selectedEffort, observedModelMatches), (permPresets, activePerm, draft), presetControl, planControl ->
             val controls = ArrayList<AgentControl>(4)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             val spec = if (modelId.isBlank()) {
@@ -471,8 +471,9 @@ class DshChatBackend(
             }
             val efforts = spec?.reasoningEfforts.orEmpty()
             if (efforts.size > 1) {
-                val active = if (confirmedModel) selectedEffort.takeIf { it in efforts }
-                    ?: spec?.defaultReasoningEffort?.takeIf { it in efforts } else null
+                val active = if (observedModelMatches != false) {
+                    spec?.dshReasoningEffort(selectedEffort, catalog.defaultSelection.takeIf { observedModelMatches == null })
+                } else null
                 controls += AgentControl(
                     id = "reasoning",
                     label = "推理",

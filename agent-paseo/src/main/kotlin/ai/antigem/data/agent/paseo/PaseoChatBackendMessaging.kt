@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.WebSocket
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -86,6 +87,7 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
     images: List<Map<String, String>>,
     clientMessageId: String?,
     attachments: List<Map<String, Any?>>,
+    originSocket: WebSocket? = null,
     onCreated: (Conversation) -> Unit
 ): Conversation {
     require(prompt.isNotBlank() || images.isNotEmpty() || attachments.isNotEmpty()) { "Paseo Agent 初始提示不能为空" }
@@ -93,11 +95,13 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
         check(_conversations.value.any { it.id == parentId }) { "当前 Paseo Daemon 中找不到父 Agent。" }
         require(!requestedWorkspaceId.isNullOrBlank()) { "请为 Paseo 子 Agent 选择工作区。" }
     }
+    val target = originSocket ?: client.captureConnectedSocket() ?: error("请先连接 Paseo Daemon。")
     val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
     val connection = checkNotNull(client.activeConnection) { "Paseo 连接未确认。" }
+    check(client.ownsSocket(target)) { "Paseo 连接已变化，请重新选择工作区。" }
     if (parentId == null) requireNewAgentRuntime(connection)
     val resolvedWorkspace = resolveWorkspace(cwd, requestedWorkspaceId)
-    check(client.connected && client.serverId == serverId && client.activeConnection == connection) {
+    check(client.ownsSocket(target) && client.serverId == serverId && client.activeConnection == connection) {
         "Paseo 连接已变化，请重新选择工作区。"
     }
     if (parentId == null) requireNewAgentRuntime(connection)
@@ -126,7 +130,8 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
             images = images,
             clientMessageId = clientMessageId,
             attachments = attachments
-        )
+        ),
+        expectedSocket = target
     )
     val payload = response.optJSONObject("payload") ?: response
     val agent = payload.optJSONObject("agent") ?: payload.optJSONObject("snapshot") ?: payload
@@ -138,6 +143,7 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
     val handoff = idempotencyKey?.takeIf { it.startsWith("paseo-draft:") }?.let { draftId ->
         clientMessageId?.let { FirstPromptHandoff(draftId, conv.id, it) }
     }
+    check(client.ownsSocket(target)) { "Paseo 连接已切换，操作结果未确认。" }
     observeSessionControls(agent)
     upsert(conv)
     onCreated(conv)
@@ -147,7 +153,8 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
     store.messages.value = emptyList()
     store.currentConversation.value = conv.copy(firstPromptHandoff = handoff)
     try {
-        client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(conv.id))))
+        client.request("agent.timeline.set_subscription.request",
+            JSONObject().put("agentIds", JSONArray(listOf(conv.id))), expectedSocket = target)
     } catch (timeout: TimeoutCancellationException) {
         reportConversationError(conv.id, "Paseo 已创建 Agent，但订阅聊天记录超时。")
     } catch (cancelled: CancellationException) {
@@ -155,7 +162,7 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
     } catch (error: Exception) {
         reportConversationError(conv.id, error.message ?: "Paseo 已创建 Agent，但未能订阅聊天记录。")
     }
-    refreshTimeline(conv.id)
+    if (client.ownsSocket(target)) refreshTimeline(conv.id)
     return conv
 }
 
@@ -252,6 +259,7 @@ internal fun PaseoChatBackend.sendMessageImpl(
 ): Boolean {
     val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return false
     if (text.isBlank() && attachments.isEmpty()) return false
+    val originSocket = client.captureConnectedSocket() ?: error("请先连接 Paseo Daemon。")
     val originServer = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
     val originConnection = checkNotNull(client.activeConnection) { "Paseo 连接未确认。" }
     if (conv.id.startsWith("paseo-draft:")) requireNewAgentRuntime(originConnection)
@@ -278,7 +286,7 @@ internal fun PaseoChatBackend.sendMessageImpl(
             reportConversationError(conv.id, null)
             val server = originServer
             fun requireOrigin() {
-                check(client.connected && client.serverId == server && client.activeConnection == originConnection) {
+                check(client.ownsSocket(originSocket) && client.serverId == server && client.activeConnection == originConnection) {
                     "Paseo 连接已切换，请重新发送。"
                 }
                 if (conv.id.startsWith("paseo-draft:")) requireNewAgentRuntime(originConnection)
@@ -300,16 +308,19 @@ internal fun PaseoChatBackend.sendMessageImpl(
                     }) { "所选 Paseo 主智能体或模型已不可用。" }
                 }
                 requireOrigin()
-                createAgent(
+                createAgentImpl(
                     title = "Paseo Agent",
                     cwd = conv.workspaceUri.removePrefix("file://"),
                     prompt = wireText,
                     settings = selectedSettings(conv.paseoProvider, conv.modelId),
+                    parentId = null,
                     requestedWorkspaceId = conv.paseoWorkspaceId,
                     idempotencyKey = conv.id,
+                    openConversation = true,
                     images = images,
                     clientMessageId = submission.id,
                     attachments = uploaded,
+                    originSocket = originSocket,
                     onCreated = { created ->
                         agentId = created.id
                         // Agent creation alone does not prove the initial prompt was delivered.
@@ -327,7 +338,8 @@ internal fun PaseoChatBackend.sendMessageImpl(
                 }
             } else {
                 requireOrigin()
-                val response = client.sendPrompt(agentId, wireText, messageId = submission.id, activeTurnBehavior = activeTurnBehavior, images = images, attachments = uploaded)
+                val response = client.sendPrompt(agentId, wireText, messageId = submission.id,
+                    activeTurnBehavior = activeTurnBehavior, images = images, attachments = uploaded, expectedSocket = originSocket)
                 val payload = response.optJSONObject("payload") ?: response
                 check(payload.optBoolean("accepted", false)) {
                     payload.optString("error").ifBlank { "Paseo 未接受消息" }

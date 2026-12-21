@@ -137,7 +137,7 @@ class SharedMcpManager(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 try {
-                    read(agent).entries.any { (name, native) ->
+                    read(agent, scopeId()).entries.any { (name, native) ->
                         name != def.nativeName && name != def.legacyNativeName &&
                             native.config?.let { hasPhoneMcpBinding(it, name) } == true
                     }
@@ -228,12 +228,12 @@ class SharedMcpManager(
         return Json.parseToJsonElement(raw.ifBlank { "{}" }).jsonObject
     }
 
-    private suspend fun read(agent: AgentKind): Map<String, Native> {
+    private suspend fun read(agent: AgentKind, scope: String): Map<String, Native> {
         check(available(agent)) { "Agent unavailable" }
         return when (agent) {
             AgentKind.AGY -> (agyConfig()["mcpServers"] as? JsonObject).orEmpty()
                 .mapValues { Native(it.value as? JsonObject) }
-            AgentKind.CLAUDE -> checkNotNull(claude).nativeMcpServers().associate {
+            AgentKind.CLAUDE -> checkNotNull(claude).nativeMcpServers(scope).associate {
                 it.name to Native(it.config, it.scope.equals("user", ignoreCase = true))
             }
             AgentKind.CODEX -> checkNotNull(codex).configuredMcpServers().getOrThrow()
@@ -276,7 +276,7 @@ class SharedMcpManager(
                 AgentKind.entries.associateWith { agent ->
                     async {
                         if (!available(agent) || (agent == AgentKind.AGY &&
-                            (agyAcpSelected() || agyOtherAcpSelected()))) null else try { read(agent) }
+                            (agyAcpSelected() || agyOtherAcpSelected()))) null else try { read(agent, scope) }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { null }
                     }
@@ -448,7 +448,7 @@ class SharedMcpManager(
             }
             check(agent != AgentKind.AGY || !agyOtherAcpSelected()) { "Custom ACP provider is not the native AGY target" }
             val key = targetKey(scope, agent)
-            val entries = read(agent)
+            val entries = read(agent, scope)
             val entryKey = nativeEntryKey(def, entries)
             val entry = entryKey?.let { entries[it] }
             checkScope(scope)
@@ -464,18 +464,18 @@ class SharedMcpManager(
                 // Persist intent first; an interrupted write must not orphan an untracked config.
                 record(true)
                 checkScope(scope)
-                write(def, agent, true, def.nativeName)
+                write(def, agent, true, def.nativeName, scope)
                 checkScope(scope)
-                val actual = read(agent)[def.nativeName]
+                val actual = read(agent, scope)[def.nativeName]
                 check(actual != null && matches(def, agent, actual)) { "Native configuration written but could not be verified" }
             } else {
                 val missingOpenCodeOverlay = agent == AgentKind.OPENCODE && key in def.assignments && !hasSavedOpenCodeEntry(def, entries)
                 if (entry != null && !missingOpenCodeOverlay) {
                     check(key in def.assignments && matches(def, agent, entry)) { "Native MCP changed outside the catalog; no configuration removed" }
                     checkScope(scope)
-                    write(def, agent, false, checkNotNull(entryKey))
+                    write(def, agent, false, checkNotNull(entryKey), scope)
                     checkScope(scope)
-                    val after = read(agent)
+                    val after = read(agent, scope)
                     check(if (agent == AgentKind.OPENCODE) !hasSavedOpenCodeEntry(def, after) else entryKey !in after) {
                         "Native configuration removal could not be verified"
                     }
@@ -485,7 +485,7 @@ class SharedMcpManager(
         }
     }
 
-    private suspend fun write(def: SharedMcpDefinition, agent: AgentKind, enable: Boolean, name: String) {
+    private suspend fun write(def: SharedMcpDefinition, agent: AgentKind, enable: Boolean, name: String, scope: String) {
         when (agent) {
             AgentKind.CODEX -> {
                 val backend = checkNotNull(codex)
@@ -501,10 +501,10 @@ class SharedMcpManager(
             }
             AgentKind.CLAUDE -> {
                 val manager = checkNotNull(claude)
-                if (!enable) manager.removeNativeMcp(name)
+                if (!enable) manager.removeNativeMcp(name, scope)
                 else manager.addNativeMcp(ClaudeMcpAddRequest(name = name,
                     transport = if (def.remote) "http" else "stdio", url = def.url, headers = def.headers,
-                    command = def.command.firstOrNull().orEmpty(), args = def.command.drop(1), env = def.env))
+                    command = def.command.firstOrNull().orEmpty(), args = def.command.drop(1), env = def.env), scope)
             }
             AgentKind.AGY -> {
                 val raw = agyConfig()
