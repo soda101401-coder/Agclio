@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.core.resources.R
@@ -326,12 +327,18 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
         val layoutDirection = LocalLayoutDirection.current
         val safeInsets = WindowInsets.safeDrawing
         val sizePx = with(density) { 56.dp.toPx() }
-        val minX = safeInsets.getLeft(density, layoutDirection).toFloat()
-        val maxX = (constraints.maxWidth - sizePx - safeInsets.getRight(density, layoutDirection)).coerceAtLeast(minX)
+        val followsLtr = layoutDirection == LayoutDirection.Ltr
+        val leftInsetPx = safeInsets.getLeft(density, layoutDirection).toFloat()
+        val rightInsetPx = safeInsets.getRight(density, layoutDirection).toFloat()
+        val minX = if (followsLtr) leftInsetPx else rightInsetPx
+        val trailingInsetPx = if (followsLtr) rightInsetPx else leftInsetPx
+        val maxX = (constraints.maxWidth - sizePx - trailingInsetPx).coerceAtLeast(minX)
         val minY = safeInsets.getTop(density).toFloat()
         val maxY = (constraints.maxHeight - sizePx - safeInsets.getBottom(density)).coerceAtLeast(minY)
         val startX = (minX + with(density) { 12.dp.toPx() }).coerceIn(minX, maxX)
         val startY = (constraints.maxHeight * 0.62f).coerceIn(minY, maxY)
+        // Modifier.offset is start-relative; pointer deltas are physical.
+        val currentXDirection by rememberUpdatedState(if (followsLtr) 1f else -1f)
         val currentMinOffsetX by rememberUpdatedState(minX - startX)
         val currentMaxOffsetX by rememberUpdatedState(maxX - startX)
         val currentMinOffsetY by rememberUpdatedState(minY - startY)
@@ -344,7 +351,7 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                     detectDragGestures { change, drag ->
                         change.consume()
                         offset = androidx.compose.ui.geometry.Offset(
-                            x = (offset.x + drag.x).coerceIn(currentMinOffsetX, currentMaxOffsetX),
+                            x = (offset.x + drag.x * currentXDirection).coerceIn(currentMinOffsetX, currentMaxOffsetX),
                             y = (offset.y + drag.y).coerceIn(currentMinOffsetY, currentMaxOffsetY)
                         )
                     }

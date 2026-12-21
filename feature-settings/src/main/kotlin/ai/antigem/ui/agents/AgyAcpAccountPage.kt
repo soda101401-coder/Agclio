@@ -525,7 +525,10 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     DsButton(
                         text = stringResource(R.string.agclio_acp_dialog_verify_return),
                         onClick = { closeTerminal() },
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                            .padding(12.dp),
                         kind = DsButtonKind.PRIMARY,
                     )
                 }

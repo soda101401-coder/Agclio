@@ -272,26 +272,32 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
         DsRefreshStatusBanner(
             visible = loading && servers.isNotEmpty(),
-            label = "正在同步 MCP 服务器…",
+            label = stringResource(R.string.open_code_mcp_page_refreshing),
             modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.xs),
         )
         when {
-            servers.isEmpty() && loading -> DsLoadingState(label = "正在加载 MCP 服务器…")
-            servers.isEmpty() && error == null -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = "暂无 MCP 服务器")
+            servers.isEmpty() && loading -> DsLoadingState(label = stringResource(R.string.codex_mcp_page_loading))
+            servers.isEmpty() && error == null -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.codex_mcp_page_empty))
         }
         servers.forEachIndexed { i, srv ->
             if (i > 0) DsHairlineDivider()
             val (label, color) = when (srv.status) {
-                "connected" -> stringResource(R.string.open_code_providers_page_connected) to AppColors.success
-                "failed" -> "失败" to MaterialTheme.colorScheme.error
-                "disabled" -> "已断开" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                "needs_auth", "needs_client_registration" -> "需要登录" to ai.antigem.theme.AppColors.warning
-                "pending" -> "连接中…" to ai.antigem.theme.AppColors.warning
-                null -> "实时状态未知" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                "connected" -> stringResource(R.string.ordinary_mcp_status_connected) to AppColors.success
+                "failed" -> stringResource(R.string.ordinary_mcp_status_failed) to MaterialTheme.colorScheme.error
+                "disabled" -> stringResource(R.string.agclio_connection_disconnected) to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                "needs_auth" -> stringResource(R.string.codex_mcp_page_login_required) to ai.antigem.theme.AppColors.warning
+                "needs_client_registration" -> stringResource(R.string.open_code_mcp_page_client_id_required) to ai.antigem.theme.AppColors.warning
+                "pending" -> stringResource(R.string.codex_mcp_page_connecting) to ai.antigem.theme.AppColors.warning
+                null -> stringResource(R.string.codex_mcp_page_connection_unknown) to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             }
+            val configuration = when {
+                !srv.saved -> stringResource(R.string.open_code_mcp_page_native_config)
+                srv.config.bool("disabled") == true -> stringResource(R.string.open_code_mcp_page_config_disabled)
+                else -> stringResource(R.string.codex_mcp_page_config_enabled)
+            }
             DsSettingsRow(
-                title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else if (srv.config.bool("disabled") == true) " · 配置已停用" else " · 配置已启用",
+                title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = "$label · $configuration",
                 trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                     val current = location
                     if (current != null && current.directory == directory && srv.status in setOf("connected", "disabled", "failed", "needs_auth") &&

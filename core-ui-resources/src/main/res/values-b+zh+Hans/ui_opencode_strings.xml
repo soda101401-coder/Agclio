@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="open_code_mcp_page_refreshing">正在同步 MCP 服务器…</string>
+    <string name="open_code_mcp_page_client_id_required">需要 OAuth 客户端 ID</string>
+    <string name="open_code_mcp_page_native_config">来自你的 OpenCode 配置</string>
+    <string name="open_code_mcp_page_config_disabled">配置已停用</string>
     <string name="open_code_mcp_page_it_runs_on_the_server_in_opencode">"它在 OpenCode 环境中的服务器上运行。"</string>
     <string name="open_code_model_sheet_search_models_or_providers">"搜索模型或提供商"</string>
     <string name="open_code_model_sheet_configure_providers">配置服务商</string>
