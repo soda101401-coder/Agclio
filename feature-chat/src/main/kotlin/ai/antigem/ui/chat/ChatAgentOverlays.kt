@@ -102,6 +102,7 @@ internal fun ChatPaseoDialogsHost(
         val paseoWorkspaces by paseoBackend.workspaces.collectAsStateWithLifecycle()
         val paseoProviders by paseoBackend.providers.collectAsStateWithLifecycle()
         val paseoProfiles by paseoBackend.profiles.collectAsStateWithLifecycle()
+        val workspaceMissing = stringResource(R.string.paseo_delegation_workspace_missing)
         val profileMissing = stringResource(R.string.paseo_delegation_profile_missing)
         PaseoChildTaskDialog(
             workspaces = paseoWorkspaces,
@@ -113,7 +114,7 @@ internal fun ChatPaseoDialogsHost(
             onDismiss = onDismissDelegateDialog,
             onCreate = { draft ->
                 val workspace = paseoWorkspaces.firstOrNull { it.id == draft.workspaceId }
-                    ?: error("工作区已不可用，请重新选择。")
+                    ?: error(workspaceMissing)
                 val profile = draft.profileId?.let { selectedId ->
                     checkNotNull(paseoBackend.profiles.value.firstOrNull { it.id == selectedId }) { profileMissing }
                 }

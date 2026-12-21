@@ -88,11 +88,18 @@ internal fun DshWebConsoleDialog(
         if (view == null) attempt++ else view.loadUrl(initialUrl)
     }
 
+    fun goBackInConsole() {
+        val view = webViewRef
+        if (view?.canGoBack() != true) return onDismiss()
+        failed = false
+        view.goBack()
+    }
+
     DsFullScreenDialog(
         onDismissRequest = onDismiss,
         dismissOnBackPress = !canGoBack,
     ) {
-        BackHandler(enabled = canGoBack) { webViewRef?.goBack() }
+        BackHandler(enabled = canGoBack, onBack = ::goBackInConsole)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -108,7 +115,7 @@ internal fun DshWebConsoleDialog(
                 webBack = if (canGoBack) DsTopBarCapsuleAction(
                     DsRoundedIcons.Back,
                     stringResource(R.string.agclio_dsh_ui_web_console_back),
-                    onClick = { webViewRef?.goBack() }
+                    onClick = ::goBackInConsole
                 ) else null,
                 refresh = DsTopBarCapsuleAction(
                     DsRoundedIcons.Refresh,
@@ -196,7 +203,11 @@ internal fun DshWebConsoleDialog(
                         },
                         onReset = null,
                         onRelease = { view ->
-                            if (view === webViewRef) webViewRef = null
+                            if (view === webViewRef) {
+                                webViewRef = null
+                                canGoBack = false
+                                loadProgress = 0
+                            }
                             view.stopLoading()
                             runCatching {
                                 val profile = WebViewCompat.getProfile(view)

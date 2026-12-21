@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoWorkspace
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -75,6 +77,8 @@ fun PaseoChildTaskDialog(
     onCreate: suspend (PaseoChildTaskDraft) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val createTimeout = stringResource(R.string.paseo_delegation_create_timeout)
+    val createFailed = stringResource(R.string.paseo_delegation_create_failed)
     var creating by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
@@ -101,11 +105,11 @@ fun PaseoChildTaskDialog(
                     onCreate(draft)
                     onDismiss()
                 } catch (_: TimeoutCancellationException) {
-                    failure = "Paseo 创建确认超时，可重试同一任务。"
+                    failure = createTimeout
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    failure = error.message ?: "Paseo 创建子任务失败。"
+                    failure = error.message ?: createFailed
                 } finally {
                     creating = false
                 }
@@ -128,7 +132,7 @@ fun PaseoChildTaskDialog(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             DsSheetHeader(
-                title = "委派任务",
+                title = stringResource(R.string.paseo_composer_delegate),
                 actions = {
                     if (creating) {
                         Box(Modifier.padding(end = AgclioDesign.spacing.xs)) {
@@ -137,7 +141,7 @@ fun PaseoChildTaskDialog(
                     } else {
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Check,
-                            contentDescription = "创建并发送",
+                            contentDescription = stringResource(R.string.paseo_delegation_create_send),
                             enabled = !creating,
                             contentColor = MaterialTheme.colorScheme.primary,
                             onClick = submit,
@@ -158,27 +162,27 @@ fun PaseoChildTaskDialog(
                     value = title,
                     onValueChange = { title = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = "标题（可选）",
+                    label = stringResource(R.string.paseo_delegation_title_optional),
                     singleLine = true
                 )
                 DsTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = "任务提示",
+                    label = stringResource(R.string.paseo_delegation_task_prompt),
                     singleLine = false,
                     minLines = 4
                 )
-                PaseoChildChoice("工作区", workspaces.map { it.id to it.displayName }, workspaceId) { workspaceId = it }
-                PaseoChildChoice("Provider", availableProviders.map { it.id to it.id }, providerId) {
+                PaseoChildChoice(stringResource(R.string.workspace_picker_title), workspaces.map { it.id to it.displayName }, workspaceId) { workspaceId = it }
+                PaseoChildChoice(stringResource(R.string.reply_usage_provider_label), availableProviders.map { it.id to it.id }, providerId) {
                     providerId = it
                     modelId = ""
                     profileId = null
                 }
-                PaseoChildChoice("模型", selectedProvider?.models.orEmpty().map { it.id to it.label }, modelId) { modelId = it; profileId = null }
+                PaseoChildChoice(stringResource(R.string.agclio_paseo_model), selectedProvider?.models.orEmpty().map { it.id to it.label }, modelId) { modelId = it; profileId = null }
                 PaseoChildChoice(
-                    "Agent Profile",
-                    listOf("" to "不使用 Profile") + profiles.filter { profile -> availableProviders.any { it.id == profile.provider } }.map { it.id to it.name },
+                    stringResource(R.string.agent_control_profile),
+                    listOf("" to stringResource(R.string.paseo_delegation_no_profile)) + profiles.filter { profile -> availableProviders.any { it.id == profile.provider } }.map { it.id to it.name },
                     profileId.orEmpty()
                 ) { id ->
                     profileId = id.takeIf(String::isNotBlank)
@@ -189,9 +193,9 @@ fun PaseoChildTaskDialog(
                 }
                 if (attempted) {
                     val message = when (draft.validationError()) {
-                        PaseoChildValidationError.EMPTY_CHILD_PROMPT -> "请输入明确的子任务提示"
-                        PaseoChildValidationError.MISSING_WORKSPACE -> "请选择工作区"
-                        PaseoChildValidationError.MISSING_PROVIDER -> "请选择可用 Provider"
+                        PaseoChildValidationError.EMPTY_CHILD_PROMPT -> stringResource(R.string.paseo_delegation_required_prompt)
+                        PaseoChildValidationError.MISSING_WORKSPACE -> stringResource(R.string.paseo_delegation_required_workspace)
+                        PaseoChildValidationError.MISSING_PROVIDER -> stringResource(R.string.paseo_delegation_required_provider)
                         null -> null
                     }
                     message?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -212,7 +216,13 @@ private fun PaseoChildChoice(
     val selected = values.firstOrNull { it.first == selectedId }?.second
     Box(Modifier.fillMaxWidth()) {
         DsButton(
-            text = "$label：${selected ?: if (values.isEmpty()) "无可用项" else "未选择"}",
+            text = stringResource(
+                R.string.paseo_delegation_choice_summary,
+                label,
+                selected ?: stringResource(
+                    if (values.isEmpty()) R.string.paseo_delegation_no_options else R.string.paseo_delegation_no_selection
+                )
+            ),
             onClick = { expanded = true },
             kind = DsButtonKind.SECONDARY,
             enabled = values.isNotEmpty(),

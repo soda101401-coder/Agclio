@@ -53,6 +53,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -285,12 +288,18 @@ internal fun TeamDotSenderLine(
     val memberId = item.groupMemberId
     val haptic = LocalHapticFeedback.current
     val nudge = if (memberId != null && onNudgeMember != null) {
-        Modifier.pointerInput(memberId, onNudgeMember) {
-            detectTapGestures(onDoubleTap = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onNudgeMember(memberId)
-            })
+        val label = stringResource(R.string.team_dot_action_nudge_member, name)
+        val performNudge = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onNudgeMember(memberId)
         }
+        Modifier
+            .semantics(mergeDescendants = true) {
+                customActions = listOf(CustomAccessibilityAction(label) { performNudge(); true })
+            }
+            .pointerInput(memberId, onNudgeMember) {
+                detectTapGestures(onDoubleTap = { performNudge() })
+            }
     } else Modifier
     Row(
         modifier = modifier.widthIn(max = 310.dp).then(nudge),
