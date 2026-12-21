@@ -754,7 +754,8 @@ fun ChatScreen(
 
             ChatBtwSideQuestionCard(
                 sideQuestion = activeSideQuestion,
-                visible = activeSideQuestion?.parentConversationId == currentConv?.id &&
+                visible = teamDotPagerState.currentPage == 0 &&
+                    activeSideQuestion?.parentConversationId == currentConv?.id &&
                     isVisible && dialogs.settingsRequest == null &&
                     !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open,
                 onDismiss = viewModel.agyBackend::dismissSideQuestion,

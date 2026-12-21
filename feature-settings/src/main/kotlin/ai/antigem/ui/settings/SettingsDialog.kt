@@ -113,6 +113,7 @@ enum class SettingsSection(
     DSH("DeepSeek DSH", "DeepSeek official OAuth sign-in, local engine, models & skills", R.string.settings_section_dsh_title, R.string.settings_section_dsh_subtitle),
     /** One DeepSeek DSH page (which one: the dialog's dshPage). */
     DSH_PAGE("DeepSeek DSH", "DeepSeek official OAuth sign-in, local engine, models & skills", R.string.settings_section_dsh_title, R.string.settings_section_dsh_subtitle),
+    DSH_ACCOUNT_SERVER("Engine & connection", "Configure the DSH engine for sign-in", R.string.agclio_settings_dsh_page_server, R.string.settings_section_dsh_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agent Management", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     AGENT_TEAM("Agent Team", "Manage team roles, sync status, and standalone Markdown job descriptions", R.string.settings_section_agent_team_title, R.string.settings_section_agent_team_subtitle),
@@ -135,6 +136,7 @@ enum class SettingsSection(
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
         DSH_PAGE -> DSH
+        DSH_ACCOUNT_SERVER -> DSH_PAGE
         TOKEN_STATS_DETAIL -> TOKEN_STATS
         else -> MAIN
     }
@@ -242,7 +244,8 @@ fun SettingsDialog(
                 currentSection = SettingsSection.CODEX
             currentSection == SettingsSection.OPENCODE_PAGE && ai.antigem.domain.model.AgentKind.OPENCODE !in enabledAgents ->
                 currentSection = SettingsSection.OPENCODE
-            currentSection == SettingsSection.DSH_PAGE && ai.antigem.domain.model.AgentKind.DSH !in enabledAgents ->
+            (currentSection == SettingsSection.DSH_PAGE || currentSection == SettingsSection.DSH_ACCOUNT_SERVER) &&
+                ai.antigem.domain.model.AgentKind.DSH !in enabledAgents ->
                 currentSection = SettingsSection.DSH
         }
     }
@@ -310,12 +313,14 @@ fun SettingsDialog(
                 val isClaudePage = section == SettingsSection.CLAUDE_PAGE && claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents
                 val isOpenCodePage = section == SettingsSection.OPENCODE_PAGE && openCode != null && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents
                 val isCodexPage = section == SettingsSection.CODEX_PAGE && codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents
-                val isDshPage = section == SettingsSection.DSH_PAGE && dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents
+                val activeDshPage = if (section == SettingsSection.DSH_ACCOUNT_SERVER) ai.antigem.ui.dsh.DshSettingsPage.SERVER else dshPage
+                val isDshPage = (section == SettingsSection.DSH_PAGE || section == SettingsSection.DSH_ACCOUNT_SERVER) &&
+                    dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents
                 val headerTitle = when {
                     isClaudePage -> stringResource(claudePage.titleRes)
                     isOpenCodePage -> stringResource(openCodePage.titleRes)
                     isCodexPage -> stringResource(codexPage.titleRes)
-                    isDshPage -> stringResource(dshPage.titleRes)
+                    isDshPage -> stringResource(activeDshPage.titleRes)
                     section == SettingsSection.TOKEN_STATS_DETAIL -> stringResource(
                         when {
                             tokenStatsDetailMetric == TokenStatsMetric.COST && tokenStatsDetailGroup == TokenGroupBy.MODEL ->
@@ -340,7 +345,7 @@ fun SettingsDialog(
                     SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
                     SettingsSection.OPENCODE, SettingsSection.OPENCODE_PAGE -> ai.antigem.domain.model.AgentKind.OPENCODE
                     SettingsSection.CLAUDE, SettingsSection.CLAUDE_PAGE -> ai.antigem.domain.model.AgentKind.CLAUDE
-                    SettingsSection.DSH, SettingsSection.DSH_PAGE -> ai.antigem.domain.model.AgentKind.DSH
+                    SettingsSection.DSH, SettingsSection.DSH_PAGE, SettingsSection.DSH_ACCOUNT_SERVER -> ai.antigem.domain.model.AgentKind.DSH
                     else -> null
                 }
                 val topBarActions = remember { SettingsTopBarActionsState() }
@@ -758,9 +763,11 @@ fun SettingsDialog(
                             }
                         }
 
-                        SettingsSection.DSH_PAGE -> if (dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents) {
-                            ai.antigem.ui.dsh.DshSettingsScreen(dsh, dshPage,
-                                onOpenServer = { dshPage = ai.antigem.ui.dsh.DshSettingsPage.SERVER })
+                        SettingsSection.DSH_PAGE, SettingsSection.DSH_ACCOUNT_SERVER -> if (isDshPage && dsh != null) {
+                            ai.antigem.ui.dsh.DshSettingsScreen(dsh, activeDshPage,
+                                onOpenServer = {
+                                    if (isActive && currentSection == section) currentSection = SettingsSection.DSH_ACCOUNT_SERVER
+                                })
                         } else {
                             SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(

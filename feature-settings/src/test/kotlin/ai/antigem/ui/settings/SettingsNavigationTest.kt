@@ -53,6 +53,23 @@ class SettingsNavigationTest {
     }
 
     @Test
+    fun dshServerOpenedFromAccountReturnsToAccountBeforeLeavingSettings() {
+        val main = SettingsSection.MAIN
+        val agents = SettingsSection.AGENTS
+        val hub = SettingsSection.DSH
+        val account = SettingsSection.DSH_PAGE
+        val serverFromAccount = SettingsSection.DSH_ACCOUNT_SERVER
+        assertEquals(listOf(main, hub, account, serverFromAccount), settingsNavigationPath(serverFromAccount, main))
+        assertEquals(listOf(account, serverFromAccount), settingsNavigationPath(serverFromAccount, account))
+        assertEquals(
+            listOf(main, agents, hub, account, serverFromAccount),
+            settingsNavigationPath(serverFromAccount, main, listOf(agents))
+        )
+        assertEquals(listOf(main, hub, account), settingsNavigationPath(account, main))
+        assertEquals(listOf(account), settingsNavigationPath(account, account))
+    }
+
+    @Test
     fun automationAndTerminalShortcutsKeepThePreviewAndReturnPath() {
         val main = SettingsSection.MAIN
         val phone = SettingsSection.ANDROID_AUTOMATION

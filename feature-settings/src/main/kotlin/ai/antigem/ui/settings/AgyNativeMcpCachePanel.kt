@@ -33,25 +33,25 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
             cache = null
             try { cache = reader.read(snapshot, server) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message ?: "无法读取工具缓存。" }
+            catch (failure: Exception) { error = failure.message ?: context.getString(R.string.agclio_agy_native_mcp_cache_read_failed) }
         }
     }
     val cachedCount = cache?.tools?.size?.takeIf { it > 0 }
-    DsSectionHeader(if (cachedCount != null) "原生工具缓存（$cachedCount）" else "原生工具缓存")
-    if (busy) DsLoadingRow(label = "读取原生工具缓存…")
+    DsSectionHeader(if (cachedCount != null) stringResource(R.string.agclio_agy_native_mcp_cache_title_count, cachedCount) else stringResource(R.string.agclio_agy_native_mcp_cache_title))
+    if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_mcp_cache_loading))
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     cache?.let { result ->
         if (result.tools.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Mcp,
-            title = "未发现可读取的定义", kind = DsEmptyStateKind.INLINE)
-        if (result.invalidCount > 0) DsHintBanner(text = "无法解析 ${result.invalidCount} 项", tone = DsStatusTone.WARNING)
+            title = stringResource(R.string.agclio_agy_native_mcp_cache_empty), kind = DsEmptyStateKind.INLINE)
+        if (result.invalidCount > 0) DsHintBanner(text = stringResource(R.string.agclio_agy_native_mcp_cache_invalid_count, result.invalidCount), tone = DsStatusTone.WARNING)
         val hasInstructions = result.instructions != null
         val count = result.tools.size + if (hasInstructions) 1 else 0
         if (count > 0) DsSettingsGroup(count) { index ->
             if (hasInstructions && index == 0) {
-                DsSettingsRow(title = "服务器 Instructions", showChevron = true, onClick = { instructions = true })
+                DsSettingsRow(title = stringResource(R.string.agclio_agy_native_mcp_server_instructions), showChevron = true, onClick = { instructions = true })
             } else {
                 val tool = result.tools[index - if (hasInstructions) 1 else 0]
-                DsSettingsRow(title = tool.name, subtitle = tool.description?.take(160) ?: "已发现缓存定义",
+                DsSettingsRow(title = tool.name, subtitle = tool.description?.take(160) ?: stringResource(R.string.agclio_agy_native_mcp_cache_definition_found),
                     showChevron = true, onClick = { detail = tool })
             }
         }
@@ -59,15 +59,15 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
     AgyNativeMcpUsePanel(snapshot, server)
     detail?.let { tool ->
         AgyMcpReadOnlyDialog(title = tool.name, onDismiss = { detail = null }) {
-            SelectionContainer { Text(tool.description ?: "未返回说明", style = MaterialTheme.typography.bodyMedium) }
-            DsSectionHeader("参数 Schema")
+            SelectionContainer { Text(tool.description ?: stringResource(R.string.agclio_agy_native_mcp_cache_description_missing), style = MaterialTheme.typography.bodyMedium) }
+            DsSectionHeader(stringResource(R.string.agclio_agy_native_mcp_cache_schema_title))
             val schema = tool.parameters
-            if (schema == null) SettingsSectionFooter("未返回参数 Schema")
+            if (schema == null) SettingsSectionFooter(stringResource(R.string.agclio_agy_native_mcp_cache_schema_missing))
             else DsTextField(value = schema.toString(), onValueChange = {}, label = "Schema", readOnly = true,
                 singleLine = false, minLines = 1, maxLines = 12)
         }
     }
-    if (instructions) AgyMcpReadOnlyDialog(title = "服务器 Instructions",
+    if (instructions) AgyMcpReadOnlyDialog(title = stringResource(R.string.agclio_agy_native_mcp_server_instructions),
         onDismiss = { instructions = false }) {
         SelectionContainer { Text(cache?.instructions.orEmpty(), style = MaterialTheme.typography.bodyMedium) }
     }
@@ -92,9 +92,9 @@ internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: Str
             else it.call.server == server && it.call.tool != null
         }.take(24)
     }
-    DsSectionHeader(if (server == null) "其他来源或归属未确认的 MCP 调用" else "实际工具调用观测")
+    DsSectionHeader(if (server == null) stringResource(R.string.agclio_agy_native_mcp_observations_other) else stringResource(R.string.agclio_agy_native_mcp_observations_title))
     if (records.isEmpty()) {
-        DsEmptyState(icon = DsRoundedIcons.Mcp, title = "暂无可确认的调用记录",
+        DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.agclio_agy_native_mcp_observations_empty),
             kind = DsEmptyStateKind.INLINE)
         return
     }
@@ -102,12 +102,12 @@ internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: Str
         val observation = records[index]
         val call = observation.call
         val status = when (call.status) {
-            "pending" -> "原生待执行"
-            "in_progress" -> if (observation.connected) "最近报告运行中" else "历史运行记录 · 当前未知"
-            "completed" -> "原生已完成"
-            "failed" -> "原生失败"
-            "cancelled", "canceled" -> "原生取消"
-            else -> "状态未知"
+            "pending" -> stringResource(R.string.agclio_agy_native_mcp_call_pending)
+            "in_progress" -> if (observation.connected) stringResource(R.string.agclio_agy_native_mcp_call_running) else stringResource(R.string.agclio_agy_native_mcp_call_historical_running)
+            "completed" -> stringResource(R.string.agclio_agy_native_mcp_call_completed)
+            "failed" -> stringResource(R.string.agclio_agy_native_mcp_call_failed)
+            "cancelled", "canceled" -> stringResource(R.string.agclio_agy_native_mcp_call_cancelled)
+            else -> stringResource(R.string.agclio_agy_native_mcp_call_unknown)
         }
         key(observation.rootSessionId, call.nativeSessionId, call.toolId, call.stepIdx, call.nativeName,
             call.observedAtMs.takeIf { call.toolId == null }, call.source) {
@@ -122,10 +122,10 @@ internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: Str
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SelectionContainer {
                             Text(listOfNotNull(observation.conversationTitle,
-                                "原生会话：${call.nativeSessionId}", call.toolId?.let { "工具 ID：$it" },
-                                call.stepIdx?.let { "step $it" },
-                                "观测时间：${java.time.Instant.ofEpochMilli(call.observedAtMs)}",
-                                if (observation.connected) "所属 ACP 连接有效" else "已断开 · 仅历史")
+                                stringResource(R.string.agclio_agy_native_mcp_call_session, call.nativeSessionId), call.toolId?.let { stringResource(R.string.agclio_agy_native_history_tool_id, it) },
+                                call.stepIdx?.let { stringResource(R.string.agclio_agy_native_mcp_call_step, it) },
+                                stringResource(R.string.agclio_agy_native_history_task_time, java.time.Instant.ofEpochMilli(call.observedAtMs).toString()),
+                                if (observation.connected) stringResource(R.string.agclio_agy_native_mcp_call_connected) else stringResource(R.string.agclio_agy_native_mcp_call_disconnected))
                                 .joinToString("\n"), style = MaterialTheme.typography.bodySmall)
                         }
                         call.diagnostic?.let {
