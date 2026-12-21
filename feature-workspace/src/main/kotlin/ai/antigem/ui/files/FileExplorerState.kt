@@ -19,46 +19,6 @@ import kotlinx.coroutines.launch
 
 internal enum class FileDockPage { HOME, PROJECTS }
 
-internal val naturalOrder = Comparator<String> { a, b ->
-    val x = a.lowercase()
-    val y = b.lowercase()
-    var i = 0
-    var j = 0
-    while (i < x.length && j < y.length) {
-        val ci = x[i]
-        val cj = y[j]
-        if (ci.isDigit() && cj.isDigit()) {
-            var si = i; while (i < x.length && x[i].isDigit()) i++
-            var sj = j; while (j < y.length && y[j].isDigit()) j++
-            while (si < i && x[si] == '0') si++
-            while (sj < j && y[sj] == '0') sj++
-            val lengthOrder = (i - si) - (j - sj)
-            if (lengthOrder != 0) return@Comparator lengthOrder
-            while (si < i) {
-                val c = x[si++] - y[sj++]
-                if (c != 0) return@Comparator c
-            }
-        } else {
-            if (ci != cj) return@Comparator ci - cj
-            i++; j++
-        }
-    }
-    (x.length - i) - (y.length - j)
-}
-
-internal fun arrange(list: List<ExplorerEntry>, s: ExplorerSettings): List<ExplorerEntry> {
-    val shown = if (s.showHidden) list else list.filter { !it.hidden }
-    val byName = Comparator<ExplorerEntry> { a, b -> naturalOrder.compare(a.name, b.name) }
-    val base: Comparator<ExplorerEntry> = when (s.sortBy) {
-        SortBy.NAME -> byName
-        SortBy.DATE -> compareBy<ExplorerEntry> { it.modTime }.then(byName)
-        SortBy.SIZE -> compareBy<ExplorerEntry> { if (it.isDir) it.childCount.toLong() else it.size }.then(byName)
-        SortBy.TYPE -> compareBy<ExplorerEntry> { FileKinds.extOf(it.name) }.then(byName)
-    }
-    val ordered = if (s.descending) base.reversed() else base
-    return shown.sortedWith(if (s.foldersFirst) compareByDescending<ExplorerEntry> { it.isDir }.then(ordered) else ordered)
-}
-
 internal fun parentOf(path: String) = path.trimEnd('/').substringBeforeLast('/', "").ifBlank { "/" }
 
 internal fun isForwardDirectoryMove(fromPath: String, toPath: String): Boolean {

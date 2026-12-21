@@ -295,6 +295,34 @@ private data class BufferedAcpChunk(
     val kind: String,
 )
 
+// Keep the original envelopes for history. Only coalesce adjacent pure-text projection work.
+private inline fun List<BufferedAcpChunk>.forEachNarrationRun(consume: (BufferedAcpChunk) -> Unit) {
+    var index = 0
+    while (index < size) {
+        val first = this[index++]
+        val content = first.update.obj("content")
+        val text = content?.string("text")
+        if (content?.string("type") != "text" || text.isNullOrEmpty()) {
+            consume(first)
+            continue
+        }
+        var combined: StringBuilder? = null
+        while (index < size) {
+            val next = this[index]
+            if (next.targetMessageId != first.targetMessageId || next.kind != first.kind ||
+                next.update["messageId"] != first.update["messageId"]) break
+            val part = next.update.obj("content")?.takeIf { it.string("type") == "text" }?.string("text")
+            if (part.isNullOrEmpty()) break
+            if (combined == null) combined = StringBuilder(text)
+            combined.append(part)
+            index++
+        }
+        if (combined == null) consume(first) else consume(first.copy(update = JsonObject(
+            first.update + ("content" to JsonObject(content + ("text" to JsonPrimitive(combined.toString()))))
+        )))
+    }
+}
+
 private class AcpChunkCoalescer(
     backend: AcpChatBackend,
     id: String,
@@ -330,7 +358,7 @@ internal fun AcpChatBackend.flushBufferedAcpChunks(id: String, executor: Executo
         if (matching.isEmpty()) return@change state
         var mutableMessages: MutableList<ChatMessage>? = null
         var finalizedTargetTouched = false
-        for (item in matching) {
+        matching.forEachNarrationRun { item ->
             val currentMessages = mutableMessages ?: transcript.messages
             val idx = currentMessages.indexOfLast { it.id == item.targetMessageId && it.role == MessageRole.ASSISTANT }
             if (idx >= 0) {

@@ -38,12 +38,18 @@ object ImageShrinker {
         shrink(Input({ file.inputStream() }, file = file), mimeType, file.length())
 
     private fun shrink(input: Input, mimeType: String, size: Long): Shrunk? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching { input.open()?.use { BitmapFactory.decodeStream(it, null, bounds) } }
-        val w = bounds.outWidth
-        val h = bounds.outHeight
         val type = mimeType.lowercase()
-        if (type in KEEP_TYPES && size in 1..KEEP_BYTES && w in 1..MAX_SIDE && h in 1..MAX_SIDE) {
+        val canKeepOriginal = type in KEEP_TYPES && size in 1..KEEP_BYTES
+        // ImageDecoder reads its own bounds when conversion is already required.
+        val bounds = if (canKeepOriginal || Build.VERSION.SDK_INT < 28) {
+            BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+                runCatching { input.open()?.use { BitmapFactory.decodeStream(it, null, this) } }
+            }
+        } else null
+        val w = bounds?.outWidth ?: 0
+        val h = bounds?.outHeight ?: 0
+        if (canKeepOriginal && w in 1..MAX_SIDE && h in 1..MAX_SIDE) {
             val bytes = input.open()?.use { it.readBytes() } ?: return null
             return Shrunk(bytes, type)
         }
