@@ -130,7 +130,7 @@ class LocalAutomationSchedulerTest {
 
     @Test
     fun buildAutomationArgv_mapsAllSupportedEngines() {
-        assertEquals(listOf("codex", "exec", "hi"), buildAutomationArgv(AutomationEngine.CODEX, "hi"))
+        assertEquals(listOf("codex", "exec", "--skip-git-repo-check", "hi"), buildAutomationArgv(AutomationEngine.CODEX, "hi"))
         assertEquals(listOf("claude", "-p", "hi"), buildAutomationArgv(AutomationEngine.CLAUDE, "hi"))
         assertEquals(listOf("opencode", "run", "hi"), buildAutomationArgv(AutomationEngine.OPENCODE, "hi"))
         assertEquals(listOf("dsh", "-p", "hi"), buildAutomationArgv(AutomationEngine.DSH, "hi"))

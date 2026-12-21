@@ -173,6 +173,7 @@
     <string name="local_automations_next_run">Next %1$s</string>
     <string name="local_automations_tag_charging">Charging</string>
     <string name="local_automations_field_name">Task name</string>
+    <string name="local_automations_name_and_directory">Name and working directory</string>
     <string name="local_automations_field_name_hint">e.g. Morning repo digest</string>
     <string name="local_automations_field_engine">Execution engine</string>
     <string name="local_automations_field_prompt">Agent prompt</string>

@@ -173,6 +173,7 @@
     <string name="local_automations_next_run">下次 %1$s</string>
     <string name="local_automations_tag_charging">仅充电</string>
     <string name="local_automations_field_name">任务名称</string>
+    <string name="local_automations_name_and_directory">名称与工作目录</string>
     <string name="local_automations_field_name_hint">例如：每日仓库巡检</string>
     <string name="local_automations_field_engine">执行引擎</string>
     <string name="local_automations_field_prompt">Agent 提示词</string>

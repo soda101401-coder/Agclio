@@ -141,7 +141,7 @@ fun computeNextRunAtMs(
 /** Builds the argv executed inside the active local Linux runtime for each supported engine. */
 fun buildAutomationArgv(engine: AutomationEngine, prompt: String): List<String> = when (engine) {
     AutomationEngine.INSPECTION -> error("On-device inspections never use CLI arguments")
-    AutomationEngine.CODEX -> listOf("codex", "exec", prompt)
+    AutomationEngine.CODEX -> listOf("codex", "exec", "--skip-git-repo-check", prompt)
     AutomationEngine.CLAUDE -> listOf("claude", "-p", prompt)
     AutomationEngine.OPENCODE -> listOf("opencode", "run", prompt)
     AutomationEngine.DSH -> listOf("dsh", "-p", prompt)

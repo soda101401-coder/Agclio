@@ -6,6 +6,7 @@ import ai.antigem.data.automation.AutomationScheduleType
 import ai.antigem.data.automation.LocalAutomationTask
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsNumberPicker
@@ -48,6 +49,7 @@ internal fun LocalAutomationCreateCard(
     var intervalText by remember { mutableStateOf("60") }
     val dailyTime = remember { DailyAutomationTime() }
     var workingDir by remember { mutableStateOf("") }
+    var detailsExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(expanded) {
         if (expanded) {
@@ -59,6 +61,7 @@ internal fun LocalAutomationCreateCard(
             dailyTime.hour = 9
             dailyTime.minute = 0
             workingDir = ""
+            detailsExpanded = false
         }
     }
 
@@ -84,16 +87,6 @@ internal fun LocalAutomationCreateCard(
         title = stringResource(R.string.local_automations_new_task),
         label = "local_automation_create_card"
     ) {
-        DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.local_automations_field_name),
-                value = name,
-                onValueChange = { name = it },
-                placeholder = stringResource(R.string.local_automations_field_name_hint),
-                imeAction = ImeAction.Next,
-                showDivider = false
-            )
-        }
         DsOptionRow(
             title = stringResource(R.string.local_automations_field_engine),
             options = engineOptions,
@@ -133,16 +126,10 @@ internal fun LocalAutomationCreateCard(
                 )
             }
         }
-        DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.local_automations_field_workdir),
-                value = workingDir,
-                onValueChange = { workingDir = it },
-                placeholder = stringResource(R.string.local_automations_field_workdir_hint),
-                imeAction = ImeAction.Done,
-                showDivider = false
-            )
-        }
+        AutomationTaskDetailsFields(
+            name, { name = it }, workingDir, { workingDir = it },
+            detailsExpanded, { detailsExpanded = !detailsExpanded }
+        )
         DsActionPair(
             secondaryLabel = stringResource(R.string.local_automations_cancel),
             primaryLabel = stringResource(R.string.local_automations_save),
@@ -194,6 +181,7 @@ internal fun LocalAutomationEditorDialog(
     var requireWifi by remember { mutableStateOf(initial?.requireWifi ?: false) }
     var requireCharging by remember { mutableStateOf(initial?.requireCharging ?: false) }
     var notifyOnlyOnIssue by remember { mutableStateOf(initial?.notifyOnlyOnIssue ?: false) }
+    var detailsExpanded by remember { mutableStateOf(false) }
 
     val validMinutes = (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
     val canSave = if (rescheduleTask != null) validMinutes else prompt.isNotBlank() && when (scheduleType) {
@@ -268,17 +256,6 @@ internal fun LocalAutomationEditorDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
-            DsFormGroup {
-                DsFormFieldRow(
-                    label = stringResource(R.string.local_automations_field_name),
-                    value = name,
-                    onValueChange = { name = it },
-                    placeholder = stringResource(R.string.local_automations_field_name_hint),
-                    imeAction = ImeAction.Next,
-                    showDivider = false
-                )
-            }
-
             DsOptionRow(
                 title = stringResource(R.string.local_automations_field_engine),
                 options = AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION }.map { DsSegmentOption(it, it.displayName) },
@@ -317,16 +294,10 @@ internal fun LocalAutomationEditorDialog(
                 AutomationMinutesField(intervalText, { intervalText = it }, once = scheduleType == AutomationScheduleType.ONCE)
             }
 
-            DsFormGroup {
-                DsFormFieldRow(
-                    label = stringResource(R.string.local_automations_field_workdir),
-                    value = workingDir,
-                    onValueChange = { workingDir = it },
-                    placeholder = stringResource(R.string.local_automations_field_workdir_hint),
-                    imeAction = ImeAction.Done,
-                    showDivider = false
-                )
-            }
+            AutomationTaskDetailsFields(
+                name, { name = it }, workingDir, { workingDir = it },
+                detailsExpanded, { detailsExpanded = !detailsExpanded }
+            )
 
             DsSettingsRow(
                 title = stringResource(R.string.local_automations_opt_wifi),
@@ -341,6 +312,41 @@ internal fun LocalAutomationEditorDialog(
                 trailing = { DsSwitch(checked = notifyOnlyOnIssue, onCheckedChange = { notifyOnlyOnIssue = it }) }
             )
             DsSectionFooter(stringResource(R.string.local_automations_opt_quiet_desc))
+        }
+    }
+}
+
+@Composable
+private fun AutomationTaskDetailsFields(
+    name: String,
+    onNameChange: (String) -> Unit,
+    workingDir: String,
+    onWorkingDirChange: (String) -> Unit,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    DsSettingsRow(
+        title = stringResource(R.string.local_automations_name_and_directory),
+        expanded = expanded,
+        onClick = onToggle
+    )
+    DsExpandableContent(expanded = expanded) {
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.local_automations_field_name),
+                value = name,
+                onValueChange = onNameChange,
+                placeholder = stringResource(R.string.local_automations_field_name_hint),
+                imeAction = ImeAction.Next
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.local_automations_field_workdir),
+                value = workingDir,
+                onValueChange = onWorkingDirChange,
+                placeholder = stringResource(R.string.local_automations_field_workdir_hint),
+                imeAction = ImeAction.Done,
+                showDivider = false
+            )
         }
     }
 }
