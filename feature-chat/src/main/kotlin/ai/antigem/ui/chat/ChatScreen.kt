@@ -163,21 +163,6 @@ fun ChatScreen(
         onResetNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
     )
 
-    val subagentRoot = currentConv?.takeIf {
-        !it.paseo && it.acpProvider == null &&
-            (it.agent == AgentKind.CLAUDE || it.agent == AgentKind.OPENCODE || it.agent == AgentKind.DSH)
-    }?.id
-    val chatSubagents = if (subagentRoot == null) emptyList() else remember(conversations, subagentRoot) {
-        val byParent = conversations.filter { it.parentConversationId != null }.groupBy { it.parentConversationId }
-        val seen = HashSet<String>()
-        val out = ArrayList<ai.antigem.domain.model.Conversation>()
-        fun collect(id: String) {
-            byParent[id].orEmpty().forEach { c -> if (seen.add(c.id)) { out.add(c); collect(c.id) } }
-        }
-        collect(subagentRoot)
-        out.sortedByDescending { it.createdAt }
-    }
-
     val paseoSubmissions = if (mode.isPaseo) {
         val submissions by viewModel.paseoBackend.submissions.collectAsStateWithLifecycle()
         val id = currentConv?.id
@@ -475,7 +460,6 @@ fun ChatScreen(
         routedControls = backendControls,
         messages = messages,
         attachments = attachments,
-        chatSubagents = chatSubagents,
         cloudProjects = cloudProjects,
         claudePending = statuses.claudePending,
         openCodePending = statuses.openCodePending,

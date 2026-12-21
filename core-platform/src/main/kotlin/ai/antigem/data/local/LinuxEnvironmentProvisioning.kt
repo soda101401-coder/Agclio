@@ -547,7 +547,7 @@ internal suspend fun LinuxEnvironmentManager.downloadVerified(
                 else arrayOf<java.nio.file.OpenOption>(java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE,
                     java.nio.file.StandardOpenOption.TRUNCATE_EXISTING, NOFOLLOW_LINKS)
                 body.byteStream().use { input ->
-                    Files.newOutputStream(part, *options).buffered().use { output ->
+                    Files.newOutputStream(part, *options).buffered(64 * 1024).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var last = -1
                         while (true) {

@@ -57,7 +57,6 @@ internal data class ChatComposerUiState(
     val currentConv: Conversation?,
     val messages: List<ChatMessage>,
     val attachments: List<ai.antigem.domain.model.ChatAttachment>,
-    val chatSubagents: List<Conversation>,
     val cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
     val claudePending: List<ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission>,
     val openCodePending: List<ai.antigem.data.agent.opencode.OpenCodeTranscript.Permission>,
