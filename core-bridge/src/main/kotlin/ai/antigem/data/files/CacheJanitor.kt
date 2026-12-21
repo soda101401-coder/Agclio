@@ -176,10 +176,10 @@ object CacheJanitor {
     /** Inspects persistent vs. clearable storage usage without mutating any files. */
     fun inspectStorage(context: Context): StorageBreakdown {
         val cacheDir = context.cacheDir
-        val agentPersistent = safeDirSize(File(context.filesDir, AgentPersistentStorage.HOST_DIR_NAME))
+        val agentPersistent = AppStorageCleaner.safeDirSize(File(context.filesDir, AgentPersistentStorage.HOST_DIR_NAME))
         val chatAttachments = AttachedFiles.persistentBytes(context)
-        val previewBytes = PREVIEW_FOLDERS.sumOf { safeDirSize(File(cacheDir, it)) }
-        val transferDirBytes = TRANSFER_FOLDERS.sumOf { safeDirSize(File(cacheDir, it)) }
+        val previewBytes = PREVIEW_FOLDERS.sumOf { AppStorageCleaner.safeDirSize(File(cacheDir, it)) }
+        val transferDirBytes = TRANSFER_FOLDERS.sumOf { AppStorageCleaner.safeDirSize(File(cacheDir, it)) }
         val looseTempBytes = cacheDir.listFiles().orEmpty()
             .filter { it.isFile && isLooseTempFile(it.name) }
             .sumOf { it.length() }
@@ -188,8 +188,8 @@ object CacheJanitor {
                 .filter { it.isFile && (isLooseTempFile(it.name) || it.name.endsWith(".apk")) }
                 .sumOf { it.length() }
         } ?: 0L
-        val agentCacheBytes = AGENT_CACHE_FOLDERS.sumOf { safeDirSize(File(cacheDir, it)) } +
-            safeDirSize(context.codeCacheDir)
+        val agentCacheBytes = AGENT_CACHE_FOLDERS.sumOf { AppStorageCleaner.safeDirSize(File(cacheDir, it)) } +
+            AppStorageCleaner.safeDirSize(context.codeCacheDir)
         val orphans = runCatching { AttachedFiles.scanOrphans(context) }
             .getOrDefault(AttachedFiles.OrphanReport(0, 0L, emptyList()))
 

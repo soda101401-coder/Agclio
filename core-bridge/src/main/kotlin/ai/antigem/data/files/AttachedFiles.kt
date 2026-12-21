@@ -222,8 +222,7 @@ object AttachedFiles {
         return digest.digest().digestHex()
     }
 
-    private fun ByteArray.digestHex(): String =
-        joinToString("") { "%02x".format(it.toInt() and 255) }
+    private fun ByteArray.digestHex(): String = toHexString()
 
     private fun messageHash(agent: String, messageId: String): String = digest("$agent:$messageId")
     private fun messageFile(context: Context, hash: String) = File(context.filesDir, "$LOCAL_ROOT/$MESSAGES_SUBDIR/$hash.json")
