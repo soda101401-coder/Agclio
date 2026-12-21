@@ -15,6 +15,8 @@
     <string name="agclio_dsh_engine_runtime">Runtime settings</string>
     <string name="agclio_dsh_engine_logs_on">Upload of chat logs for official APIs enabled.</string>
     <string name="agclio_dsh_engine_logs_off">Upload of chat logs for official APIs disabled.</string>
+    <string name="agclio_dsh_engine_logs_not_applied">DSH did not apply the requested upload setting. The switch shows the effective value.</string>
+    <string name="agclio_dsh_engine_logs_unknown">Upload status unconfirmed. Reopen settings to check again.</string>
     <string name="agclio_dsh_engine_logs_failed">Could not save the log upload setting.</string>
     <string name="agclio_dsh_engine_privacy">Data and privacy</string>
     <string name="agclio_dsh_engine_upload_logs">Upload chat logs with official APIs</string>

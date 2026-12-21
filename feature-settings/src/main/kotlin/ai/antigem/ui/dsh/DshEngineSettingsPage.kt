@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 private const val NS_WEB = "web"
 private const val NS_WEB_DEEPSEEK_API = "web-deepseek-api"
@@ -41,6 +42,9 @@ private const val NS_BASH_SANDBOX = "bash-sandbox"
 private const val NS_PWSH_SANDBOX = "pwsh-sandbox"
 private const val NS_AGENT_LOOP = "agent-loop"
 private const val NS_SESSION_LOG_DEEPSEEK = "session-log-deepseek"
+
+private val DshSettingsNamespace.sessionLogEnabled: Boolean?
+    get() = (value["enabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 
 /**
  * Settings → DeepSeek DSH → 引擎与运行参数.
@@ -251,8 +255,8 @@ fun DshEngineSettingsPage(
 
         // Data & privacy (single toggle directly on hub)
         namespaces[NS_SESSION_LOG_DEEPSEEK]?.let { sessionLogNs ->
-            val logEnabled = sessionLogNs.value.booleanField("enabled") == true
-            val logDisabled = !sessionLogNs.writable || savingSection != null
+            val logEnabled = sessionLogNs.sessionLogEnabled
+            val logDisabled = logEnabled == null || !sessionLogNs.writable || savingSection != null
             fun toggleSessionLog(next: Boolean) {
                 scope.launch {
                     savingSection = NS_SESSION_LOG_DEEPSEEK
@@ -262,8 +266,15 @@ fun DshEngineSettingsPage(
                         ops = listOf(DshSettingsOp.Set(listOf("enabled"), JsonPrimitive(next))),
                         expectedRevision = sessionLogNs.revision
                     )
-                        .onSuccess {
-                            feedback = (if (next) context.getString(R.string.agclio_dsh_engine_logs_on) else context.getString(R.string.agclio_dsh_engine_logs_off)) to true
+                        .onSuccess { updated ->
+                            val accepted = updated.sessionLogEnabled
+                            val message = when {
+                                accepted == null -> R.string.agclio_dsh_settings_readback_unconfirmed
+                                accepted != next -> R.string.agclio_dsh_engine_logs_not_applied
+                                accepted -> R.string.agclio_dsh_engine_logs_on
+                                else -> R.string.agclio_dsh_engine_logs_off
+                            }
+                            feedback = context.getString(message) to (accepted == next)
                         }
                         .onFailure { err ->
                             feedback = (err.message ?: context.getString(R.string.agclio_dsh_engine_logs_failed)) to false
@@ -275,12 +286,16 @@ fun DshEngineSettingsPage(
                 DsSettingsGroup(1) {
                     DsSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_upload_logs),
-                        subtitle = if (!sessionLogNs.writable) stringResource(R.string.agclio_dsh_engine_upload_readonly) else stringResource(R.string.agclio_dsh_engine_upload_detail),
+                        subtitle = stringResource(when {
+                            logEnabled == null -> R.string.agclio_dsh_engine_logs_unknown
+                            !sessionLogNs.writable -> R.string.agclio_dsh_engine_upload_readonly
+                            else -> R.string.agclio_dsh_engine_upload_detail
+                        }),
                         icon = DsRoundedIcons.Security,
                         enabled = !logDisabled,
-                        onClick = { if (!logDisabled) toggleSessionLog(!logEnabled) },
+                        onClick = { if (!logDisabled && logEnabled != null) toggleSessionLog(!logEnabled) },
                         trailing = {
-                            DsSwitch(
+                            if (logEnabled != null) DsSwitch(
                                 checked = logEnabled,
                                 enabled = !logDisabled,
                                 onCheckedChange = { next -> toggleSessionLog(next) }

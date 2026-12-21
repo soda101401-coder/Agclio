@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -469,7 +470,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     coordinatorRunning.value = true
 
     soloJob?.cancel()
-    soloJob = scope.launch {
+    val job = scope.launch(start = CoroutineStart.LAZY) {
         var latestStreamed = ""
         try {
             val result = viewModel.teamRuntime.dotGroup.runMemberTurn(
@@ -632,15 +633,20 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             }
             throw cancelled
         } finally {
-            if (pendingCoordinatorBubbleId == pendingId) {
-                pendingCoordinatorBubbleId = null
-                pendingCoordinatorThreadId = null
+            // An interrupted native turn can finish cleanup after its replacement has started.
+            if (soloJob === coroutineContext[Job]) {
+                if (pendingCoordinatorBubbleId == pendingId) {
+                    pendingCoordinatorBubbleId = null
+                    pendingCoordinatorThreadId = null
+                }
+                coordinatorTyping.value = false
+                coordinatorRunning.value = false
+                soloJob = null
             }
-            coordinatorTyping.value = false
-            coordinatorRunning.value = false
-            soloJob = null
         }
     }
+    soloJob = job
+    job.start()
 }
 
 private suspend fun TeamDotController.buildIsolatedSoloInitialPrompt(

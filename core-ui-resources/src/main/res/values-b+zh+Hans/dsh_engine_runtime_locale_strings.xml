@@ -15,6 +15,8 @@
     <string name="agclio_dsh_engine_runtime">运行参数</string>
     <string name="agclio_dsh_engine_logs_on">使用官方 API 时将上传会话日志。</string>
     <string name="agclio_dsh_engine_logs_off">使用官方 API 时不再上传会话日志。</string>
+    <string name="agclio_dsh_engine_logs_not_applied">DSH 未应用请求的日志上传设置。开关显示当前生效值。</string>
+    <string name="agclio_dsh_engine_logs_unknown">日志上传状态未确认，请重新打开设置核对。</string>
     <string name="agclio_dsh_engine_logs_failed">无法保存日志上传设置。</string>
     <string name="agclio_dsh_engine_privacy">数据与隐私</string>
     <string name="agclio_dsh_engine_upload_logs">使用官方 API 时上传会话日志</string>

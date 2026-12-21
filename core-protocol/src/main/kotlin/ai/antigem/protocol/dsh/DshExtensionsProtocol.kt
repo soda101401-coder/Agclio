@@ -56,10 +56,14 @@ object DshExtensionsProtocol {
     }
 
     fun decodePluginOperationResult(element: JsonElement): DshPluginOperationResult {
-        val obj = element as? JsonObject ?: return DshPluginOperationResult(applied = true)
+        val receipt = element as? JsonObject ?: return DshPluginOperationResult(applied = true)
+        // updateBundle reports the target operation in result; restore only describes the previous version.
+        val obj = (receipt["result"] as? JsonObject)?.takeIf { "application" in it } ?: receipt
+        val application = obj.str("application")
         val status = obj.str("status")
         val errorObj = obj["error"] as? JsonObject
         val applied = when {
+            application != null -> application == "applied" || application == "restart-required"
             status != null -> status.equals("applied", ignoreCase = true) || status.equals("ok", ignoreCase = true)
             obj.bool("applied") != null -> obj.bool("applied") == true
             errorObj != null -> false
@@ -68,10 +72,12 @@ object DshExtensionsProtocol {
         val restartObj = obj["restart"] as? JsonObject
         return DshPluginOperationResult(
             applied = applied,
-            restartRequired = obj.bool("restartRequired") == true || restartObj != null || status == "restart-required",
+            restartRequired = if (application != null) application == "restart-required"
+                else obj.bool("restartRequired") == true || restartObj != null || status == "restart-required",
             restartReason = obj.str("restartReason") ?: restartObj?.str("reason"),
             errorCode = errorObj?.str("code") ?: obj.str("code"),
-            errorMessage = errorObj?.str("message") ?: obj.str("message") ?: obj.str("diagnostic")
+            errorMessage = errorObj?.str("diagnostic") ?: errorObj?.str("message")
+                ?: obj.str("message") ?: obj.str("diagnostic")
         )
     }
 

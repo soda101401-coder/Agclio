@@ -632,8 +632,9 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             enabled = true,
                             registry = plugin.installRegistry ?: registries.mirror
                         ).onSuccess { res ->
+                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
                             feedback = if (res.applied) {
-                                resources.getString(R.string.agclio_dsh_plugins_installed_enabled, plugin.displayTitle) to true
+                                (resources.getString(R.string.agclio_dsh_plugins_installed_enabled, plugin.displayTitle) + suffix) to true
                             } else {
                                 (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_install_not_applied)) to false
                             }
@@ -678,8 +679,9 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                     feedback = resources.getString(R.string.agclio_dsh_plugins_installing_named, spec) to true
                     backend.installPluginBundle(spec = spec, enabled = true, registry = registry)
                         .onSuccess { res ->
+                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
                             feedback = if (res.applied) {
-                                resources.getString(R.string.agclio_dsh_plugins_installed_enabled, spec) to true
+                                (resources.getString(R.string.agclio_dsh_plugins_installed_enabled, spec) + suffix) to true
                             } else {
                                 (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_install_failed)) to false
                             }
@@ -705,8 +707,12 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                     busyName = target.name
                     backend.removePluginBundle(target.name)
                         .onSuccess { res ->
-                            feedback = if (res.applied) resources.getString(R.string.agclio_dsh_plugins_uninstalled, target.displayTitle) to true
-                            else (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_uninstall_failed)) to false
+                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
+                            feedback = if (res.applied) {
+                                (resources.getString(R.string.agclio_dsh_plugins_uninstalled, target.displayTitle) + suffix) to true
+                            } else {
+                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_uninstall_failed)) to false
+                            }
                             reloadInstalled()
                         }
                         .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_uninstall_failed)) to false }
