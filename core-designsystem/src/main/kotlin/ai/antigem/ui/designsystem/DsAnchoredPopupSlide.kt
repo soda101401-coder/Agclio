@@ -19,6 +19,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -107,6 +108,25 @@ internal class DsPopupSlideController {
     var overshoot by mutableStateOf(Offset.Zero)
         private set
 
+    /** Synchronously updated rubber-band pull (px) read in graphicsLayer for 0-lag finger tracking. */
+    internal var livePullX by mutableFloatStateOf(0f)
+        private set
+    internal var livePullY by mutableFloatStateOf(0f)
+        private set
+
+    /** Flips only when entering/exiting edge overshoot, never per pixel. */
+    internal var isStretching by mutableStateOf(false)
+        private set
+
+    /** Current pull limit (px) supplied by [dsPopupOvershootStretch]. */
+    internal var pullLimitPx: Float = 0f
+
+    internal var releaseVelocityX: Float = 0f
+        private set
+    internal var releaseVelocityY: Float = 0f
+        private set
+    private var lastStretchNanos: Long = 0L
+
     /** True while an active pointer is pressing/sliding inside or outside this popup. */
     var isPointerActive by mutableStateOf(false)
         private set
@@ -161,12 +181,38 @@ internal class DsPopupSlideController {
     fun updatePointerStretch(localPos: Offset, hostWidth: Float, hostHeight: Float, allowStretch: Boolean) {
         isPointerActive = true
         touchPoint = localPos
-        overshoot = if (allowStretch) popupOvershootVector(localPos, hostWidth, hostHeight) else Offset.Zero
+        val nextOvershoot = if (allowStretch) popupOvershootVector(localPos, hostWidth, hostHeight) else Offset.Zero
+        overshoot = nextOvershoot
+        val outside = nextOvershoot.x != 0f || nextOvershoot.y != 0f
+        if (outside) {
+            val limit = pullLimitPx.takeIf { it > 1f } ?: 48f
+            val damped = DsTactilePhysics.rubberBand2D(nextOvershoot.x, nextOvershoot.y, limit, gain = 0.65f)
+            val now = System.nanoTime()
+            if (isStretching && lastStretchNanos > 0L) {
+                val dt = ((now - lastStretchNanos) / 1_000_000_000f).coerceIn(0.004f, 0.064f)
+                val instVx = (damped.x - livePullX) / dt
+                val instVy = (damped.y - livePullY) / dt
+                releaseVelocityX = (releaseVelocityX * 0.45f + instVx * 0.55f).coerceIn(-900f, 900f)
+                releaseVelocityY = (releaseVelocityY * 0.45f + instVy * 0.55f).coerceIn(-900f, 900f)
+            } else {
+                releaseVelocityX = 0f
+                releaseVelocityY = 0f
+            }
+            livePullX = damped.x
+            livePullY = damped.y
+            lastStretchNanos = now
+            isStretching = true
+        } else {
+            isStretching = false
+            lastStretchNanos = 0L
+        }
     }
 
     fun clearPointerStretch() {
         isPointerActive = false
+        isStretching = false
         overshoot = Offset.Zero
+        lastStretchNanos = 0L
     }
 
     fun activeDwellAction(): (() -> Unit)? {
@@ -564,38 +610,42 @@ internal fun Modifier.dsPopupOvershootStretch(
         val maxGrowthPx = with(density) { (if (isJelly) 6.dp else 3.dp).toPx() }
         val highlightRadiusPx = with(density) { (Ios27Motion.TouchEffectHighlightDiameter * 0.5f).toPx() }
 
+        SideEffect { controller.pullLimitPx = pullLimitPx }
+
         val pullXAnim = remember { Animatable(0f, 0.05f) }
         val pullYAnim = remember { Animatable(0f, 0.05f) }
         val liftAnim = remember { Animatable(0f, 0.001f) }
         val glowAnim = remember { Animatable(0f, 0.005f) }
+        var isLiveDragging by remember { mutableStateOf(false) }
 
-        val overshoot = controller.overshoot
         val pointerActive = controller.isPointerActive
-        val hasOvershoot = overshoot.x != 0f || overshoot.y != 0f
+        val isStretching = controller.isStretching
 
-        LaunchedEffect(overshoot, pointerActive, pullLimitPx, isJelly) {
-            val target = if (pointerActive && hasOvershoot) {
-                DsTactilePhysics.rubberBand2D(overshoot.x, overshoot.y, pullLimitPx)
+        LaunchedEffect(isStretching, pointerActive, isJelly) {
+            if (pointerActive && isStretching) {
+                isLiveDragging = true
             } else {
-                Offset.Zero
-            }
-            val spec = if (pointerActive && hasOvershoot) {
-                Ios27Motion.elasticPressTrack()
-            } else {
-                spring(
+                if (isLiveDragging) {
+                    pullXAnim.snapTo(controller.livePullX)
+                    pullYAnim.snapTo(controller.livePullY)
+                    isLiveDragging = false
+                }
+                val spec = spring(
                     stiffness = if (isJelly) 320f else 420f,
                     dampingRatio = if (isJelly) 0.62f else 0.78f,
                     visibilityThreshold = 0.05f,
                 )
+                val vx = controller.releaseVelocityX
+                val vy = controller.releaseVelocityY
+                launch { pullXAnim.animateTo(0f, spec, initialVelocity = vx) }
+                launch { pullYAnim.animateTo(0f, spec, initialVelocity = vy) }
             }
-            launch { pullXAnim.animateTo(target.x, spec) }
-            launch { pullYAnim.animateTo(target.y, spec) }
         }
 
-        LaunchedEffect(pointerActive, hasOvershoot, isJelly) {
+        LaunchedEffect(pointerActive, isStretching, isJelly) {
             val targetLift = when {
                 !pointerActive -> 0f
-                hasOvershoot -> 1f
+                isStretching -> 1f
                 else -> 0.25f
             }
             val liftSpec = if (pointerActive) {
@@ -623,17 +673,19 @@ internal fun Modifier.dsPopupOvershootStretch(
 
         this
             .graphicsLayer {
+                val activePullX = if (isLiveDragging) controller.livePullX else pullXAnim.value
+                val activePullY = if (isLiveDragging) controller.livePullY else pullYAnim.value
                 val t = DsTactilePhysics.computeContinuousStretch(
                     lift = liftAnim.value,
-                    pullX = pullXAnim.value,
-                    pullY = pullYAnim.value,
+                    pullX = activePullX,
+                    pullY = activePullY,
                     limitPx = pullLimitPx,
                     widthPx = size.width,
                     heightPx = size.height,
                     maxGrowthPx = maxGrowthPx,
                     maxStretchFraction = maxStretch,
                     poissonRatio = poissonRatio,
-                    followFraction = 0.68f,
+                    followFraction = 0.78f,
                 )
                 transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
                 scaleX = t.shellScaleX

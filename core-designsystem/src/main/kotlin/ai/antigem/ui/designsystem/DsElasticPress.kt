@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,7 +33,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 // Agclio: let a short tap on a mounted surface reach a visible gloss before fading.
@@ -78,19 +81,30 @@ fun Modifier.dsElasticPress(
         val pullXAnim = remember { Animatable(0f, 0.05f) }
         val pullYAnim = remember { Animatable(0f, 0.05f) }
         val highlightAlphaAnim = remember { Animatable(0f, 0.005f) }
+        var livePullX by remember { mutableFloatStateOf(0f) }
+        var livePullY by remember { mutableFloatStateOf(0f) }
+        var isLiveDragging by remember { mutableStateOf(false) }
 
         this
             .onSizeChanged { size = it }
             .pointerInput(enabled, maxPullFallbackPx, touchEffect) {
                 var pressJob: Job? = null
-                var pullXJob: Job? = null
-                var pullYJob: Job? = null
+                var pullJob: Job? = null
                 var highlightJob: Job? = null
+                var releaseVx = 0f
+                var releaseVy = 0f
+                var lastMoveNanos = 0L
 
                 fun release(canceled: Boolean) {
+                    val startX = if (isLiveDragging) livePullX else pullXAnim.value
+                    val startY = if (isLiveDragging) livePullY else pullYAnim.value
+                    val vx = if (canceled) 0f else releaseVx.coerceIn(-900f, 900f)
+                    val vy = if (canceled) 0f else releaseVy.coerceIn(-900f, 900f)
+                    releaseVx = 0f
+                    releaseVy = 0f
+                    lastMoveNanos = 0L
                     pressJob?.cancel()
-                    pullXJob?.cancel()
-                    pullYJob?.cancel()
+                    pullJob?.cancel()
                     highlightJob?.cancel()
                     val spec = if (canceled) AppMotion.Springs.tactileScrollCancel() else liftOut
                     pressJob = scope.launch {
@@ -107,8 +121,17 @@ fun Modifier.dsElasticPress(
                         }
                         pressAnim.animateTo(0f, spec, initialVelocity = if (touchEffect && !canceled) 0f else pressAnim.velocity)
                     }
-                    pullXJob = scope.launch { pullXAnim.animateTo(0f, spec, initialVelocity = if (touchEffect && !canceled) 0f else pullXAnim.velocity) }
-                    pullYJob = scope.launch { pullYAnim.animateTo(0f, spec, initialVelocity = if (touchEffect && !canceled) 0f else pullYAnim.velocity) }
+                    pullJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (isLiveDragging) {
+                            pullXAnim.snapTo(startX)
+                            pullYAnim.snapTo(startY)
+                            isLiveDragging = false
+                        }
+                        coroutineScope {
+                            launch { pullXAnim.animateTo(0f, spec, initialVelocity = vx) }
+                            launch { pullYAnim.animateTo(0f, spec, initialVelocity = vy) }
+                        }
+                    }
                     if (touchEffect) {
                         highlightJob = scope.launch {
                             if (!canceled && highlightAlphaAnim.value < TouchEffectTapGlow) {
@@ -137,9 +160,11 @@ fun Modifier.dsElasticPress(
                                 activePointerId = down.id.value
                                 downPos = down.position
                                 if (touchEffect) touchPos = down.position
+                                releaseVx = 0f
+                                releaseVy = 0f
+                                lastMoveNanos = System.nanoTime()
                                 pressJob?.cancel()
-                                pullXJob?.cancel()
-                                pullYJob?.cancel()
+                                pullJob?.cancel()
                                 highlightJob?.cancel()
                                 pressJob = scope.launch {
                                     pressAnim.animateTo(1f, liftIn, initialVelocity = if (touchEffect) 0f else pressAnim.velocity)
@@ -173,12 +198,19 @@ fun Modifier.dsElasticPress(
                                     heightPx = size.height.toFloat(),
                                     maxPullPx = maxPullFallbackPx,
                                 )
-                                val damped = DsTactilePhysics.rubberBand2D(delta.x, delta.y, limit)
-                                pullXJob?.cancel()
-                                pullYJob?.cancel()
-                                val trackSpec = Ios27Motion.elasticPressTrack()
-                                pullXJob = scope.launch { pullXAnim.animateTo(damped.x, trackSpec) }
-                                pullYJob = scope.launch { pullYAnim.animateTo(damped.y, trackSpec) }
+                                val damped = DsTactilePhysics.rubberBand2D(delta.x, delta.y, limit, gain = 0.65f)
+                                val now = System.nanoTime()
+                                if (isLiveDragging && lastMoveNanos > 0L) {
+                                    val dt = ((now - lastMoveNanos) / 1_000_000_000f).coerceIn(0.004f, 0.064f)
+                                    val instVx = (damped.x - livePullX) / dt
+                                    val instVy = (damped.y - livePullY) / dt
+                                    releaseVx = (releaseVx * 0.45f + instVx * 0.55f).coerceIn(-900f, 900f)
+                                    releaseVy = (releaseVy * 0.45f + instVy * 0.55f).coerceIn(-900f, 900f)
+                                }
+                                lastMoveNanos = now
+                                livePullX = damped.x
+                                livePullY = damped.y
+                                isLiveDragging = true
                             }
                         }
                     }
@@ -192,17 +224,19 @@ fun Modifier.dsElasticPress(
                     heightPx = h,
                     maxPullPx = maxPullFallbackPx,
                 )
+                val activePullX = if (isLiveDragging) livePullX else pullXAnim.value
+                val activePullY = if (isLiveDragging) livePullY else pullYAnim.value
                 val t = DsTactilePhysics.computeContinuousStretch(
                     lift = pressAnim.value,
-                    pullX = pullXAnim.value,
-                    pullY = pullYAnim.value,
+                    pullX = activePullX,
+                    pullY = activePullY,
                     limitPx = limit,
                     widthPx = w,
                     heightPx = h,
                     maxGrowthPx = maxGrowthPx,
                     maxStretchFraction = 0.11f,
                     poissonRatio = 0.30f,
-                    followFraction = 0.72f,
+                    followFraction = 0.78f,
                 )
                 transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
                 scaleX = t.shellScaleX

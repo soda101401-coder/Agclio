@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,6 +34,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -280,7 +283,6 @@ class DsTactileState internal constructor(
     private val animationScope: CoroutineScope,
 ) {
     private val pressInSpec = AppMotion.Springs.elasticPressIn()
-    private val dragTrackSpec = AppMotion.Springs.elasticPressTrack()
     private val releaseSpec = AppMotion.Springs.elasticPressRelease()
     private val releaseXSpec = releaseSpec
     private val releaseYSpec = releaseSpec
@@ -290,14 +292,17 @@ class DsTactileState internal constructor(
     private val offsetXAnim = Animatable(0f, 0.05f)
     private val offsetYAnim = Animatable(0f, 0.05f)
 
+    private var liveOffsetX by mutableFloatStateOf(0f)
+    private var liveOffsetY by mutableFloatStateOf(0f)
+    private var isLiveDragging by mutableStateOf(false)
+
     private var pressJob: Job? = null
-    private var offsetXJob: Job? = null
-    private var offsetYJob: Job? = null
+    private var offsetJob: Job? = null
 
     // Preserve natural spring overshoot of FlClash ElasticPress (311 / 0.593 ~10% crest).
     val pressProgress: Float get() = pressAnim.value.coerceAtLeast(0f)
-    val offsetX: Float get() = offsetXAnim.value
-    val offsetY: Float get() = offsetYAnim.value
+    val offsetX: Float get() = if (isLiveDragging) liveOffsetX else offsetXAnim.value
+    val offsetY: Float get() = if (isLiveDragging) liveOffsetY else offsetYAnim.value
 
     var touchPosition by mutableStateOf(Offset.Zero)
         private set
@@ -317,8 +322,10 @@ class DsTactileState internal constructor(
     internal fun resetImmediate() {
         settleJob?.cancel()
         pressJob?.cancel()
-        offsetXJob?.cancel()
-        offsetYJob?.cancel()
+        offsetJob?.cancel()
+        isLiveDragging = false
+        liveOffsetX = 0f
+        liveOffsetY = 0f
         isActive = false
         animationScope.launch {
             pressAnim.snapTo(0f)
@@ -331,6 +338,9 @@ class DsTactileState internal constructor(
         val density = pointer.density
         val maxTravelPx = (preset.maxTranslationDp * density).coerceAtLeast(0f)
         var origin = Offset.Zero
+        var releaseVx = 0f
+        var releaseVy = 0f
+        var lastMoveNanos = 0L
 
         try {
             with(pointer) {
@@ -340,19 +350,30 @@ class DsTactileState internal constructor(
                     onDragStart = { down ->
                         origin = down.position
                         touchPosition = down.position
+                        releaseVx = 0f
+                        releaseVy = 0f
+                        lastMoveNanos = System.nanoTime()
                         settleJob?.cancel()
                         pressJob?.cancel()
-                        offsetXJob?.cancel()
-                        offsetYJob?.cancel()
+                        offsetJob?.cancel()
                         isActive = true
                         pressJob = animationScope.launch { pressAnim.animateTo(1f, pressInSpec) }
                     },
                     onDragEnd = { _ ->
-                        // FlClash ElasticPress settles purely on the press spring with zero artificial velocity kick.
-                        animateRest(canceled = false, initialVx = 0f, initialVy = 0f)
+                        animateRest(
+                            canceled = false,
+                            initialVx = releaseVx.coerceIn(-900f, 900f),
+                            initialVy = releaseVy.coerceIn(-900f, 900f),
+                        )
+                        releaseVx = 0f
+                        releaseVy = 0f
+                        lastMoveNanos = 0L
                     },
                     onDragCancel = {
                         // Parent scrollable or gesture arena claimed the pointer: settle silently.
+                        releaseVx = 0f
+                        releaseVy = 0f
+                        lastMoveNanos = 0L
                         animateRest(canceled = true, initialVx = 0f, initialVy = 0f)
                     },
                 ) { change, _ ->
@@ -363,11 +384,19 @@ class DsTactileState internal constructor(
                         heightPx = size.height.toFloat(),
                         maxPullPx = maxTravelPx,
                     )
-                    val damped = DsTactilePhysics.rubberBand2D(delta.x, delta.y, pullLimit)
-                    offsetXJob?.cancel()
-                    offsetYJob?.cancel()
-                    offsetXJob = animationScope.launch { offsetXAnim.animateTo(damped.x, dragTrackSpec) }
-                    offsetYJob = animationScope.launch { offsetYAnim.animateTo(damped.y, dragTrackSpec) }
+                    val damped = DsTactilePhysics.rubberBand2D(delta.x, delta.y, pullLimit, gain = 0.65f)
+                    val now = System.nanoTime()
+                    if (isLiveDragging && lastMoveNanos > 0L) {
+                        val dt = ((now - lastMoveNanos) / 1_000_000_000f).coerceIn(0.004f, 0.064f)
+                        val instVx = (damped.x - liveOffsetX) / dt
+                        val instVy = (damped.y - liveOffsetY) / dt
+                        releaseVx = (releaseVx * 0.45f + instVx * 0.55f).coerceIn(-900f, 900f)
+                        releaseVy = (releaseVy * 0.45f + instVy * 0.55f).coerceIn(-900f, 900f)
+                    }
+                    lastMoveNanos = now
+                    liveOffsetX = damped.x
+                    liveOffsetY = damped.y
+                    isLiveDragging = true
                 }
             }
         } finally {
@@ -376,11 +405,12 @@ class DsTactileState internal constructor(
     }
 
     private fun animateRest(canceled: Boolean, initialVx: Float, initialVy: Float) {
+        val startX = if (isLiveDragging) liveOffsetX else offsetXAnim.value
+        val startY = if (isLiveDragging) liveOffsetY else offsetYAnim.value
         val spec = if (canceled) scrollCancelSpec else releaseSpec
         settleJob?.cancel()
         pressJob?.cancel()
-        offsetXJob?.cancel()
-        offsetYJob?.cancel()
+        offsetJob?.cancel()
         val snapThreshold = AppMotion.ElasticPress.LIFT_SNAP
         val pJob = animationScope.launch {
             if (!canceled && pressAnim.value < snapThreshold) {
@@ -397,16 +427,23 @@ class DsTactileState internal constructor(
             pressAnim.animateTo(0f, spec, initialVelocity = pressAnim.velocity)
         }
         val xSpec = if (canceled) scrollCancelSpec else releaseXSpec
-        val xJob = animationScope.launch { offsetXAnim.animateTo(0f, xSpec, initialVelocity = initialVx) }
         val ySpec = if (canceled) scrollCancelSpec else releaseYSpec
-        val yJob = animationScope.launch { offsetYAnim.animateTo(0f, ySpec, initialVelocity = initialVy) }
+        val oJob = animationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (isLiveDragging) {
+                offsetXAnim.snapTo(startX)
+                offsetYAnim.snapTo(startY)
+                isLiveDragging = false
+            }
+            coroutineScope {
+                launch { offsetXAnim.animateTo(0f, xSpec, initialVelocity = initialVx) }
+                launch { offsetYAnim.animateTo(0f, ySpec, initialVelocity = initialVy) }
+            }
+        }
         pressJob = pJob
-        offsetXJob = xJob
-        offsetYJob = yJob
+        offsetJob = oJob
         settleJob = animationScope.launch {
             pJob.join()
-            xJob.join()
-            yJob.join()
+            oJob.join()
             isActive = false
         }
     }
