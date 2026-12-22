@@ -308,20 +308,36 @@ internal fun Modifier.dsButtonInnerBevel(
     }
 }
 
+/** Optical rim intensity tier for two-layer dimensional surfaces. */
+enum class DsSurfaceRimTier {
+    /** Full-strength directional outer hairline + top-down specular bevel for floating capsules, bars, and popovers. */
+    FLOATING,
+
+    /** Restrained (~48%) dimensional rim for in-page cards, tracks, and filter pills so they feel sculpted without competing with floating chrome. */
+    TACTILE,
+}
+
+internal fun dsSurfaceRimAlphaScale(tier: DsSurfaceRimTier): Float = when (tier) {
+    DsSurfaceRimTier.FLOATING -> 1f
+    DsSurfaceRimTier.TACTILE -> 0.48f
+}
+
 /**
- * FlClash-calibrated 0.67dp directional outer hairline + restrained top-down inner specular bevel
- * for floating circular buttons and top-bar capsules across LIQUID_GLASS, FROSTED, and SOLID modes.
- * Light mode uses a 0.075 (top/bottom) -> 0.20 (left/right) black sweep matching prism_ui's
- * kLine = 0.67dp directional edge darkening for crisp legibility on pale canvases.
+ * Unified two-layer dimensional rim: FlClash-calibrated 0.67dp directional outer hairline +
+ * 0.55dp inset top-down inner specular bevel across LIQUID_GLASS, FROSTED, and SOLID modes.
+ * Light mode uses a directional black sweep matching prism_ui's kLine = 0.67dp edge darkening
+ * for crisp legibility on pale canvases, scaled by [tier].
  */
 @Composable
-internal fun Modifier.dsFloatingInnerRim(
+fun Modifier.dsSurfaceInnerRim(
     shape: Shape,
+    tier: DsSurfaceRimTier = DsSurfaceRimTier.FLOATING,
     enabled: Boolean = true,
 ): Modifier {
     if (!enabled) return this
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val isSolid = ThemeManager.glassMaterialStyle == GlassMaterialStyle.SOLID
+    val scale = dsSurfaceRimAlphaScale(tier)
     return drawWithCache {
         if (size.width <= 0f || size.height <= 0f) {
             onDrawWithContent { drawContent() }
@@ -331,8 +347,8 @@ internal fun Modifier.dsFloatingInnerRim(
             val outerStroke = Stroke(width = (0.67.dp * 2f).toPx())
             val center = Offset(size.width * 0.5f, size.height * 0.5f)
             val outerBrush = if (isDark) {
-                val side = Color.Black.copy(alpha = 0.22f)
-                val pole = Color.White.copy(alpha = if (isSolid) 0.10f else 0.14f)
+                val side = Color.Black.copy(alpha = 0.22f * scale)
+                val pole = Color.White.copy(alpha = (if (isSolid) 0.10f else 0.14f) * scale)
                 Brush.sweepGradient(
                     0.00f to side,
                     0.25f to pole,
@@ -342,8 +358,8 @@ internal fun Modifier.dsFloatingInnerRim(
                     center = center,
                 )
             } else {
-                val side = Color.Black.copy(alpha = if (isSolid) 0.15f else 0.19f)
-                val pole = Color.Black.copy(alpha = if (isSolid) 0.06f else 0.075f)
+                val side = Color.Black.copy(alpha = (if (isSolid) 0.15f else 0.19f) * scale)
+                val pole = Color.Black.copy(alpha = (if (isSolid) 0.06f else 0.075f) * scale)
                 Brush.sweepGradient(
                     0.00f to side,
                     0.25f to pole,
@@ -367,7 +383,7 @@ internal fun Modifier.dsFloatingInnerRim(
                 isDark -> 0.20f
                 isSolid -> 0.32f
                 else -> 0.52f
-            }
+            } * scale
             val innerBrush = Brush.verticalGradient(
                 0.00f to Color.White.copy(alpha = topAlpha),
                 0.45f to Color.White.copy(alpha = topAlpha * 0.28f),
@@ -389,6 +405,19 @@ internal fun Modifier.dsFloatingInnerRim(
         }
     }
 }
+
+/**
+ * Convenience alias for full-strength floating circular buttons and top-bar capsules.
+ */
+@Composable
+internal fun Modifier.dsFloatingInnerRim(
+    shape: Shape,
+    enabled: Boolean = true,
+): Modifier = dsSurfaceInnerRim(
+    shape = shape,
+    tier = DsSurfaceRimTier.FLOATING,
+    enabled = enabled,
+)
 
 /**
  * Call on an overlay outside the captured layout, not on the text or its background source.

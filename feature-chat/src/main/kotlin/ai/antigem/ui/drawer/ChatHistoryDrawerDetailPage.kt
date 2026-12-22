@@ -16,7 +16,9 @@ import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialCardColor
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsObjectItemMotion
@@ -166,6 +168,7 @@ internal fun ChatHistoryV5NewChatButton(
             .then(newChatMaterial)
             .clip(CircleShape)
             .background(if (newChatGlass) Color.Transparent else dsMaterialCardColor(card))
+            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
             .clickable(
                 interactionSource = newChatInteraction,
                 indication = LocalIndication.current,

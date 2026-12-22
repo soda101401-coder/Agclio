@@ -5,7 +5,9 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +75,7 @@ internal fun ChatInputCollapsedCapsule(
                 if (pillGlass) Modifier.dsMaterialBackdrop(CircleShape, pillBase, pressedScale = 1.04f)
                 else Modifier.dsSubtleSpecularHighlight(CircleShape, enabled = true)
             )
+            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
         val labelRes = when {
             activePhase != null -> activePhase.compactLabelResource()
             pillRunning -> R.string.composer_scroll_pill_running

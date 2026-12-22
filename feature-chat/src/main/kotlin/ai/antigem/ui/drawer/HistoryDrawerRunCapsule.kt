@@ -11,7 +11,9 @@ import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -87,6 +89,7 @@ internal fun HistoryDrawerRunCapsule(
                     if (glass) Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
                     else Modifier.dsSubtleSpecularHighlight(CircleShape, enabled = true)
                 )
+                .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
         ) {
             Row(
                 modifier = Modifier

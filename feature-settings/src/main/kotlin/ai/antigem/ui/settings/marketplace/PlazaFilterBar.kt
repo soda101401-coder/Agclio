@@ -10,7 +10,9 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,11 +83,13 @@ internal fun PlazaFilterBar(
         )
 
         Box {
+            val triggerShape = RoundedCornerShape(AgclioDesign.radii.pill)
             Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.pill),
+                shape = triggerShape,
                 color = dsGroupedCardColor(),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
+                    .clip(triggerShape)
+                    .dsSurfaceInnerRim(shape = triggerShape, tier = DsSurfaceRimTier.TACTILE)
                     .clickable(role = Role.Button) { onSourceMenuOpenChange(!sourceMenuOpen) },
             ) {
                 Row(

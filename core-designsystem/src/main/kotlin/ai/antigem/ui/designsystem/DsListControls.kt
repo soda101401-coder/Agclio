@@ -186,7 +186,8 @@ fun DsSelectionToolbar(
             modifier = Modifier
                 .fillMaxWidth()
                 .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
-                .then(backdropMod),
+                .then(backdropMod)
+                .dsSurfaceInnerRim(shape = pillShape, tier = DsSurfaceRimTier.FLOATING),
             shape = pillShape,
             color = if (glass) Color.Transparent else dsMaterialCardColor(baseColor),
             border = dsFloatingControlBorder(),

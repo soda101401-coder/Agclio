@@ -16,7 +16,9 @@ import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -152,6 +154,7 @@ internal fun ChatHistoryV5BottomEnginePill(
                 }
                 .clip(CircleShape)
                 .background(if (glass) Color.Transparent else dsMaterialCardColor(card))
+                .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
                 .clickable(
                     interactionSource = pillInteraction,
                     indication = LocalIndication.current,

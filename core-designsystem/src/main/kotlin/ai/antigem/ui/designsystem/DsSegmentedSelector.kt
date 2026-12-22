@@ -394,8 +394,16 @@ fun <T> DsSlidingSelector(
                 modifier = track
             )
         } else {
-            Box(track.clip(shape).background(containerColor)
-                .then(if (border != null) Modifier.border(border, shape) else Modifier))
+            Box(
+                track.clip(shape)
+                    .background(containerColor)
+                    .then(if (border != null) Modifier.border(border, shape) else Modifier)
+                    .dsSurfaceInnerRim(
+                        shape = shape,
+                        tier = DsSurfaceRimTier.TACTILE,
+                        enabled = containerColor.alpha > 0.01f,
+                    )
+            )
         }
         Row(
             modifier = Modifier
@@ -410,18 +418,7 @@ fun <T> DsSlidingSelector(
                     if (currentOptions.isEmpty()) return@awaitEachGesture
                     val velocityTracker = VelocityTracker()
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
-                    isPressed = true
                     pendingSettleTarget = null
-                    if (!reducedMotion) {
-                        val isDroplet = currentGlassIsDroplet
-                        val pressJelly = currentSlidingGlassJelly
-                        val targetPressX = if (isDroplet) 1.05f + 0.06f * pressJelly else 1.04f + 0.05f * pressJelly
-                        val targetPressY = if (isDroplet) 1.14f + 0.12f * pressJelly else 1.12f + 0.08f * pressJelly
-                        jellyScope.launch {
-                            launch { pillScaleX.animateTo(targetPressX, scaleXSpring) }
-                            launch { pillScaleY.animateTo(targetPressY, scaleYSpring) }
-                        }
-                    }
                     val selectedBounds = bounds[currentSelected]
                     val downX = down.position.x - startInsetPx
                     val visibleIndicator = if (dragX.isNaN()) {
@@ -432,6 +429,34 @@ fun <T> DsSlidingSelector(
                     val pressedIndicator = (visibleIndicator.y > 0f &&
                         downX in visibleIndicator.x..(visibleIndicator.x + visibleIndicator.y)) ||
                         (selectedBounds != null && downX in selectedBounds.left..selectedBounds.right)
+                    val pillCenterX = if (visibleIndicator.y > 0f) {
+                        visibleIndicator.x + visibleIndicator.y * 0.5f
+                    } else {
+                        selectedBounds?.center?.x ?: downX
+                    }
+                    val grabOffsetX = dsSegmentedGrabOffsetX(
+                        downX = downX,
+                        pillCenterX = pillCenterX,
+                        pressedIndicator = pressedIndicator,
+                    )
+                    fun triggerPressLift() {
+                        if (isPressed) return
+                        isPressed = true
+                        if (!reducedMotion) {
+                            val isDroplet = currentGlassIsDroplet
+                            val pressJelly = currentSlidingGlassJelly
+                            val targetPressX = if (isDroplet) 1.05f + 0.06f * pressJelly else 1.04f + 0.05f * pressJelly
+                            val targetPressY = if (isDroplet) 1.14f + 0.12f * pressJelly else 1.12f + 0.08f * pressJelly
+                            jellyScope.launch {
+                                launch { pillScaleX.animateTo(targetPressX, scaleXSpring) }
+                                launch { pillScaleY.animateTo(targetPressY, scaleYSpring) }
+                            }
+                        }
+                    }
+                    // Align with prism_ui segmented_control: only grabbing the selected pill lifts it on down.
+                    if (pressedIndicator) {
+                        triggerPressLift()
+                    }
                     val touchSlop = viewConfiguration.touchSlop
                     // Grabbing the pill should feel immediate; other areas keep normal tap slop.
                     val horizontalSlop = if (pressedIndicator) touchSlop * 0.5f else touchSlop
@@ -476,7 +501,11 @@ fun <T> DsSlidingSelector(
                                     val rawVelX = velocityTracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
                                     releaseVelocityX = (rawVelX * 0.65f)
                                         .coerceIn(-1800f, 1800f)
-                                    dragX = change.position.x - startInsetPx
+                                    dragX = dsSegmentedGrabDragX(
+                                        pointerX = change.position.x,
+                                        startInsetPx = startInsetPx,
+                                        grabOffsetX = grabOffsetX,
+                                    )
                                     nearestEnabledSegment(dragX, currentOptions, bounds) ?: previewValue
                                 } else {
                                     releaseVelocityX = 0f
@@ -528,6 +557,7 @@ fun <T> DsSlidingSelector(
                                 }
                                 if (claimHorizontal) {
                                     dragging = true
+                                    triggerPressLift()
                                 } else {
                                     if (delta.getDistance() > touchSlop) tapAllowed = false
                                     val observed = awaitPointerEvent(PointerEventPass.Final).changes
@@ -552,7 +582,11 @@ fun <T> DsSlidingSelector(
                                     dragVelocityAnim.snapTo(normVelocity)
                                 }
                             }
-                            dragX = change.position.x - startInsetPx
+                            dragX = dsSegmentedGrabDragX(
+                                pointerX = change.position.x,
+                                startInsetPx = startInsetPx,
+                                grabOffsetX = grabOffsetX,
+                            )
                             val nextPreview = nearestEnabledSegment(dragX, currentOptions, bounds)
                             previewValue = nextPreview
                             if (nextPreview != null && nextPreview != lastPreview) {
@@ -828,6 +862,24 @@ internal fun <T> nearestEnabledSegment(
     }
     return bestValue
 }
+
+/**
+ * Computes the horizontal offset from the selected pill's center to the touch-down point when the
+ * user grabs the pill directly, matching prism_ui's `_grab = localPosition.dx - _x` so off-center
+ * grabs glide smoothly without snapping the pill center to the finger.
+ */
+internal fun dsSegmentedGrabOffsetX(
+    downX: Float,
+    pillCenterX: Float,
+    pressedIndicator: Boolean,
+): Float = if (pressedIndicator) downX - pillCenterX else 0f
+
+/** Applies [grabOffsetX] to convert a pointer X coordinate into track-local pill center X. */
+internal fun dsSegmentedGrabDragX(
+    pointerX: Float,
+    startInsetPx: Float,
+    grabOffsetX: Float,
+): Float = pointerX - startInsetPx - grabOffsetX
 
 /** Resolves a tap at [x]: prefers an enabled option directly hit, falling back to nearest enabled. */
 internal fun <T> segmentAtPoint(

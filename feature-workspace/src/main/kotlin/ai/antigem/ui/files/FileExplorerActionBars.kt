@@ -213,6 +213,7 @@ internal fun ClipboardBar(
             .fillMaxWidth(1f - 0.28f * p)
             .dsFloatingControlElevation(shape = barShape, isDark = isDark)
             .then(barBackdropMod)
+            .dsSurfaceInnerRim(shape = barShape, tier = DsSurfaceRimTier.FLOATING)
             .clickable(enabled = p > 0.25f) { onExpandDock() }
     ) {
         Row(

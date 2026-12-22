@@ -174,9 +174,16 @@ fun DsGroupedCard(
     val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
     val contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
     val tactilePreset = if (tactile) tactileCardPreset(ThemeManager.popupMotionStyle) else null
+    val cardRimEnabled = containerColor.alpha > 0.01f
     if (tactilePreset == null) {
         Surface(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .dsSurfaceInnerRim(
+                    shape = groupShape,
+                    tier = DsSurfaceRimTier.TACTILE,
+                    enabled = cardRimEnabled,
+                ),
             shape = groupShape,
             color = containerColor,
             contentColor = contentColor,
@@ -202,7 +209,12 @@ fun DsGroupedCard(
         Surface(
             modifier = Modifier
                 .matchParentSize()
-                .dsTactileShell(tactileState, groupShape, enabled = true),
+                .dsTactileShell(tactileState, groupShape, enabled = true)
+                .dsSurfaceInnerRim(
+                    shape = groupShape,
+                    tier = DsSurfaceRimTier.TACTILE,
+                    enabled = cardRimEnabled,
+                ),
             shape = groupShape,
             color = containerColor,
             contentColor = contentColor,

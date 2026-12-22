@@ -693,7 +693,9 @@ fun DsSolidFloatingSurface(
     val isDark = isAppInDarkTheme()
     val resolvedBorder = border ?: dsFloatingControlBorder()
     Surface(
-        modifier = modifier.dsFloatingControlElevation(shape = shape, isDark = isDark),
+        modifier = modifier
+            .dsFloatingControlElevation(shape = shape, isDark = isDark)
+            .dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.FLOATING),
         shape = shape,
         color = dsElevatedFloatingSurfaceColor().copy(alpha = 1f),
         contentColor = contentColor,
@@ -744,12 +746,13 @@ fun DsFloatingPopover(
             alphaScale = shadowAlphaScale
         )
     } else Modifier
-    val useSpecularRim = (isDark || fixedDark || backdrop) && base.alpha > 0f
-    val surfaceModifier = if (useSpecularRim) {
-        modifier.then(shadowMod).dsSubtleSpecularHighlight(shape, enabled = true)
-    } else {
-        modifier.then(shadowMod)
-    }
+    val surfaceModifier = modifier
+        .then(shadowMod)
+        .dsSurfaceInnerRim(
+            shape = shape,
+            tier = DsSurfaceRimTier.FLOATING,
+            enabled = base.alpha > 0.01f,
+        )
     Surface(
         modifier = surfaceModifier,
         shape = shape,
