@@ -85,7 +85,7 @@ internal fun ClaudeChatBackend.sendMessageWithReceiptImpl(content: String, onNot
     val conv = store.currentConversation.value ?: return false
     if (conv.agent != AgentKind.CLAUDE) return false
     if (ClaudeTranscript.isSubagentId(conv.id)) { _controlMessages.tryEmit("子智能体聊天只能查看"); return false }
-    store.attachments.value = emptyList()
+    if (atts.isNotEmpty()) store.attachments.value = emptyList()
     sendPrompt(conv, content.trim(), atts, onAccepted, onNotSent)
     return true
 }
@@ -105,9 +105,11 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
         val first = ai.antigem.data.remote.PromptExpansion.collapse(displayText).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
         first.take(40) + if (first.length > 40) "..." else ""
     } else conv.title
-    val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
-    store.currentConversation.value = updated
-    upsertLocal(updated)
+    val targetModelId = _selectedModelId.value
+    val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = targetModelId)
+    if (title != conv.title || targetModelId != conv.modelId) {
+        store.currentConversation.value = updated
+    }
     _runState.value = AgentRunSnapshot(conversationId = conv.id, agent = AgentKind.CLAUDE, phase = AgentRunPhase.WAITING_MODEL)
     _isTurnActive.value = true
     _isStreaming.value = true
@@ -115,6 +117,7 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
 
     val uuid = UUID.randomUUID().toString()
     backendScope.launch(worker) {
+        upsertLocal(updated)
         if (store.currentConversation.value?.let { it.id == conv.id && it.agent == AgentKind.CLAUDE } != true) {
             onNotSent?.invoke(conv.id)
             return@launch

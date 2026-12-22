@@ -32,7 +32,7 @@ private val TASK_ID_REGEX = Regex("(?:\\b(?:taskId|task_id|id)\\b[\"'\\s]*[:=][\
 internal fun ClaudeTranscript.buildSessionUsageSummaryImpl(conversationId: String): SessionUsageSummary {
     // Text/reasoning deltas publish the chat but don't change cumulative usage.
     cachedUsageSummary?.takeIf { it.first == conversationId }?.second?.let { cached ->
-        return if (cached === SessionUsageSummary.EMPTY) cached else cached.copy(updatedAtMs = System.currentTimeMillis())
+        return cached
     }
     var totalInput = 0L
     var totalOutput = 0L

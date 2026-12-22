@@ -420,39 +420,57 @@ fun ChatScreen(
         backgroundTaskSummary = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskSummary,
         speakingMessageId = voice.speakingId
     )
-    val timelineCallbacks = ChatTimelineCallbacks(
-        handleClaudeCommand = commands.handleClaudeCommand,
-        handleCodexCommand = commands.handleCodexCommand,
-        onOpenLocalServerOutput = { dialogs.showLocalServerOutputDialog = true },
-        onShowRawPayload = if (canInspectRawPayload) { { dialogs.showRawPayloadDialog = it } } else null,
-        onOpenReplyTelemetry = { msg ->
-            dialogs.telemetryFocusMessage = msg
-            dialogs.showSessionStats = true
-        },
-        onPendingMessageAction = { dialogs.pendingMessageAction = it },
-        onRestoreCheckpoint = { dialogs.restoreSheetFor = it },
-        onOpenArtifactsDrawer = { dialogs.showArtifactsDrawer = true },
-        onSetExpandedToolRuns = { expandedToolRuns = it },
-        onUserSentMessage = scrollState.onUserSentMessage,
-        onResumeFollowTail = scrollState.onResumeFollowTail,
-        onPauseFollowTail = scrollState.onPauseFollowTail,
-        onOpenBackgroundTasks = openBackgroundTerminals,
-        onOpenAgyNativeChild = { childId ->
-            if (mode.isAcp && !isReadOnlyChat) {
-                dialogs.nativeLiveChildId = childId
-                dialogs.nativeChildrenConversation = currentConv?.id
-            }
-        },
-        onOpenCodexNativeChild = { childId ->
-            if (mode.isCodex) {
-                dialogs.nativeLiveChildId = childId
-                dialogs.nativeChildrenConversation = currentConv?.id
-            }
-        },
-        onQuote = { composerQuote.insert(it, false) },
-        onSwipeQuote = { composerQuote.insert(it, true) },
-        onToggleSpeak = if (voice.voiceEnabled) voice.toggleSpeech else { _, _ -> }
-    )
+    val latestCurrentConvId by rememberUpdatedState(currentConv?.id)
+    val latestIsAcp by rememberUpdatedState(mode.isAcp)
+    val latestIsCodex by rememberUpdatedState(mode.isCodex)
+    val latestIsReadOnlyChat by rememberUpdatedState(isReadOnlyChat)
+    val timelineCallbacks = remember(
+        commands.handleClaudeCommand,
+        commands.handleCodexCommand,
+        canInspectRawPayload,
+        dialogs,
+        scrollState.onUserSentMessage,
+        scrollState.onResumeFollowTail,
+        scrollState.onPauseFollowTail,
+        openBackgroundTerminals,
+        composerQuote,
+        voice.voiceEnabled,
+        voice.toggleSpeech,
+    ) {
+        ChatTimelineCallbacks(
+            handleClaudeCommand = commands.handleClaudeCommand,
+            handleCodexCommand = commands.handleCodexCommand,
+            onOpenLocalServerOutput = { dialogs.showLocalServerOutputDialog = true },
+            onShowRawPayload = if (canInspectRawPayload) { { dialogs.showRawPayloadDialog = it } } else null,
+            onOpenReplyTelemetry = { msg ->
+                dialogs.telemetryFocusMessage = msg
+                dialogs.showSessionStats = true
+            },
+            onPendingMessageAction = { dialogs.pendingMessageAction = it },
+            onRestoreCheckpoint = { dialogs.restoreSheetFor = it },
+            onOpenArtifactsDrawer = { dialogs.showArtifactsDrawer = true },
+            onSetExpandedToolRuns = { expandedToolRuns = it },
+            onUserSentMessage = scrollState.onUserSentMessage,
+            onResumeFollowTail = scrollState.onResumeFollowTail,
+            onPauseFollowTail = scrollState.onPauseFollowTail,
+            onOpenBackgroundTasks = openBackgroundTerminals,
+            onOpenAgyNativeChild = { childId ->
+                if (latestIsAcp && !latestIsReadOnlyChat) {
+                    dialogs.nativeLiveChildId = childId
+                    dialogs.nativeChildrenConversation = latestCurrentConvId
+                }
+            },
+            onOpenCodexNativeChild = { childId ->
+                if (latestIsCodex) {
+                    dialogs.nativeLiveChildId = childId
+                    dialogs.nativeChildrenConversation = latestCurrentConvId
+                }
+            },
+            onQuote = { composerQuote.insert(it, false) },
+            onSwipeQuote = { composerQuote.insert(it, true) },
+            onToggleSpeak = if (voice.voiceEnabled) voice.toggleSpeech else { _, _ -> }
+        )
+    }
     val composerUiState = ChatComposerUiState(
         swipeQuote = composerQuote.preview,
         currentConv = currentConv,
@@ -522,44 +540,63 @@ fun ChatScreen(
             acpSessionSettingsTarget = target
         }
     }
-    val composerCallbacks = ChatComposerCallbacks(
-        openClaudeSetup = statuses.openClaudeSetup,
-        handleClaudeCommand = commands.handleClaudeCommand,
-        handleCodexCommand = commands.handleCodexCommand,
-        showToast = { msg, type -> AppToastHelper.showToast(msg, type) },
-        onOpenClaudeLogin = statuses.openClaudeChatLogin,
-        onOpenCloudProjects = { dialogs.showCloudProjects = true },
-        onOpenCloudPreview = { dialogs.showCloudPreview = true },
-        onOpenCloudRunCommand = { viewModel.openChatCloudCommand(currentConv) },
-        onOpenModelSelector = { dialogs.showModelSelector = true },
-        onSetModelPopoverOpen = { showModelPopover = it },
-        onRetainBackgroundTurn = retainBackgroundTurn,
-        onOpenAcpSessionSettings = ::openAcpSessionSettings,
-        onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
-        onOpenAttachmentSelector = {
-            showModelPopover = false
-            dialogs.showAttachmentSelector = !dialogs.showAttachmentSelector
-        },
-        onOpenStopConfirm = { dialogs.showStopConfirmDialog = true },
-        onSetPaseoDelegateParent = { dialogs.paseoDelegateParent = it },
-        onSetPaseoFoldOverride = { fold ->
-            viewModel.updateChatDisplayPolicy(chatDisplayPolicy.copy(mode = if (fold == false)
-                ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
-            expandedToolRuns = emptySet()
-        },
-        onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
-        onSetExpandedToolRuns = { expandedToolRuns = it },
-        onUserSentMessage = scrollState.onUserSentMessage,
-        onOpenChatTelemetry = {
-            dialogs.telemetryFocusMessage = null
-            dialogs.showSessionStats = true
-        },
-        onOpenTerminal = onNavigateToTerminal,
-        onOpenCodexGoal = { dialogs.showCodexGoal = true },
-        onToggleDictation = if (voice.voiceEnabled) voice.toggleDictation else null,
-        onStartVoiceMode = if (voice.voiceEnabled) voice.startSession else null,
-        onUpdateSwipeQuote = composerQuote.update,
-    )
+    val latestCurrentConv by rememberUpdatedState(currentConv)
+    val latestChatDisplayPolicy by rememberUpdatedState(chatDisplayPolicy)
+    val latestOpenAcpSessionSettings by rememberUpdatedState(::openAcpSessionSettings)
+    val composerCallbacks = remember(
+        statuses.openClaudeSetup,
+        commands.handleClaudeCommand,
+        commands.handleCodexCommand,
+        statuses.openClaudeChatLogin,
+        dialogs,
+        viewModel,
+        retainBackgroundTurn,
+        scrollState.onUserSentMessage,
+        onNavigateToTerminal,
+        voice.voiceEnabled,
+        voice.toggleDictation,
+        voice.startSession,
+        composerQuote.update,
+    ) {
+        ChatComposerCallbacks(
+            openClaudeSetup = statuses.openClaudeSetup,
+            handleClaudeCommand = commands.handleClaudeCommand,
+            handleCodexCommand = commands.handleCodexCommand,
+            showToast = { msg, type -> AppToastHelper.showToast(msg, type) },
+            onOpenClaudeLogin = statuses.openClaudeChatLogin,
+            onOpenCloudProjects = { dialogs.showCloudProjects = true },
+            onOpenCloudPreview = { dialogs.showCloudPreview = true },
+            onOpenCloudRunCommand = { viewModel.openChatCloudCommand(latestCurrentConv) },
+            onOpenModelSelector = { dialogs.showModelSelector = true },
+            onSetModelPopoverOpen = { showModelPopover = it },
+            onRetainBackgroundTurn = retainBackgroundTurn,
+            onOpenAcpSessionSettings = { target -> latestOpenAcpSessionSettings(target) },
+            onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
+            onOpenAttachmentSelector = {
+                showModelPopover = false
+                dialogs.showAttachmentSelector = !dialogs.showAttachmentSelector
+            },
+            onOpenStopConfirm = { dialogs.showStopConfirmDialog = true },
+            onSetPaseoDelegateParent = { dialogs.paseoDelegateParent = it },
+            onSetPaseoFoldOverride = { fold ->
+                viewModel.updateChatDisplayPolicy(latestChatDisplayPolicy.copy(mode = if (fold == false)
+                    ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
+                expandedToolRuns = emptySet()
+            },
+            onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
+            onSetExpandedToolRuns = { expandedToolRuns = it },
+            onUserSentMessage = scrollState.onUserSentMessage,
+            onOpenChatTelemetry = {
+                dialogs.telemetryFocusMessage = null
+                dialogs.showSessionStats = true
+            },
+            onOpenTerminal = onNavigateToTerminal,
+            onOpenCodexGoal = { dialogs.showCodexGoal = true },
+            onToggleDictation = if (voice.voiceEnabled) voice.toggleDictation else null,
+            onStartVoiceMode = if (voice.voiceEnabled) voice.startSession else null,
+            onUpdateSwipeQuote = composerQuote.update,
+        )
+    }
 
     val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
 

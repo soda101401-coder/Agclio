@@ -9,7 +9,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
-import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsInsetDivider
@@ -45,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+private val QUEUED_WHITESPACE_REGEX = Regex("\\s+")
 
 /** Shared pending-message presentation (full-width content first, balanced bottom meta/action bar). */
 @Composable
@@ -99,7 +100,10 @@ private fun QueuedRow(
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
     // Expanded command instructions are not part of the visible user message.
-    val label = PromptExpansion.collapse(msg.text).trim().ifBlank {
+    val collapsedLabel = remember(msg.id, msg.text) {
+        PromptExpansion.collapse(msg.text).trim().replace(QUEUED_WHITESPACE_REGEX, " ").trim()
+    }
+    val label = collapsedLabel.ifBlank {
         pluralStringResource(R.plurals.queued_message_attachment_count, msg.attachmentCount, msg.attachmentCount)
     }
     Column(
@@ -115,7 +119,7 @@ private fun QueuedRow(
     ) {
         // Content-first full-width message body (never squeezed by trailing action buttons).
         Text(
-            text = label.replace(Regex("\\s+"), " ").trim(),
+            text = label,
             style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal),
             color = if (msg.text.isBlank()) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 2,
@@ -153,10 +157,14 @@ private fun QueuedRow(
                             maxLines = 1
                         )
                     } else {
-                        DsActivityIndicator(
-                            diameter = AgclioDesign.iconSizes.xs,
-                            strokeWidth = 1.5.dp,
-                            color = colors.onSurfaceVariant
+                        ai.antigem.ui.designsystem.DsBlockScanIndicator(
+                            color = colors.onSurfaceVariant,
+                            blockCount = 3,
+                            blockWidth = 3.dp,
+                            blockHeight = 5.dp,
+                            blockSpacing = 1.5.dp,
+                            lift = 1.5.dp,
+                            cornerRadius = 1.dp,
                         )
                     }
                 }

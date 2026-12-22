@@ -16,6 +16,8 @@ object AppRuntimeStrategyPreferences {
     private val selected = MutableStateFlow(AppRuntimeStrategy.BALANCED)
     private val selection = selected.asStateFlow()
     private var prefs: SharedPreferences? = null
+    private var cachedRecent: List<String>? = null
+    private var cachedStopped: Set<String>? = null
 
     private fun initialized(context: Context): SharedPreferences =
         prefs ?: context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also {
@@ -38,28 +40,41 @@ object AppRuntimeStrategyPreferences {
     }
 
     @Synchronized
-    fun recent(context: Context): List<String> =
-        initialized(context).getString(RECENT, null).orEmpty().lineSequence()
+    fun recent(context: Context): List<String> {
+        cachedRecent?.let { return it }
+        return initialized(context).getString(RECENT, null).orEmpty().lineSequence()
             .filter { it.isNotBlank() }.distinct().take(MAX_RECENT_RUNTIMES).toList()
+            .also { cachedRecent = it }
+    }
 
     @Synchronized
     fun recordUse(context: Context, key: String) {
         if (key.isBlank() || '\n' in key || '\r' in key) return
         val previous = recent(context)
+        if (previous.firstOrNull() == key) return
         val next = updateRecentRuntimeKeys(previous, key)
-        if (previous != next) initialized(context).edit().putString(RECENT, next.joinToString("\n")).apply()
+        if (previous != next) {
+            cachedRecent = next
+            initialized(context).edit().putString(RECENT, next.joinToString("\n")).apply()
+        }
     }
 
     @Synchronized
-    fun explicitlyStopped(context: Context): Set<String> =
-        initialized(context).getStringSet(STOPPED, emptySet()).orEmpty().toSet()
+    fun explicitlyStopped(context: Context): Set<String> {
+        cachedStopped?.let { return it }
+        return initialized(context).getStringSet(STOPPED, emptySet()).orEmpty().toSet()
+            .also { cachedStopped = it }
+    }
 
     @Synchronized
     fun setStopped(context: Context, key: String, stopped: Boolean) {
         if (key.isBlank()) return
         val previous = explicitlyStopped(context)
         val next = if (stopped) previous + key else previous - key
-        if (previous != next) initialized(context).edit().putStringSet(STOPPED, next).apply()
+        if (previous != next) {
+            cachedStopped = next
+            initialized(context).edit().putStringSet(STOPPED, next).apply()
+        }
     }
 }
 

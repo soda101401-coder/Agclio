@@ -93,13 +93,22 @@ object LocalAgentLifecycleSignal {
         }
     }
 
+    private val keyCache = java.util.concurrent.ConcurrentHashMap<Triple<String, String, AgentKind>, String>()
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
     /** Scope recency and stop intent to the owning profile and local environment, never store credentials. */
-    fun key(profile: String, runtimeId: String, agent: AgentKind): String {
-        val raw = listOf(profile, runtimeId, agent.name).joinToString("\u0000")
-        return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") {
-            (it.toInt() and 0xff).toString(16).padStart(2, '0')
+    fun key(profile: String, runtimeId: String, agent: AgentKind): String =
+        keyCache.computeIfAbsent(Triple(profile, runtimeId, agent)) { (p, r, a) ->
+            val raw = "$p\u0000$r\u0000${a.name}"
+            val bytes = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+            val chars = CharArray(bytes.size * 2)
+            for (i in bytes.indices) {
+                val v = bytes[i].toInt() and 0xff
+                chars[i * 2] = HEX_CHARS[v ushr 4]
+                chars[i * 2 + 1] = HEX_CHARS[v and 0x0f]
+            }
+            String(chars)
         }
-    }
 
     fun select(context: Context, agent: AgentKind?, runtimeId: String, conversation: String?, remote: Boolean) {
         focusState.value = Focus(agent, runtimeId, AgentPersistentStorage.activeProfile(context), conversation, remote)

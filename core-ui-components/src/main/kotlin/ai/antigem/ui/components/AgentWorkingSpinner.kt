@@ -27,7 +27,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -193,6 +196,11 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     }
     val label = localizedWorkingStatusLabel(snapshot, stringResource(R.string.agent_working_spinner_running), nowMs)
     val foreground = workingForeground(active, snapshot?.phase)
+    val sharedPhase = AppMotion.repeatingPhase(
+        isAnimating,
+        AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE,
+        "agent_working_shimmer"
+    )
     val textStyle = TextStyle(
         fontSize = 12.5.sp,
         fontWeight = FontWeight.Medium,
@@ -215,7 +223,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
             tint = foreground,
             modifier = Modifier
                 .size(AgclioDesign.sizes.agentExecutionIcon)
-                .agentIconShimmer(active = isAnimating, color = foreground)
+                .agentIconShimmer(active = isAnimating, color = foreground, phase = sharedPhase)
         )
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             DsRollingText(
@@ -223,7 +231,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
                 style = textStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.agentLabelShimmer(active = isAnimating, color = foreground)
+                modifier = Modifier.agentLabelShimmer(active = isAnimating, color = foreground, phase = sharedPhase)
             )
         }
     }
@@ -234,9 +242,10 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
 fun Modifier.agentLabelShimmer(
     active: Boolean,
     color: Color,
+    phase: State<Float>? = null,
 ): Modifier {
     val animate = active && !AgclioDesign.reducedMotion
-    val shimmerPhase = AppMotion.repeatingPhase(
+    val shimmerPhase = phase ?: AppMotion.repeatingPhase(
         animate,
         AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE,
         "agent_label_shimmer"
@@ -251,19 +260,26 @@ fun Modifier.agentLabelShimmer(
     }
     return this
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val halfBandPx = (size.width * 0.45f).coerceIn(24.dp.toPx(), 72.dp.toPx())
             val travelPx = size.width + halfBandPx * 2f
-            val shift = shimmerPhase.value * travelPx - halfBandPx
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = shimmerColors,
-                    start = Offset(shift - halfBandPx, 0f),
-                    end = Offset(shift + halfBandPx, 0f)
-                ),
-                blendMode = BlendMode.SrcIn
+            val brush = Brush.linearGradient(
+                colors = shimmerColors,
+                start = Offset(-halfBandPx, 0f),
+                end = Offset(halfBandPx, 0f)
             )
+            onDrawWithContent {
+                drawContent()
+                val shift = shimmerPhase.value * travelPx - halfBandPx
+                withTransform({ translate(left = shift) }) {
+                    drawRect(
+                        brush = brush,
+                        topLeft = Offset(-shift, 0f),
+                        size = size,
+                        blendMode = BlendMode.SrcIn
+                    )
+                }
+            }
         }
 }
 
@@ -275,9 +291,10 @@ fun Modifier.agentLabelShimmer(
 internal fun Modifier.agentIconShimmer(
     active: Boolean,
     color: Color,
+    phase: State<Float>? = null,
 ): Modifier {
     val animate = active && !AgclioDesign.reducedMotion
-    val shimmerPhase = AppMotion.repeatingPhase(
+    val shimmerPhase = phase ?: AppMotion.repeatingPhase(
         animate,
         AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE,
         "agent_icon_shimmer"
@@ -292,18 +309,26 @@ internal fun Modifier.agentIconShimmer(
     }
     return this
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val span = size.maxDimension
             val band = span * 0.65f
-            val shift = shimmerPhase.value * (span * 2f + band * 2f) - band
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = shimmerColors,
-                    start = Offset(shift - band, shift - band),
-                    end = Offset(shift + band, shift + band)
-                ),
-                blendMode = BlendMode.SrcIn
+            val travel = span * 2f + band * 2f
+            val brush = Brush.linearGradient(
+                colors = shimmerColors,
+                start = Offset(-band, -band),
+                end = Offset(band, band)
             )
+            onDrawWithContent {
+                drawContent()
+                val shift = shimmerPhase.value * travel - band
+                withTransform({ translate(left = shift, top = shift) }) {
+                    drawRect(
+                        brush = brush,
+                        topLeft = Offset(-shift, -shift),
+                        size = size,
+                        blendMode = BlendMode.SrcIn
+                    )
+                }
+            }
         }
 }

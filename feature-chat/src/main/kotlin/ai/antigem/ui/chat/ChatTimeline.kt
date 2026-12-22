@@ -317,7 +317,9 @@ internal fun ChatTimeline(
                                     chatFontScale, state.shouldAutoScroll && !state.isUserDragging,
                                     isAtBottom = state.isAtBottom
                                 )) {
-                                if (!reducedMotion && showTailWorkingSpinner && state.isAtBottom && userEnterTracker.hasActiveBubbleEntrance()) {
+                                if (!reducedMotion && userEnterTracker.hasActiveBubbleEntrance() &&
+                                    (deferredTailScrollTarget != null || (showTailWorkingSpinner && state.isAtBottom))
+                                ) {
                                     deferredTailScrollTarget = bottomIndex
                                 } else {
                                     deferredTailScrollTarget = null

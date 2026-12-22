@@ -330,6 +330,11 @@ internal fun Modifier.dsDrawFrostedBackdrop(
     } else {
         null
     }
+    val sheenTop = Color.White.copy(alpha = spec.innerSheenTopAlpha)
+    val sheenBottom = Color.White.copy(alpha = spec.innerSheenBottomAlpha)
+    var cachedSheenW = -1f
+    var cachedSheenH = -1f
+    var cachedSheenBrush: Brush? = null
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
@@ -356,13 +361,18 @@ internal fun Modifier.dsDrawFrostedBackdrop(
                     drawRect(graphiteLift)
                 }
                 drawRect(veil)
-                val sheenBrush = Brush.linearGradient(
-                    0.00f to Color.White.copy(alpha = spec.innerSheenTopAlpha),
-                    0.48f to Color.Transparent,
-                    1.00f to Color.White.copy(alpha = spec.innerSheenBottomAlpha),
-                    start = Offset.Zero,
-                    end = Offset(size.width, size.height),
-                )
+                val sheenBrush = cachedSheenBrush?.takeIf { cachedSheenW == size.width && cachedSheenH == size.height }
+                    ?: Brush.linearGradient(
+                        0.00f to sheenTop,
+                        0.48f to Color.Transparent,
+                        1.00f to sheenBottom,
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height),
+                    ).also {
+                        cachedSheenW = size.width
+                        cachedSheenH = size.height
+                        cachedSheenBrush = it
+                    }
                 drawRect(sheenBrush)
             }
         },

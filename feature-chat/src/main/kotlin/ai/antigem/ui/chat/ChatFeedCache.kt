@@ -131,13 +131,26 @@ object ChatFeedCache {
                 displayedPrefix = null
                 return applyDisplayPolicyAndFolding(items, policy, expandedKeys, foldMinimum)
             }
-            val cached = displayedPrefix?.takeIf {
-                it.raw === raw && it.policy == policy && it.expanded == expandedKeys &&
-                    it.minimum == foldMinimum
+            val prev = displayedPrefix?.takeIf {
+                it.policy == policy && it.expanded == expandedKeys && it.minimum == foldMinimum
             }
-            val stable = cached?.items ?: applyDisplayPolicyAndFolding(
-                raw.feed, policy, expandedKeys, foldMinimum
-            ).also { displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, it) }
+            val stable = when {
+                prev != null && prev.raw === raw -> prev.items
+                prev != null &&
+                    prev.raw.feed.size < raw.feed.size &&
+                    raw.feed[prev.raw.feed.size].let { it is ChatFeedItem.User || it is ChatFeedItem.Divider } &&
+                    prev.raw.feed.indices.all { i -> prev.raw.feed[i] === raw.feed[i] || prev.raw.feed[i] == raw.feed[i] } -> {
+                    val delta = applyDisplayPolicyAndFolding(
+                        raw.feed.subList(prev.raw.feed.size, raw.feed.size), policy, expandedKeys, foldMinimum
+                    )
+                    (prev.items + delta).also {
+                        displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, it)
+                    }
+                }
+                else -> applyDisplayPolicyAndFolding(
+                    raw.feed, policy, expandedKeys, foldMinimum
+                ).also { displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, it) }
+            }
             val tail = applyDisplayPolicyAndFolding(
                 items.subList(split, items.size), policy, expandedKeys, foldMinimum
             )

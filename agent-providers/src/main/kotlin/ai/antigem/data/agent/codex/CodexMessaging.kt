@@ -238,7 +238,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
     val conv = store.currentConversation.value ?: return false
     if (conv.agent != AgentKind.CODEX) return false
     if (conv.isCloud) {
-        if (replayInput == null) store.attachments.value = emptyList()
+        if (replayInput == null && store.attachments.value.isNotEmpty()) store.attachments.value = emptyList()
         return CodexCloudWorkspace.submitCloudTurn(
             backend = this,
             conv = conv,
@@ -290,14 +290,19 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
     }
     val selectedControls = controlRevisions()
     val selectedTier = scopedCodexServiceTier(conv.id, selectedModel)
-    if (replayInput == null) store.attachments.value = emptyList()
+    if (replayInput == null && store.attachments.value.isNotEmpty()) store.attachments.value = emptyList()
     val text = planPrompt ?: content.trim()
     val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
         val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
         first.take(40) + if (first.length > 40) "..." else ""
     } else conv.title
-    val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = selectedModel)
-    store.currentConversation.value = updated
+    if (title != conv.title || selectedModel != conv.modelId) {
+        store.currentConversation.value = conv.copy(
+            title = title,
+            updatedAt = System.currentTimeMillis(),
+            modelId = selectedModel,
+        )
+    }
     _conversationError.value = null
     _isStreaming.value = true
     val clientId = "agm_" + UUID.randomUUID()

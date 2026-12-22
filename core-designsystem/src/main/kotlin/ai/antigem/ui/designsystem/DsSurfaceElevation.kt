@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
@@ -89,6 +90,35 @@ internal fun dsSoftPopoverShadowSpec(isDark: Boolean): DsExteriorShadowSpec = if
  * [ClipOp.Difference] so translucent and solid controls float cleanly on all sides without a
  * heavy downward smudge.
  */
+private object DsFloatingShadowPaintCache {
+    private var cachedDensity = -1f
+    private var lightPaints: Pair<Paint, Paint>? = null
+    private var darkPaints: Pair<Paint, Paint>? = null
+
+    fun paints(isDark: Boolean, density: Float, spec: DsExteriorShadowSpec): Pair<Paint, Paint> {
+        if (cachedDensity != density) {
+            cachedDensity = density
+            lightPaints = null
+            darkPaints = null
+        }
+        val existing = if (isDark) darkPaints else lightPaints
+        if (existing != null) return existing
+        val contactBlurPx = (spec.contactBlur.value * density).coerceAtLeast(1f)
+        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.Black.copy(alpha = spec.contactAlpha).toArgb()
+            maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        val ambientBlurPx = (spec.ambientBlur.value * density).coerceAtLeast(1f)
+        val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.Black.copy(alpha = spec.ambientAlpha).toArgb()
+            maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        return (contactPaint to ambientPaint).also {
+            if (isDark) darkPaints = it else lightPaints = it
+        }
+    }
+}
+
 fun Modifier.dsFloatingControlElevation(
     shape: Shape = CircleShape,
     isDark: Boolean = false,
@@ -100,35 +130,44 @@ fun Modifier.dsFloatingControlElevation(
         val spec = dsFloatingControlShadowSpec(isDark)
         val outline = shape.createOutline(size, layoutDirection, this)
         val clipOutlinePath = Path().apply { addOutline(outline) }
-        val androidPath = clipOutlinePath.asAndroidPath()
-
-        val contactBlurPx = spec.contactBlur.toPx().coerceAtLeast(1f)
+        val uniformCorner = (outline as? Outline.Rounded)?.roundRect?.let { rr ->
+            val tl = rr.topLeftCornerRadius
+            if (tl == rr.topRightCornerRadius && tl == rr.bottomLeftCornerRadius && tl == rr.bottomRightCornerRadius) {
+                tl
+            } else null
+        }
+        val androidPath = if (uniformCorner == null) clipOutlinePath.asAndroidPath() else null
         val contactOffsetYPx = spec.contactOffsetY.toPx()
-        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.Black.copy(alpha = spec.contactAlpha).toArgb()
-            maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
-        }
-
-        val ambientBlurPx = spec.ambientBlur.toPx().coerceAtLeast(1f)
         val ambientOffsetYPx = spec.ambientOffsetY.toPx()
-        val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.Black.copy(alpha = spec.ambientAlpha).toArgb()
-            maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
-        }
+        val (contactPaint, ambientPaint) = DsFloatingShadowPaintCache.paints(isDark, density, spec)
 
         onDrawBehind {
             clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
                 drawIntoCanvas { canvas ->
                     val native = canvas.nativeCanvas
-                    native.save()
-                    native.translate(0f, ambientOffsetYPx)
-                    native.drawPath(androidPath, ambientPaint)
-                    native.restore()
+                    if (uniformCorner != null) {
+                        val rx = uniformCorner.x
+                        val ry = uniformCorner.y
+                        native.save()
+                        native.translate(0f, ambientOffsetYPx)
+                        native.drawRoundRect(0f, 0f, size.width, size.height, rx, ry, ambientPaint)
+                        native.restore()
 
-                    native.save()
-                    native.translate(0f, contactOffsetYPx)
-                    native.drawPath(androidPath, contactPaint)
-                    native.restore()
+                        native.save()
+                        native.translate(0f, contactOffsetYPx)
+                        native.drawRoundRect(0f, 0f, size.width, size.height, rx, ry, contactPaint)
+                        native.restore()
+                    } else if (androidPath != null) {
+                        native.save()
+                        native.translate(0f, ambientOffsetYPx)
+                        native.drawPath(androidPath, ambientPaint)
+                        native.restore()
+
+                        native.save()
+                        native.translate(0f, contactOffsetYPx)
+                        native.drawPath(androidPath, contactPaint)
+                        native.restore()
+                    }
                 }
             }
         }

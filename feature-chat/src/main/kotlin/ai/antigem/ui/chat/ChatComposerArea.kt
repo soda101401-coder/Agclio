@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -389,10 +390,11 @@ internal fun ChatComposerArea(
     }
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
 
+    val isInputBlank by remember(inputState) { derivedStateOf { inputState.text.isBlank() } }
     ChatComposerLiveStrips(
         viewModel = viewModel,
         state = state,
-        collapseLightStrips = scrollCollapseAllowed && inputState.text.isBlank() && attachments.isEmpty() && !state.isDictating,
+        collapseLightStrips = scrollCollapseAllowed && isInputBlank && attachments.isEmpty() && !state.isDictating,
     )
 
     val executionStatus: (@Composable () -> Unit)? = if (

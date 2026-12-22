@@ -120,6 +120,8 @@ internal fun OpenCodeChatBackend.selectConversationImpl(id: String) {
     }
 }
 
+private val OPENCODE_SLASH_REGEX = Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""")
+
 internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit,
                           replayAttachments: List<ChatAttachment>? = null): Boolean {
     val atts = replayAttachments ?: store.attachments.value
@@ -136,7 +138,7 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
     }
     val text = content.trim()
     // Match the wire text, not collapsed custom prompt expansions.
-    val slashName = Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""").find(text)?.groupValues?.get(1)
+    val slashName = OPENCODE_SLASH_REGEX.find(text)?.groupValues?.get(1)
     if (slashName == "compact" && text == "/compact" && atts.isEmpty()) {
         backendScope.launch {
             readNativeContext(conv.id).onSuccess { requestNativeCompaction(it) }
@@ -148,14 +150,19 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
         _toasts.tryEmit(it.message ?: "无法核对 OpenCode 草稿的会话设置")
         return false
     } else null
-    if (replayAttachments == null) store.attachments.value = emptyList()
+    if (replayAttachments == null && store.attachments.value.isNotEmpty()) store.attachments.value = emptyList()
     val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
         val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
         first.take(40) + if (first.length > 40) "..." else ""
     } else conv.title
-    val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(),
-        modelId = draftControls?.binding?.modelId ?: _selectedModelId.value)
-    store.currentConversation.value = updated
+    val targetModelId = draftControls?.binding?.modelId ?: _selectedModelId.value
+    if (title != conv.title || targetModelId != conv.modelId) {
+        store.currentConversation.value = conv.copy(
+            title = title,
+            updatedAt = System.currentTimeMillis(),
+            modelId = targetModelId,
+        )
+    }
     _isStreaming.value = true
     _conversationError.value = null
     val msgId = newId("msg", descending = false)

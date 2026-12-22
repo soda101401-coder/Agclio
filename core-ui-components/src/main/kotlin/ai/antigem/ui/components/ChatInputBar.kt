@@ -396,13 +396,18 @@ fun ChatInputBar(
                             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                             decorator = { innerTextField ->
+                                val showPlaceholder by remember(textFieldState, activeSwipeQuote) {
+                                    derivedStateOf {
+                                        textFieldState.text.isEmpty() || activeSwipeQuote?.hasNoVisibleText(textFieldState.text) == true
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = inputLineHeightDp),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
-                                    if (textFieldState.text.isEmpty() || activeSwipeQuote?.hasNoVisibleText(textFieldState.text) == true) {
+                                    if (showPlaceholder) {
                                         Text(
                                             text = placeholderText,
                                             style = baseInputTextStyle.copy(

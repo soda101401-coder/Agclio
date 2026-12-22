@@ -93,16 +93,37 @@ object AgentPersistentStorage {
         return candidate
     }
 
+    @Volatile
+    private var cachedActiveProfile: String? = null
+    private var cachedProfilePrefs: android.content.SharedPreferences? = null
+    private val activeProfileListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == KEY_ACTIVE_PROFILE) {
+            cachedActiveProfile = null
+        }
+    }
+
     /** Active storage profile for isolating native Agent state, logins, and configs. */
     fun activeProfile(context: Context): String = runCatching {
         configuredProfile(context)
     }.getOrDefault(DEFAULT_PROFILE)
 
     /** Operations which must not fall back to a different profile on a bad preference. */
-    internal fun configuredProfile(context: Context): String = normalizeProfile(
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_ACTIVE_PROFILE, DEFAULT_PROFILE),
-    )
+    internal fun configuredProfile(context: Context): String {
+        cachedActiveProfile?.let { return it }
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (cachedProfilePrefs !== prefs) {
+            synchronized(this) {
+                if (cachedProfilePrefs !== prefs) {
+                    cachedProfilePrefs?.unregisterOnSharedPreferenceChangeListener(activeProfileListener)
+                    prefs.registerOnSharedPreferenceChangeListener(activeProfileListener)
+                    cachedProfilePrefs = prefs
+                }
+            }
+        }
+        return normalizeProfile(prefs.getString(KEY_ACTIVE_PROFILE, DEFAULT_PROFILE)).also {
+            cachedActiveProfile = it
+        }
+    }
 
     /** Root directory of decoupled persistent Agent data under Android `filesDir`. */
     fun hostRoot(context: Context): File =

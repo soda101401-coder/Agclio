@@ -49,33 +49,29 @@ object AttachedFiles {
     private val recordJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
     /** In-memory draft references (`blob/local key -> attachment IDs`) preventing duplicate-draft mis-deletion and orphan GC. */
+    private val draftLock = Any()
     private val draftHolds = mutableMapOf<String, MutableSet<String>>()
 
-    @Synchronized
-    internal fun acquireDraftHold(key: String, holderId: String) {
-        if (key.isBlank() || holderId.isBlank()) return
+    internal fun acquireDraftHold(key: String, holderId: String) = synchronized(draftLock) {
+        if (key.isBlank() || holderId.isBlank()) return@synchronized
         draftHolds.getOrPut(key) { mutableSetOf() }.add(holderId)
     }
 
-    @Synchronized
-    internal fun releaseDraftHold(key: String, holderId: String): Boolean {
-        val holders = draftHolds[key] ?: return true
+    internal fun releaseDraftHold(key: String, holderId: String): Boolean = synchronized(draftLock) {
+        val holders = draftHolds[key] ?: return@synchronized true
         holders.remove(holderId)
         if (holders.isEmpty()) {
             draftHolds.remove(key)
-            return true
+            return@synchronized true
         }
-        return false
+        false
     }
 
-    @Synchronized
-    internal fun hasDraftHold(key: String): Boolean = !draftHolds[key].isNullOrEmpty()
+    internal fun hasDraftHold(key: String): Boolean = synchronized(draftLock) { !draftHolds[key].isNullOrEmpty() }
 
-    @Synchronized
-    internal fun activeDraftKeys(): Set<String> = draftHolds.keys.toSet()
+    internal fun activeDraftKeys(): Set<String> = synchronized(draftLock) { draftHolds.keys.toSet() }
 
-    @Synchronized
-    internal fun clearDraftHoldsForTest() {
+    internal fun clearDraftHoldsForTest() = synchronized(draftLock) {
         draftHolds.clear()
     }
 
@@ -229,36 +225,38 @@ object AttachedFiles {
     private val messageSerializer = kotlinx.serialization.builtins.ListSerializer(MessageCopy.serializer())
 
     /** The native message identity, not a file path or a guessed filename, links a chat to its original attachments. */
-    @Synchronized
     fun rememberMessage(context: Context, chatId: String, agent: String, messageId: String, attachments: List<ChatAttachment>) {
         if (chatId.isBlank() || messageId.isBlank()) return
         try {
             val copies = attachments.filter { !it.reference && localKey(context, it) != null }
             if (copies.isEmpty()) return
             val hash = messageHash(agent, messageId)
-            val file = messageFile(context, hash)
-            file.parentFile?.mkdirs()
-            val atomic = android.util.AtomicFile(file)
             val records = copies.map { att ->
-                val hash = att.base64?.takeIf { it.isNotBlank() }?.let(::digest)
+                val payloadDigest = att.base64?.takeIf { it.isNotBlank() }?.let(::digest)
                     ?: localFile(context, att)?.takeIf { it.isFile && it.canRead() && it.length() <= 32L * 1024 * 1024 }
-                        ?.let { file ->
+                        ?.let { local ->
                             runCatching {
-                                file.inputStream().use(::digestBase64Payload)
+                                local.inputStream().use(::digestBase64Payload)
                             }.getOrNull()
                         }
-                MessageCopy(att.copy(base64 = null), hash)
+                MessageCopy(att.copy(base64 = null), payloadDigest)
             }
-            val stream = atomic.startWrite()
-            try {
-                stream.write(recordJson.encodeToString(messageSerializer, records).toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(stream)
-            } catch (failure: Exception) {
-                atomic.failWrite(stream)
-                throw failure
-            }
+            val encoded = recordJson.encodeToString(messageSerializer, records).toByteArray(Charsets.UTF_8)
             val keys = copies.mapNotNull { att -> localKey(context, att)?.let { it to att.id } }
-            rememberKeys(context, chatId, keys.map { it.first }.toSet() + (MESSAGE_PREFIX + hash))
+            synchronized(this) {
+                val file = messageFile(context, hash)
+                file.parentFile?.mkdirs()
+                val atomic = android.util.AtomicFile(file)
+                val stream = atomic.startWrite()
+                try {
+                    stream.write(encoded)
+                    atomic.finishWrite(stream)
+                } catch (failure: Exception) {
+                    atomic.failWrite(stream)
+                    throw failure
+                }
+                rememberKeys(context, chatId, keys.map { it.first }.toSet() + (MESSAGE_PREFIX + hash))
+            }
             keys.forEach { (key, holderId) -> releaseDraftHold(key, holderId) }
         } catch (failure: Exception) {
             android.util.Log.w("AttachedFiles", "Could not associate native message attachments", failure)
@@ -726,7 +724,9 @@ object AttachedFiles {
     private fun rememberKeys(context: Context, chatId: String, keys: Set<String>) {
         if (keys.isEmpty() || chatId.isBlank()) return
         val prefs = index(context)
-        prefs.edit().putStringSet(chatId, prefs.getStringSet(chatId, emptySet()).orEmpty() + keys).commit()
+        val existing = prefs.getStringSet(chatId, emptySet()).orEmpty()
+        if (keys.all { it in existing }) return
+        prefs.edit().putStringSet(chatId, existing + keys).apply()
     }
 
     /** A chat got its final id (a new Codex chat's temporary id is replaced once its thread exists). */
@@ -735,7 +735,7 @@ object AttachedFiles {
         if (fromId == toId) return
         val prefs = index(context)
         val folders = prefs.getStringSet(fromId, null) ?: return
-        prefs.edit().remove(fromId).putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).commit()
+        prefs.edit().remove(fromId).putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).apply()
     }
 
     /** Copy the ownership index when a native fork inherits the message history. */
@@ -744,7 +744,7 @@ object AttachedFiles {
         if (fromId == toId) return
         val prefs = index(context)
         val folders = prefs.getStringSet(fromId, null) ?: return
-        prefs.edit().putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).commit()
+        prefs.edit().putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).apply()
     }
 
     /** Run only after the owning backend has confirmed deletion. */

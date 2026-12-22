@@ -196,11 +196,6 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
     }
 
     val currentAtts = _attachments.value
-    val inlineText = currentAtts.mapNotNull { attachment ->
-        ai.antigem.data.files.AttachedFiles.decodeInlineText(attachment)?.let {
-            attachment.id to "Attached file: ${attachment.name}\n$it"
-        }
-    }.toMap()
     val trimmedContent = content.trim()
     val btwMatch = if (compactScope == null && currentAtts.isEmpty()) BTW_COMMAND_REGEX.matchEntire(trimmedContent) else null
     if (btwMatch != null) {
@@ -209,7 +204,7 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
     val finalPrompt = trimmedContent.ifBlank {
         if (currentAtts.any { it.isAudio }) "Voice note" else if (currentAtts.any { it.isImage }) "Image" else "Attachment"
     }
-    _attachments.value = emptyList()
+    if (currentAtts.isNotEmpty()) _attachments.value = emptyList()
 
     val userMsg = ChatMessage(
         conversationId = conv.id,
@@ -233,8 +228,10 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
         }
     }
 
-    updatedConv = updatedConv.copy(updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
-    _currentConversation.value = updatedConv
+    val targetModelId = _selectedModelId.value
+    val convChanged = updatedConv.title != conv.title || targetModelId != conv.modelId
+    updatedConv = updatedConv.copy(updatedAt = System.currentTimeMillis(), modelId = targetModelId)
+    if (convChanged) _currentConversation.value = updatedConv
 
     // Like the hub web UI: a fully idle chat runs the message now; otherwise it is queued and the daemon sends it
     // when the agent is done (it was always WHEN_IDLE before, so a message sent while the chat was "idle" with
@@ -268,7 +265,12 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
     backendScope.launch(pinned) {
         _conversations.update { mergeAgentConversations(listOf(updatedConv), it) }
 
-        // Prepare media payload for all attachments (images, audio, files)
+        // Prepare media payload for all attachments (images, audio, files) off the main thread
+        val inlineText = currentAtts.mapNotNull { attachment ->
+            ai.antigem.data.files.AttachedFiles.decodeInlineText(attachment)?.let {
+                attachment.id to "Attached file: ${attachment.name}\n$it"
+            }
+        }.toMap()
         val mediaList = mutableListOf<ai.antigem.data.remote.AgyHubClient.AgyMediaItem>()
         val hubUrl = AuthPreferences.currentHubUrl
 
@@ -381,20 +383,15 @@ internal fun AgyChatBackend.sendQueuedNowImpl(id: String) {
         ?.takeIf { it.isNotBlank() }
     val clientMessageId = originalClientMessageId ?: UUID.randomUUID().toString()
     val tag = ai.antigem.data.remote.services.AgyChatService.clientMsgTag(clientMessageId)
-    val (restoredText, restoredAttachments) = AttachedFiles.restoreMessage(
-        application, conv.id, "agy", originalClientMessageId ?: clientMessageId, entry.text,
-        emptyList(), inlineTextInPrompt = true
+    val (initialVisibleText, initialInlineAttachments) = AttachedFiles.extract(
+        entry.text, "agy_supplement_${clientMessageId}"
     )
-    val (visibleText, inlineAttachments) = AttachedFiles.extract(
-        restoredText, "agy_supplement_${clientMessageId}"
-    )
-    val pendingAttachments = (restoredAttachments + inlineAttachments).distinctBy { it.name to it.path }
     pendingSupplements.update { it + (key to ChatMessage(
         id = "agy_supplement_$clientMessageId",
         conversationId = conv.id,
         role = MessageRole.USER,
-        content = visibleText,
-        attachments = pendingAttachments,
+        content = initialVisibleText,
+        attachments = initialInlineAttachments,
         checkpointKey = clientMessageId,
         isSupplement = true,
         supplementDelivery = ai.antigem.domain.model.SupplementDelivery.SENDING
@@ -404,6 +401,20 @@ internal fun AgyChatBackend.sendQueuedNowImpl(id: String) {
         var notice: String? = null
         var accepted = false
         try {
+            val (restoredText, restoredAttachments) = AttachedFiles.restoreMessage(
+                application, conv.id, "agy", originalClientMessageId ?: clientMessageId, entry.text,
+                emptyList(), inlineTextInPrompt = true
+            )
+            if (restoredText != entry.text || restoredAttachments.isNotEmpty()) {
+                val (visibleText, inlineAttachments) = AttachedFiles.extract(
+                    restoredText, "agy_supplement_${clientMessageId}"
+                )
+                val pendingAttachments = (restoredAttachments + inlineAttachments).distinctBy { it.name to it.path }
+                pendingSupplements.update { current ->
+                    val existing = current[key] ?: return@update current
+                    current + (key to existing.copy(content = visibleText, attachments = pendingAttachments))
+                }
+            }
             val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(selectedModelId)
             val policy = securityManager.commandPolicy(conv)
             check(conversationQueueOrigin(conv.id) == origin && _currentConversation.value?.id == conv.id &&

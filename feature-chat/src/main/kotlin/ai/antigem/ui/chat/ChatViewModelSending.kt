@@ -641,7 +641,11 @@ private fun ChatViewModel.rememberCopies(
     if (refs.none { ai.antigem.data.files.AttachedFiles.isUploadCopy(it.path) } &&
         attachments.none { !it.localUri.isNullOrBlank() }) return
     val app = getApplication<Application>()
-    ai.antigem.data.files.AttachedFiles.rememberCopies(app, chatId, refs, attachments)
+    val refsSnapshot = refs.toList()
+    val attachmentsSnapshot = attachments.toList()
+    viewModelScope.launch(Dispatchers.IO) {
+        ai.antigem.data.files.AttachedFiles.rememberCopies(app, chatId, refsSnapshot, attachmentsSnapshot)
+    }
 }
 
 private fun ChatViewModel.markExplicitNativeUse(origin: SendOrigin, agent: AgentKind) {
