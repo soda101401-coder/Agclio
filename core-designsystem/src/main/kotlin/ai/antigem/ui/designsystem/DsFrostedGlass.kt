@@ -34,29 +34,50 @@ val DS_DEEP_CHROMA_BASE_COLOR: Color = Color(0xFF0B0D12)
  * radial glows (cobalt, warm amber-coral, emerald, violet) calibrated so text stays high-contrast
  * while frosted and liquid-glass chrome naturally picks up chromatic rim tinting.
  */
-internal fun DrawScope.drawDsDeepChromaBackdrop() {
-    if (size.width <= 0f || size.height <= 0f) return
-    drawRect(DS_DEEP_CHROMA_BASE_COLOR)
-    val maxDim = maxOf(size.width, size.height)
-    val glows = listOf(
-        Triple(Offset(size.width * 0.18f, size.height * 0.15f), maxDim * 0.56f, Color(0xFF3B82F6).copy(alpha = 0.40f)),
-        Triple(Offset(size.width * 0.82f, size.height * 0.28f), maxDim * 0.52f, Color(0xFFEC7648).copy(alpha = 0.34f)),
-        Triple(Offset(size.width * 0.22f, size.height * 0.76f), maxDim * 0.54f, Color(0xFF10B981).copy(alpha = 0.32f)),
-        Triple(Offset(size.width * 0.84f, size.height * 0.84f), maxDim * 0.54f, Color(0xFFA855F7).copy(alpha = 0.34f)),
-    )
-    for ((center, radius, color) in glows) {
-        drawRect(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to color,
-                    0.58f to color.copy(alpha = color.alpha * 0.22f),
-                    1.0f to Color.Transparent,
-                ),
-                center = center,
-                radius = radius.coerceAtLeast(1f),
-            ),
-        )
+/**
+ * Size-keyed cache for Deep Chroma ambient radial gradients so full-screen backdrop capture
+ * allocates zero [Brush], [List], or [Array] instances during scroll and animation frames.
+ */
+internal class DsDeepChromaBrushCache {
+    private var cachedWidth = -1f
+    private var cachedHeight = -1f
+    private var brushes: Array<Brush> = emptyArray()
+
+    fun draw(scope: DrawScope) {
+        val w = scope.size.width
+        val h = scope.size.height
+        if (w <= 0f || h <= 0f) return
+        if (w != cachedWidth || h != cachedHeight || brushes.isEmpty()) {
+            cachedWidth = w
+            cachedHeight = h
+            val maxDim = maxOf(w, h)
+            brushes = arrayOf(
+                buildGlowBrush(Offset(w * 0.18f, h * 0.15f), maxDim * 0.56f, Color(0xFF3B82F6).copy(alpha = 0.40f)),
+                buildGlowBrush(Offset(w * 0.82f, h * 0.28f), maxDim * 0.52f, Color(0xFFEC7648).copy(alpha = 0.34f)),
+                buildGlowBrush(Offset(w * 0.22f, h * 0.76f), maxDim * 0.54f, Color(0xFF10B981).copy(alpha = 0.32f)),
+                buildGlowBrush(Offset(w * 0.84f, h * 0.84f), maxDim * 0.54f, Color(0xFFA855F7).copy(alpha = 0.34f)),
+            )
+        }
+        scope.drawRect(DS_DEEP_CHROMA_BASE_COLOR)
+        for (brush in brushes) {
+            scope.drawRect(brush = brush)
+        }
     }
+
+    private fun buildGlowBrush(center: Offset, radius: Float, color: Color): Brush =
+        Brush.radialGradient(
+            colorStops = arrayOf(
+                0.0f to color,
+                0.58f to color.copy(alpha = color.alpha * 0.22f),
+                1.0f to Color.Transparent,
+            ),
+            center = center,
+            radius = radius.coerceAtLeast(1f),
+        )
+}
+
+internal fun DrawScope.drawDsDeepChromaBackdrop() {
+    DsDeepChromaBrushCache().draw(this)
 }
 
 /**

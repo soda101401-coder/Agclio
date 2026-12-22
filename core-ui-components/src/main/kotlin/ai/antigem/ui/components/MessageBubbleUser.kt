@@ -148,7 +148,7 @@ fun UserMessageBubble(
         val canUndoAndEdit = canEdit &&
             (message.deliveryFeedback as? MessageDeliveryFeedback.NotSent)?.canRetry != true
         val payloadToShow = message.rawContent ?: message.rawPayload
-        val userActions = buildList {
+        val userActions = if (showUserActions) buildList {
             add(
                 DsFloatingAction(
                     label = copyLabel,
@@ -199,7 +199,7 @@ fun UserMessageBubble(
                     )
                 )
             }
-        }
+        } else emptyList()
         val popupAlignment = if (supplement) Alignment.Start else Alignment.End
 
         if (!supplement && docAtts.isNotEmpty()) {
@@ -222,8 +222,11 @@ fun UserMessageBubble(
             }
         }
 
-        val userBubbleShape = if (supplement) RoundedCornerShape(AgclioDesign.radii.md) else
-            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+        val supplementRadius = AgclioDesign.radii.md
+        val userBubbleShape = remember(supplement, supplementRadius) {
+            if (supplement) RoundedCornerShape(supplementRadius)
+            else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+        }
         if (hasBubbleBody) {
         Box {
         Box(

@@ -164,7 +164,7 @@ internal fun ChatScreenScaffold(
         contextHudState.onOpenMcp = onOpenMcp
         contextHudState.liveRunSnapshot = liveRunSnapshot
     }
-    val smoothTopCapsuleDragPx by animateFloatAsState(
+    val smoothTopCapsuleDragPxState = animateFloatAsState(
         targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
         animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),
         label = "chat_viewport_capsule_parallax"
@@ -302,17 +302,15 @@ internal fun ChatScreenScaffold(
                     val composerPadding = with(density) { composerContentHeight.toDp() }
                     val alignScrollButtonWithWorkspace = hasSeparateWorkspaceRow && !hasActiveExecutionPlan && !petEnabled
                     // The composer height already moves with its layout. Animate only changes in button alignment.
-                    val scrollButtonWorkspaceFraction by animateFloatAsState(
+                    val scrollButtonWorkspaceFractionState = animateFloatAsState(
                         targetValue = if (alignScrollButtonWithWorkspace) 1f else 0f,
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
                         label = "scroll_to_bottom_offset"
                     )
-                    val scrollButtonBottom = lerp(
-                        start = composerPadding + 10.dp,
-                        stop = (composerPadding - 38.dp).coerceAtLeast(12.dp),
-                        fraction = scrollButtonWorkspaceFraction
-                    )
-                    val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
+                    val scrollButtonBaseBottom = (composerPadding + 10.dp).coerceAtLeast(0.dp)
+                    val scrollButtonAlignedBottom = (composerPadding - 38.dp).coerceAtLeast(12.dp)
+                    val scrollButtonDeltaPx = with(density) { (scrollButtonBaseBottom - scrollButtonAlignedBottom).toPx() }
+                    val capsuleDragMaxPx = with(density) { 84.dp.toPx() }
                     Box(
                         Modifier
                             .weight(1f)
@@ -328,10 +326,12 @@ internal fun ChatScreenScaffold(
                                     modifier = Modifier
                                         .matchParentSize()
                                         .graphicsLayer {
-                                            if (smoothTopCapsuleDragPx != 0f) {
-                                                translationX = smoothTopCapsuleDragPx * 0.42f
-                                                alpha = 1f - capsuleDragFraction * 0.22f
-                                                val s = 1f - capsuleDragFraction * 0.015f
+                                            val dragPx = smoothTopCapsuleDragPxState.value
+                                            if (dragPx != 0f) {
+                                                val dragFrac = (abs(dragPx) / capsuleDragMaxPx).coerceIn(0f, 1f)
+                                                translationX = dragPx * 0.42f
+                                                alpha = 1f - dragFrac * 0.22f
+                                                val s = 1f - dragFrac * 0.015f
                                                 scaleX = s
                                                 scaleY = s
                                             }
@@ -381,7 +381,10 @@ internal fun ChatScreenScaffold(
                                 .windowInsetsPadding(
                                     WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
                                 )
-                                .padding(end = 16.dp, bottom = scrollButtonBottom.coerceAtLeast(0.dp))
+                                .padding(end = 16.dp, bottom = scrollButtonBaseBottom)
+                                .graphicsLayer {
+                                    translationY = scrollButtonDeltaPx * scrollButtonWorkspaceFractionState.value
+                                }
                         ) {
                             Box {
                                 val runningLabel = if (isActivelyRunning) {
@@ -415,7 +418,11 @@ internal fun ChatScreenScaffold(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .zIndex(1f)
-                                .onSizeChanged { bottomDockHeight = it.height }
+                                .onSizeChanged {
+                                    if (kotlin.math.abs(it.height - bottomDockHeight) >= 4) {
+                                        bottomDockHeight = it.height
+                                    }
+                                }
                         ) {
                             if (hasFeedItems) {
                                 Box(
@@ -435,7 +442,11 @@ internal fun ChatScreenScaffold(
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
                                     .dsHeldImePadding()
-                                    .onSizeChanged { composerContentHeight = it.height }
+                                    .onSizeChanged {
+                                        if (kotlin.math.abs(it.height - composerContentHeight) >= 4) {
+                                            composerContentHeight = it.height
+                                        }
+                                    }
                             ) {
                                 if (!isReadOnlyChat) {
                                     ChatRuntimeFailure(viewModel, currentConv,

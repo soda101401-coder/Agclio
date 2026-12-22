@@ -41,7 +41,8 @@ internal const val ComposerCollapsedCapsuleThreshold = 0.04f
 
 @Composable
 internal fun ChatInputCollapsedCapsule(
-    composerCollapseProgress: Float,
+    progressX: () -> Float,
+    progressY: () -> Float,
     isDark: Boolean,
     isStreaming: Boolean,
     isBackgroundActive: Boolean,
@@ -50,8 +51,12 @@ internal fun ChatInputCollapsedCapsule(
     onExpandComposer: (() -> Unit)?,
     onStopStreaming: () -> Unit,
 ) {
-    if (composerCollapseProgress > ComposerCollapsedCapsuleThreshold) {
-        val pillAlpha = ((composerCollapseProgress - 0.14f) / 0.86f).coerceIn(0f, 1f)
+    val showCapsule by androidx.compose.runtime.remember {
+        androidx.compose.runtime.derivedStateOf {
+            progressY() > ComposerCollapsedCapsuleThreshold || progressX() > ComposerCollapsedCapsuleThreshold
+        }
+    }
+    if (showCapsule) {
         val pillGlass = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
         val pillBase = ai.antigem.ui.designsystem.dsGroupedCardColor()
         val pillRunning = isStreaming || isBackgroundActive
@@ -83,11 +88,12 @@ internal fun ChatInputCollapsedCapsule(
             modifier = Modifier
                 .padding(bottom = 6.dp)
                 .graphicsLayer {
-                    alpha = pillAlpha
-                    translationY = (1f - composerCollapseProgress) * 18.dp.toPx()
-                    val s = 0.92f + 0.08f * composerCollapseProgress
-                    scaleX = s
-                    scaleY = s
+                    val px = progressX().coerceIn(0f, 1.06f)
+                    val py = progressY().coerceIn(0f, 1.06f)
+                    alpha = ((py - 0.14f) / 0.86f).coerceIn(0f, 1f)
+                    translationY = (1f - py) * 18.dp.toPx()
+                    scaleX = 0.88f + 0.12f * px
+                    scaleY = 0.92f + 0.08f * py
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)

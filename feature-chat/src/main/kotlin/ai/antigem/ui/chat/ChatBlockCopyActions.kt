@@ -33,7 +33,7 @@ import androidx.compose.ui.res.stringResource
 @Composable
 internal fun ChatBlockCopyActions(
     item: ChatFeedItem.AssistantBlock,
-    messages: List<ChatMessage>,
+    messagesProvider: () -> List<ChatMessage>,
     onQuote: ((String) -> Unit)?,
     onSwipeQuote: (String) -> Unit,
     resolveForkFromHere: ((String) -> (() -> Unit)?)? = null,
@@ -76,6 +76,7 @@ internal fun ChatBlockCopyActions(
             )
         ) {
             scopedContent()
+            if (showMenu || selectAfterMenuClose) {
             DsAnchoredPopup(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
@@ -117,12 +118,13 @@ internal fun ChatBlockCopyActions(
                     AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
                 }
             }
+            }
         }
     }
     if (onQuote != null) SwipeQuoteContent(quote, onQuote, onSwipeQuote, interactive) else interactive()
     if (showSelection) {
-        val fullReply = remember(item.messageId, messages, markdown) {
-            messages.firstOrNull { it.id == item.messageId }?.let { responseTextForActions(it) }
+        val fullReply = remember(item.messageId, markdown) {
+            messagesProvider().firstOrNull { it.id == item.messageId }?.let { responseTextForActions(it) }
                 ?.takeIf { it.isNotBlank() } ?: markdown
         }
         SelectTextSheet(content = fullReply) { showSelection = false }

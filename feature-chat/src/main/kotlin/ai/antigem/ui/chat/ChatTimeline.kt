@@ -206,6 +206,8 @@ internal fun ChatTimeline(
                     modifier = modifier
                 ) {
                     val isExistingConversation = state.isExistingConversation
+                    val latestMessages by rememberUpdatedState(messages)
+                    val messagesProvider = remember { { latestMessages } }
                     val userEnterTracker = remember { ChatUserEnterTracker() }
                     userEnterTracker.onFeedUpdated(
                         conversationKey = currentConv?.firstPromptHandoff?.draftId ?: currentConv?.id ?: "new",
@@ -293,15 +295,34 @@ internal fun ChatTimeline(
                         val bottomIndex = feedItems.size + (if (showTailWorkingSpinner) 1 else 0) +
                             (if ((state.backgroundTaskCount ?: 0) > 0) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
+                        var deferredTailScrollTarget by remember(listState) { mutableStateOf<Int?>(null) }
+                        val latestShouldAutoScroll by rememberUpdatedState(state.shouldAutoScroll)
+                        val latestIsUserDragging by rememberUpdatedState(state.isUserDragging)
+                        LaunchedEffect(deferredTailScrollTarget) {
+                            val target = deferredTailScrollTarget ?: return@LaunchedEffect
+                            kotlinx.coroutines.withTimeoutOrNull(ai.antigem.theme.AppMotion.MessageEnter.STATUS_RELAY_MAX_WAIT_MS) {
+                                userEnterTracker.awaitActiveBubbleEntrances()
+                            }
+                            if (latestShouldAutoScroll && !latestIsUserDragging) {
+                                listState.animateScrollToItem(target)
+                            }
+                            deferredTailScrollTarget = null
+                        }
                         // One layout-time owner for initial open, send, streaming, footer replacement
-                        // and composer/IME insets. Unrelated recompositions never cancel a scroll.
+                        // and composer/IME insets. When the working row appears while a user bubble is
+                        // still flying in, defer the tail scroll until beat 1 settles to avoid a 0ms jump.
                         SideEffect {
                             if (tailAnchor.shouldRequest(
                                     feedItems, bottomIndex, topOverlayPadding, bottomOverlayPadding,
                                     chatFontScale, state.shouldAutoScroll && !state.isUserDragging,
                                     isAtBottom = state.isAtBottom
                                 )) {
-                                listState.requestScrollToItem(bottomIndex)
+                                if (!reducedMotion && showTailWorkingSpinner && state.isAtBottom && userEnterTracker.hasActiveBubbleEntrance()) {
+                                    deferredTailScrollTarget = bottomIndex
+                                } else {
+                                    deferredTailScrollTarget = null
+                                    listState.requestScrollToItem(bottomIndex)
+                                }
                             }
                         }
                         val currentDensity = androidx.compose.ui.platform.LocalDensity.current
@@ -536,7 +557,7 @@ internal fun ChatTimeline(
                                                 ) {
                                                     ChatBlockCopyActions(
                                                         item = feedItem,
-                                                        messages = messages,
+                                                        messagesProvider = messagesProvider,
                                                         onQuote = if (isReadOnlyChat) null else callbacks.onQuote,
                                                         onSwipeQuote = callbacks.onSwipeQuote,
                                                         resolveForkFromHere = forkAgyReply,

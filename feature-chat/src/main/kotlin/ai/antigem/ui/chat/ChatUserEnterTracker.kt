@@ -235,8 +235,17 @@ internal class ChatUserEnterTracker {
         }
     }
 
+    fun hasActiveBubbleEntrance(): Boolean =
+        animatingKeys.isNotEmpty() || mountedBubbleKeys.value.isNotEmpty()
+
     suspend fun awaitBubbleEntrance(key: String?) {
         if (key != null) mountedBubbleKeys.first { key !in it }
+    }
+
+    suspend fun awaitActiveBubbleEntrances() {
+        if (mountedBubbleKeys.value.isNotEmpty()) {
+            mountedBubbleKeys.first { it.isEmpty() }
+        }
     }
 
     fun markFinished(key: String) {

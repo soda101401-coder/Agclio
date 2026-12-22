@@ -271,16 +271,16 @@ object AppMotionTransitions {
     fun expand(reducedMotion: Boolean): EnterTransition =
         if (reducedMotion) EnterTransition.None
         else expandVertically(
-            animationSpec = AppMotion.Springs.disclosureSize(),
+            animationSpec = AppMotion.Springs.disclosureSize(reducedMotion = false),
             expandFrom = Alignment.Top
-        ) + fadeIn(tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate))
+        ) + fadeIn(AppMotion.Springs.effectsAlpha(reducedMotion = false))
 
     fun collapse(reducedMotion: Boolean): ExitTransition =
         if (reducedMotion) ExitTransition.None
         else shrinkVertically(
-            animationSpec = AppMotion.Springs.disclosureSize(),
+            animationSpec = AppMotion.Springs.disclosureSize(reducedMotion = false),
             shrinkTowards = Alignment.Top
-        ) + fadeOut(tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.Standard))
+        ) + fadeOut(AppMotion.Springs.effectsAlpha(reducedMotion = false))
 
     /** 顶栏右上角锚点大卡片弹簧展开转场（对标 FlClash UnfoldMotion，无冲突双重缩放）。 */
     fun topBarExpandCardEnter(

@@ -632,7 +632,8 @@ fun Modifier.dsMessageSendEnter(
     val shouldAnimate = animate && !reducedMotion
 
     val density = LocalDensity.current
-    val progress = remember { Animatable(if (shouldAnimate) 0f else 1f) }
+    val spatialProgress = remember { Animatable(if (shouldAnimate) 0f else 1f) }
+    val alphaProgress = remember { Animatable(if (shouldAnimate) 0f else 1f) }
 
     DisposableEffect(shouldAnimate) {
         onDispose {
@@ -643,19 +644,31 @@ fun Modifier.dsMessageSendEnter(
     }
     LaunchedEffect(shouldAnimate, animate, reducedMotion) {
         if (animate && reducedMotion) {
-            progress.snapTo(1f)
+            spatialProgress.snapTo(1f)
+            alphaProgress.snapTo(1f)
             latestOnFinished()
         } else if (shouldAnimate) {
             try {
-                progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = AppMotion.MessageEnter.springSpec(reducedMotion = false)
-                )
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        spatialProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = AppMotion.MessageEnter.springSpec(reducedMotion = false)
+                        )
+                    }
+                    launch {
+                        alphaProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = AppMotion.MessageEnter.effectsAlphaSpec(reducedMotion = false)
+                        )
+                    }
+                }
             } finally {
                 latestOnFinished()
             }
-        } else if (progress.value != 1f) {
-            progress.snapTo(1f)
+        } else if (spatialProgress.value != 1f || alphaProgress.value != 1f) {
+            spatialProgress.snapTo(1f)
+            alphaProgress.snapTo(1f)
         }
     }
 
@@ -665,8 +678,6 @@ fun Modifier.dsMessageSendEnter(
     }
     val offsetHeightFraction = if (isSupplement) AppMotion.MessageEnter.SUPPLEMENT_OFFSET_HEIGHT_FRACTION
         else AppMotion.MessageEnter.BUBBLE_OFFSET_HEIGHT_FRACTION
-    val alphaRamp = if (isSupplement) AppMotion.MessageEnter.SUPPLEMENT_ALPHA_RAMP
-        else AppMotion.MessageEnter.BUBBLE_ALPHA_RAMP
     val origin: TransformOrigin = if (isSupplement) {
         AppMotion.MessageEnter.SupplementOrigin
     } else {
@@ -674,26 +685,29 @@ fun Modifier.dsMessageSendEnter(
     }
 
     return this.graphicsLayer {
-        val p = if (reducedMotion) 1f else progress.value.coerceIn(0f, 1f)
+        val p = if (reducedMotion) 1f else spatialProgress.value
+        val a = if (reducedMotion) 1f else alphaProgress.value.coerceIn(0f, 1f)
+        val settled = !spatialProgress.isRunning && !alphaProgress.isRunning && p >= 0.999f && a >= 0.999f
         val bounds = size
         transformOrigin = origin
-        if (p >= 1f || !bounds.isSpecified || bounds.width <= 0f || bounds.height <= 0f) {
+        if (settled || !bounds.isSpecified || bounds.width <= 0f || bounds.height <= 0f) {
             scaleX = 1f
             scaleY = 1f
             translationX = 0f
             translationY = 0f
-            alpha = if (p >= 1f) 1f else 0f
+            alpha = if (settled) 1f else a
         } else {
             val width = bounds.width
             val height = bounds.height
             val startScale = AppMotion.MessageEnter.startScale(width / density.density, height / density.density, isSupplement)
-            val scale = startScale + (1f - startScale) * p
+            val clamped = p.coerceIn(0f, 1.04f)
+            val scale = startScale + (1f - startScale) * clamped
             scaleX = scale
             scaleY = scale
             translationX = if (isSupplement) 0f
                 else minOf(offsetXPx, width * AppMotion.MessageEnter.BUBBLE_OFFSET_WIDTH_FRACTION) * (1f - p)
             translationY = minOf(offsetYPx, height * offsetHeightFraction) * (1f - p)
-            alpha = (p / alphaRamp).coerceIn(0f, 1f)
+            alpha = a
         }
     }
 }
@@ -702,10 +716,8 @@ fun Modifier.dsMessageSendEnter(
  * Render-layer choreographed entrance for Agent live status rows and streaming thinking blocks
  * that follow a newly sent user message.
  *
- * Keeps layout height reserved from frame 0 (preserving single-scroll tail anchoring with zero
- * secondary layout jump) while awaiting [awaitPreviousBubble] and springing in from a
- * left-anchored upward offset via [graphicsLayer] only. When [animate] is false or system
- * Reduced Motion is active, returns [this] untouched with zero layer overhead.
+ * Keeps layout height reserved from frame 0 while awaiting [awaitPreviousBubble] for a crisp
+ * two-beat cadence, then drives spatial motion and critically damped alpha on decoupled channels.
  */
 @Composable
 fun Modifier.dsAgentStatusEnter(
@@ -726,7 +738,8 @@ fun Modifier.dsAgentStatusEnter(
     }
 
     val density = LocalDensity.current
-    val progress = remember(enterKey) { Animatable(0f) }
+    val spatialProgress = remember(enterKey) { Animatable(0f) }
+    val alphaProgress = remember(enterKey) { Animatable(0f) }
 
     DisposableEffect(enterKey) {
         onDispose { finishEntry() }
@@ -736,10 +749,20 @@ fun Modifier.dsAgentStatusEnter(
             kotlinx.coroutines.withTimeoutOrNull(AppMotion.MessageEnter.STATUS_RELAY_MAX_WAIT_MS) {
                 latestAwaitPreviousBubble()
             }
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = AppMotion.MessageEnter.statusSpringSpec(reducedMotion = false)
-            )
+            kotlinx.coroutines.coroutineScope {
+                launch {
+                    spatialProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = AppMotion.MessageEnter.statusSpringSpec(reducedMotion = false)
+                    )
+                }
+                launch {
+                    alphaProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = AppMotion.MessageEnter.effectsAlphaSpec(reducedMotion = false)
+                    )
+                }
+            }
         } finally {
             finishEntry()
         }
@@ -749,13 +772,13 @@ fun Modifier.dsAgentStatusEnter(
     val offsetYPx = with(density) { AppMotion.MessageEnter.STATUS_OFFSET_Y_DP.dp.toPx() }
 
     return this.graphicsLayer {
-        val p = progress.value
+        val p = spatialProgress.value
         val clamped = p.coerceAtLeast(0f)
         val scale = startScale + (1f - startScale) * clamped
         transformOrigin = AppMotion.MessageEnter.StatusOrigin
         scaleX = scale
         scaleY = scale
         translationY = offsetYPx * (1f - p)
-        alpha = (clamped / AppMotion.MessageEnter.STATUS_ALPHA_RAMP).coerceIn(0f, 1f)
+        alpha = alphaProgress.value.coerceIn(0f, 1f)
     }
 }

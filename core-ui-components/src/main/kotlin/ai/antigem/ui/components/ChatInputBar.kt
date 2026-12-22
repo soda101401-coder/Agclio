@@ -233,18 +233,34 @@ fun ChatInputBar(
                 !isDictating &&
                 isOnline &&
                 isAuth
-            val composerCollapseProgress by animateFloatAsState(
+            val reducedMotion = AgclioDesign.reducedMotion
+            val composerCollapseXState = animateFloatAsState(
                 targetValue = if (composerCollapsed) 1f else 0f,
-                animationSpec = AppMotion.Springs.scrollCollapse(AgclioDesign.reducedMotion),
-                label = "chat_composer_scroll_collapse"
+                animationSpec = AppMotion.Springs.dockCollapseX(
+                    collapsed = composerCollapsed,
+                    reducedMotion = reducedMotion,
+                ),
+                label = "chat_composer_scroll_collapse_x"
             )
-
-            val showExpandedExecutionStatus = !composerCollapsed &&
-                composerCollapseProgress <= ComposerCollapsedCapsuleThreshold
+            val composerCollapseYState = animateFloatAsState(
+                targetValue = if (composerCollapsed) 1f else 0f,
+                animationSpec = AppMotion.Springs.dockCollapseY(
+                    collapsed = composerCollapsed,
+                    reducedMotion = reducedMotion,
+                ),
+                label = "chat_composer_scroll_collapse_y"
+            )
+            val latestComposerCollapsed by rememberUpdatedState(composerCollapsed)
+            val showExpandedExecutionStatus by remember {
+                derivedStateOf {
+                    !latestComposerCollapsed &&
+                        composerCollapseYState.value <= ComposerCollapsedCapsuleThreshold
+                }
+            }
 
             // Only the optional companion paints its feet over the composer edge.
             val statusLayer = (if (workspaceStatusOverhang) Modifier.zIndex(1f) else Modifier)
-                .composerUpperRowCollapse(progress = { composerCollapseProgress })
+                .composerUpperRowCollapse(progress = { composerCollapseYState.value })
             if (workspaceAction != null) {
                 val reducedMotion = AgclioDesign.reducedMotion
                 Row(
@@ -290,7 +306,7 @@ fun ChatInputBar(
             val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
             val composerRadius = AgclioDesign.radii.composer
-            val composerShape = RoundedCornerShape(composerRadius)
+            val composerShape = remember(composerRadius) { RoundedCornerShape(composerRadius) }
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.BottomCenter
@@ -299,11 +315,11 @@ fun ChatInputBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .composerLowerHeightCollapse(
-                        progress = { composerCollapseProgress },
+                        progress = { composerCollapseYState.value },
                         collapsedHeightDp = 48.dp
                     )
                     .dsDockCollapseLowerLayer(
-                        progress = { composerCollapseProgress },
+                        progress = { composerCollapseYState.value },
                         slideDistanceDp = 96.dp
                     )
                     .dsReportButtonAnchor(onComposerBoundsChanged)
@@ -757,7 +773,8 @@ fun ChatInputBar(
                     }
             }
             ChatInputCollapsedCapsule(
-                composerCollapseProgress = composerCollapseProgress,
+                progressX = { composerCollapseXState.value },
+                progressY = { composerCollapseYState.value },
                 isDark = isDark,
                 isStreaming = isStreaming,
                 isBackgroundActive = isBackgroundActive,

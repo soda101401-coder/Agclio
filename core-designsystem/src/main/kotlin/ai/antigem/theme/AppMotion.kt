@@ -436,12 +436,51 @@ object AppMotion {
         fun jellyTrail(): SpringSpec<Float> =
             spring(dampingRatio = 0.72f, stiffness = 480f, visibilityThreshold = 0.5f)
 
-        /** FlClash UnfoldMotion spring (`k = 631.65, dampingRatio = 1.0`, ~250ms, zero overshoot). */
+        /** Decoupled visual-effects channel (alpha/tint): critically damped, C1-continuous, zero overshoot. */
+        fun <T> effectsAlpha(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1_600f)
+
+        /** Spatial send-enter spring for user bubbles and supplement cards (responsive launch, soft settle). */
+        fun <T> spatialBubbleEnter(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = 0.84f, stiffness = 420f)
+
+        /** Spatial disclosure spring for expandable chat cards and accordions (interruptible, velocity-preserving). */
+        fun <T> spatialDisclosure(
+            reducedMotion: Boolean = false,
+            visibilityThreshold: T? = null,
+        ): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = 0.88f,
+                stiffness = 385f,
+                visibilityThreshold = visibilityThreshold,
+            )
+
+        /** Spatial status & scroll-follow spring for live status rows and compact dock transitions. */
+        fun <T> spatialStatus(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = 0.84f, stiffness = 380f)
+
+        /** Dual-axis dock collapse/expand horizontal spring (narrows first on collapse, widens cleanly on expand). */
+        fun dockCollapseX(collapsed: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else if (collapsed) spring(dampingRatio = 0.74f, stiffness = 305f)
+            else spring(dampingRatio = 0.86f, stiffness = 341f)
+
+        /** Dual-axis dock collapse/expand vertical spring (settles gently on collapse, lifts first on expand). */
+        fun dockCollapseY(collapsed: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else if (collapsed) spring(dampingRatio = 0.76f, stiffness = 214f)
+            else spring(dampingRatio = 0.78f, stiffness = 439f)
+
+        /** Spatial disclosure size spring (`k = 385, dampingRatio = 0.88`). */
         fun disclosureSize(reducedMotion: Boolean = false): FiniteAnimationSpec<IntSize> =
-            Ios27Motion.unfoldSpring(reducedMotion = reducedMotion, visibilityThreshold = IntSize.VisibilityThreshold)
+            spatialDisclosure(reducedMotion = reducedMotion, visibilityThreshold = IntSize.VisibilityThreshold)
 
         fun disclosureFloat(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
-            Ios27Motion.unfoldSpring(reducedMotion = reducedMotion)
+            spatialDisclosure(reducedMotion = reducedMotion)
 
         /** 顶栏玻璃「+」展开按钮旋转弹簧（45° 轻微回弹）。 */
         fun topBarExpandRotate(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
@@ -456,9 +495,9 @@ object AppMotion {
         fun <T> topBarExpandCardExit(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             Ios27Motion.unfoldSpring(reducedMotion = reducedMotion)
 
-        /** 滚动折叠浮层 / 输入栏收起与恢复弹簧（轻微阻尼无明显回弹）。 */
+        /** 滚动折叠浮层 / 输入栏收起与恢复弹簧（空间通道，跟手且收尾柔和）。 */
         fun <T> scrollCollapse(reduced: Boolean = false): FiniteAnimationSpec<T> =
-            if (reduced) snap() else spring(dampingRatio = 0.88f, stiffness = 420f)
+            spatialStatus(reducedMotion = reduced)
 
         /** 液态玻璃开关/滑块抬升归位弹簧。 */
         fun switchThumb(reduced: Boolean = false): FiniteAnimationSpec<Float> =
