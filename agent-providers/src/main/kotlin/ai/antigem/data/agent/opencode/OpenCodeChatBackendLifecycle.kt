@@ -158,8 +158,8 @@ internal suspend fun OpenCodeChatBackend.followEvents(pinned: OpenCodeBridgeClie
                             refreshSlashCommands()
                         }
                     }
-                    val id = attachedId?.takeIf { it in created }
-                    if (id != null && !reload(id, scope) && attachedId == id && ownsFocusedSession(scope)) {
+                    val id = attachedId?.takeIf { it in created && isCurrentNativeSession(it) }
+                    if (id != null && !reload(id, scope) && isCurrentNativeSession(id) && ownsFocusedSession(scope)) {
                         // A live SSE socket does not establish that the missed
                         // messages, execution and approval state were recovered.
                         // Retry through the existing stream backoff.

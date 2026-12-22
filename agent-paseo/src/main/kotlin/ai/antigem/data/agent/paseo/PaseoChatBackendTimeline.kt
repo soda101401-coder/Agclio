@@ -249,8 +249,16 @@ internal fun PaseoChatBackend.selectPaseoThinkingImpl(thinkingOptionId: String?)
     val modelId = if (draft) conv.modelId else _sessionControls.value[conv.id]?.model ?: return
     val model = provider.models.firstOrNull { it.id == modelId } ?: return
     if (thinkingOptionId == null || model.thinkingOptions.none { it.id == thinkingOptionId }) return
-    if (draft) persistSelection(selection.copy(thinkingOptionId = thinkingOptionId, profileId = null))
-    else applySessionControls(conv, PaseoAgentSettings(provider.id, thinkingOptionId = thinkingOptionId))
+    if (draft) {
+        val previous = selection
+        val sameProvider = previous.provider == provider.id
+        persistSelection(previous.copy(
+            provider = provider.id, model = model.id, profileId = null,
+            modeId = previous.modeId.takeIf { sameProvider },
+            thinkingOptionId = thinkingOptionId,
+            featuresJson = previous.featuresJson.takeIf { sameProvider } ?: "{}",
+        ))
+    } else applySessionControls(conv, PaseoAgentSettings(provider.id, thinkingOptionId = thinkingOptionId))
 }
 
 internal fun PaseoChatBackend.applySessionControls(conv: Conversation, settings: PaseoAgentSettings) {

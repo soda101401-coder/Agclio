@@ -61,6 +61,8 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 
+private class DshMcpProbeAttempt(val result: Result<DshMcpProbeResult>? = null)
+
 @Composable
 internal fun DshMcpPageContent(backend: DshChatBackend) {
     val resources = LocalResources.current
@@ -72,7 +74,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
     var loading by remember { mutableStateOf(false) }
     var busyServer by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<Pair<String, Boolean?>?>(null) }
-    var probeResults by remember { mutableStateOf<Map<String, DshMcpProbeResult>>(emptyMap()) }
+    var probeResults by remember { mutableStateOf<Map<String, DshMcpProbeAttempt>>(emptyMap()) }
     var showAddCard by remember { mutableStateOf(false) }
     var editServer by remember { mutableStateOf<Pair<String, JsonObject>?>(null) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
@@ -93,6 +95,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
     }
 
     val editorExpanded = showAddCard || editServer != null
+    val operationBusy = busyServer != null || probeResults.values.any { it.result == null }
 
     if (connected) {
         SettingsTopBarActions {
@@ -107,7 +110,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                     }
                 },
                 contentDescription = resources.getString(R.string.agclio_dsh_mcp_add_action),
-                enabled = busyServer == null
+                enabled = !operationBusy
             )
         }
     }
@@ -122,7 +125,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
             expanded = editorExpanded,
             initialName = editServer?.first,
             initialConfig = editServer?.second,
-            busy = busyServer != null,
+            busy = operationBusy,
             onDismiss = {
                 showAddCard = false
                 editServer = null
@@ -250,8 +253,9 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         (listOf(cmd) + args).joinToString(" ")
                     }
                     ?: resources.getString(R.string.agclio_dsh_mcp_registered_by_plugin)
-                val probe = probeResults[name]
-                val isBusy = busyServer == name
+                val attempt = probeResults[name]
+                val probe = attempt?.result
+                val isBusy = busyServer == name || (attempt != null && probe == null)
 
                 val stateLabel = when {
                     live?.isConnected == true -> live.toolCount?.let { resources.getString(R.string.agclio_dsh_mcp_connected_tools, it) } ?: resources.getString(R.string.agclio_dsh_mcp_connected)
@@ -270,6 +274,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         { next ->
                             scope.launch {
                                 busyServer = name
+                                probeResults = probeResults - name
                                 backend.setMcpServerEnabled(name, next)
                                     .onSuccess {
                                         feedback = (if (next) resources.getString(R.string.agclio_dsh_mcp_enabled_named, name) else resources.getString(R.string.agclio_dsh_mcp_disabled_named, name)) to true
@@ -287,11 +292,16 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                             enabled = !isBusy,
                             onClick = {
                                 scope.launch {
-                                    busyServer = name
-                                    backend.probeMcpServer(name)
-                                        .onSuccess { res -> probeResults = probeResults + (name to res) }
-                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_probe_failed)) to false }
-                                    busyServer = null
+                                    val pending = DshMcpProbeAttempt()
+                                    probeResults = probeResults + (name to pending)
+                                    try {
+                                        val result = backend.probeMcpServer(name)
+                                        if (probeResults[name] === pending) {
+                                            probeResults = probeResults + (name to DshMcpProbeAttempt(result))
+                                        }
+                                    } finally {
+                                        if (probeResults[name] === pending) probeResults = probeResults - name
+                                    }
                                 }
                             },
                         )
@@ -303,6 +313,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                                 onClick = {
                                     scope.launch {
                                         busyServer = name
+                                        probeResults = probeResults - name
                                         backend.restartMcpServer(name)
                                             .onSuccess { feedback = resources.getString(R.string.agclio_dsh_mcp_restarted_named, name) to true }
                                             .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_restart_failed)) to false }
@@ -338,8 +349,12 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                                 color = AppColors.danger,
                             )
                         }
-                        probe?.let { p ->
-                            val text = if (p.ok) {
+                        probe?.let { result ->
+                            val p = result.getOrNull()
+                            val text = if (p == null) {
+                                result.exceptionOrNull()?.message?.takeUnless { it.isBlank() }
+                                    ?: resources.getString(R.string.agclio_dsh_mcp_probe_failed)
+                            } else if (p.ok) {
                                 val title = listOfNotNull(p.serverName, p.serverVersion).joinToString(" ")
                                 val toolsText = if (p.toolNames.isNotEmpty()) resources.getString(R.string.agclio_dsh_mcp_tools_found, p.toolNames.size) else resources.getString(R.string.agclio_dsh_mcp_connected_success)
                                 if (title.isNotBlank()) resources.getString(R.string.agclio_dsh_mcp_test_passed_title, title, toolsText) else resources.getString(R.string.agclio_dsh_mcp_test_passed, toolsText)
@@ -349,7 +364,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                             Text(
                                 text = text,
                                 style = AgclioDesign.typography.rowSubtitle,
-                                color = if (p.ok) AppColors.success else AppColors.danger,
+                                color = if (p?.ok == true) AppColors.success else AppColors.danger,
                             )
                         }
                     },

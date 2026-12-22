@@ -95,7 +95,7 @@ internal suspend fun OpenCodeChatBackend.refreshNativeInbox(id: String, captured
     val scope = capturedScope ?: client.mcpLocation(null, id)
     val sequence = ++inboxReadSequence
     val result = client.get("/session/$id/inbox", scope)
-    if (sequence != inboxReadSequence || attachedId != id) return
+    if (sequence != inboxReadSequence || !isCurrentNativeSession(id)) return
     val data = result.getOrNull().obj().a("data")
     if (data == null) {
         // A read error is not proof that queued work has been delivered.

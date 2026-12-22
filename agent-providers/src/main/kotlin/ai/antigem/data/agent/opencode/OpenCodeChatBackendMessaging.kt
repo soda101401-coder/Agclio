@@ -127,10 +127,11 @@ internal suspend fun OpenCodeChatBackend.reload(id: String, capturedScope: OpenC
     val turnAtStart = turnStartedAt
     val executionSeqAtStart = transcript.executionSeq
     val wasActive = transcript.isTurnActive
-    // History and active state are separate reads. A newer observed turn or
-    // terminal event must keep its live messages and interactions.
-    fun stillCurrent() = attachedId == id && turnStartedAt == turnAtStart &&
+    // Focus changes before the worker attaches the new transcript. Also keep
+    // newer live messages and interactions when history overlaps a native turn.
+    fun stillCurrent() = isCurrentNativeSession(id) && turnStartedAt == turnAtStart &&
         transcript.executionSeq == executionSeqAtStart && transcript.isTurnActive == wasActive
+    if (!stillCurrent()) return false
     val permissionSequenceAtStart = permissionReadSequence
     val modelRevisionAtStart = nativeControlLane.modelRevision
     val scope = capturedScope ?: try {
