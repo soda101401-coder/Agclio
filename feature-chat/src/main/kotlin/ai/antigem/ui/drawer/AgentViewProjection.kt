@@ -143,6 +143,7 @@ fun countNeedsYouSessions(
 
 /** Returns IDs of all archived conversations and their descendants. */
 internal fun archivedConversationIds(conversations: List<Conversation>): Set<String> {
+    if (conversations.none { it.archived }) return emptySet()
     val byId = conversations.associateBy { it.id }
     fun isArchived(c: Conversation): Boolean {
         var cur: Conversation? = c
