@@ -57,10 +57,10 @@ internal fun dsFloatingControlShadowSpec(isDark: Boolean): DsExteriorShadowSpec 
     DsExteriorShadowSpec(
         contactBlur = 6.dp,
         contactOffsetY = 1.dp,
-        contactAlpha = 0.042f,
+        contactAlpha = 0.048f,
         ambientBlur = 24.dp,
-        ambientOffsetY = 2.5.dp,
-        ambientAlpha = 0.048f,
+        ambientOffsetY = 3.dp,
+        ambientAlpha = 0.055f,
     )
 }
 

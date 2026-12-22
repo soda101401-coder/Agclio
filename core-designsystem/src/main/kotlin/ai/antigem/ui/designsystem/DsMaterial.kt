@@ -303,8 +303,9 @@ internal data class DsPrismHairlineAlphas(
 )
 
 /**
- * Continuous 0.67dp horizontal gradient `[side, corner, flat, flat, corner, side]` so top/bottom
- * edges remain unbroken and crisp on light canvases while sides carry subtle optical darkening.
+ * Continuous 0.67dp hairline contour `[side, corner, flat, flat, corner, side]`.
+ * Dark surfaces retain subtle corner specular lift; light surfaces stay whisper-light and nearly
+ * uniform so pure-white floating chrome lifts cleanly via airy diffuse shadow without dark rims.
  */
 internal fun dsPrismHairlineAlphas(
     isDark: Boolean,
@@ -313,8 +314,10 @@ internal fun dsPrismHairlineAlphas(
     val scale = dsSurfaceRimAlphaScale(tier)
     return if (isDark) {
         DsPrismHairlineAlphas(side = 0.10f * scale, corner = 0.16f * scale, flat = 0.10f * scale)
+    } else if (tier == DsSurfaceRimTier.FLOATING) {
+        DsPrismHairlineAlphas(side = 0.07f, corner = 0.065f, flat = 0.06f)
     } else {
-        DsPrismHairlineAlphas(side = 0.28f * scale, corner = 0.18f * scale, flat = 0.11f * scale)
+        DsPrismHairlineAlphas(side = 0.09f, corner = 0.085f, flat = 0.08f)
     }
 }
 
@@ -647,7 +650,8 @@ fun Modifier.dsEdgeMaterial(
 ): Modifier {
     val deepChromaActive = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
     val effectiveBase = if (deepChromaActive) DS_DEEP_CHROMA_BASE_COLOR else base
-    val clampedSolid = solidFraction.coerceIn(0f, 0.72f)
+    val isSolid = ThemeManager.glassMaterialStyle == GlassMaterialStyle.SOLID && !deepChromaActive
+    val clampedSolid = (if (isSolid) maxOf(solidFraction, 0.34f) else solidFraction).coerceIn(0f, 0.72f)
     val transparencyRatio = if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
         ThemeManager.cardTransparency / 100f
     } else 0f
@@ -655,12 +659,15 @@ fun Modifier.dsEdgeMaterial(
     val alphaScale = if (deepChromaActive) baseAlphaScale * 0.72f else baseAlphaScale
     // Pure multi-stop ease-out veil in the exact canvas color: mathematically zero color shift
     // or horizontal seam over uniform backgrounds, while smoothly dissolving scrolled content.
-    val fade = remember(effectiveBase, edge, clampedSolid, alphaScale) {
+    // Solid mode holds true 100% opaque canvas color through clampedSolid so scrolled text never
+    // ghosts behind status bars or underneath floating bottom composers.
+    val fade = remember(effectiveBase, edge, clampedSolid, alphaScale, isSolid) {
         fun stopAt(t: Float): Float = clampedSolid + (1f - clampedSolid) * t
-        val a0 = 0.98f * alphaScale
+        val a0 = if (isSolid) 1f else 0.98f * alphaScale
         when (edge) {
             DsEdge.Top -> Brush.verticalGradient(
                 0.00f to effectiveBase.copy(alpha = a0),
+                clampedSolid to effectiveBase.copy(alpha = a0),
                 stopAt(0.15f) to effectiveBase.copy(alpha = 0.94f * alphaScale),
                 stopAt(0.32f) to effectiveBase.copy(alpha = 0.82f * alphaScale),
                 stopAt(0.48f) to effectiveBase.copy(alpha = 0.64f * alphaScale),
@@ -677,6 +684,7 @@ fun Modifier.dsEdgeMaterial(
                 (1f - stopAt(0.48f)) to effectiveBase.copy(alpha = 0.64f * alphaScale),
                 (1f - stopAt(0.32f)) to effectiveBase.copy(alpha = 0.82f * alphaScale),
                 (1f - stopAt(0.15f)) to effectiveBase.copy(alpha = 0.94f * alphaScale),
+                (1f - clampedSolid) to effectiveBase.copy(alpha = a0),
                 1.00f to effectiveBase.copy(alpha = a0),
             )
         }
