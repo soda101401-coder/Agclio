@@ -19,6 +19,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 
 private const val INLINE_COLLAPSED_MAX_DP = 520
@@ -186,8 +188,9 @@ internal fun InteractiveUiPreviewFooterOverlay(
 
 @Composable
 internal fun InteractiveUiFullscreenDialog(
+    session: InteractiveWebPreviewSession,
     title: String,
-    fullscreenHtml: String,
+    html: String,
     rawHtml: String,
     baseUrl: String,
     allowLocalFileAccess: Boolean,
@@ -202,7 +205,7 @@ internal fun InteractiveUiFullscreenDialog(
     val scheme = MaterialTheme.colorScheme
     var showCode by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
-    var runtimeError by remember(fullscreenHtml, reloadKey) { mutableStateOf<String?>(null) }
+    var runtimeError by remember(html, reloadKey) { mutableStateOf<String?>(null) }
 
     DsFullScreenDialog(
         onDismissRequest = onDismiss,
@@ -319,7 +322,8 @@ internal fun InteractiveUiFullscreenDialog(
                 }
             } else {
                 InteractiveWebCanvas(
-                    html = fullscreenHtml,
+                    session = session,
+                    html = html,
                     baseUrl = baseUrl,
                     allowFileAccess = allowLocalFileAccess,
                     reloadKey = reloadKey,
@@ -340,6 +344,7 @@ internal fun InteractiveUiFullscreenDialog(
 
 @Composable
 internal fun InteractiveWebCanvas(
+    session: InteractiveWebPreviewSession,
     html: String,
     baseUrl: String,
     allowFileAccess: Boolean,
@@ -348,7 +353,8 @@ internal fun InteractiveWebCanvas(
     fill: Boolean,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 0.dp
+    cornerRadius: Dp = 0.dp,
+    active: Boolean = true
 ) {
     val scheme = MaterialTheme.colorScheme
     val kept = !fill
@@ -390,6 +396,11 @@ internal fun InteractiveWebCanvas(
         rawHeightDp.coerceIn(48, INLINE_COLLAPSED_MAX_DP)
     }
 
+    if (!active) {
+        Box(modifier.fillMaxWidth().height(displayHeightDp.dp))
+        return
+    }
+
     val error = loadFailure
     if (error != null) {
         Box(
@@ -408,31 +419,26 @@ internal fun InteractiveWebCanvas(
 
     Box(modifier = if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth()) {
         key(rendererRetry) {
-            KeptWebView(
-                part = "interactive_ui",
-                keep = kept,
-                factory = { InteractiveWebPageView(it, fill, radiusPx) },
-                update = { view ->
-                    (view as? InteractiveWebPageView)?.let { preview ->
-                        preview.bridge.onHeight = onHeight
-                        preview.bridge.onError = onError
-                        preview.onLoadFailure = { loadFailure = it }
-                        preview.onPageVisible = if (fill && !pageVisible) ({ pageVisible = true }) else null
-                        preview.onRendererExit = {
-                            if (rendererRetry == 0) rendererRetry++
-                            else {
-                                loadFailure = preview.context.getString(R.string.interactive_ui_view_renderer_error)
-                            }
+            AndroidView(
+                factory = { FrameLayout(it) },
+                onRelease = session::detach,
+                update = updatePreview@{ host ->
+                    val preview = session.attach(host, fill) ?: return@updatePreview
+                    preview.bridge.onHeight = if (fill) null else onHeight
+                    preview.bridge.onError = onError
+                    preview.onLoadFailure = { loadFailure = it }
+                    preview.onPageVisible = if (fill && !pageVisible) ({ pageVisible = true }) else null
+                    preview.onRendererExit = {
+                        session.forgetDead(preview)
+                        if (rendererRetry == 0) rendererRetry++
+                        else {
+                            loadFailure = preview.context.getString(R.string.interactive_ui_view_renderer_error)
                         }
                     }
-                    view.settings.allowFileAccess = allowFileAccess
-                    val pageKey = "$reloadKey:$isDark:$fill:$baseUrl:${html.hashCode()}:${html.length}"
-                    if (view.tag != pageKey) {
-                        view.tag = pageKey
-                        view.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
-                    } else if (!fill) {
-                        view.evaluateJavascript("try{window.__agclioReportHeight&&window.__agclioReportHeight();}catch(e){}", null)
-                    }
+                    preview.settings.allowFileAccess = allowFileAccess
+                    preview.loadDocument("$reloadKey:$isDark:$baseUrl:${html.hashCode()}:${html.length}", baseUrl, html)
+                    preview.setPresentation(fill, radiusPx)
+                    if (fill) pageVisible = preview.documentVisible
                 },
                 modifier = if (fill) {
                     Modifier.fillMaxSize()

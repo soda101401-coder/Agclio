@@ -177,10 +177,15 @@ fun InteractiveUiView(
     }
     val allowLocalFileAccess = watchedFile != null
     val inlineHtml = remember(effectiveRawHtml, isDark) {
-        if (effectiveRawHtml.isBlank()) "" else buildInteractiveDocument(effectiveRawHtml, isDark, inline = true)
+        if (effectiveRawHtml.isBlank()) "" else buildInteractiveDocument(effectiveRawHtml, isDark)
     }
-    val fullscreenHtml = remember(effectiveRawHtml, isDark, isFullscreen) {
-        if (!isFullscreen || effectiveRawHtml.isBlank()) "" else buildInteractiveDocument(effectiveRawHtml, isDark, inline = false)
+    val previewCache = LocalChatWebViewCache.current
+    val previewSlot = keptWebViewSlot("interactive_ui")
+    val previewSession = remember(context, previewCache, previewSlot) {
+        InteractiveWebPreviewSession(context, previewCache, previewSlot)
+    }
+    DisposableEffect(previewSession) {
+        onDispose { previewSession.close() }
     }
 
     val onDownloadHtml: () -> Unit = {
@@ -252,12 +257,14 @@ fun InteractiveUiView(
                     InteractiveUiBodyState.CANVAS,
                     InteractiveUiBodyState.CODE -> {
                         InteractiveWebCanvas(
+                            session = previewSession,
                             html = inlineHtml,
                             baseUrl = baseUrl,
                             allowFileAccess = allowLocalFileAccess,
                             reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
                             isDark = isDark,
                             fill = false,
+                            active = !isFullscreen,
                             cornerRadius = cardRadius,
                             onError = { runtimeError = it }
                         )
@@ -269,7 +276,10 @@ fun InteractiveUiView(
                 InteractiveUiPreviewFooterOverlay(
                     title = spec.title,
                     showLiveBadge = watchedFile != null && !fileMissing,
-                    onOpenFullscreen = { isFullscreen = true },
+                    onOpenFullscreen = {
+                        previewSession.fullscreen = true
+                        isFullscreen = true
+                    },
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
@@ -280,11 +290,11 @@ fun InteractiveUiView(
         }
     }
 
-    // Fullscreen Canvas Dialog (shares live file-watch reloads, 100vh layout, and overflow actions)
-    if (isFullscreen && fullscreenHtml.isNotBlank()) {
+    if (isFullscreen && inlineHtml.isNotBlank()) {
         InteractiveUiFullscreenDialog(
+            session = previewSession,
             title = spec.title,
-            fullscreenHtml = fullscreenHtml,
+            html = inlineHtml,
             rawHtml = effectiveRawHtml,
             baseUrl = baseUrl,
             allowLocalFileAccess = allowLocalFileAccess,
@@ -301,7 +311,10 @@ fun InteractiveUiView(
                 reloadKey++
             },
             extraMenuActions = extraMenuActions,
-            onDismiss = { isFullscreen = false }
+            onDismiss = {
+                previewSession.fullscreen = false
+                isFullscreen = false
+            }
         )
     }
 }

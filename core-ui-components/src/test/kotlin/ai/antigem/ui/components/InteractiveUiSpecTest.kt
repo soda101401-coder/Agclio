@@ -91,22 +91,20 @@ class InteractiveUiSpecTest {
     }
 
     @Test
-    fun injectsViewportAndInlineFitOnlyWhenNeeded() {
+    fun marksTheGeneratedViewportAndPreservesAnAuthoredViewport() {
         val noViewport = "<!DOCTYPE html><html><head><title>T</title></head><body><div>hi</div></body></html>"
-        val inlineDoc = buildInteractiveDocument(noViewport, isDark = false, inline = true)
+        val inlineDoc = buildInteractiveDocument(noViewport, isDark = false)
         assertTrue(inlineDoc.contains("name=\"viewport\""))
+        assertTrue(inlineDoc.contains("id=\"agclio-default-viewport\""))
         assertTrue(inlineDoc.contains("id=\"agclio-inline-fit\""))
         assertTrue(inlineDoc.contains("min-height: 0 !important"))
         assertTrue(inlineDoc.contains("background: transparent !important"))
         assertTrue(inlineDoc.contains("padding: 0 !important"))
 
-        val fullscreenDoc = buildInteractiveDocument(noViewport, isDark = false, inline = false)
-        assertTrue(fullscreenDoc.contains("name=\"viewport\""))
-        assertFalse(fullscreenDoc.contains("id=\"agclio-inline-fit\""))
-
         val withViewport = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body></body></html>"
-        val preserved = buildInteractiveDocument(withViewport, isDark = false, inline = true)
+        val preserved = buildInteractiveDocument(withViewport, isDark = false)
         assertEquals(1, Regex("name=\"viewport\"").findAll(preserved).count())
+        assertFalse(preserved.contains("id=\"agclio-default-viewport\""))
     }
 
     @Test

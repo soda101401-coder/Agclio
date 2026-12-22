@@ -61,33 +61,35 @@ internal class InteractiveUiJsBridge(
 
 @SuppressLint("SetJavaScriptEnabled")
 internal class InteractiveWebPageView(
-    context: Context,
-    fullScreen: Boolean,
-    cornerRadiusPx: Float
+    context: Context
 ) : WebView(context) {
     val bridge = InteractiveUiJsBridge(context) { AppToastHelper.showToast(it) }
     var onLoadFailure: ((String) -> Unit)? = null
     var onRendererExit: (() -> Unit)? = null
     var onPageVisible: (() -> Unit)? = null
+    var documentVisible = false
+        private set
+    var rendererGone = false
+        private set
+    private var fullscreen = false
+    private var cornerRadiusPx = 0f
+
+    private val previewOutline = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
+        }
+    }
 
     init {
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        if (cornerRadiusPx > 0f) {
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
-                }
-            }
-            clipToOutline = true
-        }
-        isVerticalScrollBarEnabled = fullScreen
+        outlineProvider = previewOutline
+        isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             loadWithOverviewMode = false
             useWideViewPort = true
-            builtInZoomControls = fullScreen
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_NO_CACHE
             allowContentAccess = false
@@ -99,7 +101,7 @@ internal class InteractiveWebPageView(
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
-                if (onPageVisible == null) return
+                if (documentVisible) return
                 view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
                         notifyPageVisible()
@@ -116,6 +118,7 @@ internal class InteractiveWebPageView(
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                rendererGone = true
                 ChatWebViewCache.onRendererGone(view)
                 onRendererExit?.invoke()
                 return true
@@ -124,10 +127,61 @@ internal class InteractiveWebPageView(
         addJavascriptInterface(bridge, "antiGemini")
     }
 
+    fun loadDocument(key: String, baseUrl: String, html: String) {
+        if (tag == key) return
+        tag = key
+        documentVisible = false
+        loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+    }
+
+    fun setPresentation(fill: Boolean, radius: Float) {
+        if (cornerRadiusPx != radius) {
+            cornerRadiusPx = radius
+            clipToOutline = radius > 0f
+            invalidateOutline()
+        }
+        if (fullscreen == fill) return
+        fullscreen = fill
+        isVerticalScrollBarEnabled = fill
+        settings.builtInZoomControls = fill
+        if (documentVisible) applyPresentation()
+    }
+
+    fun clearHostCallbacks() {
+        bridge.onHeight = null
+        bridge.onError = null
+        onLoadFailure = null
+        onRendererExit = null
+        onPageVisible = null
+    }
+
     private fun notifyPageVisible() {
+        if (documentVisible) return
+        documentVisible = true
+        applyPresentation()
         val callback = onPageVisible
         onPageVisible = null
         callback?.invoke()
+    }
+
+    private fun applyPresentation() {
+        evaluateJavascript(
+            """(function(fullscreen) {
+                const current = document.getElementById('agclio-inline-fit');
+                const viewport = document.getElementById('agclio-default-viewport');
+                if (viewport) {
+                    viewport.content = 'width=device-width, initial-scale=1.0, maximum-scale=' + (fullscreen ? '3.0' : '1.0');
+                }
+                if (fullscreen && current) {
+                    window.__agclioInlineFitStyle = current;
+                    current.remove();
+                } else if (!fullscreen && !current && window.__agclioInlineFitStyle) {
+                    document.head.appendChild(window.__agclioInlineFitStyle);
+                }
+                if (!fullscreen && window.__agclioReportHeight) window.__agclioReportHeight();
+            })($fullscreen)""".trimIndent(),
+            null
+        )
     }
 
     private fun reportLoadFailure(detail: CharSequence) {

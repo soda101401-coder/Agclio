@@ -95,8 +95,7 @@ internal fun resolvePreviewFile(context: Context, absolute: String): File {
  */
 internal fun buildInteractiveDocument(
     htmlCode: String,
-    isDark: Boolean,
-    inline: Boolean = true
+    isDark: Boolean
 ): String {
     val themeName = if (isDark) "dark" else "light"
     val primaryHex = if (isDark) "#60A5FA" else "#2563EB"
@@ -131,8 +130,7 @@ internal fun buildInteractiveDocument(
         </style>
     """.trimIndent()
 
-    val inlineFitStyle = if (inline) {
-        """
+    val inlineFitStyle = """
         <style id="agclio-inline-fit">
         html, body {
             background: transparent !important;
@@ -146,10 +144,7 @@ internal fun buildInteractiveDocument(
             overflow-x: hidden !important;
         }
         </style>
-        """.trimIndent()
-    } else {
-        ""
-    }
+    """.trimIndent()
 
     val bridgeScript = """
         <script>
@@ -217,17 +212,13 @@ internal fun buildInteractiveDocument(
     val trimmed = htmlCode.trimStart()
     val isFullDoc = trimmed.startsWith("<!DOCTYPE", ignoreCase = true) ||
         trimmed.startsWith("<html", ignoreCase = true)
+    val defaultViewport =
+        """<meta id="agclio-default-viewport" name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">"""
 
     if (isFullDoc) {
-        val viewportMeta = if (viewportMetaRegex.containsMatchIn(htmlCode)) {
-            ""
-        } else if (inline) {
-            """<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">"""
-        } else {
-            """<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">"""
-        }
+        val viewportMeta = defaultViewport.takeUnless { viewportMetaRegex.containsMatchIn(htmlCode) }.orEmpty()
         val headInjectStart = listOf(viewportMeta, themeVarsStyle).filter { it.isNotBlank() }.joinToString("\n")
-        val headInjectEnd = listOf(inlineFitStyle, bridgeScript).filter { it.isNotBlank() }.joinToString("\n")
+        val headInjectEnd = "$inlineFitStyle\n$bridgeScript"
 
         val headOpenMatch = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE).find(htmlCode)
         val withTheme = if (headOpenMatch != null) {
@@ -244,19 +235,12 @@ internal fun buildInteractiveDocument(
         }
     }
 
-    val viewportContent = if (inline) {
-        "width=device-width, initial-scale=1.0, maximum-scale=1.0"
-    } else {
-        "width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes"
-    }
-    val bodyPadding = if (inline) "0" else "14px"
-
     return """
         <!DOCTYPE html>
         <html data-theme="$themeName">
         <head>
             <meta charset="UTF-8">
-            <meta name="viewport" content="$viewportContent">
+            $defaultViewport
             $themeVarsStyle
             <style>
                 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -267,7 +251,6 @@ internal fun buildInteractiveDocument(
                     width: 100%;
                     overflow-x: hidden;
                 }
-                body { padding: $bodyPadding; }
                 button, input, select, textarea { font-family: inherit; }
             </style>
             $inlineFitStyle
