@@ -6,11 +6,9 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyMcpService
-import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.domain.model.McpServerSpec
 import ai.antigem.domain.model.McpServerState
 import ai.antigem.domain.model.McpToolInfo
-import exa.language_server_pb.DisconnectMcpOAuthRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -66,9 +64,6 @@ class AgyMcpManager(
 
     private val _refreshingMcpServer = MutableStateFlow<String?>(null)
     val refreshingMcpServer: StateFlow<String?> = _refreshingMcpServer.asStateFlow()
-
-    private val _disconnectingOAuthServer = MutableStateFlow<String?>(null)
-    val disconnectingOAuthServer: StateFlow<String?> = _disconnectingOAuthServer.asStateFlow()
 
     private val _mcpErrorMessage = MutableStateFlow<String?>(null)
     val mcpErrorMessage: StateFlow<String?> = _mcpErrorMessage.asStateFlow()
@@ -370,56 +365,6 @@ class AgyMcpManager(
             loadMcpJob?.cancel()
             loadMcpServersNow()
             if (readOrigin() == origin && persistenceError != null) _mcpErrorMessage.value = persistenceError
-        }
-    }
-
-    /** Disconnects stored MCP OAuth credentials for [serverName] via Hub's DisconnectMcpOAuth RPC. */
-    fun disconnectOAuth(serverName: String, account: String = "") {
-        if (!isSafeMcpName(serverName)) {
-            _mcpErrorMessage.value = "无效的 MCP 服务器名称。"
-            return
-        }
-        if (isServerDisabledByAdmin(serverName)) {
-            _mcpErrorMessage.value = "“$serverName”已被管理员停用。"
-            return
-        }
-        val origin = readOrigin()
-        backendScope.launch {
-            _disconnectingOAuthServer.value = serverName
-            _mcpErrorMessage.value = null
-            _mcpStatusMessage.value = null
-            try {
-                if (readOrigin() != origin) return@launch
-                val res = withAgyHubAccount(origin.hub) { client ->
-                    client.DisconnectMcpOAuth().execute(
-                        DisconnectMcpOAuthRequest(
-                            server_name = serverName,
-                            account = account.trim()
-                        )
-                    )
-                    Unit
-                }
-                if (readOrigin() != origin) return@launch
-                if (res.isSuccess) {
-                    loadMcpJob?.cancel()
-                    loadMcpServersNow()
-                    if (readOrigin() == origin) {
-                        _mcpStatusMessage.value = "已断开“$serverName”的 OAuth 授权。"
-                    }
-                } else {
-                    _mcpErrorMessage.value = res.exceptionOrNull()?.message ?: "断开 OAuth 授权失败。"
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                if (readOrigin() == origin) {
-                    _mcpErrorMessage.value = e.message ?: "断开 OAuth 授权失败。"
-                }
-            } finally {
-                if (_disconnectingOAuthServer.value == serverName) {
-                    _disconnectingOAuthServer.value = null
-                }
-            }
         }
     }
 

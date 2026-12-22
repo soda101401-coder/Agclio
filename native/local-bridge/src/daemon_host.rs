@@ -2,7 +2,7 @@
 //!
 //! Centralizes instance ownership (`runtime_id` slots, `execution_id`, monotonic
 //! generation tracking), bounded log capture with ANSI stripping, startup timeout
-//! & failure cleanup, port/environment helpers, and extensible readiness probes.
+//! & failure cleanup, port/environment helpers, and output-based readiness.
 use crate::{
     runtime_stdio::{
         fresh_execution_record, launch_runtime, launch_runtime_admitted, seal_failed_unstarted,
@@ -11,7 +11,6 @@ use crate::{
     wait_for_shutdown,
 };
 use futures_util::future::BoxFuture;
-use regex::Regex;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -53,32 +52,18 @@ pub(crate) trait DaemonMetadata: Clone + Send + Sync + 'static {
 
 impl DaemonMetadata for () {}
 
-/// Context passed to a [`ReadinessProbe`] after the supervisor spawns the child process.
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub(crate) struct ProbeContext {
-    pub(crate) supervisor_pid: Option<u32>,
-    pub(crate) requested_port: u16,
-    pub(crate) runtime_id: String,
-    pub(crate) execution_id: String,
-}
-
-/// Extensible readiness detection hook for foreground daemons.
-///
-/// Implementations may observe ANSI-stripped stdout/stderr lines via [`on_output_line`],
-/// run asynchronous polling (HTTP health checks, lockfile/credential checks, IPC) inside
-/// [`wait_ready`], or combine both strategies.
+/// Readiness detection for a foreground daemon using its output.
 pub(crate) trait ReadinessProbe: Send + Sync {
     type Output: DaemonMetadata;
 
     /// Invoked for every ANSI-stripped, non-empty line emitted on stdout or stderr.
-    fn on_output_line(&self, _line: &str) {}
+    fn on_output_line(&self, line: &str);
 
     /// Invoked when both stdout and stderr close before readiness completes.
-    fn on_output_closed(&self) {}
+    fn on_output_closed(&self);
 
     /// Resolves with adapter metadata once the daemon is ready to accept traffic.
-    fn wait_ready<'a>(&'a self, ctx: ProbeContext) -> BoxFuture<'a, io::Result<Self::Output>>;
+    fn wait_ready(&self) -> BoxFuture<'_, io::Result<Self::Output>>;
 }
 
 /// Readiness probe that parses stdout/stderr lines using a caller-supplied extractor.
@@ -129,7 +114,7 @@ where
         }
     }
 
-    fn wait_ready<'a>(&'a self, _ctx: ProbeContext) -> BoxFuture<'a, io::Result<Self::Output>> {
+    fn wait_ready(&self) -> BoxFuture<'_, io::Result<Self::Output>> {
         let rx = self.rx.lock().unwrap().take();
         let closed_message = self.closed_message;
         Box::pin(async move {
@@ -137,106 +122,6 @@ where
             match rx.await {
                 Ok(result) => result,
                 Err(_) => Err(io::Error::other(closed_message)),
-            }
-        })
-    }
-}
-
-/// Readiness probe that waits for a stdout/stderr line matching a regular expression.
-#[allow(dead_code)]
-pub(crate) struct RegexLineProbe {
-    inner: OutputLineProbe<RegexMatch, Box<dyn Fn(&str) -> Option<RegexMatch> + Send + Sync>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
-pub(crate) struct RegexMatch {
-    pub(crate) matched: String,
-    pub(crate) line: String,
-}
-
-impl DaemonMetadata for RegexMatch {}
-
-#[allow(dead_code)]
-impl RegexLineProbe {
-    pub(crate) fn new(pattern: &str, closed_message: &'static str) -> io::Result<Self> {
-        let regex = Regex::new(pattern).map_err(io::Error::other)?;
-        let parser: Box<dyn Fn(&str) -> Option<RegexMatch> + Send + Sync> =
-            Box::new(move |line: &str| {
-                regex.find(line).map(|m| RegexMatch {
-                    matched: m.as_str().to_owned(),
-                    line: line.to_owned(),
-                })
-            });
-        Ok(Self { inner: OutputLineProbe::new(closed_message, parser) })
-    }
-}
-
-impl ReadinessProbe for RegexLineProbe {
-    type Output = RegexMatch;
-
-    fn on_output_line(&self, line: &str) {
-        self.inner.on_output_line(line);
-    }
-
-    fn on_output_closed(&self) {
-        self.inner.on_output_closed();
-    }
-
-    fn wait_ready<'a>(&'a self, ctx: ProbeContext) -> BoxFuture<'a, io::Result<Self::Output>> {
-        self.inner.wait_ready(ctx)
-    }
-}
-
-/// Readiness probe that runs a custom polling closure with exponential backoff
-/// (suitable for lockfile, credential file, or PID ownership checks).
-#[allow(dead_code)]
-pub(crate) struct PollingProbe<T, F> {
-    check: Arc<F>,
-    initial_delay: Duration,
-    max_delay: Duration,
-    _marker: std::marker::PhantomData<fn() -> T>,
-}
-
-#[allow(dead_code)]
-impl<T, F> PollingProbe<T, F>
-where
-    T: DaemonMetadata,
-    F: Fn(&ProbeContext) -> Option<T> + Send + Sync + 'static,
-{
-    pub(crate) fn new(check: F) -> Self {
-        Self {
-            check: Arc::new(check),
-            initial_delay: Duration::from_millis(30),
-            max_delay: Duration::from_millis(150),
-            _marker: std::marker::PhantomData,
-        }
-    }
-}
-
-impl<T, F> ReadinessProbe for PollingProbe<T, F>
-where
-    T: DaemonMetadata,
-    F: Fn(&ProbeContext) -> Option<T> + Send + Sync + 'static,
-{
-    type Output = T;
-
-    fn wait_ready<'a>(&'a self, ctx: ProbeContext) -> BoxFuture<'a, io::Result<Self::Output>> {
-        let check = self.check.clone();
-        let mut delay = self.initial_delay;
-        let max_delay = self.max_delay;
-        Box::pin(async move {
-            loop {
-                let probe_ctx = ctx.clone();
-                let checker = check.clone();
-                let outcome = tokio::task::spawn_blocking(move || (checker)(&probe_ctx))
-                    .await
-                    .map_err(io::Error::other)?;
-                if let Some(result) = outcome {
-                    return Ok(result);
-                }
-                tokio::time::sleep(delay).await;
-                delay = (delay * 2).min(max_delay);
             }
         })
     }
@@ -438,12 +323,6 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             tail.clone(),
         ));
 
-        let probe_ctx = ProbeContext {
-            supervisor_pid: child.id(),
-            requested_port: spec.port,
-            runtime_id: spec.runtime_id.clone(),
-            execution_id: spec.execution_id.clone(),
-        };
         let timeout_secs = spec.startup_timeout.as_secs();
         let ready = tokio::select! {
             result = child.wait() => match result {
@@ -454,7 +333,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                 Err(error) => Err(error),
             },
             _ = wait_for_shutdown(self.shutdown.clone()) => Err(io::Error::other("Bridge is stopping")),
-            result = tokio::time::timeout(spec.startup_timeout, probe.wait_ready(probe_ctx)) => match result {
+            result = tokio::time::timeout(spec.startup_timeout, probe.wait_ready()) => match result {
                 Ok(Ok(metadata)) => Ok(metadata),
                 Ok(Err(error)) => Err(error),
                 Err(_) => Err(io::Error::other(format!(
@@ -867,7 +746,6 @@ async fn capture_output<P: ReadinessProbe>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
 
     #[test]
     fn strips_ansi_csi_and_osc_sequences() {
@@ -914,56 +792,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regex_line_probe_resolves_and_reports_stream_close() {
-        let probe = RegexLineProbe::new(r"http://127\.0\.0\.1:\d+", "stream closed").unwrap();
-        probe.on_output_line("starting server...");
-        probe.on_output_line("listening on http://127.0.0.1:9090/health");
-        let matched = probe
-            .wait_ready(ProbeContext {
-                supervisor_pid: None,
-                requested_port: 9090,
-                runtime_id: "app:termux".into(),
-                execution_id: "exec".into(),
-            })
-            .await
-            .unwrap();
-        assert_eq!(matched.matched, "http://127.0.0.1:9090");
-
-        let closed_probe = RegexLineProbe::new(r"ready", "closed early").unwrap();
-        closed_probe.on_output_closed();
-        let err = closed_probe
-            .wait_ready(ProbeContext {
-                supervisor_pid: None,
-                requested_port: 0,
-                runtime_id: "app:termux".into(),
-                execution_id: "exec".into(),
-            })
-            .await
-            .unwrap_err();
-        assert_eq!(err.to_string(), "closed early");
-    }
-
-    #[tokio::test]
-    async fn polling_probe_waits_for_custom_condition() {
-        let attempts = Arc::new(AtomicUsize::new(0));
-        let counter = attempts.clone();
-        let probe = PollingProbe::new(move |_ctx| {
-            if counter.fetch_add(1, Ordering::Relaxed) >= 2 {
-                Some(())
-            } else {
-                None
-            }
+    async fn output_line_probe_handles_split_output_and_early_close() {
+        let probe = OutputLineProbe::new("closed early", |line: &str| {
+            (line == "DSH ready").then_some(())
         });
-        probe
-            .wait_ready(ProbeContext {
-                supervisor_pid: Some(1234),
-                requested_port: 8080,
-                runtime_id: "app:termux".into(),
-                execution_id: "exec".into(),
-            })
-            .await
-            .unwrap();
-        assert!(attempts.load(Ordering::Relaxed) >= 3);
+        let tail = Arc::new(Mutex::new(Some(VecDeque::new())));
+        let mut buf = Vec::new();
+        push_stream_bytes(&mut buf, b"starting\r\n\x1b[32m  DSH re", &probe, &tail);
+        assert!(probe.tx.lock().unwrap().is_some());
+        push_stream_bytes(&mut buf, b"ady  \x1b[0m", &probe, &tail);
+        flush_stream_bytes(&mut buf, &probe, &tail);
+        probe.wait_ready().await.unwrap();
+        probe.on_output_closed();
+        assert_eq!(probe.wait_ready().await.unwrap_err().to_string(), "Readiness probe already consumed");
+
+        let closed = OutputLineProbe::new("closed early", |_: &str| None::<()>);
+        closed.on_output_closed();
+        assert_eq!(closed.wait_ready().await.unwrap_err().to_string(), "closed early");
     }
 
     #[tokio::test]

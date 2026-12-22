@@ -44,7 +44,6 @@ import exa.language_server_pb.DefaultAgentConfig
 import exa.language_server_pb.DefaultProjectEnvironment
 import exa.language_server_pb.DeleteAgentMessageRequest
 import exa.language_server_pb.DeployTarget
-import exa.language_server_pb.DisconnectMcpOAuthRequest
 import exa.language_server_pb.ElicitationInteraction
 import exa.language_server_pb.FilePermissionInteraction
 import exa.language_server_pb.GetSlashCommandsRequest
@@ -429,25 +428,6 @@ class AgyChatService {
         )
         withAgyHubCascade(hubUrl, cascadeId) { client ->
             client.SendAllQueuedMessages().execute(req)
-            Unit
-        }
-    }
-
-    /**
-     * Disconnects OAuth credentials for an MCP server via DisconnectMcpOAuth RPC.
-     */
-    suspend fun disconnectMcpOAuth(
-        serverName: String,
-        account: String = "",
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        require(serverName.isNotBlank()) { "MCP serverName must not be blank" }
-        val req = DisconnectMcpOAuthRequest(
-            server_name = serverName,
-            account = account
-        )
-        withAgyHubAccount(hubUrl) { client ->
-            client.DisconnectMcpOAuth().execute(req)
             Unit
         }
     }

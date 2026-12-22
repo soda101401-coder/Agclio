@@ -377,29 +377,6 @@ internal fun AgyChatBackend.refreshQueuedMessages(conversationId: String) {
     } + pending
 }
 
-internal fun AgyChatBackend.markLastAssistantMessageDisconnected() {
-    val list = _messages.value.toMutableList()
-    var updated = false
-    for (i in list.indices.reversed()) {
-        val msg = list[i]
-        if (msg.role == MessageRole.ASSISTANT && msg.isStreaming) {
-            val newContent = if (msg.content.isBlank() && msg.toolCalls.isEmpty()) {
-                ChatErrorPresentation(
-                    title = application.getString(R.string.onboarding_chat_agy_interrupted_title),
-                    userMessage = application.getString(R.string.onboarding_chat_agy_interrupted_detail)
-                ).marker()
-            } else {
-                msg.content
-            }
-            list[i] = msg.copy(content = newContent, isStreaming = false)
-            updated = true
-        }
-    }
-    if (updated) {
-        _messages.value = list
-    }
-}
-
 internal suspend fun AgyChatBackend.executeStream(
     conv: Conversation,
     currentHistory: List<ChatMessage>,
