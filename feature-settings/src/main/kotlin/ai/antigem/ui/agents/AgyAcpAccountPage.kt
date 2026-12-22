@@ -11,6 +11,7 @@ import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.DarkWorkspaceTheme
 import ai.antigem.ui.cloud.OnAppResume

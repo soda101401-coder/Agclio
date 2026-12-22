@@ -202,7 +202,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
         if (hasJobFeedback) {
             ai.antigem.ui.settings.AgentCliJobFeedback(
                 job?.kind, running, job?.exitCode,
-                job?.log.orEmpty(), agent = "agy", local = nativeJob,
+                job?.log.orEmpty(), local = nativeJob,
                 inlineProgressHandled = installed,
                 applyHorizontalPadding = true,
             )
