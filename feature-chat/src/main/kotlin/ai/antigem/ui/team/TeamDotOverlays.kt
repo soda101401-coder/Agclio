@@ -389,9 +389,9 @@ internal fun TeamDotMessageContextOverlay(
                     modifier = Modifier
                         .widthIn(min = 120.dp, max = 316.dp)
                         .dsSoftPopoverShadow(
-                            elevation = if (isDark) 14.dp else 16.dp,
+                            elevation = if (dark) 14.dp else 16.dp,
                             cornerRadius = 22.dp,
-                            isDark = isDark,
+                            isDark = dark,
                             alphaScale = 1f,
                         )
                         .dsSurfaceInnerRim(shape = previewShape, tier = DsSurfaceRimTier.FLOATING)
@@ -426,9 +426,9 @@ internal fun TeamDotMessageContextOverlay(
                     modifier = Modifier
                         .width(216.dp)
                         .dsSoftPopoverShadow(
-                            elevation = if (isDark) 14.dp else 16.dp,
+                            elevation = if (dark) 14.dp else 16.dp,
                             cornerRadius = 22.dp,
-                            isDark = isDark,
+                            isDark = dark,
                             alphaScale = 1f,
                         )
                         .dsSurfaceInnerRim(shape = menuShape, tier = DsSurfaceRimTier.FLOATING),
