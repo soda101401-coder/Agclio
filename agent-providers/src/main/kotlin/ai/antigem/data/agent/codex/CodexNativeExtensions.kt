@@ -575,10 +575,14 @@ internal suspend fun CodexChatBackend.mcpListImpl(threadId: String?, expectedTar
     if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
     else if (binding != null) check(RustCodexRuntime.isActiveBinding(application, binding)) { "Codex 服务已变化。" }
     (cfg.keys + live.keys).sorted().map { name ->
-        val st = live[name]
-        val pluginId = st.str("pluginId")
+        val observed = live[name]
+        val pluginId = observed.str("pluginId")
         val configurable = name in cfg && pluginId == null
         val config = if (configurable) cfg[name].obj() ?: JsonObject(emptyMap()) else JsonObject(emptyMap())
+        val st = observed?.takeUnless { row ->
+            // A full endpoint (including explicit null for stdio) can disprove this match; omission cannot.
+            configurable && row["httpUrl"]?.let { it != (config["url"] ?: JsonNull) } == true
+        }
         val toolCount = st.o("tools")?.size ?: st.a("tools")?.size ?: 0
         val toolsError = st.str("toolsError")?.takeIf { it.isNotBlank() }
         val status = st.str("runtimeStatus")

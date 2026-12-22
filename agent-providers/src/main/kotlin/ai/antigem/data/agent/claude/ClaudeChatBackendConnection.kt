@@ -279,7 +279,7 @@ internal suspend fun ClaudeChatBackend.loadAndAttach(id: String) {
     val res = client.history(id)
     if (!ownsLoad()) return
     if (ClaudeTranscript.isSubagentId(id)) {
-        res.onSuccess { h -> showSubagent(id, h) }
+        res.onSuccess { h -> showSubagent(id, h, ::ownsLoad) }
             .onFailure { _isLoadingConversation.value = false; _conversationError.value = "无法加载子智能体：${it.message}" }
         return
     }
@@ -330,7 +330,8 @@ internal suspend fun ClaudeChatBackend.loadAndAttach(id: String) {
  * A subagent's transcript, read-only: no process and no live connection (Claude cannot resume a subagent). While it
  * is running its transcript is read again every few seconds.
  */
-internal fun ClaudeChatBackend.showSubagent(id: String, h: ClaudeHistoryResponse) {
+private fun ClaudeChatBackend.showSubagent(id: String, h: ClaudeHistoryResponse, ownsLoad: () -> Boolean) {
+    if (!ownsLoad()) return
     transcript.reset(id)
     h.entries.forEach { transcript.applyHistory(it) }
     transcript.finishHistory()
@@ -340,10 +341,11 @@ internal fun ClaudeChatBackend.showSubagent(id: String, h: ClaudeHistoryResponse
     if (_conversations.value.find { it.id == id }?.isRunning != true) return
     backendScope.launch(worker) {
         delay(4_000)
-        if (attachedId != id) return@launch
+        if (!ownsLoad()) return@launch
         refreshSessions()
+        if (!ownsLoad()) return@launch
         val fresh = client.history(id).getOrNull() ?: return@launch
-        if (attachedId == id) showSubagent(id, fresh)
+        showSubagent(id, fresh, ownsLoad)
     }
 }
 

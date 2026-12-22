@@ -295,7 +295,8 @@ class AgyHubClient {
         val nonWorkspaceFileAccessPolicy: String = "AGENT_SETTING_POLICY_ASK",
         val artifactReviewMode: String = "ARTIFACT_REVIEW_MODE_ALWAYS",
         val enableTerminalSandbox: Boolean = false,
-        val globalPermissionGrants: GlobalPermissionGrants = GlobalPermissionGrants()
+        val globalPermissionGrants: GlobalPermissionGrants = GlobalPermissionGrants(),
+        val planningMode: String = "PLANNING_MODE_UNSPECIFIED"
     )
 
     data class ProjectItem(

@@ -28,7 +28,6 @@ import exa.language_server_pb.Resources
 import exa.language_server_pb.SaveMediaAsArtifactRequest
 import exa.language_server_pb.UpdateProjectRequest
 import exa.language_server_pb.UserConfig
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
@@ -44,19 +43,11 @@ import okio.ByteString.Companion.decodeBase64
  */
 class AgyProjectService {
     private val settingsWriteMutex = Mutex()
-    private val lastPlanningModeByHub = ConcurrentHashMap<String, String>()
 
     companion object {
         private const val TAG = "AgyProjectService"
         val instance by lazy { AgyProjectService() }
     }
-
-    /** Returns the latest observed [PlanningMode] enum name for [hubUrl], or `PLANNING_MODE_UNSPECIFIED`. */
-    fun lastObservedPlanningMode(hubUrl: String = AuthPreferences.currentHubUrl): String =
-        lastPlanningModeByHub[hubUrl.trim()] ?: PlanningMode.PLANNING_MODE_UNSPECIFIED.name
-
-    private fun parsePlanningMode(userSettings: JetboxState_UserSettings): String =
-        userSettings.planning_mode.name
 
     private fun toPlanningModeProto(raw: String): PlanningMode =
         when (raw.trim().uppercase()) {
@@ -138,10 +129,7 @@ class AgyProjectService {
         withAgyHubAccount(hubUrl) { it.DeleteMediaArtifact().execute(req); Unit }
     }
 
-    private fun parseGlobalUserSettings(
-        userSettings: JetboxState_UserSettings,
-        hubUrl: String? = null
-    ): GlobalUserSettings {
+    private fun parseGlobalUserSettings(userSettings: JetboxState_UserSettings): GlobalUserSettings {
         val autoExec = userSettings.auto_execution_policy.name
         val fileAccess = userSettings.non_workspace_file_access_policy.name.takeUnless {
             it == "AGENT_SETTING_POLICY_UNSPECIFIED"
@@ -152,10 +140,6 @@ class AgyProjectService {
         }
         val artifactReview = userSettings.artifact_review_mode.name
         val sandbox = userSettings.enable_terminal_sandbox
-        val planningMode = parsePlanningMode(userSettings)
-        if (!hubUrl.isNullOrBlank()) {
-            lastPlanningModeByHub[hubUrl.trim()] = planningMode
-        }
         val grants = userSettings.global_permission_grants
         return GlobalUserSettings(
             autoExecutionPolicy = autoExec,
@@ -166,7 +150,8 @@ class AgyProjectService {
                 allow = grants?.allow ?: emptyList(),
                 deny = grants?.deny ?: emptyList(),
                 ask = grants?.ask ?: emptyList()
-            )
+            ),
+            planningMode = userSettings.planning_mode.name
         )
     }
 
@@ -188,14 +173,14 @@ class AgyProjectService {
                         .firstOrNull { frame ->
                             val raw = frame.user_config?.user_settings ?: frame.state?.user_settings
                                 ?: return@firstOrNull false
-                            val parsed = parseGlobalUserSettings(raw, hubUrl)
+                            val parsed = parseGlobalUserSettings(raw)
                             latest = parsed
                             waitUntil == null || waitUntil(parsed)
                         }
                 }
                 val result = matched?.let { frame ->
                     (frame.user_config?.user_settings ?: frame.state?.user_settings)
-                        ?.let { parseGlobalUserSettings(it, hubUrl) }
+                        ?.let(::parseGlobalUserSettings)
                 } ?: latest
                     ?: return@withContext Result.failure(Exception("JetboxSubscribeToState timeout"))
                 Result.success(result)
@@ -215,34 +200,11 @@ class AgyProjectService {
         hubUrl: String = AuthPreferences.currentHubUrl,
         waitUntil: ((String) -> Boolean)? = null,
         timeoutMs: Long = 5000L
-    ): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            var latest: String? = null
-            val matched = withTimeoutOrNull(timeoutMs) {
-                boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }
-                    .firstOrNull { frame ->
-                        val raw = frame.user_config?.user_settings ?: frame.state?.user_settings
-                            ?: return@firstOrNull false
-                        val mode = parsePlanningMode(raw)
-                        lastPlanningModeByHub[hubUrl.trim()] = mode
-                        latest = mode
-                        waitUntil == null || waitUntil(mode)
-                    }
-            }
-            val result = matched?.let { frame ->
-                (frame.user_config?.user_settings ?: frame.state?.user_settings)?.let { raw ->
-                    parsePlanningMode(raw).also { lastPlanningModeByHub[hubUrl.trim()] = it }
-                }
-            } ?: latest
-                ?: return@withContext Result.failure(Exception("JetboxSubscribeToState timeout"))
-            Result.success(result)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "fetchPlanningMode failed: ${e.message}")
-            Result.failure(e)
-        }
-    }
+    ): Result<String> = fetchGlobalUserSettings(
+        hubUrl = hubUrl,
+        waitUntil = waitUntil?.let { predicate -> { settings: GlobalUserSettings -> predicate(settings.planningMode) } },
+        timeoutMs = timeoutMs
+    ).map { it.planningMode }
 
     /**
      * Updates daemon user settings via JetboxWriteState.
@@ -311,9 +273,6 @@ class AgyProjectService {
                 )
                 val primaryRes = withAgyHubAccount(hubUrl) { it.JetboxWriteState().execute(primaryReq); Unit }
                 if (primaryRes.isFailure) return@withLock primaryRes
-                if (resolvedPlanningMode != null) {
-                    lastPlanningModeByHub[hubUrl.trim()] = resolvedPlanningMode.name
-                }
 
                 // Compatibility fallback for AGY Hub builds that ignore sandbox=false when
                 // state or AGENT_PERMISSION_PRESET_NONE is included in JetboxWriteStateRequest.

@@ -78,6 +78,8 @@ class AgySecuritySettingsManager(
     @Volatile private var settingsOrigin: AgyHubPinnedOperation? = null
     private var settingsRead: Job? = null
     private var settingsReadOrigin: AgyHubPinnedOperation? = null
+    // Guarded by this manager's lock; a pre-write refresh cannot overwrite a confirmed mode.
+    private var planningConfirmationRevision = 0L
 
     private fun currentSettingsOrigin(): AgyHubPinnedOperation? =
         settingsOrigin?.takeIf { settingsHub == AuthPreferences.currentHubUrl &&
@@ -129,6 +131,7 @@ class AgySecuritySettingsManager(
         settingsReadOrigin = pinned
         return backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val owner = currentCoroutineContext()[Job]
+            var planningAtReadStart = -1L
             try {
                 synchronized(this@AgySecuritySettingsManager) {
                     if (settingsRead != owner || hubUrl != AuthPreferences.currentHubUrl) return@launch
@@ -143,11 +146,11 @@ class AgySecuritySettingsManager(
                     _isGlobalSettingsLoading.value = true
                     _isProjectsLoading.value = true
                     _globalSettingsError.value = null
+                    planningAtReadStart = planningConfirmationRevision
                 }
                 val verified = origin.getOrThrow()
                 withContext(verified) {
                     val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
-                    val observedPlanning = AgyProjectService.instance.lastObservedPlanningMode(hubUrl)
                     val projectRes = agyHubClient.fetchAllProjects(hubUrl)
                     synchronized(this@AgySecuritySettingsManager) {
                         if (settingsRead != owner) return@withContext
@@ -156,7 +159,9 @@ class AgySecuritySettingsManager(
                         settingsOrigin = verified.takeIf { globalRes.isSuccess }
                         _projectsList.value = projectRes.getOrNull().orEmpty()
                         _globalSecuritySettings.value = globalRes.getOrNull()
-                        _planningMode.value = if (globalRes.isSuccess) observedPlanning else PLANNING_MODE_UNSPECIFIED
+                        if (planningConfirmationRevision == planningAtReadStart) {
+                            _planningMode.value = globalRes.getOrNull()?.planningMode ?: PLANNING_MODE_UNSPECIFIED
+                        }
                         _globalSettingsError.value = globalRes.exceptionOrNull()?.message
                     }
                 }
@@ -169,7 +174,9 @@ class AgySecuritySettingsManager(
                     ) {
                         settingsOrigin = null
                         _globalSecuritySettings.value = null
-                        _planningMode.value = PLANNING_MODE_UNSPECIFIED
+                        if (planningConfirmationRevision == planningAtReadStart) {
+                            _planningMode.value = PLANNING_MODE_UNSPECIFIED
+                        }
                         _projectsList.value = emptyList()
                         _globalSettingsError.value = failure.message
                     }
@@ -240,7 +247,9 @@ class AgySecuritySettingsManager(
                 settingsHub = hubUrl
                 _globalSettingsError.value = confirmed.exceptionOrNull()?.message
                 val observedMode = confirmed.getOrNull()
-                if (observedMode != null) {
+                if (observedMode != null) synchronized(this@AgySecuritySettingsManager) {
+                    if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
+                    planningConfirmationRevision++
                     _planningMode.value = observedMode
                     applied = observedMode == normalized
                 }
