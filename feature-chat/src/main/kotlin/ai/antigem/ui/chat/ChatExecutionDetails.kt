@@ -9,13 +9,10 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -186,10 +183,14 @@ internal fun ExecutionRecordDetails(
     val totalAdded = remember(diffEntries) { diffEntries.sumOf { it.addedLines ?: 0 } }
     val totalRemoved = remember(diffEntries) { diffEntries.sumOf { it.removedLines ?: 0 } }
     val spacing = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+    var showAllRecords by remember(activeTab) { mutableStateOf(false) }
+    val pageLimit = 24
+    val displayed = if (showAllRecords || visible.size <= pageLimit) visible else visible.take(pageLimit)
+    val remainingCount = (visible.size - displayed.size).coerceAtLeast(0)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        verticalArrangement = spacing
     ) {
         if (hasChanges) {
             ExecutionGhostTabBar(
@@ -201,23 +202,32 @@ internal fun ExecutionRecordDetails(
                 onSelect = { selectedTab = it }
             )
         }
-        when {
-            visible.isEmpty() -> Text(
+        if (visible.isEmpty()) {
+            Text(
                 stringResource(R.string.agclio_execution_no_records),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            visible.size > 8 -> LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                verticalArrangement = spacing
-            ) {
-                items(visible, key = { it.key }, contentType = { it.contentType }) { renderRecord(it) }
+        } else {
+            displayed.forEach { record ->
+                key(activeTab, record.key) { renderRecord(record) }
             }
-            else -> Column(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = spacing
-            ) {
-                visible.forEach { record -> key(activeTab, record.key) { renderRecord(record) } }
+            if (remainingCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showAllRecords = true }
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = "展开其余 $remainingCount 条记录",
+                        style = AgclioDesign.typography.rowSubtitle,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
     }

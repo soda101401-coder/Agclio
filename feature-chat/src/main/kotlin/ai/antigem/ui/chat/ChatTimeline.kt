@@ -498,8 +498,7 @@ internal fun ChatTimeline(
                                                     ) {
                                                         ExecutionRecordDetails(
                                                             feedItem.records,
-                                                            renderExecutionRecord,
-                                                            modifier = Modifier.heightIn(max = if (isLiveTrace) 220.dp else 420.dp)
+                                                            renderExecutionRecord
                                                         )
                                                     }
                                                 }
