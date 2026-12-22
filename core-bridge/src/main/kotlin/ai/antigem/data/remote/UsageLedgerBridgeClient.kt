@@ -238,8 +238,8 @@ object UsageLedgerBridgeClient {
                             add(
                                 buildJsonObject {
                                     put("timestampMs", comp.timestampMs)
-                                    if (comp.beforeTokens != null) put("tokensBefore", comp.beforeTokens.toLong())
-                                    if (comp.afterTokens != null) put("tokensAfter", comp.afterTokens.toLong())
+                                    comp.beforeTokens?.let { put("tokensBefore", it.toLong()) }
+                                    comp.afterTokens?.let { put("tokensAfter", it.toLong()) }
                                     if (comp.summary.isNotBlank()) put("summary", comp.summary)
                                 },
                             )

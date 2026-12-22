@@ -20,7 +20,7 @@ import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 /**
- * Thin Kotlin client for Rust `TeamControlPlane` (`/api/local/team/control/*`),
+ * Thin Kotlin client for the Rust `TeamControlPlane` routes,
  * enabling direct Rust-to-Rust team dispatch via `SessionRuntime`.
  */
 class TeamControlClient(
