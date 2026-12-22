@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.ThemeManager
@@ -335,12 +336,10 @@ fun DsCompactPopoverMotion(
     val containerBounds = LocalButtonContainerBounds.current
     val jellyContainer = usesJellyPopupMotion(motionStyle, reducedMotion) && containerBounds != null
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
-    val scaleXAnim = remember {
-        Animatable(if (reducedMotion) 1f else AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle))
-    }
-    val scaleYAnim = remember {
-        Animatable(if (reducedMotion) 1f else AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle))
-    }
+    val startX = AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle)
+    val startY = AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle)
+    val scaleXAnim = remember { Animatable(if (reducedMotion) 1f else startX) }
+    val scaleYAnim = remember { Animatable(if (reducedMotion) 1f else startY) }
     val latestOnClosed by rememberUpdatedState(onClosed)
     var closeDelivered by remember { mutableStateOf(false) }
     val revealReady = LocalButtonRevealReady.current || reducedMotion || closing
@@ -358,8 +357,10 @@ fun DsCompactPopoverMotion(
                 visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
             } else if (jellyContainer) {
                 visibility.snapTo(1f)
-                scaleXAnim.snapTo(1f)
-                scaleYAnim.animateTo(1f, AppMotion.Transitions.compactPopoverScaleY(true, motionStyle))
+                coroutineScope {
+                    launch { scaleXAnim.animateTo(1f, Ios27Motion.popupDropletOpenXSpring()) }
+                    launch { scaleYAnim.animateTo(1f, Ios27Motion.popupDropletOpenYSpring()) }
+                }
             } else {
                 coroutineScope {
                     launch { visibility.animateTo(1f, AppMotion.popoverReveal(open = true)) }
@@ -375,10 +376,10 @@ fun DsCompactPopoverMotion(
             } else if (motionStyle == PopupMotionStyle.CRISP) {
                 visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
             } else if (jellyContainer) {
-                scaleYAnim.animateTo(
-                    AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle),
-                    AppMotion.Transitions.compactPopoverScaleY(false, motionStyle)
-                )
+                coroutineScope {
+                    launch { scaleXAnim.animateTo(startX, Ios27Motion.popupDropletCloseXSpring()) }
+                    launch { scaleYAnim.animateTo(startY, Ios27Motion.popupDropletCloseYSpring()) }
+                }
             } else {
                 coroutineScope {
                     launch { visibility.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
@@ -401,10 +402,13 @@ fun DsCompactPopoverMotion(
         }
     }
     val shadowInset = LocalPopoverShadowInset.current
-    val startY = AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle)
-    val jellyProgress = {
+    val jellyProgressX = {
+        val denom = (1f - startX).coerceAtLeast(0.01f)
+        ((scaleXAnim.value - startX) / denom).coerceAtLeast(0f)
+    }
+    val jellyProgressY = {
         val denom = (1f - startY).coerceAtLeast(0.01f)
-        ((scaleYAnim.value - startY) / denom).coerceIn(0f, 1.04f)
+        ((scaleYAnim.value - startY) / denom).coerceAtLeast(0f)
     }
     Box(
         if (jellyContainer) {
@@ -431,13 +435,16 @@ fun DsCompactPopoverMotion(
         contentAlignment = contentAlignment
     ) {
         if (jellyContainer) {
+            val isDark = isAppInDarkTheme()
             Box(
                 Modifier.padding(shadowInset).dsJellyContainerClip(
                     boundsProvider = { containerBounds?.value },
-                    progressProvider = jellyProgress,
+                    progressProvider = jellyProgressY,
+                    progressXProvider = jellyProgressX,
                     openRadius = AgclioDesign.radii.popover,
                     visible = { revealReady },
-                    settledProvider = { !closing && !scaleYAnim.isRunning },
+                    settledProvider = { !closing && !scaleXAnim.isRunning && !scaleYAnim.isRunning },
+                    isDark = isDark,
                 )
             ) {
                 CompositionLocalProvider(
@@ -445,7 +452,7 @@ fun DsCompactPopoverMotion(
                     LocalActionSurfaceInteractive provides !closing,
                     LocalJellyPopupBodyMotion provides Modifier.dsJellyContentFadeThrough(
                         boundsProvider = { containerBounds?.value },
-                        progressProvider = jellyProgress,
+                        progressProvider = { minOf(jellyProgressX(), jellyProgressY()) },
                         closingProvider = { closing },
                     )
                 ) { content() }
@@ -481,13 +488,28 @@ fun DsAnchoredPopupMotion(
     val revealReady = LocalButtonRevealReady.current || reduced
     val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
     val transition = rememberTransition(visibleState, label = "anchored_popup_jelly")
-    val scaleYState = transition.animateFloat(
-        transitionSpec = { AppMotion.Transitions.popoverScaleY(targetState, motionStyle, reduced) },
-        label = "popover_jelly_progress"
+    val isDark = isAppInDarkTheme()
+    val scaleXState = transition.animateFloat(
+        transitionSpec = {
+            if (targetState) Ios27Motion.popupDropletOpenXSpring(reduced)
+            else Ios27Motion.popupDropletCloseXSpring(reduced)
+        },
+        label = "popover_jelly_progress_x"
     ) { if (it || reduced) 1f else closedScale }
+    val scaleYState = transition.animateFloat(
+        transitionSpec = {
+            if (targetState) Ios27Motion.popupDropletOpenYSpring(reduced)
+            else Ios27Motion.popupDropletCloseYSpring(reduced)
+        },
+        label = "popover_jelly_progress_y"
+    ) { if (it || reduced) 1f else closedScale }
+    val progressXProvider = {
+        val denom = (1f - closedScale).coerceAtLeast(0.01f)
+        ((scaleXState.value - closedScale) / denom).coerceAtLeast(0f)
+    }
     val progressProvider = {
         val denom = (1f - closedScale).coerceAtLeast(0.01f)
-        ((scaleYState.value - closedScale) / denom).coerceIn(0f, 1.04f)
+        ((scaleYState.value - closedScale) / denom).coerceAtLeast(0f)
     }
     Box(
         Modifier
@@ -495,16 +517,18 @@ fun DsAnchoredPopupMotion(
             .dsJellyContainerClip(
                 boundsProvider = { containerBounds?.value },
                 progressProvider = progressProvider,
+                progressXProvider = progressXProvider,
                 openRadius = AgclioDesign.radii.popover,
                 visible = { revealReady },
                 settledProvider = { visibleState.targetState && visibleState.isIdle },
+                isDark = isDark,
             )
     ) {
         CompositionLocalProvider(
             LocalPopoverShadowInset provides 0.dp,
             LocalJellyPopupBodyMotion provides Modifier.dsJellyContentFadeThrough(
                 boundsProvider = { containerBounds?.value },
-                progressProvider = progressProvider,
+                progressProvider = { minOf(progressXProvider(), progressProvider()) },
                 closingProvider = { !visibleState.targetState },
             )
         ) { content() }
@@ -653,7 +677,7 @@ fun DsAnchoredPopup(
                     DsFloatingPopover(
                         modifier = (if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
                         else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth))
-                            .dsElasticPress(enabled = expanded),
+                            .dsElasticPress(enabled = expanded, highlightShape = RoundedCornerShape(AgclioDesign.radii.popover)),
                         contentPadding = PaddingValues(0.dp),
                         backdrop = true
                     ) {

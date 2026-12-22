@@ -1,5 +1,6 @@
 package ai.antigem.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
@@ -10,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sign
 import kotlin.math.sqrt
 
@@ -66,6 +68,43 @@ object Ios27Motion {
     const val PopupBouncyCloseDampingRatio = 0.84f
     const val PopupDropletReturnStiffness = 165f
     const val PopupDropletReturnDampingRatio = 0.80f
+
+    // Agclio's two-axis droplet adaptation. Prism's opening uses one 400 / 0.754 spring.
+    // Opening: X leads (460 / 0.78); Y reuses Prism's opening spring.
+    // Closing: Y leads (210 / 0.84); X retains the softer droplet tail (165 / 0.80).
+    const val PopupDropletOpenXStiffness = 460f
+    const val PopupDropletOpenXDampingRatio = 0.78f
+    const val PopupDropletOpenYStiffness = PopupOpenStiffness
+    const val PopupDropletOpenYDampingRatio = PopupOpenDampingRatio
+    const val PopupDropletCloseXStiffness = PopupDropletReturnStiffness
+    const val PopupDropletCloseXDampingRatio = PopupDropletReturnDampingRatio
+    const val PopupDropletCloseYStiffness = PopupBouncyCloseStiffness
+    const val PopupDropletCloseYDampingRatio = PopupBouncyCloseDampingRatio
+
+    // TelegramMessenger/Telegram-iOS TouchEffect.swift (2d3694841e804, GPL-2.0-or-later).
+    // Independent Compose mapping of the spring parameters and fixed radial highlight.
+    const val TouchEffectLiftOnMass = 1.36f
+    const val TouchEffectLiftOnStiffness = 568f
+    const val TouchEffectLiftOnDamping = 39.7f
+    const val TouchEffectLiftOffMass = 2f
+    const val TouchEffectLiftOffStiffness = 460f
+    const val TouchEffectLiftOffDamping = 21.8f
+    const val TouchEffectFadeInMs = 120
+    const val TouchEffectFadeOutMs = 220
+    val TouchEffectHighlightDiameter = 300.dp
+    val TouchEffectEaseOut: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+    val TouchEffectEaseInOut: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
+    fun touchEffectLiftSpring(tracking: Boolean): SpringSpec<Float> {
+        val mass = if (tracking) TouchEffectLiftOnMass else TouchEffectLiftOffMass
+        val stiffness = if (tracking) TouchEffectLiftOnStiffness else TouchEffectLiftOffStiffness
+        val damping = if (tracking) TouchEffectLiftOnDamping else TouchEffectLiftOffDamping
+        return spring(
+            stiffness = stiffness / mass,
+            dampingRatio = damping / (2f * sqrt(stiffness * mass)),
+            visibilityThreshold = 0.001f,
+        )
+    }
 
     // Inline Disclosure Unfold (prism_ui/lib/collapsible_section.dart)
     const val UnfoldStiffness = 631.65f
@@ -321,6 +360,48 @@ object Ios27Motion {
         else spring(
             dampingRatio = BarItemPresenceDampingRatio,
             stiffness = BarItemPresenceStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    /**
+     * `prism_ui/lib/motion.dart` impulse envelope peaking at exactly `1.0` when `timeSec == peakSec`.
+     */
+    fun riseAndFall(timeSec: Float, peakSec: Float, sharpness: Float): Float {
+        if (timeSec <= 0f || peakSec <= 0f || sharpness <= 0f) return 0f
+        val x = (timeSec / peakSec).toDouble()
+        val s = sharpness.toDouble()
+        return (x.pow(s) * exp(s * (1.0 - x))).toFloat()
+    }
+
+    fun popupDropletOpenXSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PopupDropletOpenXDampingRatio,
+            stiffness = PopupDropletOpenXStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun popupDropletOpenYSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PopupDropletOpenYDampingRatio,
+            stiffness = PopupDropletOpenYStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun popupDropletCloseXSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PopupDropletCloseXDampingRatio,
+            stiffness = PopupDropletCloseXStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun popupDropletCloseYSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PopupDropletCloseYDampingRatio,
+            stiffness = PopupDropletCloseYStiffness,
             visibilityThreshold = 0.001f,
         )
 }

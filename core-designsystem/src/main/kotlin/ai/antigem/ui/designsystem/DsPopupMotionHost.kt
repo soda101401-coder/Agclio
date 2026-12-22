@@ -2,7 +2,9 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.PopupMotionStyle
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.rememberPopupMotionStyle
 import ai.antigem.theme.usesJellyPopupMotion
 import androidx.compose.animation.core.Animatable
@@ -24,12 +26,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Shared popup open/close state machine and jelly/spring container host used by
+ * Shared popup open/close state machine and dual-axis droplet/spring container host used by
  * [DsAnchoredPopup] and [DsFloatingActionPopup].
  */
 internal class DsPopupMotionState(
     val jelly: Boolean,
     val closedScale: Float,
+    val isDark: Boolean,
     val origin: MutableState<TransformOrigin?>,
     val morphTarget: MutableState<PopupMorphTarget?>?,
     val containerBounds: MutableState<PopupContainerBounds?>?,
@@ -56,6 +59,11 @@ internal class DsPopupMotionState(
         }
     }
 
+    val jellyProgressX: () -> Float = {
+        val denom = (1f - closedScale).coerceAtLeast(0.01f)
+        ((scaleXAnim.value - closedScale) / denom).coerceAtLeast(0f)
+    }
+
     val jellyProgress: () -> Float = {
         val denom = (1f - closedScale).coerceAtLeast(0.01f)
         ((scaleYAnim.value - closedScale) / denom).coerceAtLeast(0f)
@@ -71,9 +79,11 @@ internal class DsPopupMotionState(
             .dsJellyContainerClip(
                 boundsProvider = { containerBounds.value },
                 progressProvider = jellyProgress,
+                progressXProvider = jellyProgressX,
                 openRadius = openRadius,
                 visible = { origin.value != null },
-                settledProvider = { expanded && !scaleYAnim.isRunning },
+                settledProvider = { expanded && !scaleXAnim.isRunning && !scaleYAnim.isRunning },
+                isDark = isDark,
             )
     } else {
         Modifier
@@ -96,7 +106,7 @@ internal class DsPopupMotionState(
         if (jelly && containerBounds != null) {
             Modifier.dsJellyContentFadeThrough(
                 boundsProvider = { containerBounds.value },
-                progressProvider = jellyProgress,
+                progressProvider = { minOf(jellyProgressX(), jellyProgress()) },
                 closingProvider = { !expanded },
             )
         } else {
@@ -111,6 +121,7 @@ internal fun rememberDsPopupMotionState(
     onClosed: (() -> Unit)? = null,
 ): DsPopupMotionState {
     val reduced = AgclioDesign.reducedMotion
+    val isDark = isAppInDarkTheme()
     val motionStyle: PopupMotionStyle = rememberPopupMotionStyle()
     val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
     val jelly = usesJellyPopupMotion(motionStyle, reduced)
@@ -146,9 +157,11 @@ internal fun rememberDsPopupMotionState(
                 scaleYAnim.snapTo(1f)
                 alphaAnim.snapTo(1f)
             } else if (jelly && containerBounds != null) {
-                scaleXAnim.snapTo(1f)
                 alphaAnim.snapTo(1f)
-                scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle))
+                coroutineScope {
+                    launch { scaleXAnim.animateTo(1f, Ios27Motion.popupDropletOpenXSpring(reducedMotion = false)) }
+                    launch { scaleYAnim.animateTo(1f, Ios27Motion.popupDropletOpenYSpring(reducedMotion = false)) }
+                }
             } else {
                 coroutineScope {
                     launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.popoverScaleX(true, motionStyle)) }
@@ -162,10 +175,10 @@ internal fun rememberDsPopupMotionState(
                 scaleYAnim.snapTo(closedScale)
                 alphaAnim.snapTo(0f)
             } else if (jelly && containerBounds != null) {
-                scaleYAnim.animateTo(
-                    closedScale,
-                    AppMotion.Transitions.popoverScaleY(false, motionStyle),
-                )
+                coroutineScope {
+                    launch { scaleXAnim.animateTo(closedScale, Ios27Motion.popupDropletCloseXSpring(reducedMotion = false)) }
+                    launch { scaleYAnim.animateTo(closedScale, Ios27Motion.popupDropletCloseYSpring(reducedMotion = false)) }
+                }
             } else {
                 coroutineScope {
                     launch { scaleXAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleX(false, motionStyle)) }
@@ -182,6 +195,7 @@ internal fun rememberDsPopupMotionState(
     return DsPopupMotionState(
         jelly = jelly,
         closedScale = closedScale,
+        isDark = isDark,
         origin = origin,
         morphTarget = morphTarget,
         containerBounds = containerBounds,

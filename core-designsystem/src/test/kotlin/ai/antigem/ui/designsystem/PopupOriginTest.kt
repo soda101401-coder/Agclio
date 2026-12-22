@@ -123,4 +123,31 @@ class PopupOriginTest {
         assertEquals(240f, bcEnd.height, 0.01f)
         assertEquals(22f, bcEnd.radius, 0.01f)
     }
+
+    @Test fun dualAxisDropletFrameMorphsIndependentlyAndPreservesOvershoot() {
+        val bounds = popupContainerBounds(
+            anchor = IntRect(160, 10, 210, 50),
+            offset = IntOffset(0, 0),
+            size = IntSize(220, 260),
+            inset = 10,
+        )!!
+        val frame = popupContainerFrame(bounds, progressX = 0.8f, progressY = 0.4f, openRadiusPx = 22f)
+        // Width leads height when progressX > progressY
+        val expectedWidth = bounds.anchorWidth + (bounds.cardWidth - bounds.anchorWidth) * 0.8f
+        val expectedHeight = bounds.anchorHeight + (bounds.cardHeight - bounds.anchorHeight) * 0.4f
+        assertEquals(expectedWidth, frame.width, 0.01f)
+        assertEquals(expectedHeight, frame.height, 0.01f)
+        // Underdamped overshoot past 1.0 produces scale > 1.0 instead of clamping flat
+        assertEquals(1f, popupContainerOvershootScale(0.95f), 0.0001f)
+        assertEquals(1f, popupContainerOvershootScale(1.0f), 0.0001f)
+        val over = popupContainerOvershootScale(1.06f)
+        org.junit.Assert.assertTrue(over > 1.02f && over <= 1.06f)
+    }
+
+    @Test fun riseAndFallPeaksAtOneAtPeakTime() {
+        assertEquals(0f, ai.antigem.theme.Ios27Motion.riseAndFall(0f, 0.098f, 3.3f), 0.0001f)
+        assertEquals(1f, ai.antigem.theme.Ios27Motion.riseAndFall(0.098f, 0.098f, 3.3f), 0.0001f)
+        val after = ai.antigem.theme.Ios27Motion.riseAndFall(0.25f, 0.098f, 3.3f)
+        org.junit.Assert.assertTrue(after > 0f && after < 0.5f)
+    }
 }

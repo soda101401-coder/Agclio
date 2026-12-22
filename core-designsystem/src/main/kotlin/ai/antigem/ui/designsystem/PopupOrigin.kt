@@ -1,13 +1,17 @@
 package ai.antigem.ui.designsystem
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -15,6 +19,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 
 /** Both rectangles are in window pixels. The animated layer includes the shadow inset. */
@@ -132,18 +137,45 @@ internal fun popupContainerFrame(
     bounds: PopupContainerBounds,
     progress: Float,
     openRadiusPx: Float,
+): PopupContainerFrame = popupContainerFrame(
+    bounds = bounds,
+    progressX = progress,
+    progressY = progress,
+    openRadiusPx = openRadiusPx,
+)
+
+/**
+ * Dual-axis fluid droplet container frame: X and Y morph independently from the anchor pill to the
+ * full card; corners lag by geometry progress rather than Prism's time-delayed corner spring.
+ */
+internal fun popupContainerFrame(
+    bounds: PopupContainerBounds,
+    progressX: Float,
+    progressY: Float,
+    openRadiusPx: Float,
 ): PopupContainerFrame {
-    val p = progress.coerceAtLeast(0f)
-    val clamped = p.coerceIn(0f, 1f)
-    val width = (bounds.anchorWidth + (bounds.cardWidth - bounds.anchorWidth) * clamped).coerceAtLeast(1f)
-    val height = (bounds.anchorHeight + (bounds.cardHeight - bounds.anchorHeight) * clamped).coerceAtLeast(1f)
-    val left = bounds.anchorLeft * (1f - clamped)
-    val top = bounds.anchorTop * (1f - clamped)
+    val clampedX = progressX.coerceIn(0f, 1f)
+    val clampedY = progressY.coerceIn(0f, 1f)
+    val width = (bounds.anchorWidth + (bounds.cardWidth - bounds.anchorWidth) * clampedX).coerceAtLeast(1f)
+    val height = (bounds.anchorHeight + (bounds.cardHeight - bounds.anchorHeight) * clampedY).coerceAtLeast(1f)
+    val left = bounds.anchorLeft * (1f - clampedX)
+    val top = bounds.anchorTop * (1f - clampedY)
     val dockedRadius = minOf(bounds.anchorWidth, bounds.anchorHeight) * 0.5f
-    // Slight lag mirrors FlClash's delayed corner spring (k=324, zeta=0.75, 70ms delay).
-    val cornerProgress = ((clamped - 0.14f) / 0.86f).coerceIn(0f, 1f)
-    val radius = dockedRadius + (openRadiusPx - dockedRadius) * cornerProgress
+    // Keep the pill corners briefly without a separate timer that would restart on reversal.
+    val combinedProgress = minOf(clampedX, clampedY)
+    val cornerProgress = ((combinedProgress - 0.14f) / 0.86f).coerceIn(0f, 1f)
+    val maxValidRadius = minOf(width, height) * 0.5f
+    val radius = (dockedRadius + (openRadiusPx - dockedRadius) * cornerProgress).coerceAtMost(maxValidRadius)
     return PopupContainerFrame(left = left, top = top, width = width, height = height, radius = radius)
+}
+
+/**
+ * Preserves underdamped spring overshoot (`progress > 1.0`) as a subtle elastic scale breathe
+ * around the anchor pivot instead of clipping into a hard wall at `1.0`.
+ */
+internal fun popupContainerOvershootScale(progress: Float): Float {
+    val overshoot = (progress - 1f).coerceAtLeast(0f)
+    return (1f + overshoot * 0.45f).coerceAtMost(1.06f)
 }
 
 internal fun jellyShellAlpha(progress: Float): Float {
@@ -184,9 +216,10 @@ private data class JellyContainerClipShape(
 }
 
 /**
- * Draw-phase JELLY-only single-container clip: morphs the rounded-rect silhouette between the
- * anchor trigger and the full card with zero recomposition and zero trapezoidal distortion.
- * Keeps clip state stable across spring overshoot and releases only once settled at rest.
+ * Draw-phase JELLY-only dual-axis droplet clip: morphs the rounded-rect silhouette between the
+ * anchor trigger and the full card with independent X/Y fluid springs, preserves underdamped
+ * overshoot (`progress > 1.0`) via anchor-pivoted scale breathing, and draws a continuous angular
+ * specular rim that smoothly crossfades out on settle (zero flat white outline pop-off).
  */
 internal fun Modifier.dsJellyContainerClip(
     boundsProvider: () -> PopupContainerBounds?,
@@ -194,29 +227,75 @@ internal fun Modifier.dsJellyContainerClip(
     openRadius: Dp,
     visible: () -> Boolean = { true },
     settledProvider: () -> Boolean = { false },
-): Modifier = graphicsLayer {
-    if (!visible()) {
-        alpha = 0f
-        return@graphicsLayer
+    progressXProvider: () -> Float = progressProvider,
+    isDark: Boolean = true,
+): Modifier = this
+    .graphicsLayer {
+        if (!visible()) {
+            alpha = 0f
+            return@graphicsLayer
+        }
+        val bounds = boundsProvider() ?: run {
+            alpha = 0f
+            return@graphicsLayer
+        }
+        val progressX = progressXProvider()
+        val progressY = progressProvider()
+        val combined = minOf(progressX, progressY)
+        alpha = jellyShellAlpha(combined)
+
+        // Preserve underdamped spring overshoot past 1.0 around the anchor pivot.
+        transformOrigin = TransformOrigin(bounds.alignX, bounds.alignY)
+        scaleX = popupContainerOvershootScale(progressX)
+        scaleY = popupContainerOvershootScale(progressY)
+
+        // Release clip only when both axes are settled at rest so overshoot never flaps clip on/off.
+        if (progressX >= 0.999f && progressY >= 0.999f && settledProvider()) return@graphicsLayer
+        val frame = popupContainerFrame(bounds, progressX, progressY, openRadius.toPx())
+        clip = true
+        shape = JellyContainerClipShape(
+            left = frame.left,
+            top = frame.top,
+            right = frame.left + frame.width,
+            bottom = frame.top + frame.height,
+            radius = frame.radius,
+        )
     }
-    val bounds = boundsProvider() ?: run {
-        alpha = 0f
-        return@graphicsLayer
+    .drawWithContent {
+        drawContent()
+        if (!visible()) return@drawWithContent
+        val bounds = boundsProvider() ?: return@drawWithContent
+        val progressX = progressXProvider()
+        val progressY = progressProvider()
+        val settled = progressX >= 0.999f && progressY >= 0.999f && settledProvider()
+        if (settled) return@drawWithContent
+        val combined = minOf(progressX, progressY).coerceIn(0f, 1f)
+        // Smoothly fade the dynamic morph specular rim as the silhouette merges into the resting card rim.
+        val morphRimStrength = (1f - ((combined - 0.78f) / 0.22f).coerceIn(0f, 1f)) * jellyShellAlpha(combined)
+        if (morphRimStrength <= 0.01f) return@drawWithContent
+        val frame = popupContainerFrame(bounds, progressX, progressY, openRadius.toPx())
+        val strokePx = 1.dp.toPx()
+        val rimBrush = dsSpecularRimBrush(
+            start = Offset(frame.left, frame.top),
+            end = Offset(frame.left + frame.width, frame.top + frame.height),
+            isDark = isDark,
+            intensity = morphRimStrength * 0.9f,
+        )
+        drawRoundRect(
+            brush = rimBrush,
+            topLeft = Offset(frame.left + strokePx * 0.5f, frame.top + strokePx * 0.5f),
+            size = Size(
+                (frame.width - strokePx).coerceAtLeast(1f),
+                (frame.height - strokePx).coerceAtLeast(1f),
+            ),
+            cornerRadius = CornerRadius(
+                (frame.radius - strokePx * 0.5f).coerceAtLeast(0f),
+                (frame.radius - strokePx * 0.5f).coerceAtLeast(0f),
+            ),
+            style = Stroke(width = strokePx),
+            blendMode = BlendMode.Screen,
+        )
     }
-    val progress = progressProvider()
-    alpha = jellyShellAlpha(progress)
-    // Release clip only when settled at rest so underdamped overshoot never flaps clip on/off.
-    if (progress >= 0.999f && settledProvider()) return@graphicsLayer
-    val frame = popupContainerFrame(bounds, progress, openRadius.toPx())
-    clip = true
-    shape = JellyContainerClipShape(
-        left = frame.left,
-        top = frame.top,
-        right = frame.left + frame.width,
-        bottom = frame.top + frame.height,
-        radius = frame.radius,
-    )
-}
 
 /**
  * Draw-phase JELLY-only Fade-Through for inner menu content: keeps full natural text width

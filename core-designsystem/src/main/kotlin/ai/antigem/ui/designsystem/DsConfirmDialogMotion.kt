@@ -190,7 +190,7 @@ internal fun DsConfirmDialogImpl(
                         scaleX = s
                         scaleY = s
                     }
-                    .dsElasticPress(enabled = !exiting)
+                    .dsElasticPress(enabled = !exiting, highlightShape = cardShape)
                     .dsSoftPopoverShadow(
                         elevation = if (darkTheme) 16.dp else 18.dp,
                         cornerRadius = Ios27Motion.AlertCornerRadius,

@@ -225,7 +225,7 @@ fun DsFloatingActionPopup(
                     DsSolidFloatingSurface(
                         shape = surfaceShape,
                         modifier = Modifier
-                            .dsElasticPress(enabled = expanded)
+                            .dsElasticPress(enabled = expanded, highlightShape = surfaceShape)
                             .then(motionState.contentFadeModifier(expanded)),
                     ) {
                         if (usePill) {

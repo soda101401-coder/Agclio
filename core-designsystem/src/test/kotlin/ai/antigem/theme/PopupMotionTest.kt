@@ -43,6 +43,32 @@ class PopupMotionTest {
     }
 
     @Test
+    fun dropletAxesUseLatestIndependentSpringsAndRespectReducedMotion() {
+        val openX = Ios27Motion.popupDropletOpenXSpring().motion(0f, 1f)
+        val openY = Ios27Motion.popupDropletOpenYSpring().motion(0f, 1f)
+        val closeX = Ios27Motion.popupDropletCloseXSpring().motion(1f, 0f)
+        val closeY = Ios27Motion.popupDropletCloseYSpring().motion(1f, 0f)
+        assertTrue(openX.getValueFromNanos(75_000_000L) > openY.getValueFromNanos(75_000_000L))
+        assertTrue(closeY.getValueFromNanos(75_000_000L) < closeX.getValueFromNanos(75_000_000L))
+        for (spec in listOf(
+            Ios27Motion.popupDropletOpenXSpring(true),
+            Ios27Motion.popupDropletOpenYSpring(true),
+            Ios27Motion.popupDropletCloseXSpring(true),
+            Ios27Motion.popupDropletCloseYSpring(true),
+        )) assertEquals(0L, spec.motion(0f, 1f).durationNanos)
+    }
+
+    @Test
+    fun touchEffectUsesMassNormalizedTelegramSprings() {
+        val lift = Ios27Motion.touchEffectLiftSpring(true)
+        val release = Ios27Motion.touchEffectLiftSpring(false)
+        assertEquals(417.64706f, lift.stiffness, 0.001f)
+        assertEquals(0.714195f, lift.dampingRatio, 0.0001f)
+        assertEquals(230f, release.stiffness, 0.001f)
+        assertEquals(0.359362f, release.dampingRatio, 0.0001f)
+    }
+
+    @Test
     fun bouncyAndJellyRemainDistinctAndReducedMotionIsImmediate() {
         with(AppMotion.Transitions) {
             val jellyOpen = popoverScaleX(true, PopupMotionStyle.JELLY).motion(0.64f, 1f)
