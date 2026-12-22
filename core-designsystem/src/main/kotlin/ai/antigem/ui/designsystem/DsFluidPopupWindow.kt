@@ -32,16 +32,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.ClipOp
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -100,23 +95,12 @@ fun Modifier.dsFluidPopupTrigger(trigger: DsFluidPopupTrigger, enabled: Boolean 
         val y = p.y.roundToInt()
         trigger.bounds = IntRect(x, y, x + coordinates.size.width, y + coordinates.size.height)
     }.drawWithContent {
-        if (!trigger.represented) {
-            trigger.layer.record { this@drawWithContent.drawContent() }
-            trigger.layer.alpha = 1f
-            drawLayer(trigger.layer)
-            if (!trigger.recorded) trigger.recorded = true
-        } else {
-            // A split control (runtime dot / workspace name) leaves its other hit segment visible.
-            val whole = trigger.bounds
-            val part = trigger.activePart
-            if (whole != null && part != null && whole != part) {
-                clipRect(
-                    (part.left - whole.left).toFloat(), (part.top - whole.top).toFloat(),
-                    (part.right - whole.left).toFloat(), (part.bottom - whole.top).toFloat(),
-                    clipOp = ClipOp.Difference,
-                ) { drawLayer(trigger.layer) }
-            }
-        }
+        // Keep the real trigger button/capsule visible in place so opening never leaves an empty hole
+        // and closing never suffers a cross-window handoff flash.
+        trigger.layer.record { this@drawWithContent.drawContent() }
+        trigger.layer.alpha = 1f
+        drawLayer(trigger.layer)
+        if (!trigger.recorded) trigger.recorded = true
     }
 }
 
@@ -187,8 +171,6 @@ internal fun DsFluidPopupWindowBody(
     var seconds by remember { mutableFloatStateOf(0f) }
     val bodyLayer = rememberGraphicsLayer()
     val maskPath = remember { Path() }
-    val sourceMask = remember { Path() }
-    val sourcePaint = remember { Paint() }
     val blurs = remember { mutableMapOf<Int, RenderEffect>() }
     val shader = remember { RuntimeShader(FluidPopupGlassShader) }
     val brush = remember(shader) { ShaderBrush(shader) }
@@ -287,15 +269,23 @@ internal fun DsFluidPopupWindowBody(
             shader.setFloatUniform("tint", base.red, base.green, base.blue, base.alpha)
             shader.setFloatUniform("outerRim", hairline.side, hairline.corner, hairline.flat, if (isDark) 1f else 0f)
             shader.setFloatUniform("innerRim", DS_PRISM_HAIRLINE_WIDTH.toPx(), .55.dp.toPx(), bevelAlpha)
+            val fluidAlpha = if (opening) {
+                fluidSmoothStep(0f, .065f, seconds)
+            } else {
+                1f - fluidSmoothStep(.29f, .48f, seconds)
+            }
             val shadowStrength = (pose.platter.width / p.body.width).coerceIn(0f, 1f)
             shader.setFloatUniform("shadow", 22f * densityValue, 8f * densityValue * shadowStrength,
                 (if (isDark) .20f else .09f) * shadowStrength * base.alpha)
+            shader.setFloatUniform("masterAlpha", fluidAlpha)
             val feather = 42f * densityValue
             val left = (min(pose.platter.left, pose.drop.left) - feather).coerceAtLeast(0f)
             val topY = (min(pose.platter.top, pose.drop.top) - feather).coerceAtLeast(0f)
             val right = (max(pose.platter.right, pose.drop.right) + feather).coerceAtMost(size.width)
             val bottomY = (max(pose.platter.bottom, pose.drop.bottom) + feather).coerceAtMost(size.height)
-            if (right > left && bottomY > topY) drawRect(brush, Offset(left, topY), Size(right - left, bottomY - topY))
+            if (fluidAlpha > .002f && right > left && bottomY > topY) {
+                drawRect(brush, Offset(left, topY), Size(right - left, bottomY - topY))
+            }
             if (pose.bodyAlpha > .002f) {
                 maskPath.reset()
                 maskPath.addRoundRect(RoundRect(pose.platter, CornerRadius(pose.platterRadius)))
@@ -315,7 +305,6 @@ internal fun DsFluidPopupWindowBody(
                     }) { drawLayer(bodyLayer) }
                 }
             }
-            if (pose.sourceAlpha > .002f) drawFluidSource(trigger, pose, sourceMask, sourcePaint)
         },
     ) {
         val bodyHit = if (!moving) Modifier else Modifier.pointerInput(Unit) {
@@ -341,35 +330,10 @@ internal fun DsFluidPopupWindowBody(
     }
 }
 
-private fun DrawScope.drawFluidSource(
-    trigger: DsFluidPopupTrigger,
-    pose: PopupFluidPose,
-    mask: Path,
-    paint: Paint,
-) {
-    val layer = trigger.layer
-    val bounds = trigger.bounds ?: return
-    val part = trigger.activePart ?: bounds
-    if (layer.size.width <= 0 || layer.size.height <= 0 || part.width <= 0 || part.height <= 0) return
-    val drop = pose.drop
-    val sx = drop.width / part.width
-    val sy = drop.height / part.height
-    mask.reset()
-    mask.addRoundRect(RoundRect(drop, CornerRadius(min(drop.width, drop.height) * .5f)))
-    paint.alpha = pose.sourceAlpha.coerceIn(0f, 1f)
-    drawIntoCanvas { canvas ->
-        canvas.saveLayer(drop, paint)
-        try {
-            clipPath(mask) {
-                withTransform({
-                    translate(drop.left - (part.left - bounds.left) * sx, drop.top - (part.top - bounds.top) * sy)
-                    scale(sx, sy, Offset.Zero)
-                }) { drawLayer(layer) }
-            }
-        } finally {
-            canvas.restore()
-        }
-    }
+private fun fluidSmoothStep(edge0: Float, edge1: Float, x: Float): Float {
+    if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 /** Smooth union of two rounded signed-distance fields (third_party/NOTICES.md). */
@@ -381,6 +345,7 @@ uniform float4 tint;
 uniform float4 outerRim;
 uniform float3 innerRim;
 uniform float3 shadow;
+uniform float masterAlpha;
 
 float roundedDistance(float2 p, float4 b, float r) {
     float2 halfSize = (b.zw - b.xy) * .5;
@@ -419,6 +384,6 @@ half4 main(float2 p) {
     alpha += bevel * (1.0 - alpha);
     float shadeDist = max(fluidDistance(p - float2(0.0, shadow.y)), 0.0) / max(1.0, shadow.x);
     float shade = exp(-3.0 * shadeDist * shadeDist) * shadow.z * (1.0 - mask);
-    return half4(half3(rgb), half(alpha + shade * (1.0 - alpha)));
+    return half4(half3(rgb), half(alpha + shade * (1.0 - alpha))) * half(masterAlpha);
 }
 """
