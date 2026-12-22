@@ -405,11 +405,16 @@ class MainActivity : ComponentActivity() {
                             // Readiness may become true before the installer has shown its final step.
                             if (resumeInstaller && canSetUpLocalRuntime) {
                                 val setupKey = remember(context) { RuntimeEnvironments.current(context).id }
-                                ai.antigem.ui.designsystem.DsFullScreenDialog(onDismissRequest = { resumeInstaller = false }) {
+                                val checkingLinux = remember { mutableStateOf(false) }
+                                ai.antigem.ui.designsystem.DsFullScreenDialog(
+                                    onDismissRequest = { if (!checkingLinux.value) resumeInstaller = false },
+                                    dismissOnBackPress = !checkingLinux.value,
+                                ) {
                                     runtimeInstallerState.SaveableStateProvider(setupKey) {
                                         ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
                                             authPreferences = appAuthPrefs,
                                             onSkip = { resumeInstaller = false },
+                                            checkingLinuxState = checkingLinux,
                                             onComplete = {
                                                 runtimeInstallerState.removeState(setupKey)
                                                 resumeInstaller = false

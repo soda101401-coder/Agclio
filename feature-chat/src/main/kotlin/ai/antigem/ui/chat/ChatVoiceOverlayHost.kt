@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +74,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -108,12 +111,14 @@ internal fun ChatVoiceOverlayHost(
     val reducedMotion = AgclioDesign.reducedMotion
     val haptics = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
-    var showVoicePicker by remember { mutableStateOf(false) }
+    var voicePicker by remember { mutableStateOf<Any?>(null) }
+    val currentCallVisible by rememberUpdatedState(visible)
+    val currentVoiceChoices by rememberUpdatedState(availableVoices)
     var quickNote by remember { mutableStateOf("") }
 
     LaunchedEffect(visible, availableVoices.isEmpty()) {
         if (!visible || availableVoices.isEmpty()) {
-            showVoicePicker = false
+            voicePicker = null
         }
         if (!visible) {
             quickNote = ""
@@ -121,8 +126,8 @@ internal fun ChatVoiceOverlayHost(
     }
 
     BackHandler(enabled = visible) {
-        if (showVoicePicker) {
-            showVoicePicker = false
+        if (voicePicker != null) {
+            voicePicker = null
         } else if (state.phase == VoiceSessionPhase.ERROR) {
             onEnd()
         } else {
@@ -250,7 +255,7 @@ internal fun ChatVoiceOverlayHost(
                         onToggleCaptions = onToggleCaptions,
                         onOpenVoiceOrSettings = {
                             if (availableVoices.isNotEmpty()) {
-                                showVoicePicker = true
+                                voicePicker = Any()
                             } else {
                                 onMinimize()
                                 onOpenVoiceSettings()
@@ -506,21 +511,27 @@ internal fun ChatVoiceOverlayHost(
             }
 
             // In-overlay voice selector bottom sheet
+            val picker = voicePicker
+            val pickerVisible = picker != null && availableVoices.isNotEmpty()
             AnimatedVisibility(
-                visible = showVoicePicker && availableVoices.isNotEmpty(),
+                visible = pickerVisible,
                 enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)),
                 exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().then(
+                    if (visible && pickerVisible) Modifier
+                    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                )
             ) {
+                val dismissPicker: () -> Unit = { if (voicePicker === picker) voicePicker = null }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.42f))
-                        .clickable { showVoicePicker = false },
+                        .clickable(onClick = dismissPicker),
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     AnimatedVisibility(
-                        visible = showVoicePicker && availableVoices.isNotEmpty(),
+                        visible = pickerVisible,
                         enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
                     ) {
@@ -528,10 +539,13 @@ internal fun ChatVoiceOverlayHost(
                             voices = availableVoices,
                             selectedVoice = effectiveVoiceName,
                             onSelect = { voice ->
-                                onSelectVoice(voice)
-                                showVoicePicker = false
+                                if (currentCallVisible && picker != null && voicePicker === picker &&
+                                    voice in currentVoiceChoices) {
+                                    voicePicker = null
+                                    onSelectVoice(voice)
+                                }
                             },
-                            onDismiss = { showVoicePicker = false },
+                            onDismiss = dismissPicker,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = false) {}

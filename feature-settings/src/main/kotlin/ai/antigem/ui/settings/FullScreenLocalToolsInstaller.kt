@@ -52,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,7 @@ import kotlinx.coroutines.withContext
 fun FullScreenLocalToolsInstaller(
     authPreferences: AuthPreferences,
     onSkip: () -> Unit,
+    checkingLinuxState: MutableState<Boolean> = remember { mutableStateOf(false) },
     onComplete: () -> Unit
 ) {
     val context = LocalContext.current
@@ -105,7 +107,7 @@ fun FullScreenLocalToolsInstaller(
     var imageSourcePref by remember(context) {
         mutableStateOf(LinuxEnvironmentManager.imageSourcePreference(context))
     }
-    var checkingLinux by remember { mutableStateOf(false) }
+    var checkingLinux by checkingLinuxState
     var linuxError by remember { mutableStateOf<String?>(null) }
     val missingLinux = stringResource(R.string.linux_independent_install)
     val unsupportedArchMessage = stringResource(R.string.linux_installer_unsupported_arch)

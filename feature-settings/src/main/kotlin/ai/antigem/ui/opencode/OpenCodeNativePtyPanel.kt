@@ -11,6 +11,7 @@ import ai.antigem.data.local.LocalPtySession
 import ai.antigem.ui.components.LocalTerminalContent
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
@@ -93,7 +94,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                 error = false
             }
         }, label = stringResource(R.string.open_code_pty_directory), singleLine = true,
-            placeholder = "例如 /sdcard/Projects")
+            placeholder = stringResource(R.string.open_code_pty_directory_example))
         manager?.let { current ->
             Text(current.directory, style = AgclioDesign.typography.rowSubtitle)
             DsButton(text = stringResource(R.string.open_code_pty_create), kind = DsButtonKind.SECONDARY,
@@ -177,20 +178,21 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
     }
 
     renaming?.let { item ->
+        val resources = LocalResources.current
         DsInputDialog(
             title = stringResource(R.string.open_code_pty_rename),
             initialValue = item.title,
             confirmLabel = stringResource(R.string.open_code_pty_rename),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             label = stringResource(R.string.open_code_pty_rename),
-            placeholder = "输入终端会话名称",
+            placeholder = stringResource(R.string.open_code_pty_name_hint),
             singleLine = true,
             validator = { nextTitle ->
                 when {
                     loading || manager == null -> failed
-                    nextTitle.isBlank() -> "名称不能为空"
-                    nextTitle.length > 128 -> "名称不能超过 128 个字符"
-                    nextTitle.any(Char::isISOControl) -> "名称不能包含控制字符"
+                    nextTitle.isBlank() -> resources.getString(R.string.open_code_pty_name_blank)
+                    nextTitle.length > 128 -> resources.getString(R.string.open_code_pty_name_too_long)
+                    nextTitle.any(Char::isISOControl) -> resources.getString(R.string.open_code_pty_name_control_characters)
                     else -> null
                 }
             },
