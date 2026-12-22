@@ -4,6 +4,8 @@ import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.theme.isPopupTriggerVisuallyOpen
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.dsMaterialCardColor
+import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsReadableFloatingBackground
 import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
@@ -206,6 +208,9 @@ fun ChatInputBar(
 
     val composerFill = MaterialTheme.colorScheme.surface
     val composerControlFill = MaterialTheme.colorScheme.surfaceVariant
+    val composerCapsuleFill = if (dsMaterialHasBackdrop()) {
+        dsMaterialCardColor(composerControlFill)
+    } else composerControlFill
     val composerInk = MaterialTheme.colorScheme.onSurface
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -577,7 +582,7 @@ fun ChatInputBar(
                         if (quickEnabled) {
                             Surface(
                                 shape = RoundedCornerShape(AgclioDesign.radii.pill),
-                                color = composerControlFill,
+                                color = composerCapsuleFill,
                                 modifier = modelPillModifier,
                                 border = modelBorder,
                                 content = modelPillContent
@@ -587,7 +592,7 @@ fun ChatInputBar(
                                 onClick = onOpenModelSelector,
                                 interactionSource = modelInteraction,
                                 shape = RoundedCornerShape(AgclioDesign.radii.pill),
-                                color = composerControlFill,
+                                color = composerCapsuleFill,
                                 modifier = modelPillModifier,
                                 border = modelBorder,
                                 content = modelPillContent
@@ -629,7 +634,7 @@ fun ChatInputBar(
                     val attachmentVisuallyOpen = isPopupTriggerVisuallyOpen(isAttachmentMenuOpen, attachmentMenuTrigger)
                     val plusRotation = AppMotion.topBarExpandRotation(expanded = attachmentVisuallyOpen)
                     val attachBtnFill by animateColorAsState(
-                        targetValue = if (attachmentVisuallyOpen) highContrastBg else composerControlFill,
+                        targetValue = if (attachmentVisuallyOpen) highContrastBg else composerCapsuleFill,
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
                         label = "composer_plus_fill"
                     )
