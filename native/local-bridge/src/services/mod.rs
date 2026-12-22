@@ -3,6 +3,7 @@ mod acp_history;
 mod unified_history;
 mod model_catalog;
 mod usage_ledger;
+mod conversation_catalog;
 mod fs_stream;
 mod fs_actions;
 pub(crate) use fs_actions::rename_entry;
@@ -169,6 +170,8 @@ impl PublicServices {
             model_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
         let usage_ledger_router =
             usage_ledger::routes(self.home_dir.clone(), self.ws_hub.clone());
+        let conversation_catalog_router =
+            conversation_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
 
         let ws_router = Router::new()
             .route("/ws", get(ws_hub::serve_ws))
@@ -184,6 +187,7 @@ impl PublicServices {
             .merge(unified_history_router)
             .merge(model_catalog_router)
             .merge(usage_ledger_router)
+            .merge(conversation_catalog_router)
             .merge(checkpoint_router)
             .merge(checkpoint_binding_router)
             .merge(shared_mcp::routes())
