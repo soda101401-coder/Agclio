@@ -1,5 +1,6 @@
 package ai.antigem.theme
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,7 +25,8 @@ class ThemeContrastTest {
     @Test
     fun neutralThemes_separateCanvasCardAndInkTiers() {
         val light = BuiltInThemes.default(dark = false).colors
-        assertNotEquals("Light canvas and card must not collapse", light["background"], light["card"])
+        assertEquals("Light reading canvas is white", 0xFFFFFFFFL, light["background"])
+        assertNotEquals("Light grouped canvas and card must differ", light["surface_container_low"], light["card"])
         assertNotEquals("Light surface_container_low and high must differ", light["surface_container_low"], light["surface_container_high"])
         assertNotEquals("Light secondary and tertiary ink must differ", light["on_surface_variant"], light["text_tertiary"])
 

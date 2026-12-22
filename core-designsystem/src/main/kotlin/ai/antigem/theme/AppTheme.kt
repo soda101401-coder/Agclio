@@ -332,7 +332,7 @@ object BuiltInThemes {
     private val oneDarkSyntax = listOf(0xFFC678DD, 0xFFE5C07B, 0xFF98C379, 0xFFD19A66, 0xFF7F848E, 0xFF61AFEF, 0xFFE5C07B, 0xFFABB2BF)
     private val syntaxKeys = listOf("syntax_keyword", "syntax_type", "syntax_string", "syntax_number", "syntax_comment", "syntax_function", "syntax_annotation", "syntax_punctuation")
 
-    /** iOS HIG-aligned stepped monochrome surfaces: true OLED black in dark mode, clean neutral light grays with zero warm cast. */
+    /** OLED black in dark mode and white reading surfaces with light gray grouping in light mode. */
     private fun pureNeutral(dark: Boolean): AppTheme {
         val m = mutableMapOf<String, Long>()
         if (dark) {
@@ -355,7 +355,7 @@ object BuiltInThemes {
             m["code_bg"] = 0xFF1C1C1E
             syntaxKeys.zip(oneDarkSyntax).forEach { (k, v) -> m[k] = v }
         } else {
-            m["background"] = 0xFFF2F2F7
+            m["background"] = 0xFFFFFFFF
             m["surface"] = 0xFFFFFFFF
             m["card"] = 0xFFFFFFFF
             m["surface_variant"] = 0xFFF2F2F7

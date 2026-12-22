@@ -6,7 +6,7 @@
 
 全局采用 **4 级表面色阶**（`Canvas` 画布 → `Card` 实色卡片 → `Inset` 内嵌槽/分组表单底 → `Floating` 悬浮层）。只有 `Floating` 与边缘渐变消费磨砂或液态玻璃；静态卡片、选中块、正文、终端和编辑器不直接加模糊。
 
-内置色板对齐 Apple iOS HIG 四级页面层级：浅色默认采用零偏红中性灰画布 `#F2F2F7`、纯白卡片/平铺面 `#FFFFFF`、高阶槽与分割线 `#E5E5EA`；深色默认采用 OLED 纯黑 `#000000` → 卡片 `#1C1C1E` → 嵌套块 `#2C2C2E` → 选中槽 `#3A3A3C`，弹窗与 Sheet 通过 `DsElevatedSurfaceTheme` 自动上抬一阶；蓝色内置主题同步使用系统蓝 `#007AFF` / `#0A84FF`。外观中提供可换行的主题色盘、八枚预设色与自定义 HSV 滑杆及 HEX 输入；全局色板由 `ThemeManager` 经 `derivePrismColorScheme` 派生并强制可读对比度，聊天语义色由 `ChatContentColors`（含 `AppleChatPalette`）独立管理。终端和 IDE 专属深色区域（`DarkWorkspaceTheme` / `LocalDarkWorkspaceUi`）独立作用域且将工作区画布色透传至 Activity 底层与系统栏，不覆盖全局设置主题。
+内置色板采用分层表面色：浅色聊天等阅读页面使用纯白画布 `#FFFFFF`，分组页使用浅灰底 `#F2F2F7` 承托白色卡片，选中槽与分割线使用 `#E5E5EA`；深色默认采用 OLED 纯黑 `#000000` → 卡片 `#1C1C1E` → 嵌套块 `#2C2C2E` → 选中槽 `#3A3A3C`，弹窗与 Sheet 通过 `DsElevatedSurfaceTheme` 自动上抬一阶；蓝色内置主题同步使用系统蓝 `#007AFF` / `#0A84FF`。外观中提供可换行的主题色盘、八枚预设色与自定义 HSV 滑杆及 HEX 输入；全局色板由 `ThemeManager` 经 `derivePrismColorScheme` 派生并强制可读对比度，聊天语义色由 `ChatContentColors`（含 `AppleChatPalette`）独立管理。终端和 IDE 专属深色区域（`DarkWorkspaceTheme` / `LocalDarkWorkspaceUi`）独立作用域且将工作区画布色透传至 Activity 底层与系统栏，不覆盖全局设置主题。
 
 ## 统一界面材质
 
