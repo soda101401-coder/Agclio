@@ -554,9 +554,14 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             session_builder = session_builder.register_driver(oc_driver);
         }
         let acp_store = session_builder.store();
-        session_builder = session_builder.register_driver(Arc::new(
-            session_runtime::drivers::acp::AcpDriver::new(acp_store),
-        ));
+        let agy_store = session_builder.store();
+        let dsh_store = session_builder.store();
+        let paseo_store = session_builder.store();
+        session_builder = session_builder
+            .register_driver(Arc::new(session_runtime::drivers::acp::AcpDriver::new(acp_store)))
+            .register_driver(Arc::new(session_runtime::drivers::agy::AgyDriver::new(agy_store)))
+            .register_driver(Arc::new(session_runtime::drivers::dsh::DshDriver::new(dsh_store)))
+            .register_driver(Arc::new(session_runtime::drivers::paseo::PaseoDriver::new(paseo_store)));
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
             let started = match plan {

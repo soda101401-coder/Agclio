@@ -434,3 +434,67 @@ fn projects_claude_opencode_and_acp_native_events() {
     assert_eq!(acp_snap.messages[0].text, "Native ACP");
     assert_eq!(acp_snap.config_options[0].id, "model");
 }
+
+#[test]
+fn projects_agy_dsh_and_paseo_native_events_preserving_extensions() {
+    use super::drivers::{
+        agy::project_agy_event, dsh::project_dsh_event, paseo::project_paseo_event,
+    };
+
+    let store = SessionStore::new();
+
+    // 1. AGY message + usage projection
+    let agy_key = SessionKey::validated("default", ProviderId::Agy, "cas-1").unwrap();
+    project_agy_event(
+        &store,
+        &agy_key,
+        &json!({ "type": "message", "id": "m1", "role": "assistant", "text": "AGY direct" }),
+    );
+    project_agy_event(
+        &store,
+        &agy_key,
+        &json!({ "type": "usage", "inputTokens": 40, "outputTokens": 60, "maxTokens": 1000 }),
+    );
+    let agy_snap = store.snapshot(&agy_key).unwrap();
+    assert_eq!(agy_snap.messages[0].text, "AGY direct");
+    assert_eq!(agy_snap.usage.total_tokens, 100);
+    assert_eq!(agy_snap.context_state.max_tokens, 1000);
+
+    // 2. DSH delta + suggestedActions + planMode preserved in nativeExt
+    let dsh_key = SessionKey::validated("default", ProviderId::Dsh, "dsh-1").unwrap();
+    project_dsh_event(
+        &store,
+        &dsh_key,
+        &json!({ "type": "message_delta", "messageId": "dm1", "delta": "DSH live" }),
+    );
+    project_dsh_event(
+        &store,
+        &dsh_key,
+        &json!({ "type": "suggested_actions", "actions": [{ "id": "run_tests", "label": "Run tests" }] }),
+    );
+    project_dsh_event(
+        &store,
+        &dsh_key,
+        &json!({ "type": "plan_mode", "state": "active" }),
+    );
+    let dsh_snap = store.snapshot(&dsh_key).unwrap();
+    assert_eq!(dsh_snap.messages[0].text, "DSH live");
+    assert_eq!(dsh_snap.native_ext["suggestedActions"][0]["id"], "run_tests");
+    assert_eq!(dsh_snap.native_ext["planMode"], "active");
+
+    // 3. Paseo message + status projection
+    let paseo_key = SessionKey::validated("default", ProviderId::Paseo, "ps-1").unwrap();
+    project_paseo_event(
+        &store,
+        &paseo_key,
+        &json!({ "type": "message", "id": "pm1", "role": "assistant", "text": "Paseo direct" }),
+    );
+    project_paseo_event(
+        &store,
+        &paseo_key,
+        &json!({ "type": "status", "status": "running", "detail": "working" }),
+    );
+    let paseo_snap = store.snapshot(&paseo_key).unwrap();
+    assert_eq!(paseo_snap.messages[0].text, "Paseo direct");
+    assert_eq!(paseo_snap.run_state.phase, RunPhase::Running);
+}
