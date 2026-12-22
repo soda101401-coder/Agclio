@@ -282,7 +282,7 @@ class DshBackendService(
 
     internal val hydratedImagePaths = ConcurrentHashMap<String, String>()
     internal val pendingLocalSentImages = ConcurrentHashMap<String, ArrayDeque<List<DshPromptImage>>>()
-    internal val inFlightImageFetches = ConcurrentHashMap.newKeySet<String>()
+    internal val inFlightImageFetches = ConcurrentHashMap.newKeySet<Pair<DshTranscript, String>>()
     internal val preferredLocalizedTitles = ConcurrentHashMap<String, String>()
     internal val autoRenamedRemoteTitles = ConcurrentHashMap<String, String>()
     internal val manuallyRenamedSessions = ConcurrentHashMap.newKeySet<String>()

@@ -15,8 +15,12 @@ import ai.antigem.domain.model.MessageRole
 import java.io.File
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -92,13 +96,18 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
 
     lastFollowRunning = false
     followJob = scope.launch(transcriptWorker) {
+        // Give a new follow its own preview queue so old synchronous reads cannot block its first image.
+        val imageReads = Semaphore(4)
+        val hydrateImages: (List<DshHistoryImage>) -> Unit = { refs ->
+            hydrateHistoricalImages(sessionId, refs, transcript, this, imageReads)
+        }
         launch { observeDshSessionControls(sessionId, transcript) }
         val streamPublisher = AgentCoalescingTask(
             scope = this,
             context = transcriptWorker,
             intervalMs = 50L
         ) {
-            publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = false)
+            publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = false, hydrateImages = hydrateImages)
         }
         var reconnectBackoffMs = 500L
         try {
@@ -120,7 +129,7 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
                             streamPublisher.schedule()
                         } else {
                             streamPublisher.cancel()
-                            publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = true)
+                            publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = true, hydrateImages = hydrateImages)
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -185,7 +194,8 @@ internal fun DshBackendService.bindPendingLocalSentImages(sessionId: String, tra
 internal fun DshBackendService.publishFollowTranscript(
     sessionId: String,
     transcript: DshTranscript,
-    includeHeavyMetadata: Boolean
+    includeHeavyMetadata: Boolean,
+    hydrateImages: (List<DshHistoryImage>) -> Unit,
 ) {
     if (activeTranscript !== transcript || _currentConversation.value?.id != sessionId) return
     bindPendingLocalSentImages(sessionId, transcript)
@@ -251,7 +261,7 @@ internal fun DshBackendService.publishFollowTranscript(
     _agentTeamState.value = transcript.currentAgentTeam
     val missingImages = transcript.missingImageRefs()
     if (missingImages.isNotEmpty()) {
-        hydrateHistoricalImages(sessionId, missingImages, transcript)
+        hydrateImages(missingImages)
     }
     updateTelemetry(sessionId, msgs)
     // Projection-only frames do not change the events or stream timings in the ledger.
@@ -490,40 +500,46 @@ internal fun DshBackendService.resolveHydratedImagePath(sessionId: String, attac
 internal fun DshBackendService.hydrateHistoricalImages(
     sessionId: String,
     refs: List<DshHistoryImage>,
-    transcript: DshTranscript
+    transcript: DshTranscript,
+    ownerScope: CoroutineScope,
+    imageReads: Semaphore,
 ) {
     val client = rpc ?: return
     for (ref in refs) {
         val key = "$sessionId:${ref.attachmentId}"
-        if (!inFlightImageFetches.add(key)) continue
-        scope.launch {
+        val fetch = transcript to key
+        if (!inFlightImageFetches.add(fetch)) continue
+        // Own passive historical reads by this follow job, not by the service for all sessions.
+        ownerScope.launch(Dispatchers.IO) {
             try {
-                val bytes = client.readAttachment(sessionId, ref) ?: return@launch
-                if (rpc !== client || activeTranscript !== transcript) return@launch
-                val dir = File(context.cacheDir, "dsh-attachments/${sessionId.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
-                dir.mkdirs()
-                val ext = when (ref.mediaType?.lowercase()) {
-                    "image/jpeg", "image/jpg" -> "jpg"
-                    "image/webp" -> "webp"
-                    "image/gif" -> "gif"
-                    else -> "png"
-                }
-                val safeId = ref.attachmentId.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                val outFile = File(dir, "$safeId.$ext")
-                outFile.writeBytes(bytes)
-                hydratedImagePaths[key] = outFile.absolutePath
-                kotlinx.coroutines.withContext(transcriptWorker) {
-                    if (rpc === client && activeTranscript === transcript && _currentConversation.value?.id == sessionId) {
-                        _messages.value = pricedTranscriptMessages(transcript)
+                imageReads.withPermit {
+                    fun owns() = rpc === client && activeTranscript === transcript && _currentConversation.value?.id == sessionId
+                    if (!owns()) return@withPermit
+                    val bytes = client.readAttachment(sessionId, ref) ?: return@withPermit
+                    if (!owns()) return@withPermit
+                    val dir = File(context.cacheDir, "dsh-attachments/${sessionId.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+                    dir.mkdirs()
+                    val ext = when (ref.mediaType?.lowercase()) {
+                        "image/jpeg", "image/jpg" -> "jpg"
+                        "image/webp" -> "webp"
+                        "image/gif" -> "gif"
+                        else -> "png"
+                    }
+                    val safeId = ref.attachmentId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val outFile = File(dir, "$safeId.$ext")
+                    outFile.writeBytes(bytes)
+                    hydratedImagePaths[key] = outFile.absolutePath
+                    kotlinx.coroutines.withContext(transcriptWorker) {
+                        if (rpc === client && activeTranscript === transcript && _currentConversation.value?.id == sessionId) {
+                            _messages.value = pricedTranscriptMessages(transcript)
+                        }
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "hydrate image failed: " + e.javaClass.simpleName)
-            } finally {
-                inFlightImageFetches.remove(key)
             }
-        }
+        }.invokeOnCompletion { inFlightImageFetches.remove(fetch) }
     }
 }
