@@ -6,6 +6,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsPageFrame
@@ -15,18 +16,9 @@ import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.webkit.JavascriptInterface
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,62 +57,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 private const val INLINE_COLLAPSED_MAX_DP = 520
 private const val INLINE_EXPANDED_MAX_DP = 1400
-
-internal class InteractiveUiJsBridge(
-    private val context: Context,
-    private val onToast: (String) -> Unit
-) {
-    private val mainHandler = Handler(Looper.getMainLooper())
-    var onHeight: ((Int) -> Unit)? = null
-    var onError: ((String) -> Unit)? = null
-
-    @JavascriptInterface
-    fun showToast(message: String) {
-        mainHandler.post { onToast(message) }
-    }
-
-    @JavascriptInterface
-    fun copyToClipboard(text: String) {
-        mainHandler.post {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("Interactive UI", text)
-            clipboard.setPrimaryClip(clip)
-            onToast("已复制到剪贴板")
-        }
-    }
-
-    @JavascriptInterface
-    fun onHeight(cssHeight: Int) {
-        if (cssHeight > 0) {
-            mainHandler.post { onHeight?.invoke(cssHeight) }
-        }
-    }
-
-    @JavascriptInterface
-    fun onError(message: String) {
-        val clean = message.trim()
-        if (clean.isNotEmpty()) {
-            mainHandler.post { onError?.invoke(clean) }
-        }
-    }
-}
-
-private class InteractiveWebPageView(
-    context: Context,
-    onToast: (String) -> Unit
-) : WebView(context) {
-    val bridge = InteractiveUiJsBridge(context, onToast)
-}
+private const val FULLSCREEN_SLOW_LOAD_MS = 15_000L
 
 @Composable
 internal fun InteractiveUiRuntimeErrorBanner(
@@ -247,12 +197,12 @@ internal fun InteractiveUiFullscreenDialog(
     onCopyCode: () -> Unit,
     onRestartApp: () -> Unit,
     extraMenuActions: List<InteractiveUiMenuAction> = emptyList(),
-    onError: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     var showCode by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var runtimeError by remember(fullscreenHtml, reloadKey) { mutableStateOf<String?>(null) }
 
     DsFullScreenDialog(
         onDismissRequest = onDismiss,
@@ -375,15 +325,19 @@ internal fun InteractiveUiFullscreenDialog(
                     reloadKey = reloadKey,
                     isDark = isDark,
                     fill = true,
-                    onError = onError,
+                    onError = { runtimeError = it },
                     modifier = Modifier.fillMaxSize()
                 )
+                runtimeError?.let { error ->
+                    Box(Modifier.align(Alignment.TopCenter).padding(horizontal = AgclioDesign.spacing.md)) {
+                        InteractiveUiRuntimeErrorBanner(error = error)
+                    }
+                }
             }
         }
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun InteractiveWebCanvas(
     html: String,
@@ -393,7 +347,8 @@ internal fun InteractiveWebCanvas(
     isDark: Boolean,
     fill: Boolean,
     onError: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 0.dp
 ) {
     val scheme = MaterialTheme.colorScheme
     val kept = !fill
@@ -403,6 +358,11 @@ internal fun InteractiveWebCanvas(
     var rawHeightDp by remember(slot) { mutableIntStateOf(cachedHeight ?: 120) }
     var expandedInline by remember(slot, reloadKey) { mutableStateOf(false) }
     var measured by remember(slot) { mutableStateOf(cachedHeight != null) }
+    var loadFailure by remember(html, baseUrl, reloadKey) { mutableStateOf<String?>(null) }
+    var rendererRetry by remember(html, baseUrl, reloadKey) { mutableIntStateOf(0) }
+    var pageVisible by remember(html, baseUrl, reloadKey, rendererRetry) { mutableStateOf(false) }
+    var slowLoad by remember(html, baseUrl, reloadKey, rendererRetry) { mutableStateOf(false) }
+    val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
     val onHeight: (Int) -> Unit = { cssHeight ->
         // The page reports CSS pixels, which are 1:1 dp when loadWithOverviewMode is off.
         val clampedRaw = cssHeight.coerceIn(48, INLINE_EXPANDED_MAX_DP)
@@ -416,6 +376,13 @@ internal fun InteractiveWebCanvas(
         measured = true
     }
 
+    if (fill && !pageVisible && loadFailure == null) {
+        LaunchedEffect(html, baseUrl, reloadKey, rendererRetry) {
+            delay(FULLSCREEN_SLOW_LOAD_MS)
+            slowLoad = !pageVisible && loadFailure == null
+        }
+    }
+
     val isOverflowing = !fill && rawHeightDp > INLINE_COLLAPSED_MAX_DP
     val displayHeightDp = if (expandedInline) {
         rawHeightDp.coerceIn(48, INLINE_EXPANDED_MAX_DP)
@@ -423,64 +390,70 @@ internal fun InteractiveWebCanvas(
         rawHeightDp.coerceIn(48, INLINE_COLLAPSED_MAX_DP)
     }
 
+    val error = loadFailure
+    if (error != null) {
+        Box(
+            modifier = modifier.fillMaxWidth().padding(
+                start = AgclioDesign.spacing.md,
+                end = AgclioDesign.spacing.md,
+                top = AgclioDesign.spacing.md,
+                bottom = if (fill) AgclioDesign.spacing.md else 72.dp
+            ),
+            contentAlignment = if (fill) Alignment.Center else Alignment.TopStart
+        ) {
+            InteractiveUiRuntimeErrorBanner(error)
+        }
+        return
+    }
+
     Box(modifier = if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth()) {
-        KeptWebView(
-            part = "interactive_ui",
-            keep = kept,
-            factory = { ctx ->
-                InteractiveWebPageView(ctx) { msg ->
-                    AppToastHelper.showToast(msg)
-                }.apply {
-                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    isVerticalScrollBarEnabled = fill
-                    isHorizontalScrollBarEnabled = false
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        loadWithOverviewMode = fill
-                        useWideViewPort = true
-                        builtInZoomControls = fill
-                        displayZoomControls = false
-                        cacheMode = WebSettings.LOAD_NO_CACHE
-                        this.allowFileAccess = allowFileAccess
-                        allowContentAccess = false
-                    }
-                    webChromeClient = WebChromeClient()
-                    webViewClient = object : WebViewClient() {
-                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                            ChatWebViewCache.onRendererGone(view)
-                            return true
+        key(rendererRetry) {
+            KeptWebView(
+                part = "interactive_ui",
+                keep = kept,
+                factory = { InteractiveWebPageView(it, fill, radiusPx) },
+                update = { view ->
+                    (view as? InteractiveWebPageView)?.let { preview ->
+                        preview.bridge.onHeight = onHeight
+                        preview.bridge.onError = onError
+                        preview.onLoadFailure = { loadFailure = it }
+                        preview.onPageVisible = if (fill && !pageVisible) ({ pageVisible = true }) else null
+                        preview.onRendererExit = {
+                            if (rendererRetry == 0) rendererRetry++
+                            else {
+                                loadFailure = preview.context.getString(R.string.interactive_ui_view_renderer_error)
+                            }
                         }
                     }
-                    addJavascriptInterface(this.bridge, "antiGemini")
+                    view.settings.allowFileAccess = allowFileAccess
+                    val pageKey = "$reloadKey:$isDark:$fill:$baseUrl:${html.hashCode()}:${html.length}"
+                    if (view.tag != pageKey) {
+                        view.tag = pageKey
+                        view.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+                    } else if (!fill) {
+                        view.evaluateJavascript("try{window.__agclioReportHeight&&window.__agclioReportHeight();}catch(e){}", null)
+                    }
+                },
+                modifier = if (fill) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .height(displayHeightDp.dp)
+                        // 未测量前先隐藏：WebView 仍参与布局以便测量，但用户看不到那次高度跳变
+                        .graphicsLayer { alpha = if (measured) 1f else 0f }
                 }
-            },
-            update = { view ->
-                (view as? InteractiveWebPageView)?.bridge?.let {
-                    it.onHeight = onHeight
-                    it.onError = onError
-                }
-                view.settings.allowFileAccess = allowFileAccess
-                view.settings.loadWithOverviewMode = fill
-                val pageKey = "$reloadKey:$isDark:$fill:$baseUrl:${html.hashCode()}:${html.length}"
-                if (view.tag != pageKey) {
-                    view.tag = pageKey
-                    view.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
-                } else if (!fill) {
-                    view.evaluateJavascript("try{window.__agclioReportHeight&&window.__agclioReportHeight();}catch(e){}", null)
-                }
-            },
-            modifier = if (fill) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .height(displayHeightDp.dp)
-                    // 未测量前先隐藏：WebView 仍参与布局以便测量，但用户看不到那次高度跳变
-                    .graphicsLayer { alpha = if (measured) 1f else 0f }
+            )
+        }
+
+        if (fill && !pageVisible) {
+            Box(Modifier.align(Alignment.Center).padding(AgclioDesign.spacing.md)) {
+                DsLoadingRow(label = stringResource(
+                    if (slowLoad) R.string.interactive_ui_view_slow_load
+                    else R.string.interactive_ui_view_loading_page
+                ))
             }
-        )
+        }
 
         if (isOverflowing && measured && !expandedInline) {
             val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)

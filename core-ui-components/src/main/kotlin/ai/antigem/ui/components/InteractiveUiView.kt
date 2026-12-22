@@ -208,9 +208,10 @@ fun InteractiveUiView(
         }
     }
 
+    val cardRadius = AgclioDesign.radii.md
+    val cardShape = RoundedCornerShape(cardRadius)
     Column(modifier = modifier.fillMaxWidth()) {
-        val placeholderShape = RoundedCornerShape(12.dp)
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth().clip(cardShape)) {
             val bodyState = when {
                 fileMissing && watchedFile != null -> InteractiveUiBodyState.MISSING
                 inlineHtml.isBlank() && spec.filePath != null && path == null -> InteractiveUiBodyState.MISSING
@@ -227,7 +228,6 @@ fun InteractiveUiView(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(placeholderShape)
                                 .background(scheme.surfaceContainerLow)
                                 .padding(AgclioDesign.spacing.md)
                         ) {
@@ -243,7 +243,6 @@ fun InteractiveUiView(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(placeholderShape)
                                 .background(scheme.surfaceContainerLow)
                                 .padding(AgclioDesign.spacing.md)
                         ) {
@@ -259,6 +258,7 @@ fun InteractiveUiView(
                             reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
                             isDark = isDark,
                             fill = false,
+                            cornerRadius = cardRadius,
                             onError = { runtimeError = it }
                         )
                     }
@@ -301,7 +301,6 @@ fun InteractiveUiView(
                 reloadKey++
             },
             extraMenuActions = extraMenuActions,
-            onError = { runtimeError = it },
             onDismiss = { isFullscreen = false }
         )
     }

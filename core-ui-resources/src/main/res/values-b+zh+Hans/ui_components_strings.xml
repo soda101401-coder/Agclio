@@ -123,7 +123,11 @@
     <string name="interactive_ui_view_waiting_local_file">"等待本地文件：%1$s"</string>
     <string name="interactive_ui_view_copy_error">"复制报错"</string>
     <string name="interactive_ui_view_copied_error">"已复制报错信息"</string>
-    <string name="interactive_ui_view_restart_app">"重新启动应用程序"</string>
+    <string name="interactive_ui_view_restart_app">"重新加载网页"</string>
+    <string name="interactive_ui_view_load_error">"网页加载失败：%1$s"</string>
+    <string name="interactive_ui_view_renderer_error">"网页渲染进程已退出。请重新加载预览。"</string>
+    <string name="interactive_ui_view_loading_page">"正在打开网页…"</string>
+    <string name="interactive_ui_view_slow_load">"网页打开时间较长，可以继续等待或重新加载。"</string>
     <string name="interactive_ui_view_open_fullscreen">"打开全屏"</string>
     <string name="interactive_ui_view_exit_fullscreen">"退出全屏"</string>
     <string name="interactive_ui_view_download">"下载"</string>

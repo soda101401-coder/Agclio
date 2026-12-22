@@ -123,7 +123,11 @@
     <string name="interactive_ui_view_waiting_local_file">"Waiting for local file: %1$s"</string>
     <string name="interactive_ui_view_copy_error">"Copy error"</string>
     <string name="interactive_ui_view_copied_error">"Error copied"</string>
-    <string name="interactive_ui_view_restart_app">"Restart App"</string>
+    <string name="interactive_ui_view_restart_app">"Reload page"</string>
+    <string name="interactive_ui_view_load_error">"Could not load the webpage: %1$s"</string>
+    <string name="interactive_ui_view_renderer_error">"The webpage renderer closed. Reload the preview to try again."</string>
+    <string name="interactive_ui_view_loading_page">"Loading webpage…"</string>
+    <string name="interactive_ui_view_slow_load">"The webpage is taking longer to load. You can wait or reload it."</string>
     <string name="interactive_ui_view_open_fullscreen">"Open Fullscreen"</string>
     <string name="interactive_ui_view_exit_fullscreen">"Exit Fullscreen"</string>
     <string name="interactive_ui_view_download">"Download"</string>
