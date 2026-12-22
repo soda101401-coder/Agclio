@@ -17,16 +17,14 @@ import kotlinx.coroutines.withContext
 internal fun LocalPtySession.sendRawToSshImpl(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
     if (count <= 0 || _isExited.value) return
     val copy = bytes.copyOfRange(offset, offset + count)
-    val repr = String(copy, Charsets.UTF_8).replace("\n", "\\n").replace("\r", "\\r")
-    val hex = TmuxControlParser.encodeToHex(copy)
-    Log.d(TAG, "[$id] APP -> SSH: \"$repr\" (hex=$hex)")
     sessionScope.launch(Dispatchers.IO) {
         synchronized(sshWriteLock) {
             try {
                 if (tmuxParser.isControlModeActive) {
                     val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
+                    val hex = TmuxControlParser.encodeToHex(copy)
                     val cmd = if (target.isNotEmpty()) "send-keys -t $target -H $hex\n" else "send-keys -H $hex\n"
-                    Log.d(TAG, "[$id] SSH write (control): $cmd")
+                    Log.d(TAG, "[$id] SSH write (control): $count bytes")
                     sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                 } else {
                     Log.d(TAG, "[$id] SSH write (raw): $count bytes")
