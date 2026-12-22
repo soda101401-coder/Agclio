@@ -256,7 +256,7 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                         } finally {
                             messagePublisher.cancel()
                         }
-                    }.also { job -> job.invokeOnCompletion { projectionUpdates?.close() } }
+                    }
 
                     val watchdogJob = launch(Dispatchers.Default) {
                         var mismatchSinceMs = 0L

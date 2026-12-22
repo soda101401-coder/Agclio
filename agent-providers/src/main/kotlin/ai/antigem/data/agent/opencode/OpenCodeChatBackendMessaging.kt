@@ -158,13 +158,13 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
         first.take(40) + if (first.length > 40) "..." else ""
     } else conv.title
     val targetModelId = draftControls?.binding?.modelId ?: _selectedModelId.value
-    if (title != conv.title || targetModelId != conv.modelId) {
-        store.currentConversation.value = conv.copy(
+    val updated = if (title != conv.title || targetModelId != conv.modelId) {
+        conv.copy(
             title = title,
             updatedAt = System.currentTimeMillis(),
             modelId = targetModelId,
-        )
-    }
+        ).also { store.currentConversation.value = it }
+    } else conv
     _isStreaming.value = true
     _conversationError.value = null
     val msgId = newId("msg", descending = false)

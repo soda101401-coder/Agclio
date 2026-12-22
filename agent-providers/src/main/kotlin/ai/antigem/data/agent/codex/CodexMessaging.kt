@@ -296,13 +296,13 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
         val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
         first.take(40) + if (first.length > 40) "..." else ""
     } else conv.title
-    if (title != conv.title || selectedModel != conv.modelId) {
-        store.currentConversation.value = conv.copy(
+    val updated = if (title != conv.title || selectedModel != conv.modelId) {
+        conv.copy(
             title = title,
             updatedAt = System.currentTimeMillis(),
             modelId = selectedModel,
-        )
-    }
+        ).also { store.currentConversation.value = it }
+    } else conv
     _conversationError.value = null
     _isStreaming.value = true
     val clientId = "agm_" + UUID.randomUUID()
