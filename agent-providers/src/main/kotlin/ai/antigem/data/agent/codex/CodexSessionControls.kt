@@ -8,7 +8,16 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 internal data class CodexSessionControlsKey(val thread: String, val owner: String)
-internal data class CodexSessionControls(val plan: Boolean?, val tier: JsonElement?, val effort: String? = null)
+internal data class CodexSessionControls(
+    val plan: Boolean?, val tier: JsonElement?, val effort: String? = null, val effortModel: String? = null,
+)
+
+/** Keep the thread readback, but do not apply an effort the newly chosen model excludes. */
+internal fun CodexSessionControls?.effortForModel(model: String, advertised: List<String>): String? =
+    this?.effort?.takeUnless {
+        model.isNotBlank() && effortModel != null && effortModel != model && advertised.isNotEmpty() && it !in advertised
+    }
+
 internal data class CodexPreparedScope(
     val thread: String,
     val owner: String?,
@@ -45,7 +54,9 @@ internal fun mergeCodexSessionControls(prior: CodexSessionControls?, raw: JsonOb
     }
     if (plan == null && tier == null && effortKey == null) return prior
     val effort = if (effortKey == null) prior?.effort else raw.str(effortKey)?.takeIf(String::isNotBlank)
-    return CodexSessionControls(plan ?: prior?.plan, tier ?: prior?.tier, effort)
+    val effortModel = if (effortKey == null) prior?.effortModel
+        else raw.str("model")?.takeIf { effort != null && it.isNotBlank() }
+    return CodexSessionControls(plan ?: prior?.plan, tier ?: prior?.tier, effort, effortModel)
 }
 
 internal fun CodexChatBackend.sessionControlsKey(threadId: String): CodexSessionControlsKey? {

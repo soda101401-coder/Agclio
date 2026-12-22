@@ -509,7 +509,8 @@ internal suspend fun DshBackendService.sendMessageImpl(
         synchronized(queue) { queue.addLast(images) }
     }
     val requestId = optimisticRequestId ?: java.util.UUID.randomUUID().toString()
-    val origins = activeTranscript?.takeIf { it.conversationId == sessionId }?.fileLinks
+    val transcript = activeTranscript?.takeIf { it.conversationId == sessionId }
+    val origins = transcript?.fileLinks
     fileLinkRuntimeId(client)?.let { origins?.sent(requestId, it, client) }
     val reqId = try {
         client.prompt(
@@ -528,7 +529,11 @@ internal suspend fun DshBackendService.sendMessageImpl(
         throw e
     }
     seedLocalizedTitleFromPrompt(sessionId, text)
-    if (sessionId != _currentConversation.value?.id) return@withRpc reqId
+    // A prompt receipt confirms enqueueing, not the phase of the native turn.
+    // A followed session already gets its run state from the transcript.
+    if (transcript != null || activeTranscript?.conversationId == sessionId ||
+        rpc !== client || sessionId != _currentConversation.value?.id
+    ) return@withRpc reqId
     val now = System.currentTimeMillis()
     _isStreaming.value = true
     _runState.value = AgentRunSnapshot(

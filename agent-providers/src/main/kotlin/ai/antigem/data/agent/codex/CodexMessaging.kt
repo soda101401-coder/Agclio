@@ -282,7 +282,8 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
     val useDraftDefaults = isCodexDraftId(conv.id)
     val selectedPlanMode = stagedCodexPlan(conv.id)
     val stagedEffort = codexPreparedEffort(conv.id, selectedModel, requestedEffort, preferredEffort)
-    val selectedEffort = (stagedEffort ?: observedCodexControls(conv.id)?.effort?.takeIf { selectedPlanMode != null }).orEmpty()
+    val selectedEffort = (stagedEffort ?: observedCodexControls(conv.id)
+        .effortForModel(selectedModel, modelEfforts[selectedModel].orEmpty()).takeIf { selectedPlanMode != null }).orEmpty()
     if (selectedPlanMode == true && focusedCodexModePresets()?.none { it.codexModeId() == "plan" } == true) {
         _toasts.tryEmit(application.getString(R.string.codex_mode_unavailable))
         return false

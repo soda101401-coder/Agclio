@@ -97,7 +97,7 @@ internal fun CodexChatBackend.codexPreparedEffort(threadId: String?, model: Stri
 
 internal fun CodexChatBackend.effectiveCodexEffortForTurn(threadId: String?, model: String): String? =
     codexPreparedEffort(threadId, model, scopedCodexEffort(threadId, model), prefs.effort.value)
-        ?: threadId?.let { observedCodexControls(it)?.effort }
+        ?: threadId?.let { observedCodexControls(it).effortForModel(model, modelEfforts[model].orEmpty()) }
 
 private data class CodexControlReadback(val conversation: Conversation, val key: CodexSessionControlsKey?, val settings: CodexSessionControls?)
 
@@ -130,7 +130,7 @@ private fun CodexChatBackend.observeCodexEffortState() = combine(
         val selected = staged?.takeIf { candidate ->
             candidate.matchesModel(model) && candidate.scope.matches(conv.id, it.key?.owner, conv.workspaceUri, conv.workingDirectory)
         }?.effort
-        CodexEffortControlState(model, CodexPersistentModeOptions(choices), it.settings?.effort,
+        CodexEffortControlState(model, CodexPersistentModeOptions(choices), it.settings.effortForModel(model, choices),
             codexPreparedEffort(conv.id, model, selected, preferred))
     }
 }

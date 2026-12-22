@@ -110,8 +110,8 @@ internal fun AgyNativePluginsScreen() {
 
     val canRunLocalCli = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
         runtime.isInstalled && runtime.supportsStdio
-    val installedByName = remember(snapshot) {
-        snapshot?.plugins.orEmpty().associateBy { it.name }
+    val installedById = remember(snapshot) {
+        snapshot?.plugins.orEmpty().associateBy { it.qualifiedId }
     }
     val installedCount = snapshot?.plugins?.size
     val installedLabel = installedCount?.let {
@@ -210,7 +210,8 @@ internal fun AgyNativePluginsScreen() {
                         items = filtered,
                         key = { index, item -> "${browseMarketplace.name}_${item.name}_$index" }
                     ) { _, item ->
-                        val installedPlugin = installedByName[item.name]
+                        val installedPlugin = installedById["${item.name}@${item.marketplace.source}"]
+                        val sourceUnconfirmed = installedById.containsKey(item.name)
                         val isInstallingThis = busy && installingPluginName == item.name
                         val localizedTitle = catalogText.name(item.displayName)
                         val details = listOfNotNull(
@@ -254,6 +255,11 @@ internal fun AgyNativePluginsScreen() {
                                     DsStatusPill(
                                         label = if (installedPlugin.enabled == false) stringResource(R.string.agclio_agy_plugins_disabled) else stringResource(R.string.agclio_agy_plugins_installed),
                                         tone = if (installedPlugin.enabled == false) DsStatusTone.NEUTRAL else DsStatusTone.SUCCESS
+                                    )
+                                } else if (sourceUnconfirmed) {
+                                    DsStatusPill(
+                                        label = stringResource(R.string.agclio_agy_plugins_unknown),
+                                        tone = DsStatusTone.NEUTRAL
                                     )
                                 } else {
                                     DsButton(
@@ -332,11 +338,11 @@ internal fun AgyNativePluginsScreen() {
                         title = stringResource(R.string.agclio_agy_plugins_not_installed),
                         kind = DsEmptyStateKind.INLINE
                     )
-                    val catalogByName = remember(catalogs) {
-                        catalogs.values.flatten().associateBy { it.name }
+                    val catalogById = remember(catalogs) {
+                        catalogs.values.flatten().associateBy { "${it.name}@${it.marketplace.source}" }
                     }
                     plugins.forEach { plugin ->
-                        val meta = catalogByName[plugin.name]
+                        val meta = catalogById[plugin.qualifiedId]
                         val title = meta?.let { catalogText.name(it.displayName) } ?: plugin.name
                         // Omit "已启用/已禁用" text when DsSwitch is already shown on DsObjectCard.
                         val details = listOfNotNull(
@@ -358,7 +364,7 @@ internal fun AgyNativePluginsScreen() {
                             },
                             checked = plugin.enabled,
                             onCheckedChange = if (!busy && plugin.enabled != null) {
-                                { enabled -> pending = plugin.name to if (enabled) "enable" else "disable" }
+                                { enabled -> pending = plugin.qualifiedId to if (enabled) "enable" else "disable" }
                             } else null,
                             menu = {
                                 DsActionItem(
@@ -366,7 +372,7 @@ internal fun AgyNativePluginsScreen() {
                                     leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
                                     destructive = true,
                                     enabled = !busy,
-                                    onClick = { pending = plugin.name to "uninstall" },
+                                    onClick = { pending = plugin.qualifiedId to "uninstall" },
                                 )
                             },
                             footer = if (nonEmptyComponents.isNotEmpty()) {
