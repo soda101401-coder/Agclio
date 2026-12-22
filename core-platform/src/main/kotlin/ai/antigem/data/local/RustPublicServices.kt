@@ -50,6 +50,9 @@ object RustPublicServices {
     data class CheckpointRequest(val scope: String)
     data class ModelCatalogRequest(val scope: String, val allowColdStart: Boolean = false)
     data class UsageLedgerRequest(val scope: String, val allowColdStart: Boolean = false)
+    data class ConversationCatalogRequest(val scope: String, val allowColdStart: Boolean = false)
+    data class ProtocolAdapterRequest(val scope: String, val allowColdStart: Boolean = false)
+    data class TrajectoryRequest(val scope: String, val allowColdStart: Boolean = false)
     data class MemoryMcpEndpoint(
         val url: String,
         val headers: Map<String, String> = emptyMap(),
@@ -80,7 +83,8 @@ object RustPublicServices {
     fun active(): Boolean = app?.let { managesLocal(it) } == true
 
     fun hasActiveCapability(capability: String): Boolean =
-        !AuthPreferences.isRemoteEndpoint() &&
+        app != null &&
+            !AuthPreferences.isRemoteEndpoint() &&
             !LocalServerManager.rustHostPaused &&
             LocalServerManager.activeRustHost()?.capabilities?.contains(capability) == true
 
@@ -341,13 +345,51 @@ object RustPublicServices {
         val conversation = request.tag(ConversationRequest::class.java)
         val modelCatalog = request.tag(ModelCatalogRequest::class.java)
         val usageLedger = request.tag(UsageLedgerRequest::class.java)
+        val conversationCatalog = request.tag(ConversationCatalogRequest::class.java)
+        val protocolAdapter = request.tag(ProtocolAdapterRequest::class.java)
+        val trajectory = request.tag(TrajectoryRequest::class.java)
         val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
         if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile &&
-            memory == null && conversation == null && modelCatalog == null && usageLedger == null) return null
+            memory == null && conversation == null && modelCatalog == null && usageLedger == null &&
+            conversationCatalog == null && protocolAdapter == null && trajectory == null) return null
         val context = app ?: if (memory != null || conversation != null || modelCatalog != null || usageLedger != null ||
+            conversationCatalog != null || protocolAdapter != null || trajectory != null ||
             request.header("X-Agclio-Home-Mutation") != null ||
             (request.tag(EditorRequest::class.java) != null && !AuthPreferences.isRemoteEndpoint()))
             throw IOException("本地存储尚未初始化。") else return null
+        if (conversationCatalog != null) {
+            if (!isPersistenceScopeCurrent(conversationCatalog.scope)) throw IOException("会话目录存储配置已切换，请重试。")
+            val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
+                ?: throw IOException("无效会话目录连接。")
+            val url = request.url
+            if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
+                throw IOException("会话目录请求连接已切换。")
+            if (url.encodedPath !in setOf("/api/catalog/conversations", "/api/catalog/conversations/upsert", "/api/catalog/conversations/mutate"))
+                throw IOException("无效会话目录请求。")
+            return sharedConversationCatalogRoute(context, request, conversationCatalog)
+        }
+        if (protocolAdapter != null) {
+            if (!isPersistenceScopeCurrent(protocolAdapter.scope)) throw IOException("协议适配存储配置已切换，请重试。")
+            val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
+                ?: throw IOException("无效协议适配连接。")
+            val url = request.url
+            if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
+                throw IOException("协议适配请求连接已切换。")
+            if (!url.encodedPath.startsWith("/api/protocols/"))
+                throw IOException("无效协议适配请求。")
+            return sharedProtocolAdapterRoute(context, request, protocolAdapter)
+        }
+        if (trajectory != null) {
+            if (!isPersistenceScopeCurrent(trajectory.scope)) throw IOException("轨迹引擎存储配置已切换，请重试。")
+            val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
+                ?: throw IOException("无效轨迹引擎连接。")
+            val url = request.url
+            if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
+                throw IOException("轨迹引擎请求连接已切换。")
+            if (!url.encodedPath.startsWith("/api/trajectory/"))
+                throw IOException("无效轨迹引擎请求。")
+            return sharedTrajectoryRoute(context, request, trajectory)
+        }
         if (modelCatalog != null) {
             if (!isPersistenceScopeCurrent(modelCatalog.scope)) throw IOException("模型目录存储配置已切换，请重试。")
             val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()

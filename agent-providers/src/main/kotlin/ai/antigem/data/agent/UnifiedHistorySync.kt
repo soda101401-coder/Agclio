@@ -67,9 +67,10 @@ object UnifiedHistorySync {
             conversation.updatedAt,
             System.currentTimeMillis(),
         )
-        return UnifiedConversationStore.upsert(
+        val cleanTitle = PromptExpansion.cleanTitle(conversation.title).ifBlank { "New Chat" }
+        val ok = UnifiedConversationStore.upsert(
             id = conversation.id,
-            title = PromptExpansion.cleanTitle(conversation.title).ifBlank { "New Chat" },
+            title = cleanTitle,
             primaryAgent = engineKey,
             workspaceUri = conversation.workspaceUri,
             createdAt = createdAt,
@@ -77,6 +78,26 @@ object UnifiedHistorySync {
             engineBindings = mapOf(engineKey to nativeBindingId),
             messages = normalized,
         ).isSuccess
+        if (ok && runCatching { ai.antigem.data.remote.ConversationCatalogBridgeClient.isAvailable() }.getOrDefault(false)) {
+            val rowDto = ai.antigem.data.remote.ConversationCatalogRowDto.fromConversation(
+                conversation = conversation.copy(
+                    title = cleanTitle,
+                    createdAt = createdAt,
+                    updatedAt = updatedAt,
+                ),
+                localOptimistic = false,
+                previewOverride = normalized.lastOrNull()?.content.orEmpty().take(160),
+                enginesOverride = listOf(engineKey),
+            )
+            runCatching {
+                ai.antigem.data.remote.ConversationCatalogBridgeClient.upsert(
+                    rows = listOf(rowDto),
+                    source = "native",
+                    updatedAtMs = updatedAt,
+                )
+            }
+        }
+        return ok
     }
 
     internal fun normalizeMessages(

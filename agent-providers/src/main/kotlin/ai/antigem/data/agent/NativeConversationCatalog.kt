@@ -1,7 +1,13 @@
 package ai.antigem.data.agent
 
+import ai.antigem.data.remote.ConversationCatalogBridgeClient
+import ai.antigem.data.remote.ConversationCatalogRowDto
 import ai.antigem.domain.model.Conversation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /** Worker-owned native catalog and unacknowledged local rows, shared by native adapters. */
 internal class NativeConversationCatalog(
@@ -25,12 +31,40 @@ internal class NativeConversationCatalog(
         val merged = mergeAgentConversations(local, nativeRows.map(::projectRunning))
         val predicate = exclude
         rows.value = if (predicate == null) merged else merged.filterNot(predicate)
+        if ((serverList != null || localRows.isNotEmpty()) && isCatalogAvailableSafe()) {
+            val nativeDtos = (serverList ?: nativeRows).map {
+                ConversationCatalogRowDto.fromConversation(projectRunning(it), localOptimistic = false)
+            }
+            val localDtos = local.map {
+                ConversationCatalogRowDto.fromConversation(it, localOptimistic = true)
+            }
+            syncScope.launch {
+                if (localDtos.isNotEmpty()) {
+                    runCatching { ConversationCatalogBridgeClient.upsert(rows = localDtos, source = "local") }
+                }
+                if (nativeDtos.isNotEmpty()) {
+                    runCatching { ConversationCatalogBridgeClient.upsert(rows = nativeDtos, source = "native") }
+                }
+            }
+        }
     }
 
     /** A native detail response supersedes the optimistic local row. */
     fun acknowledge(summary: Conversation) {
         localRows.remove(summary.id)
         publish(nativeRows.filterNot { it.id == summary.id } + summary)
+        if (isCatalogAvailableSafe()) {
+            val dto = ConversationCatalogRowDto.fromConversation(projectRunning(summary), localOptimistic = false)
+            syncScope.launch {
+                runCatching {
+                    ConversationCatalogBridgeClient.upsert(
+                        rows = listOf(dto),
+                        source = "native",
+                        acknowledgeIds = listOf(summary.id),
+                    )
+                }
+            }
+        }
     }
 
     fun update(id: String, updateFocus: Boolean = true, transform: (Conversation) -> Conversation) {
@@ -43,8 +77,28 @@ internal class NativeConversationCatalog(
     fun archive(id: String, archived: Boolean): Boolean {
         if (nativeRows.none { it.id == id }) return false
         update(id) { it.copy(archived = archived) }
+        if (isCatalogAvailableSafe()) {
+            syncScope.launch {
+                runCatching { ConversationCatalogBridgeClient.mutateArchive(id = id, archived = archived) }
+            }
+        }
         return true
     }
 
-    fun rename(id: String, title: String) = update(id) { it.copy(title = title) }
+    fun rename(id: String, title: String) {
+        update(id) { it.copy(title = title) }
+        val clean = title.trim()
+        if (clean.isNotEmpty() && isCatalogAvailableSafe()) {
+            syncScope.launch {
+                runCatching { ConversationCatalogBridgeClient.mutateRename(id = id, title = clean) }
+            }
+        }
+    }
+
+    companion object {
+        private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        private fun isCatalogAvailableSafe(): Boolean =
+            runCatching { ConversationCatalogBridgeClient.isAvailable() }.getOrDefault(false)
+    }
 }

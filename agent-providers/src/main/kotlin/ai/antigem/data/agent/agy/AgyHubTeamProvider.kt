@@ -96,7 +96,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         }.orEmpty()
 
         val models = liveModels.ifEmpty {
-            AgyBootCache(app).loadCatalog("local:${binding.runtime.id}")?.models.orEmpty()
+            AgyBootCache(app).loadCatalogPreferRust("local:${binding.runtime.id}")?.models.orEmpty()
         }
         if (models.isNotEmpty()) {
             AgyHubClient.updateModelRegistry(models)

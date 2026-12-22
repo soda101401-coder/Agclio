@@ -301,6 +301,100 @@ internal fun RustPublicServices.sharedUsageLedgerRoute(
         .build()
 }
 
+internal fun RustPublicServices.sharedConversationCatalogRoute(
+    context: Context,
+    request: Request,
+    tag: RustPublicServices.ConversationCatalogRequest,
+): Request? {
+    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("会话目录存储配置已切换，请重试。")
+    if (AuthPreferences.isRemoteEndpoint()) return null
+    if (!LocalServerManager.rustHostAvailable(context))
+        throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
+    val path = request.url.encodedPath
+    val allowed = (request.method == "GET" && path == "/api/catalog/conversations") ||
+        (request.method == "POST" && (path == "/api/catalog/conversations/upsert" || path == "/api/catalog/conversations/mutate"))
+    if (!allowed) throw IOException("不支持此会话目录操作。")
+    val profile = AgentPersistentStorage.activeProfile(context)
+    val session = if (tag.allowColdStart) {
+        host(context)
+    } else {
+        LocalServerManager.activeRustHost() ?: throw IOException("Rust 会话目录服务尚未运行。")
+    }
+    if ("conversation-catalog-v1" !in session.capabilities)
+        throw IOException("Rust 宿主缺少会话目录服务能力。")
+    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("会话目录存储配置已切换，请重试。")
+    val address = session.baseUrl.toHttpUrl()
+    val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+    return request.newBuilder().url(target.build())
+        .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+        .removeHeader("Authorization").removeHeader("Cookie")
+        .header(session.authHeaderName, "1")
+        .header("X-Agclio-Persistence-Environment", "shared:$profile")
+        .build()
+}
+
+internal fun RustPublicServices.sharedProtocolAdapterRoute(
+    context: Context,
+    request: Request,
+    tag: RustPublicServices.ProtocolAdapterRequest,
+): Request? {
+    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("协议适配存储配置已切换，请重试。")
+    if (AuthPreferences.isRemoteEndpoint()) return null
+    if (!LocalServerManager.rustHostAvailable(context))
+        throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
+    if (request.method != "POST" || !request.url.encodedPath.startsWith("/api/protocols/"))
+        throw IOException("不支持此协议适配操作。")
+    val profile = AgentPersistentStorage.activeProfile(context)
+    val session = if (tag.allowColdStart) {
+        host(context)
+    } else {
+        LocalServerManager.activeRustHost() ?: throw IOException("Rust 协议适配服务尚未运行。")
+    }
+    if ("protocols-v1" !in session.capabilities)
+        throw IOException("Rust 宿主缺少协议适配服务能力。")
+    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("协议适配存储配置已切换，请重试。")
+    val address = session.baseUrl.toHttpUrl()
+    val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+    return request.newBuilder().url(target.build())
+        .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+        .removeHeader("Authorization").removeHeader("Cookie")
+        .header(session.authHeaderName, "1")
+        .header("X-Agclio-Persistence-Environment", "shared:$profile")
+        .build()
+}
+
+internal fun RustPublicServices.sharedTrajectoryRoute(
+    context: Context,
+    request: Request,
+    tag: RustPublicServices.TrajectoryRequest,
+): Request? {
+    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("轨迹引擎存储配置已切换，请重试。")
+    if (AuthPreferences.isRemoteEndpoint()) return null
+    if (!LocalServerManager.rustHostAvailable(context))
+        throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
+    val path = request.url.encodedPath
+    val allowed = (request.method == "GET" && (path == "/api/trajectory/get" || path == "/api/trajectory/metrics")) ||
+        (request.method == "POST" && (path == "/api/trajectory/ingest" || path == "/api/trajectory/project" || path == "/api/trajectory/reset"))
+    if (!allowed) throw IOException("不支持此轨迹引擎操作。")
+    val profile = AgentPersistentStorage.activeProfile(context)
+    val session = if (tag.allowColdStart) {
+        host(context)
+    } else {
+        LocalServerManager.activeRustHost() ?: throw IOException("Rust 轨迹引擎服务尚未运行。")
+    }
+    if ("trajectory-engine-v1" !in session.capabilities)
+        throw IOException("Rust 宿主缺少轨迹引擎服务能力。")
+    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("轨迹引擎存储配置已切换，请重试。")
+    val address = session.baseUrl.toHttpUrl()
+    val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+    return request.newBuilder().url(target.build())
+        .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+        .removeHeader("Authorization").removeHeader("Cookie")
+        .header(session.authHeaderName, "1")
+        .header("X-Agclio-Persistence-Environment", "shared:$profile")
+        .build()
+}
+
 internal fun RustPublicServices.memoryRoute(
     context: Context,
     request: Request,

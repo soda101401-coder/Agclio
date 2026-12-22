@@ -390,12 +390,54 @@ internal fun OpenCodeChatBackend.saveCachedModels(origin: String, models: List<A
         val normalized = models.take(120).map { m ->
             if (defaultId != null) m.copy(isDefault = m.id == defaultId) else m
         }
+        val encoded = ai.antigem.data.agent.AgentModelCatalogCache.encodeModels(normalized, maxCount = 120)
         val payload = kotlinx.serialization.json.buildJsonObject {
             put("defaultId", kotlinx.serialization.json.JsonPrimitive(defaultId ?: ""))
-            put("models", ai.antigem.data.agent.AgentModelCatalogCache.encodeModels(normalized, maxCount = 120))
+            put("models", encoded)
         }.toString()
         catalogCachePrefs.edit().putString("catalog:$origin", payload).apply()
+        if (runCatching { ai.antigem.data.remote.ModelCatalogBridgeClient.isAvailable() }.getOrDefault(false)) {
+            val providerKey = ai.antigem.data.remote.ModelCatalogBridgeClient.sanitizeProviderKey("opencode", origin)
+            val modelObjs = encoded.mapNotNull {
+                with(ai.antigem.data.agent.AgentModelCatalogCache) { it.asJsonObjectOrNull() }
+            }
+            backendScope.launch(Dispatchers.IO) {
+                runCatching {
+                    ai.antigem.data.remote.ModelCatalogBridgeClient.upsertCatalog(
+                        provider = providerKey,
+                        models = modelObjs,
+                        defaultModelId = defaultId?.takeIf { it.isNotBlank() },
+                        defaultFamily = ai.antigem.domain.model.ModelFamily.OTHER.name,
+                        maxCount = 120,
+                    )
+                }
+            }
+        }
     }
+}
+
+internal suspend fun OpenCodeChatBackend.restoreCachedModelsPreferRustIfEmpty(origin: String) {
+    if (_availableModels.value.isNotEmpty()) return
+    if (runCatching { ai.antigem.data.remote.ModelCatalogBridgeClient.isAvailable() }.getOrDefault(false)) {
+        val providerKey = ai.antigem.data.remote.ModelCatalogBridgeClient.sanitizeProviderKey("opencode", origin)
+        val snapshot = runCatching {
+            ai.antigem.data.remote.ModelCatalogBridgeClient.getCatalog(providerKey).getOrNull()
+        }.getOrNull()
+        if (snapshot != null && snapshot.models.isNotEmpty()) {
+            val restored = snapshot.models.map { dto ->
+                dto.toAiModel(
+                    defaultFamily = ai.antigem.domain.model.ModelFamily.OTHER,
+                    defaultKey = { it },
+                    defaultModelId = snapshot.defaultModelId,
+                )
+            }
+            _allModels.value = restored
+            if (defaultModelId == null) defaultModelId = snapshot.defaultModelId
+            publishModels()
+            return
+        }
+    }
+    restoreCachedModelsIfEmpty(origin)
 }
 
 internal fun OpenCodeChatBackend.restoreCachedModelsIfEmpty(origin: String) {

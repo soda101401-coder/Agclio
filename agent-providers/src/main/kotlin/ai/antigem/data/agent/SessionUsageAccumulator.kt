@@ -3,7 +3,12 @@ package ai.antigem.data.agent
 import ai.antigem.domain.model.ContextCompactionRecord
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.ModelUsageRecord
+import ai.antigem.data.remote.UsageLedgerBridgeClient
 import ai.antigem.domain.model.SessionUsageSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Aggregates already-normalized native usage; protocol-specific interpretation stays in each transcript. */
 internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
@@ -92,7 +97,7 @@ internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
 
     fun summary(conversationId: String, compactions: Collection<ContextCompactionRecord>, costOnlyIsData: Boolean = false): SessionUsageSummary {
         val hasData = input + output + reasoning + cacheRead + cacheWrite > 0L || requests > 0 || (costOnlyIsData && hasCost)
-        return SessionUsageSummary(
+        val result = SessionUsageSummary(
             conversationId = conversationId,
             totalInputTokens = input,
             totalOutputTokens = output,
@@ -107,5 +112,43 @@ internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
             compactionRecords = compactions.toList(),
             updatedAtMs = latestUpdated,
         )
+        if (hasData && conversationId.isNotBlank() && isBridgeAvailableSafe()) {
+            syncScope.launch {
+                runCatching {
+                    UsageLedgerBridgeClient.recordReplace(
+                        summary = result,
+                        costOnlyIsData = costOnlyIsData,
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    companion object {
+        private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        private fun isBridgeAvailableSafe(): Boolean =
+            runCatching { UsageLedgerBridgeClient.isAvailable() }.getOrDefault(false)
+
+        suspend fun loadSummaryPreferRust(
+            conversationId: String,
+            fallback: () -> SessionUsageSummary,
+        ): SessionUsageSummary {
+            if (conversationId.isNotBlank() && isBridgeAvailableSafe()) {
+                val remote = runCatching {
+                    UsageLedgerBridgeClient.get(conversationId).getOrNull()?.toDomain()
+                }.getOrNull()
+                if (remote != null) return remote
+            }
+            return fallback()
+        }
+
+        fun clearConversation(conversationId: String) {
+            if (conversationId.isBlank() || !isBridgeAvailableSafe()) return
+            syncScope.launch {
+                runCatching { UsageLedgerBridgeClient.delete(conversationId) }
+            }
+        }
     }
 }

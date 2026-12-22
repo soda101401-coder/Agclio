@@ -67,7 +67,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val liveModels = if (existingBinding != null) fetchLiveProfiles(existingBinding) else emptyList()
         if (liveModels.isNotEmpty()) return liveModels
 
-        val cached = CodexBootCache(app).loadCatalog(binding.runtime.id)?.models.orEmpty()
+        val cached = CodexBootCache(app).loadCatalogPreferRust(binding.runtime.id)?.models.orEmpty()
             .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
             .map { model ->
