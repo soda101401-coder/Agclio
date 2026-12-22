@@ -113,22 +113,6 @@ class AgyNativeConfigSnapshot internal constructor(
     val target: AgyNativeConfigTarget
 )
 
-/** Discovered hook entry from user settings, workspace settings, or an enabled plugin. */
-data class AgyDiscoveredHook(
-    val name: String,
-    val enabled: Boolean?,
-    val events: List<String>,
-    val source: String,
-    val pluginName: String? = null
-)
-
-/** Discovered skill entry with its originating directory kind and scope. */
-data class AgyDiscoveredSkill(
-    val name: String,
-    val kind: AgyNativeConfigKind,
-    val workspace: String? = null
-)
-
 class AgyNativeConfigManager(context: Context) {
     private val app = context.applicationContext
     private fun runtime(): RuntimeEnvironment =
@@ -258,19 +242,6 @@ class AgyNativeConfigManager(context: Context) {
         return path
     }
 
-    private suspend fun readRawFile(runtime: RuntimeEnvironment, path: String, requireSelection: Boolean = true): String? {
-        verify(runtime, requireSelection)
-        val sh = runtime.resolveExecutable("sh", runtime.homePath)
-        val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-config", path), timeoutSeconds = 15)
-        verify(runtime, requireSelection)
-        if (result.exitCode != 0 || result.output == "MISSING") return null
-        if (!result.output.startsWith("FILE:")) return null
-        val bytes = Base64.decode(result.output.removePrefix("FILE:"), Base64.DEFAULT)
-        if (bytes.size > MAX_BYTES) return null
-        val text = bytes.toString(Charsets.UTF_8)
-        return text.takeIf { it.toByteArray(Charsets.UTF_8).contentEquals(bytes) }
-    }
-
     private suspend fun read(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget,
         requireSelection: Boolean = true): AgyNativeConfigSnapshot {
         verify(runtime, requireSelection)
@@ -375,89 +346,6 @@ class AgyNativeConfigManager(context: Context) {
         gate.withLock { listNamesUnlocked(runtime(), kind, workspace) }
     }
 
-    /**
-     * Discovers skills across all Antigravity skill directories plus the cross-tool
-     * `~/.agents/skills` directory (CLI 1.5.16+), honoring `~/.gemini` precedence over
-     * `~/.agents/skills` on name collisions.
-     */
-    suspend fun discoverSkills(workspace: String? = null): List<AgyDiscoveredSkill> = withContext(Dispatchers.IO) {
-        gate.withLock {
-            val runtime = runtime()
-            val results = mutableListOf<AgyDiscoveredSkill>()
-            val seenGlobalNames = HashSet<String>()
-            if (!workspace.isNullOrBlank()) {
-                val wsNames = runCatching { listNamesUnlocked(runtime, AgyNativeConfigKind.SKILL, workspace) }
-                    .getOrDefault(emptyList())
-                wsNames.forEach { results += AgyDiscoveredSkill(it, AgyNativeConfigKind.SKILL, workspace) }
-            }
-            for (kind in GLOBAL_SKILL_KINDS_BY_PRECEDENCE) {
-                val names = runCatching { listNamesUnlocked(runtime, kind, null) }.getOrDefault(emptyList())
-                for (name in names) {
-                    if (seenGlobalNames.add(name)) {
-                        results += AgyDiscoveredSkill(name, kind, null)
-                    }
-                }
-            }
-            results
-        }
-    }
-
-    /**
-     * Discovers hooks from user `~/.gemini/config/hooks.json`, optional workspace
-     * `<workspace>/.agents/hooks.json`, and hook manifests bundled in enabled (non-blocked)
-     * plugins (CLI 1.6.0 parity: scans only enabled plugins and avoids creating plugin_data).
-     */
-    suspend fun discoverHooks(workspace: String? = null): List<AgyDiscoveredHook> = withContext(Dispatchers.IO) {
-        val discovered = mutableListOf<AgyDiscoveredHook>()
-        val runtime = gate.withLock {
-            val rt = runtime()
-            runCatching { read(rt, AgyNativeConfigTarget(AgyNativeConfigKind.HOOKS)) }.getOrNull()
-                ?.takeIf { it.exists }
-                ?.let { snap -> discovered += parseDiscoveredHooksJson(snap.text, source = "user") }
-            if (!workspace.isNullOrBlank()) {
-                runCatching { read(rt, AgyNativeConfigTarget(AgyNativeConfigKind.HOOKS, workspace = workspace)) }.getOrNull()
-                    ?.takeIf { it.exists }
-                    ?.let { snap -> discovered += parseDiscoveredHooksJson(snap.text, source = "workspace") }
-            }
-            rt
-        }
-        val enabledPlugins = runCatching { AgyNativePluginManager(app).inspectForSession(runtime).plugins }
-            .getOrDefault(emptyList())
-            .filter { it.isEffectivelyEnabled }
-        if (enabledPlugins.isEmpty()) return@withContext discovered
-
-        gate.withLock {
-            verify(runtime)
-            for (plugin in enabledPlugins) {
-                val declaredHooks = plugin.components["hooks"].orEmpty()
-                val pluginRoot = plugin.path?.trimEnd('/')?.takeIf {
-                    it.startsWith("/") && !it.split('/').contains("..") && it.none { ch -> ch.isISOControl() }
-                } ?: "${runtime.homePath.trimEnd('/')}/.gemini/config/plugins/${plugin.name}"
-                val shouldProbeManifest = declaredHooks.isNotEmpty() || plugin.path != null
-                if (!shouldProbeManifest) continue
-                val rawHooks = readRawFile(runtime, "$pluginRoot/hooks.json")
-                val sourceLabel = "plugin:${plugin.qualifiedId}"
-                if (!rawHooks.isNullOrBlank()) {
-                    val parsed = parseDiscoveredHooksJson(rawHooks, source = sourceLabel, pluginName = plugin.name)
-                    if (parsed.isNotEmpty()) {
-                        discovered += parsed
-                        continue
-                    }
-                }
-                for (hookName in declaredHooks) {
-                    discovered += AgyDiscoveredHook(
-                        name = hookName,
-                        enabled = true,
-                        events = emptyList(),
-                        source = sourceLabel,
-                        pluginName = plugin.name
-                    )
-                }
-            }
-        }
-        discovered
-    }
-
     suspend fun save(expected: AgyNativeConfigSnapshot, text: String,
         targetRuntimeId: String? = null): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
         gate.withLock {
@@ -504,12 +392,6 @@ class AgyNativeConfigManager(context: Context) {
     companion object {
         private val gate = Mutex()
         private const val MAX_BYTES = 128 * 1024
-        val GLOBAL_SKILL_KINDS_BY_PRECEDENCE: List<AgyNativeConfigKind> = listOf(
-            AgyNativeConfigKind.SKILL,
-            AgyNativeConfigKind.CLI_SKILL,
-            AgyNativeConfigKind.LEGACY_SKILL,
-            AgyNativeConfigKind.SHARED_AGENTS_SKILL
-        )
         private const val LIST = "set -eu\nbase=\"\$1\"\nmode=\"\$2\"\nn=0\nif [ ! -e \"\$base\" ]; then exit 0; fi\n[ -d \"\$base\" ] || exit 41\nif [ \"\$mode\" = skill ]; then\n  set -- \"\$base\"/*/SKILL.md\nelif [ \"\$mode\" = agent-dir ]; then\n  set -- \"\$base\"/*/agent.md\nelse\n  set -- \"\$base\"/*.md\nfi\nfor f do\n  [ -f \"\$f\" ] || continue\n  n=\$((n+1))\n  [ \"\$n\" -le 512 ] || exit 42\n  if [ \"\$mode\" = skill ]; then\n    dir=\${f%/SKILL.md}\n    name=\${dir##*/}\n  elif [ \"\$mode\" = agent-dir ]; then\n    dir=\${f%/agent.md}\n    name=\${dir##*/}\n  else\n    name=\${f##*/}\n    name=\${name%.md}\n  fi\n  encoded=\$(printf '%s' \"\$name\" | base64) || exit 41\n  printf 'NAME:'\n  printf '%s' \"\$encoded\" | tr -d '\\n'\n  printf '\\n'\ndone"
         private fun fingerprint(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -546,39 +428,6 @@ internal fun extractDynamicHookEvents(hook: JsonObject): List<String> =
     hook.entries.mapNotNull { (key, value) ->
         if (value is JsonArray && !key.startsWith("$") && key.isNotBlank()) key else null
     }
-
-/**
- * Parses a `hooks.json` document (standard user/workspace format or Agent Plugins 1.1.0 portable
- * `$schema` + `hooks` format) into discovered hooks with dynamic event names.
- */
-fun parseDiscoveredHooksJson(
-    text: String,
-    source: String = "user",
-    pluginName: String? = null
-): List<AgyDiscoveredHook> {
-    val root = runCatching { validateNativeAgyConfig(AgyNativeConfigKind.HOOKS, text) }.getOrNull()
-        ?: return emptyList()
-    // Agent Plugins 1.1.0 portable hooks.json: { "$schema": "...", "hooks": { "EventName": [...] } }
-    val portableHooks = if (root["\$schema"] is JsonPrimitive && root["hooks"] is JsonObject) {
-        root["hooks"] as JsonObject
-    } else null
-    if (portableHooks != null) {
-        val portableEvents = extractDynamicHookEvents(portableHooks)
-        if (portableEvents.isNotEmpty()) {
-            val enabled = (root["enabled"] as? JsonPrimitive)?.booleanOrNull
-                ?: (portableHooks["enabled"] as? JsonPrimitive)?.booleanOrNull
-            val hookName = pluginName ?: "hooks"
-            return listOf(AgyDiscoveredHook(hookName, enabled, portableEvents, source, pluginName))
-        }
-    }
-    return root.entries.mapNotNull { (name, raw) ->
-        if (name.startsWith("$") && raw is JsonPrimitive) return@mapNotNull null
-        val hook = raw as? JsonObject ?: return@mapNotNull AgyDiscoveredHook(name, null, emptyList(), source, pluginName)
-        val events = extractDynamicHookEvents(hook)
-        val enabled = (hook["enabled"] as? JsonPrimitive)?.booleanOrNull
-        AgyDiscoveredHook(name, enabled, events, source, pluginName)
-    }
-}
 
 /** OpenCode instruction fields, without exposing surrounding credentials. */
 data class OpenCodeInstructionField(val path: List<String>, val value: JsonElement?, val array: Boolean) {

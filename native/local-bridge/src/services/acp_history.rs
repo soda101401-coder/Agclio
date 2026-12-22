@@ -1,5 +1,5 @@
 //! Read the native AGY 1.5 ACP history without starting a guest shell or agent.
-use super::mcp_memory::{SharedStoreState, persistence_scope::with_scope};
+use super::mcp_memory::{SharedStoreState, persistence_scope::{shared_profile, with_scope}};
 use axum::{
     Json, Router,
     extract::State,
@@ -20,16 +20,6 @@ const LOG_LIMIT: u64 = 65_536;
 const PROFILE_HEADER: &str = "x-agclio-agent-profile";
 const DEFAULT_PROFILE: &str = "default";
 const NOT_FOUND_ERR: &str = "未找到当前会话的原生记录。";
-
-fn valid_profile(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 48
-        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
-}
 
 fn persistent_agy_home(files_dir: &Path, profile: &str) -> PathBuf {
     files_dir
@@ -74,7 +64,7 @@ async fn history(State(state): State<SharedStoreState>, headers: HeaderMap, Json
         return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "无效的 AGY 会话或运行环境。"}))).into_response();
     }
     let profile = match headers.get(PROFILE_HEADER).and_then(|value| value.to_str().ok()) {
-        Some(raw) if valid_profile(raw) => raw.to_owned(),
+        Some(raw) if shared_profile(raw) => raw.to_owned(),
         Some(_) => {
             return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "无效的配置档案名称。"}))).into_response();
         }
@@ -344,7 +334,7 @@ mod tests {
 
         let response = read_with_persistent_fallback(&state, &headers, "work", &request).unwrap();
         assert_eq!(response["history"], json!([{"decoupled": true}]));
-        assert!(valid_profile("work-1_prod"));
-        assert!(!valid_profile("../escape"));
+        assert!(shared_profile("work-1_prod"));
+        assert!(!shared_profile("../escape"));
     }
 }

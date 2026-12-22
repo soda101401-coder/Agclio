@@ -9,7 +9,7 @@
 //! provides a single App-owned source for offline viewing, cross-engine handoff ("continue in another
 //! model/CLI"), and cross-thread context references (`@thread`).
 
-use super::mcp_memory::SharedStoreState;
+use super::mcp_memory::{SharedStoreState, persistence_scope::shared_profile};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Query, State},
@@ -139,20 +139,11 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(state: SharedStoreState) 
         .with_state(state)
 }
 
-fn valid_profile(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 48
-        && matches!(value.as_bytes()[0], b'a'..=b'z' | b'0'..=b'9')
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-}
-
 fn resolve_conversations_root(base: &Path, headers: &HeaderMap) -> io::Result<PathBuf> {
     let profile = match headers.get(ENV_HEADER).and_then(|v| v.to_str().ok()) {
         Some(raw) => {
             let candidate = raw.strip_prefix("shared:").unwrap_or(raw);
-            if valid_profile(candidate) {
+            if shared_profile(candidate) {
                 candidate
             } else {
                 return Err(io::Error::new(

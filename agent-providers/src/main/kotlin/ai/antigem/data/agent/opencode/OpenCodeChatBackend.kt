@@ -241,10 +241,6 @@ class OpenCodeChatBackend(
     internal val _connectedProviders = MutableStateFlow<List<String>>(emptyList())
     /** Names of the built-in providers that have a saved key (OpenCode's own free models need none). */
     val connectedProviders: StateFlow<List<String>> = _connectedProviders.asStateFlow()
-    val chatConnectedProviders = combine(store.currentConversation, connectedProviders, focusedCatalog) { conv, defaults, focus ->
-        if (!requiresFocusedCatalog(conv)) defaults
-        else focus?.takeIf { it.sessionId == conv?.id }?.connected.orEmpty()
-    }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
 
     internal val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts: SharedFlow<String> = _toasts

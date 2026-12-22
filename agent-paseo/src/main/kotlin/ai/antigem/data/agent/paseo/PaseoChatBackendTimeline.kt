@@ -699,18 +699,6 @@ internal fun PaseoChatBackend.setAgentRunning(id: String, running: Boolean) {
     }
 }
 
-internal fun PaseoChatBackend.descendants(root: String): List<String> {
-    val out = mutableListOf<String>()
-    val visited = mutableSetOf(root)
-    fun walk(parent: String) {
-        _conversations.value.filter { it.paseoParentAgentId == parent }.forEach { child ->
-            if (visited.add(child.id)) { walk(child.id); out += child.id }
-        }
-    }
-    walk(root)
-    return out
-}
-
 internal fun PaseoChatBackend.observeSessionControls(agent: JSONObject) {
     val id = agent.optString("id").takeIf(String::isNotBlank) ?: return
     val runtime = agent.optJSONObject("runtimeInfo")
