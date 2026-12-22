@@ -27,7 +27,9 @@ import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.content.Context
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -62,9 +64,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +99,7 @@ internal fun IdeOpenTabsBar(
     openTabs: List<OpenTab>,
     activeTabPath: String?,
     tabListState: LazyListState,
-    onCloseModifiedTab: (OpenTab) -> Unit
+    onCloseTab: (OpenTab) -> Unit
 ) {
     ai.antigem.theme.DarkWorkspaceTheme {
         LazyRow(
@@ -166,11 +168,7 @@ internal fun IdeOpenTabsBar(
                             icon = DsRoundedIcons.Close,
                             label = stringResource(R.string.floating_terminal_inspector_close_tab),
                             onClick = {
-                                if (tab.isModified) {
-                                    onCloseModifiedTab(tab)
-                                } else {
-                                    IdeDaemonManager.closeTab(tab.path)
-                                }
+                                onCloseTab(tab)
                             },
                             modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -494,71 +492,99 @@ internal fun ColumnScope.IdeEditorContentArea(
         } else {
             // the editor follows the app theme's IDE colors (re-applied when the theme changes)
             val editorThemeColors = ai.antigem.ui.ide.EditorThemeColors.fromAppTheme()
-            key(activeTab.path) {
-                AndroidView<CodeEditorView>(
-                    factory = { ctx ->
-                        CodeEditorView(ctx, editorThemeColors).apply {
-                            isWordWrapEnabled = isWordWrap
-                            isReadOnly = activeTab.isReadOnly
-                            setFile(activeTab.path, activeTab.name, activeTab.content)
-                            onContentChangeListener = { newText ->
-                                if (!activeTab.isReadOnly) {
-                                    IdeDaemonManager.updateTabContent(activeTab.path, newText)
-                                }
-                            }
-                            onUndoRedoStateListener = onUndoRedoStateChange
-                            onSearchResultListener = onSearchResultChange
-                            onEditorViewChange(this)
-                        }
-                    },
-                    update = { view ->
-                        onEditorViewChange(view)
-                        view.applyThemeColors(editorThemeColors)
-                        view.editor.isFocusable = isVisible
-                        view.editor.isFocusableInTouchMode = isVisible
-                        view.isFocusable = isVisible
-                        view.isFocusableInTouchMode = isVisible
-                        if (!isVisible && view.hasFocus()) {
-                            view.clearFocus()
-                        }
-                        view.isWordWrapEnabled = isWordWrap
-                        view.isReadOnly = activeTab.isReadOnly
-                        view.setFile(activeTab.path, activeTab.name, activeTab.content)
-                        val location = sourceLocation?.takeIf { isVisible && it.path == activeTab.path }
-                        if (location != null) {
-                            IdeDaemonManager.consumeSourceLocation(location)
-                            view.editor.post {
-                                if (IdeDaemonManager.activeTabPath.value == location.path) {
-                                    val line = (location.line - 1).coerceIn(0, (view.editor.lineCount - 1).coerceAtLeast(0))
-                                    val lineLength = view.getText().lineSequence().elementAtOrNull(line)?.length ?: 0
-                                    view.editor.setSelection(line, (location.column - 1).coerceIn(0, lineLength))
-                                    view.editor.ensureSelectionVisible()
-                                }
+            val latestOnEditorViewChange by rememberUpdatedState(onEditorViewChange)
+            val latestOnUndoRedoStateChange by rememberUpdatedState(onUndoRedoStateChange)
+            val latestOnSearchResultChange by rememberUpdatedState(onSearchResultChange)
+            val latestCurrentEditorView by rememberUpdatedState(currentEditorView)
+            val editorPool = remember { CodeEditorViewPool(maxSize = 3) }
+
+            AndroidView<FrameLayout>(
+                factory = { ctx ->
+                    FrameLayout(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                update = { container ->
+                    val view = editorPool.acquire(
+                        path = activeTab.path,
+                        context = container.context,
+                        theme = editorThemeColors
+                    ) { created ->
+                        created.onFileContentChangeListener = { editedPath, newText ->
+                            if (!created.isReadOnly) {
+                                IdeDaemonManager.updateTabContent(editedPath, newText)
                             }
                         }
-                        onUndoRedoStateChange(view.canUndo(), view.canRedo())
-                        view.onContentChangeListener = { newText ->
-                            if (!activeTab.isReadOnly) {
-                                IdeDaemonManager.updateTabContent(activeTab.path, newText)
+                        created.onUndoRedoStateListener = { canUndo, canRedo ->
+                            latestOnUndoRedoStateChange(canUndo, canRedo)
+                        }
+                        created.onSearchResultListener = { count, idx ->
+                            latestOnSearchResultChange(count, idx)
+                        }
+                    }
+
+                    val existingChild = container.getChildAt(0) as? CodeEditorView
+                    if (existingChild !== view) {
+                        existingChild?.flushPendingContent()
+                        if (existingChild?.hasFocus() == true) {
+                            existingChild.editor.clearFocus()
+                            existingChild.clearFocus()
+                        }
+                        container.removeAllViews()
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        container.addView(
+                            view,
+                            FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                    }
+
+                    if (latestCurrentEditorView !== view) {
+                        latestOnEditorViewChange(view)
+                    }
+                    view.applyThemeColors(editorThemeColors)
+                    view.editor.isFocusable = isVisible
+                    view.editor.isFocusableInTouchMode = isVisible
+                    view.isFocusable = isVisible
+                    view.isFocusableInTouchMode = isVisible
+                    if (!isVisible && view.hasFocus()) {
+                        view.clearFocus()
+                    }
+                    view.isWordWrapEnabled = isWordWrap
+                    view.isReadOnly = activeTab.isReadOnly
+                    view.setFile(activeTab.path, activeTab.name, activeTab.content)
+                    val location = sourceLocation?.takeIf { isVisible && it.path == activeTab.path }
+                    if (location != null) {
+                        IdeDaemonManager.consumeSourceLocation(location)
+                        view.editor.post {
+                            if (IdeDaemonManager.activeTabPath.value == location.path) {
+                                val line = (location.line - 1).coerceIn(0, (view.editor.lineCount - 1).coerceAtLeast(0))
+                                val lineLength = view.getText().lineSequence().elementAtOrNull(line)?.length ?: 0
+                                view.editor.setSelection(line, (location.column - 1).coerceIn(0, lineLength))
+                                view.editor.ensureSelectionVisible()
                             }
                         }
-                        view.onUndoRedoStateListener = onUndoRedoStateChange
-                        view.onSearchResultListener = onSearchResultChange
-                        if (showFindBar && findQuery.isNotEmpty()) {
-                            view.search(findQuery, isCaseSensitive)
-                        }
-                    },
-                    onRelease = { view ->
-                        if (currentEditorView == view) {
-                            onEditorViewChange(null)
-                        }
-                        view.release()
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                )
-            }
+                    }
+                    latestOnUndoRedoStateChange(view.canUndo(), view.canRedo())
+                    if (showFindBar && findQuery.isNotEmpty()) {
+                        view.search(findQuery, isCaseSensitive)
+                    }
+                },
+                onRelease = { container ->
+                    (container.getChildAt(0) as? CodeEditorView)?.flushPendingContent()
+                    container.removeAllViews()
+                    editorPool.releaseAll()
+                    latestOnEditorViewChange(null)
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f)
+            )
         }
     } else {
         Box(
@@ -572,6 +598,42 @@ internal fun ColumnScope.IdeEditorContentArea(
                 title = stringResource(R.string.ide_screen_select_a_file_from_the_sidebar_to)
             )
         }
+    }
+}
+
+private class CodeEditorViewPool(private val maxSize: Int = 3) {
+    private val pool = LinkedHashMap<String, CodeEditorView>(maxSize, 0.75f, true)
+
+    fun acquire(
+        path: String,
+        context: Context,
+        theme: EditorThemeColors,
+        onCreate: (CodeEditorView) -> Unit
+    ): CodeEditorView {
+        pool[path]?.let { return it }
+        if (pool.size >= maxSize) {
+            val iterator = pool.entries.iterator()
+            if (iterator.hasNext()) {
+                val evicted = iterator.next().value
+                iterator.remove()
+                evicted.flushPendingContent()
+                (evicted.parent as? ViewGroup)?.removeView(evicted)
+                evicted.release()
+            }
+        }
+        return CodeEditorView(context, theme).also { created ->
+            onCreate(created)
+            pool[path] = created
+        }
+    }
+
+    fun releaseAll() {
+        for (view in pool.values) {
+            view.flushPendingContent()
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.release()
+        }
+        pool.clear()
     }
 }
 

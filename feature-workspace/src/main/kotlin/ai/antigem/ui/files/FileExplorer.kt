@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.animatedProgress
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.rememberDsScrollDockCollapseState
+import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import androidx.activity.compose.BackHandler
@@ -32,7 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Files picked with Copy / Cut, shared by every explorer (copy in the Files screen, paste in a picker). */
 object ExplorerClipboard {
@@ -174,9 +178,10 @@ private fun FileExplorerBody(
         onConfirmFolderAt = onConfirmFolderAt
     )
 
+    val routeSettled by rememberRouteMotionSettled()
     val openingRequestedFolder = ExplorerNav.request.value?.first == stateKey
-    LaunchedEffect(isVisible) {
-        if (!isVisible) return@LaunchedEffect
+    LaunchedEffect(isVisible, routeSettled) {
+        if (!isVisible || !routeSettled) return@LaunchedEffect
         // The explicit jump owns this entry, even if its effect has consumed the request already.
         if (openingRequestedFolder || ExplorerNav.request.value?.first == stateKey) return@LaunchedEffect
         if (!state.loaded) {
@@ -221,18 +226,39 @@ private fun FileExplorerBody(
 
     val listingSettings = state.settings
     val foldersFirst = state.pickingFolder || listingSettings.foldersFirst
-    // Grid and thumbnails affect how rows render, not their order or visibility.
-    val shown = remember(state.entries, listingSettings.sortBy, listingSettings.descending, foldersFirst, listingSettings.showHidden) {
-        arrange(state.entries, listingSettings.copy(foldersFirst = foldersFirst))
+    val sortSettings = remember(listingSettings.sortBy, listingSettings.descending, foldersFirst, listingSettings.showHidden) {
+        listingSettings.copy(foldersFirst = foldersFirst)
     }
-    val visible: List<ExplorerEntry> = remember(state.searching, state.deep, state.deepResults, state.query, shown) {
+    // Keep the previous sorted list on frame 0 while recomputing off the main thread.
+    val shown by produceState<List<ExplorerEntry>>(
+        initialValue = emptyList(),
+        state.entries,
+        sortSettings
+    ) {
+        val entriesSnapshot = state.entries.toList()
+        value = withContext(Dispatchers.Default) {
+            arrange(entriesSnapshot, sortSettings)
+        }
+    }
+    val visible: List<ExplorerEntry> by produceState(
+        initialValue = shown,
+        state.searching,
+        state.deep,
+        state.deepResults,
+        state.query,
+        shown
+    ) {
         when {
-            state.searching && state.deep -> state.deepResults.orEmpty()
+            state.searching && state.deep -> value = state.deepResults.orEmpty()
             state.searching && state.query.isNotBlank() -> {
                 val needle = state.query.trim()
-                shown.filter { it.name.contains(needle, ignoreCase = true) }
+                val snapshot = shown
+                delay(100L)
+                value = withContext(Dispatchers.Default) {
+                    snapshot.filter { it.name.contains(needle, ignoreCase = true) }
+                }
             }
-            else -> shown
+            else -> value = shown
         }
     }
     val crumbs = remember(state.path, state.home) { crumbsFor(state.path, state.home) }

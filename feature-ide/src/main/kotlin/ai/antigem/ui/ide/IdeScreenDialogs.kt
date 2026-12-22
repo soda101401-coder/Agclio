@@ -98,14 +98,22 @@ internal fun IdeScreenDialogs(
                     return@DsConfirmDialog
                 }
                 coroutineScope.launch {
+                    val liveContent = if (currentEditorView?.currentFilePath() == target.path) {
+                        currentEditorView.flushPendingContent()?.also {
+                            IdeDaemonManager.updateTabContentImmediate(target.path, it)
+                        }
+                    } else null
+                    val contentToSave = liveContent
+                        ?: IdeDaemonManager.openTabs.value.find { it.path == target.path }?.content
+                        ?: target.content
                     val res = IdeApiClient.saveFileDetailed(
                         path = target.path,
-                        content = target.content,
+                        content = contentToSave,
                         expectedHash = target.originalHash,
                         force = false
                     )
                     if (res is FileSaveResult.Success) {
-                        IdeDaemonManager.markTabSaved(target.path, res.hash, target.content)
+                        IdeDaemonManager.markTabSaved(target.path, res.hash, contentToSave)
                         val latest = IdeDaemonManager.openTabs.value.find { it.path == target.path }
                         if (latest?.isModified != true) {
                             IdeDaemonManager.closeTab(target.path)
@@ -149,13 +157,21 @@ internal fun IdeScreenDialogs(
                 val target = conflictDialogTab
                 onConflictDialogTabChange(null)
                 coroutineScope.launch {
+                    val liveContent = if (currentEditorView?.currentFilePath() == target.path) {
+                        currentEditorView.flushPendingContent()?.also {
+                            IdeDaemonManager.updateTabContentImmediate(target.path, it)
+                        }
+                    } else null
+                    val contentToSave = liveContent
+                        ?: IdeDaemonManager.openTabs.value.find { it.path == target.path }?.content
+                        ?: target.content
                     val res = IdeApiClient.saveFileDetailed(
                         path = target.path,
-                        content = target.content,
+                        content = contentToSave,
                         force = true
                     )
                     if (res is FileSaveResult.Success) {
-                        IdeDaemonManager.markTabSaved(target.path, res.hash, target.content)
+                        IdeDaemonManager.markTabSaved(target.path, res.hash, contentToSave)
                         AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_overwritten), ChatToastType.SUCCESS)
                     } else {
                         AppToastHelper.showToast(context.getString(R.string.ide_screen_failed_overwrite_disk), ChatToastType.ERROR)
@@ -248,7 +264,12 @@ internal fun IdeScreenDialogs(
                     "$cleanFolder/$cleanFileName"
                 }
                 // A close request can refer to a background tab, not the active editor.
-                val contentToSave = (if (activeTabPath == tabToSave.path) currentEditorView?.getText() else null)
+                val liveContent = if (activeTabPath == tabToSave.path && currentEditorView?.currentFilePath() == tabToSave.path) {
+                    currentEditorView.flushPendingContent()?.also {
+                        IdeDaemonManager.updateTabContentImmediate(tabToSave.path, it)
+                    }
+                } else null
+                val contentToSave = liveContent
                     ?: IdeDaemonManager.openTabs.value.find { it.path == tabToSave.path }?.content
                     ?: tabToSave.content
                 val closeOnSuccess = closeAfterSaveAs

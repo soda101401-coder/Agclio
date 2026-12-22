@@ -45,13 +45,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.RectangleShape
@@ -172,9 +178,24 @@ fun ChatHistoryDrawer(
         isInitialGracePeriod = false
     }
     val context = LocalContext.current
-    remember { ai.antigem.data.preferences.PinnedChats.init(context) }
-    val localPinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsState()
+    LaunchedEffect(context) {
+        withContext(Dispatchers.IO) {
+            ai.antigem.data.preferences.PinnedChats.init(context)
+        }
+    }
+    val localPinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsStateWithLifecycle()
     val pinnedIds = remember(localPinnedIds, conversations) { combinePinnedIds(localPinnedIds, conversations) }
+    val drawerCoroutineScope = rememberCoroutineScope()
+    val latestOnSelectConversation by rememberUpdatedState(onSelectConversation)
+    var pendingSelectJob by remember { mutableStateOf<Job?>(null) }
+    val selectConversationCloseFirst: (String) -> Unit = { id ->
+        dismissKeyboard()
+        pendingSelectJob?.cancel()
+        pendingSelectJob = drawerCoroutineScope.launch {
+            drawerState.close()
+            latestOnSelectConversation(id)
+        }
+    }
 
     var teamsOnly by remember { mutableStateOf(false) }
     var selectedTeamId by remember { mutableStateOf<String?>(null) }
@@ -183,7 +204,7 @@ fun ChatHistoryDrawer(
     LaunchedEffect(teamsOnly) { if (!teamsOnly) selectedTeamId = null }
     LaunchedEffect(paseoEnabled) { if (!paseoEnabled) { teamsOnly = false; selectedTeamId = null } }
 
-    val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsState()
+    val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
     val filterAgents = remember(enabledAgents, conversations, acpProviders) {
         historyDrawerAgentFilters(enabledAgents, conversations, acpProviders)
     }
@@ -209,6 +230,16 @@ fun ChatHistoryDrawer(
         visibleConversations, agentFilter, searchQuery, pinnedIds, showProjectsTab,
         drawerContextVisible, showArchived, teamsOnly, currentConversationId
     )
+    var cachedPreviousPageKey by remember { mutableStateOf<String?>(null) }
+    var cachedPreviousPage by remember { mutableStateOf<HistoryDrawerPage?>(null) }
+    var lastObservedPageKey by remember { mutableStateOf<String?>(agentFilter?.key) }
+    var lastObservedPage by remember { mutableStateOf(currentPage) }
+    if (agentFilter?.key != lastObservedPageKey) {
+        cachedPreviousPageKey = lastObservedPageKey
+        cachedPreviousPage = lastObservedPage
+        lastObservedPageKey = agentFilter?.key
+    }
+    lastObservedPage = currentPage
     var workspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
         mutableStateOf<Pair<String, String>?>(null)
     }
@@ -262,8 +293,7 @@ fun ChatHistoryDrawer(
             isSubagent = item.depth > 0,
             onOpenSubagents = { dismissKeyboard(); subagentSheetParent = conv.id },
             onSelectConversation = {
-                dismissKeyboard()
-                onSelectConversation(conv.id)
+                selectConversationCloseFirst(conv.id)
             },
             onForkConversation = onForkConversation,
             onHandoffConversation = onHandoffConversation,
@@ -314,8 +344,7 @@ fun ChatHistoryDrawer(
             HistorySubagentSheet(parent, currentPage.subagentsByParent, runStates, systemConnectionState.isHubOnline, onDismiss = { subagentSheetParent = null }) { child ->
                 retainChildOrigin = true
                 subagentSheetParent = null
-                dismissKeyboard()
-                onSelectConversation(child.id)
+                selectConversationCloseFirst(child.id)
             }
         }
     }
@@ -430,11 +459,10 @@ fun ChatHistoryDrawer(
                                     },
                                     label = "drawer_v5_engine_page_swap",
                                 ) { activeAgent ->
-                                    val page = run {
-                                        rememberHistoryDrawerPage(
-                                            visibleConversations, activeAgent, searchQuery, pinnedIds, showProjectsTab,
-                                            drawerContextVisible, showArchived, teamsOnly, currentConversationId
-                                        )
+                                    val page = when (activeAgent?.key) {
+                                        agentFilter?.key -> currentPage
+                                        cachedPreviousPageKey -> cachedPreviousPage ?: currentPage
+                                        else -> currentPage
                                     }
                                     val agyCanSync = agyEnabled &&
                                         (activeAgent == null || activeAgent.native == AgentKind.AGY) &&
@@ -478,19 +506,10 @@ fun ChatHistoryDrawer(
                                             if (atTop && activeAgent?.key == latestAgentFilter?.key) drawerDockCollapse.expand()
                                         }
                                     }
-                                    val agentSections = remember(
-                                        page.topLevelChats,
-                                        pinnedIds,
-                                        runStates,
-                                        currentConversationId,
-                                        systemConnectionState.isHubOnline,
-                                        openCodeChildWaits,
-                                        showProjectsTab,
-                                        showArchived,
-                                        searching,
-                                    ) {
-                                        if (!showProjectsTab && !showArchived && !searching) {
-                                            buildAgentViewSections(
+                                    val showAgentSections = !showProjectsTab && !showArchived && !searching
+                                    val initialAgentRenderSections = remember {
+                                        if (showAgentSections) {
+                                            val raw = buildAgentViewSections(
                                                 conversations = page.topLevelChats,
                                                 localPinnedIds = pinnedIds,
                                                 runStates = runStates,
@@ -498,6 +517,34 @@ fun ChatHistoryDrawer(
                                                 isHubOnline = systemConnectionState.isHubOnline,
                                                 openCodeChildWaits = openCodeChildWaits,
                                             )
+                                            buildAgentViewRenderSections(raw, page.subagentsByParent)
+                                        } else {
+                                            emptyList()
+                                        }
+                                    }
+                                    val agentRenderSections by produceState(
+                                        initialValue = initialAgentRenderSections,
+                                        page.topLevelChats,
+                                        page.subagentsByParent,
+                                        pinnedIds,
+                                        runStates,
+                                        currentConversationId,
+                                        systemConnectionState.isHubOnline,
+                                        openCodeChildWaits,
+                                        showAgentSections,
+                                    ) {
+                                        value = if (showAgentSections) {
+                                            withContext(Dispatchers.Default) {
+                                                val raw = buildAgentViewSections(
+                                                    conversations = page.topLevelChats,
+                                                    localPinnedIds = pinnedIds,
+                                                    runStates = runStates,
+                                                    currentConversationId = currentConversationId,
+                                                    isHubOnline = systemConnectionState.isHubOnline,
+                                                    openCodeChildWaits = openCodeChildWaits,
+                                                )
+                                                buildAgentViewRenderSections(raw, page.subagentsByParent)
+                                            }
                                         } else {
                                             emptyList()
                                         }
@@ -589,8 +636,7 @@ fun ChatHistoryDrawer(
                                                     onNewTeamChat()
                                                 },
                                                 onSelectConversation = { id ->
-                                                    dismissKeyboard()
-                                                    onSelectConversation(id)
+                                                    selectConversationCloseFirst(id)
                                                 },
                                                 onSelectTeam = { selectedTeamId = it }
                                             )
@@ -610,16 +656,14 @@ fun ChatHistoryDrawer(
                                             if (!showProjectsTab) {
                                                 if (!showArchived && !searching) {
                                                     agentViewSectionsContent(
-                                                        sections = agentSections,
-                                                        subagentsByParent = page.subagentsByParent,
+                                                        renderSections = agentRenderSections,
                                                         showAgentLogo = activeAgent == null,
                                                         colors = colors,
                                                         historyRow = historyRow,
                                                     )
                                                 } else {
                                                     flatChatsCardContent(
-                                                        topLevelChats = page.topLevelChats,
-                                                        subagentsByParent = page.subagentsByParent,
+                                                        visibleTree = page.flatVisibleTree,
                                                         showAgentLogo = activeAgent == null,
                                                         historyRow = historyRow,
                                                     )
@@ -635,8 +679,7 @@ fun ChatHistoryDrawer(
                                                             isOpen = drawerVisible,
                                                             colors = colors,
                                                             onSelectConversation = { id ->
-                                                                dismissKeyboard()
-                                                                onSelectConversation(id)
+                                                                selectConversationCloseFirst(id)
                                                             },
                                                             onUnpinConversation = { id ->
                                                                 ai.antigem.data.preferences.PinnedChats.setPinned(id, false)
@@ -789,8 +832,7 @@ fun ChatHistoryDrawer(
                             currentConversationId = currentConversationId,
                             initialQuery = query,
                             onSelectConversation = { id ->
-                                dismissKeyboard()
-                                onSelectConversation(id)
+                                selectConversationCloseFirst(id)
                             },
                             onDismiss = { advancedQuery = null }
                         )

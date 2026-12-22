@@ -223,7 +223,14 @@ internal fun IdeScreenTopBar(
                 onRequestSaveAs(activeTab)
             } else {
                 coroutineScope.launch {
-                    val currentContent = currentEditorView?.getText() ?: activeTab.content
+                    val liveBuffer = if (currentEditorView?.currentFilePath() == activeTab.path) {
+                        currentEditorView.flushPendingContent()?.also {
+                            IdeDaemonManager.updateTabContentImmediate(activeTab.path, it)
+                        }
+                    } else null
+                    val currentContent = liveBuffer
+                        ?: IdeDaemonManager.openTabs.value.find { it.path == activeTab.path }?.content
+                        ?: activeTab.content
                     val result = IdeApiClient.saveFileDetailed(
                         path = activeTab.path,
                         content = currentContent,

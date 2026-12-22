@@ -73,44 +73,69 @@ private fun agentViewSectionAccent(section: AgentViewSection, colors: ColorSchem
     -> colors.onSurfaceVariant
 }
 
-/** Renders the 1.6.0 Agent View 6-section priority list (Pinned -> Needs you -> Working -> Unread -> Recent -> Older). */
-internal fun LazyListScope.agentViewSectionsContent(
+internal data class AgentViewRenderSection(
+    val group: AgentViewSectionGroup,
+    val day: HistoryRecentDay?,
+    val visibleTree: List<VisibleChatTreeItem>,
+)
+
+internal fun buildAgentViewRenderSections(
     sections: List<AgentViewSectionGroup>,
     subagentsByParent: Map<String, List<Conversation>>,
-    showAgentLogo: Boolean,
-    colors: ColorScheme,
-    historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
-) {
-    val ordinary = sections.filter { it.section == AgentViewSection.RECENT || it.section == AgentViewSection.OLDER }
+): List<AgentViewRenderSection> {
+    val ordinary = sections
+        .filter { it.section == AgentViewSection.RECENT || it.section == AgentViewSection.OLDER }
         .flatMap { it.conversations }
     val now = java.time.Instant.now()
     val zone = java.time.ZoneId.systemDefault()
     val byDay = ordinary.groupBy { historyRecentDay(it.updatedAt, now, zone) }
-    sections.filterNot { it.section == AgentViewSection.RECENT || it.section == AgentViewSection.OLDER }.forEach { group ->
-        agentViewSectionContent(group, null, subagentsByParent, showAgentLogo, colors, historyRow)
-    }
-    HistoryRecentDay.entries.forEach { day ->
-        val conversations = byDay[day].orEmpty()
-        if (conversations.isNotEmpty()) {
-            agentViewSectionContent(
-                AgentViewSectionGroup(AgentViewSection.RECENT, conversations), day,
-                subagentsByParent, showAgentLogo, colors, historyRow,
-            )
+    return buildList {
+        sections
+            .filterNot { it.section == AgentViewSection.RECENT || it.section == AgentViewSection.OLDER }
+            .forEach { group ->
+                val tree = buildVisibleChatTree(group.conversations, subagentsByParent, emptySet())
+                if (tree.isNotEmpty()) {
+                    add(AgentViewRenderSection(group = group, day = null, visibleTree = tree))
+                }
+            }
+        HistoryRecentDay.entries.forEach { day ->
+            val conversations = byDay[day].orEmpty()
+            if (conversations.isNotEmpty()) {
+                val tree = buildVisibleChatTree(conversations, subagentsByParent, emptySet())
+                if (tree.isNotEmpty()) {
+                    add(
+                        AgentViewRenderSection(
+                            group = AgentViewSectionGroup(AgentViewSection.RECENT, conversations),
+                            day = day,
+                            visibleTree = tree,
+                        )
+                    )
+                }
+            }
         }
+    }
+}
+
+/** Renders the 1.6.0 Agent View 6-section priority list (Pinned -> Needs you -> Working -> Unread -> Recent -> Older). */
+internal fun LazyListScope.agentViewSectionsContent(
+    renderSections: List<AgentViewRenderSection>,
+    showAgentLogo: Boolean,
+    colors: ColorScheme,
+    historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
+) {
+    renderSections.forEach { section ->
+        agentViewSectionContent(section.group, section.day, section.visibleTree, showAgentLogo, colors, historyRow)
     }
 }
 
 private fun LazyListScope.agentViewSectionContent(
     group: AgentViewSectionGroup,
     day: HistoryRecentDay?,
-    subagentsByParent: Map<String, List<Conversation>>,
+    visibleTree: List<VisibleChatTreeItem>,
     showAgentLogo: Boolean,
     colors: ColorScheme,
     historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
 ) {
-    val visibleTree = buildVisibleChatTree(
-        group.conversations, subagentsByParent, emptySet()
-    )
     if (visibleTree.isEmpty()) return
 
     val sectionKey = day?.name ?: group.section.name
@@ -195,9 +220,8 @@ internal fun LazyListScope.projectsTabContent(
     onToggleQuickChatsExpanded: () -> Unit,
     historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
 ) {
-    val (systemWorkspaces, formalWorkspaces) = page.workspaceEntries.partition { (key, _) ->
-        isSystemOrTempWorkspaceKey(key)
-    }
+    val formalWorkspaces = page.formalWorkspaces
+    val systemWorkspaces = page.systemWorkspaces
     if (formalWorkspaces.isNotEmpty()) {
         item("v5-workspaces-card") {
             val wsTitle = if (activeAgent == null) {
@@ -251,10 +275,7 @@ internal fun LazyListScope.projectsTabContent(
     if (page.quickChats.isNotEmpty()) {
         val limit = quickChatCollapsedLimit()
         val showAllQuick = quickChatsExpanded || searching || page.quickChats.size <= limit
-        val displayedQuick = if (showAllQuick) page.quickChats else page.quickChats.take(limit)
-        val quickTree = buildVisibleChatTree(
-            displayedQuick, page.subagentsByParent, emptySet()
-        )
+        val quickTree = if (showAllQuick) page.quickVisibleTree else page.quickVisibleTree.take(limit)
         item("v5-quick-header") {
             ChatHistoryV5QuickChatsHeader(
                 count = page.quickChats.size,
@@ -465,12 +486,10 @@ internal fun AgentViewInlineApprovalBar(
 
 /** Flat thread list used for archived view and search results. */
 internal fun LazyListScope.flatChatsCardContent(
-    topLevelChats: List<Conversation>,
-    subagentsByParent: Map<String, List<Conversation>>,
+    visibleTree: List<VisibleChatTreeItem>,
     showAgentLogo: Boolean,
     historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit,
 ) {
-    val visibleTree = buildVisibleChatTree(topLevelChats, subagentsByParent, emptySet())
     val lastIndex = visibleTree.lastIndex
     itemsIndexed(
         items = visibleTree,

@@ -27,6 +27,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -39,10 +40,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,11 +53,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ai.antigem.ui.designsystem.DsSpacedColumn
 
 /**
@@ -128,44 +136,79 @@ internal fun DshTrajectoryDialog(
                     )
                 }
             } else {
-                Column(
+                DsSegmentedContent(
+                    selected = activeTab,
+                    indexOf = { if (it == "trajectory") 0 else 1 },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                ) {
-                    DsSegmentedContent(
-                        selected = activeTab,
-                        indexOf = { if (it == "trajectory") 0 else 1 },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = "dsh_trajectory_tab"
-                    ) { tab ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                        ) {
-                            if (tab == "trajectory") {
-                                TrajectoryTabContent(
-                                    snapshot = snapshot,
-                                    searchQuery = searchQuery,
-                                    onSearchChange = { searchQuery = it },
-                                    kindFilter = kindFilter,
-                                    onKindFilterChange = { kindFilter = it },
-                                    expandedSeq = expandedSeq,
-                                    onToggleExpand = { seq ->
-                                        expandedSeq = if (expandedSeq == seq) null else seq
-                                    }
-                                )
-                            } else {
-                                TimingLedgerTabContent(snapshot = snapshot)
+                        .weight(1f, fill = false),
+                    label = "dsh_trajectory_tab"
+                ) { tab ->
+                    if (tab == "trajectory") {
+                        TrajectoryTabContent(
+                            snapshot = snapshot,
+                            searchQuery = searchQuery,
+                            onSearchChange = { searchQuery = it },
+                            kindFilter = kindFilter,
+                            onKindFilterChange = { kindFilter = it },
+                            expandedSeq = expandedSeq,
+                            onToggleExpand = { seq ->
+                                expandedSeq = if (expandedSeq == seq) null else seq
                             }
-                        }
+                        )
+                    } else {
+                        TimingLedgerTabContent(snapshot = snapshot)
                     }
                 }
             }
         }
     }
+}
+
+private data class TrajectoryViewData(
+    val modelCount: Int,
+    val toolCount: Int,
+    val errorCount: Int,
+    val grouped: Map<Int, List<DshTrajectoryRecord>>,
+    val isEmpty: Boolean,
+)
+
+private fun computeTrajectoryViewData(
+    records: List<DshTrajectoryRecord>,
+    searchQuery: String,
+    kindFilter: String,
+): TrajectoryViewData {
+    var modelCount = 0
+    var toolCount = 0
+    var errorCount = 0
+    val q = searchQuery.trim().lowercase()
+    val filtered = ArrayList<DshTrajectoryRecord>(records.size)
+    for (rec in records) {
+        val isModel = rec.kind == DshTrajectoryKind.ASSISTANT || rec.kind == DshTrajectoryKind.ERROR
+        val isTool = rec.kind == DshTrajectoryKind.TOOL
+        if (isModel) modelCount++
+        if (isTool) toolCount++
+        if (rec.isError) errorCount++
+        val kindOk = when (kindFilter) {
+            "model" -> isModel
+            "tool" -> isTool
+            "error" -> rec.isError
+            else -> true
+        }
+        val queryOk = q.isEmpty() ||
+            rec.title.lowercase().contains(q) ||
+            rec.detail.lowercase().contains(q) ||
+            (rec.toolName?.lowercase()?.contains(q) == true)
+        if (kindOk && queryOk) filtered.add(rec)
+    }
+    val grouped = filtered.groupBy { it.turn }.toSortedMap()
+    return TrajectoryViewData(
+        modelCount = modelCount,
+        toolCount = toolCount,
+        errorCount = errorCount,
+        grouped = grouped,
+        isEmpty = filtered.isEmpty(),
+    )
 }
 
 @Composable
@@ -178,89 +221,130 @@ private fun TrajectoryTabContent(
     expandedSeq: Int?,
     onToggleExpand: (Int) -> Unit
 ) {
-    // 1. Compact 3-lane proportional timeline overview card
-    TrajectoryMiniTimelineCard(records = snapshot.records)
-
-    // 2. Search & Kind filter
-    DsSearchField(
-        value = searchQuery,
-        onValueChange = onSearchChange,
-        placeholder = stringResource(R.string.agclio_dsh_trajectory_search),
-        clearDescription = stringResource(R.string.agclio_dsh_trajectory_clear_search),
-        modifier = Modifier.fillMaxWidth()
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    val listState = rememberLazyListState()
+    val initialData = remember {
+        computeTrajectoryViewData(snapshot.records, searchQuery, kindFilter)
+    }
+    val viewData by produceState(
+        initialValue = initialData,
+        snapshot.records,
+        searchQuery,
+        kindFilter,
     ) {
-        val filters = listOf(
-            "all" to stringResource(R.string.agclio_dsh_trajectory_filter_all, snapshot.records.size),
-            "model" to stringResource(R.string.agclio_dsh_trajectory_filter_model, snapshot.records.count { it.kind == DshTrajectoryKind.ASSISTANT || it.kind == DshTrajectoryKind.ERROR }),
-            "tool" to stringResource(R.string.agclio_dsh_trajectory_filter_tool, snapshot.records.count { it.kind == DshTrajectoryKind.TOOL }),
-            "error" to stringResource(R.string.agclio_dsh_trajectory_filter_error, snapshot.records.count { it.isError })
+        value = withContext(Dispatchers.Default) {
+            computeTrajectoryViewData(snapshot.records, searchQuery, kindFilter)
+        }
+    }
+    val allLabel = stringResource(R.string.agclio_dsh_trajectory_filter_all, snapshot.records.size)
+    val modelLabel = stringResource(R.string.agclio_dsh_trajectory_filter_model, viewData.modelCount)
+    val toolLabel = stringResource(R.string.agclio_dsh_trajectory_filter_tool, viewData.toolCount)
+    val errorLabel = stringResource(R.string.agclio_dsh_trajectory_filter_error, viewData.errorCount)
+    val filterItems = remember(allLabel, modelLabel, toolLabel, errorLabel) {
+        listOf(
+            "all" to allLabel,
+            "model" to modelLabel,
+            "tool" to toolLabel,
+            "error" to errorLabel,
         )
-        filters.forEach { (id, label) ->
-            val selected = kindFilter == id
-            Surface(
-                onClick = { onKindFilterChange(id) },
-                shape = CircleShape,
-                color = if (selected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-            }
-        }
     }
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLowest
 
-    val q = searchQuery.trim().lowercase()
-    val filtered = remember(snapshot.records, q, kindFilter) {
-        snapshot.records.filter { rec ->
-            val kindOk = when (kindFilter) {
-                "model" -> rec.kind == DshTrajectoryKind.ASSISTANT || rec.kind == DshTrajectoryKind.ERROR
-                "tool" -> rec.kind == DshTrajectoryKind.TOOL
-                "error" -> rec.isError
-                else -> true
-            }
-            val queryOk = q.isEmpty() ||
-                rec.title.lowercase().contains(q) ||
-                rec.detail.lowercase().contains(q) ||
-                (rec.toolName?.lowercase()?.contains(q) == true)
-            kindOk && queryOk
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    ) {
+        // 1. Compact 3-lane proportional timeline overview card
+        item(key = "mini-timeline", contentType = "timeline") {
+            TrajectoryMiniTimelineCard(records = snapshot.records)
         }
-    }
 
-    if (filtered.isEmpty()) {
-        DsGroupedCard {
-            Text(
-                text = stringResource(R.string.agclio_dsh_trajectory_no_matches),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(AgclioDesign.spacing.lg)
+        // 2. Search & Kind filter
+        item(key = "search-field", contentType = "search") {
+            DsSearchField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = stringResource(R.string.agclio_dsh_trajectory_search),
+                clearDescription = stringResource(R.string.agclio_dsh_trajectory_clear_search),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = AgclioDesign.spacing.xs)
             )
         }
-        return
-    }
 
-    val grouped = remember(filtered) { filtered.groupBy { it.turn }.toSortedMap() }
-    grouped.forEach { (turn, rows) ->
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_steps_in_turn, turn, rows.size))
-            DsGroupedCard {
-                rows.forEachIndexed { index, rec ->
-                    if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
-                    TrajectoryRecordRow(
-                        record = rec,
-                        expanded = expandedSeq == rec.seq,
-                        onClick = { onToggleExpand(rec.seq) }
+        item(key = "filter-chips", contentType = "filters") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = AgclioDesign.spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                filterItems.forEach { (id, label) ->
+                    val selected = kindFilter == id
+                    Surface(
+                        onClick = { onKindFilterChange(id) },
+                        shape = CircleShape,
+                        color = if (selected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (viewData.isEmpty) {
+            item(key = "empty-matches", contentType = "empty") {
+                DsGroupedCard {
+                    Text(
+                        text = stringResource(R.string.agclio_dsh_trajectory_no_matches),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(AgclioDesign.spacing.lg)
                     )
+                }
+            }
+        } else {
+            viewData.grouped.forEach { (turn, rows) ->
+                item(key = "turn-hdr-$turn", contentType = "turn_header") {
+                    Box(modifier = Modifier.padding(top = AgclioDesign.spacing.xs)) {
+                        DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_steps_in_turn, turn, rows.size))
+                    }
+                }
+                itemsIndexed(
+                    items = rows,
+                    key = { _, rec -> "rec-${rec.seq}" },
+                    contentType = { _, _ -> "trajectory_row" },
+                ) { index, rec ->
+                    val isFirst = index == 0
+                    val isLast = index == rows.lastIndex
+                    val topRadius = if (isFirst) AgclioDesign.radii.lg else 0.dp
+                    val bottomRadius = if (isLast) AgclioDesign.radii.lg else 0.dp
+                    Surface(
+                        color = cardColor,
+                        shape = RoundedCornerShape(
+                            topStart = topRadius,
+                            topEnd = topRadius,
+                            bottomStart = bottomRadius,
+                            bottomEnd = bottomRadius,
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
+                            TrajectoryRecordRow(
+                                record = rec,
+                                expanded = expandedSeq == rec.seq,
+                                onClick = { onToggleExpand(rec.seq) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -271,7 +355,22 @@ private fun TrajectoryTabContent(
 private fun TrajectoryMiniTimelineCard(records: List<DshTrajectoryRecord>) {
     val timed = remember(records) { records.filter { (it.durationMs ?: 0L) > 0L } }
     if (timed.isEmpty()) return
-    val totalMs = timed.sumOf { it.durationMs ?: 0L }.coerceAtLeast(1L)
+    val totalMs = remember(timed) { timed.sumOf { it.durationMs ?: 0L }.coerceAtLeast(1L) }
+    val outlineColor = MaterialTheme.colorScheme.outline
+    val segments = remember(timed, totalMs, outlineColor) {
+        val raw = timed.map { rec ->
+            val weight = ((rec.durationMs ?: 1L).toFloat() / totalMs.toFloat()).coerceAtLeast(0.02f)
+            val color = when {
+                rec.isError -> AppColors.danger
+                rec.kind == DshTrajectoryKind.TOOL -> AppColors.warning
+                rec.kind == DshTrajectoryKind.ASSISTANT -> AppColors.primary
+                else -> outlineColor
+            }
+            weight to color
+        }
+        val weightSum = raw.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(1f)
+        raw.map { (w, color) -> (w / weightSum) to color }
+    }
 
     DsGroupedCard {
         Column(
@@ -297,28 +396,32 @@ private fun TrajectoryMiniTimelineCard(records: List<DshTrajectoryRecord>) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                horizontalArrangement = Arrangement.spacedBy(1.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
-                timed.forEach { rec ->
-                    val weight = ((rec.durationMs ?: 1L).toFloat() / totalMs.toFloat()).coerceAtLeast(0.02f)
-                    val color = when {
-                        rec.isError -> AppColors.danger
-                        rec.kind == DshTrajectoryKind.TOOL -> AppColors.warning
-                        rec.kind == DshTrajectoryKind.ASSISTANT -> AppColors.primary
-                        else -> MaterialTheme.colorScheme.outline
+                val gapPx = 1.dp.toPx()
+                val totalGapPx = if (segments.size > 1) gapPx * (segments.size - 1) else 0f
+                val drawWidth = (size.width - totalGapPx).coerceAtLeast(0f)
+                var x = 0f
+                for (i in segments.indices) {
+                    val (fraction, color) = segments[i]
+                    val segWidth = if (i == segments.lastIndex) {
+                        (size.width - x).coerceAtLeast(0f)
+                    } else {
+                        (drawWidth * fraction).coerceAtLeast(0f)
                     }
-                    Box(
-                        modifier = Modifier
-                            .weight(weight)
-                            .fillMaxHeight()
-                            .background(color)
-                    )
+                    if (segWidth > 0f) {
+                        drawRect(
+                            color = color,
+                            topLeft = Offset(x, 0f),
+                            size = Size(segWidth, size.height),
+                        )
+                    }
+                    x += segWidth + gapPx
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
@@ -475,6 +578,7 @@ private fun TrajectoryRecordRow(
 
 @Composable
 private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot) {
+    val listState = rememberLazyListState()
     val activeMs = snapshot.totalActiveDurationMs.coerceAtLeast(1L)
     val modelShare = (snapshot.totalModelDurationMs.toFloat() / activeMs.toFloat()).coerceIn(0f, 1f)
     val toolShare = (snapshot.totalToolDurationMs.toFloat() / activeMs.toFloat()).coerceIn(0f, 1f)
@@ -482,122 +586,169 @@ private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot) {
     val cacheHitPct = if (totalInWithCache > 0L) {
         (snapshot.totalCacheReadTokens * 100.0 / totalInWithCache.toDouble())
     } else null
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLowest
 
-    // 1. Session-level KPI Summary Card
-    DsGroupedCard {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.agclio_dsh_trajectory_overview),
-                    style = AgclioDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (snapshot.totalActiveDurationMs > 0L) {
-                    Text(
-                        text = stringResource(R.string.agclio_dsh_trajectory_active_time, formatDurationCompact(snapshot.totalActiveDurationMs)),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (snapshot.totalActiveDurationMs > 0L) {
-                Row(
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    ) {
+        // 1. Session-level KPI Summary Card
+        item(key = "ledger-overview", contentType = "overview") {
+            DsGroupedCard {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(AgclioDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
-                    if (modelShare > 0f) {
-                        Box(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.agclio_dsh_trajectory_overview),
+                            style = AgclioDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (snapshot.totalActiveDurationMs > 0L) {
+                            Text(
+                                text = stringResource(R.string.agclio_dsh_trajectory_active_time, formatDurationCompact(snapshot.totalActiveDurationMs)),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (snapshot.totalActiveDurationMs > 0L) {
+                        Row(
                             modifier = Modifier
-                                .weight(modelShare.coerceAtLeast(0.02f))
-                                .fillMaxHeight()
-                                .background(AppColors.primary)
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        ) {
+                            if (modelShare > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(modelShare.coerceAtLeast(0.02f))
+                                        .fillMaxHeight()
+                                        .background(AppColors.primary)
+                                )
+                            }
+                            if (toolShare > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(toolShare.coerceAtLeast(0.02f))
+                                        .fillMaxHeight()
+                                        .background(AppColors.warning)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        DsMetricTile(
+                            label = stringResource(R.string.agclio_dsh_trajectory_model_reasoning),
+                            value = formatDurationCompact(snapshot.totalModelDurationMs),
+                            modifier = Modifier.weight(1f)
+                        )
+                        DsMetricTile(
+                            label = stringResource(R.string.agclio_dsh_trajectory_tool_execution),
+                            value = formatDurationCompact(snapshot.totalToolDurationMs),
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    if (toolShare > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .weight(toolShare.coerceAtLeast(0.02f))
-                                .fillMaxHeight()
-                                .background(AppColors.warning)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        DsMetricTile(
+                            label = stringResource(R.string.agclio_dsh_trajectory_avg_ttft),
+                            value = snapshot.avgTtftMs?.let(::formatDurationCompact) ?: "—",
+                            modifier = Modifier.weight(1f)
+                        )
+                        DsMetricTile(
+                            label = stringResource(R.string.agclio_dsh_trajectory_avg_output_speed),
+                            value = snapshot.avgDecodeTokPerSec?.let { String.format(Locale.US, "%.1f tok/s", it) } ?: "—",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        DsMetricTile(
+                            label = stringResource(R.string.agclio_dsh_trajectory_tokens_total),
+                            value = "${formatTokensCompact(snapshot.totalInputTokens)} / ${formatTokensCompact(snapshot.totalOutputTokens)}",
+                            modifier = Modifier.weight(1f)
+                        )
+                        DsMetricTile(
+                            label = stringResource(R.string.agclio_dsh_trajectory_cache_hit),
+                            value = cacheHitPct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "—",
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsMetricTile(
-                    label = stringResource(R.string.agclio_dsh_trajectory_model_reasoning),
-                    value = formatDurationCompact(snapshot.totalModelDurationMs),
-                    modifier = Modifier.weight(1f)
-                )
-                DsMetricTile(
-                    label = stringResource(R.string.agclio_dsh_trajectory_tool_execution),
-                    value = formatDurationCompact(snapshot.totalToolDurationMs),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsMetricTile(
-                    label = stringResource(R.string.agclio_dsh_trajectory_avg_ttft),
-                    value = snapshot.avgTtftMs?.let(::formatDurationCompact) ?: "—",
-                    modifier = Modifier.weight(1f)
-                )
-                DsMetricTile(
-                    label = stringResource(R.string.agclio_dsh_trajectory_avg_output_speed),
-                    value = snapshot.avgDecodeTokPerSec?.let { String.format(Locale.US, "%.1f tok/s", it) } ?: "—",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsMetricTile(
-                    label = stringResource(R.string.agclio_dsh_trajectory_tokens_total),
-                    value = "${formatTokensCompact(snapshot.totalInputTokens)} / ${formatTokensCompact(snapshot.totalOutputTokens)}",
-                    modifier = Modifier.weight(1f)
-                )
-                DsMetricTile(
-                    label = stringResource(R.string.agclio_dsh_trajectory_cache_hit),
-                    value = cacheHitPct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "—",
-                    modifier = Modifier.weight(1f)
-                )
-            }
         }
-    }
 
-    // 2. Per-turn ledger
-    if (snapshot.turnLedger.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_by_turn))
-            DsGroupedCard {
-                snapshot.turnLedger.forEachIndexed { index, row ->
-                    if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
-                    TurnLedgerRow(row)
+        // 2. Per-turn ledger
+        if (snapshot.turnLedger.isNotEmpty()) {
+            item(key = "ledger-turn-hdr", contentType = "section_header") {
+                Box(modifier = Modifier.padding(top = AgclioDesign.spacing.xs)) {
+                    DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_by_turn))
+                }
+            }
+            itemsIndexed(
+                items = snapshot.turnLedger,
+                key = { _, row -> "turn-ledger-${row.turn}" },
+                contentType = { _, _ -> "turn_ledger_row" },
+            ) { index, row ->
+                val topRadius = if (index == 0) AgclioDesign.radii.lg else 0.dp
+                val bottomRadius = if (index == snapshot.turnLedger.lastIndex) AgclioDesign.radii.lg else 0.dp
+                Surface(
+                    color = cardColor,
+                    shape = RoundedCornerShape(
+                        topStart = topRadius,
+                        topEnd = topRadius,
+                        bottomStart = bottomRadius,
+                        bottomEnd = bottomRadius,
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
+                        TurnLedgerRow(row)
+                    }
                 }
             }
         }
-    }
 
-    // 3. Per-tool timing breakdown
-    if (snapshot.toolLedger.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_by_tool))
-            DsGroupedCard {
-                snapshot.toolLedger.forEachIndexed { index, row ->
-                    if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
-                    ToolTimingRow(row)
+        // 3. Per-tool timing breakdown
+        if (snapshot.toolLedger.isNotEmpty()) {
+            item(key = "ledger-tool-hdr", contentType = "section_header") {
+                Box(modifier = Modifier.padding(top = AgclioDesign.spacing.xs)) {
+                    DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_by_tool))
+                }
+            }
+            itemsIndexed(
+                items = snapshot.toolLedger,
+                key = { _, row -> "tool-timing-${row.toolName}" },
+                contentType = { _, _ -> "tool_timing_row" },
+            ) { index, row ->
+                val topRadius = if (index == 0) AgclioDesign.radii.lg else 0.dp
+                val bottomRadius = if (index == snapshot.toolLedger.lastIndex) AgclioDesign.radii.lg else 0.dp
+                Surface(
+                    color = cardColor,
+                    shape = RoundedCornerShape(
+                        topStart = topRadius,
+                        topEnd = topRadius,
+                        bottomStart = bottomRadius,
+                        bottomEnd = bottomRadius,
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
+                        ToolTimingRow(row)
+                    }
                 }
             }
         }

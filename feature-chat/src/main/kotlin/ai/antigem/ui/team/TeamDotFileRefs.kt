@@ -32,12 +32,22 @@ private val DOT_SHELL_OP_REGEX = Regex("""(\s[|&;<>]|\$\(|^\s*-)""")
 private val DOT_SKIP_SCHEMES = listOf("http://", "https://", "mailto:", "conversation://", "data:", "tel:")
 private val DOT_PSEUDO_FS_PREFIXES = listOf("/dev/", "/proc/", "/sys/")
 private const val DOT_MAX_OUTPUT_FILES = 6
+private const val DOT_OUTPUT_FILES_CACHE_SIZE = 64
+private val dotOutputFilesCacheLock = Any()
+private val dotOutputFilesCache = object : LinkedHashMap<Pair<String?, String>, List<TeamDotOutputFile>>(32, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String?, String>, List<TeamDotOutputFile>>?): Boolean =
+        size > DOT_OUTPUT_FILES_CACHE_SIZE
+}
 
 internal suspend fun resolveDotOutputFiles(
     text: String,
     homePath: String?,
 ): List<TeamDotOutputFile> = withContext(Dispatchers.IO) {
     if (text.isBlank()) return@withContext emptyList()
+    val cacheKey = homePath to text
+    synchronized(dotOutputFilesCacheLock) {
+        dotOutputFilesCache[cacheKey]?.let { return@withContext it }
+    }
     val rawCandidates = LinkedHashSet<String>()
 
     DOT_MD_LINK_REGEX.findAll(text).forEach { match ->
@@ -55,7 +65,12 @@ internal suspend fun resolveDotOutputFiles(
         if (isCandidateFileToken(raw)) rawCandidates.add(raw)
     }
 
-    if (rawCandidates.isEmpty()) return@withContext emptyList()
+    if (rawCandidates.isEmpty()) {
+        synchronized(dotOutputFilesCacheLock) {
+            dotOutputFilesCache[cacheKey] = emptyList()
+        }
+        return@withContext emptyList()
+    }
 
     val resolved = ArrayList<TeamDotOutputFile>(minOf(rawCandidates.size, DOT_MAX_OUTPUT_FILES))
     val seen = HashSet<String>()
@@ -74,6 +89,9 @@ internal suspend fun resolveDotOutputFiles(
                 sizeBytes = readable.length(),
             )
         )
+    }
+    synchronized(dotOutputFilesCacheLock) {
+        dotOutputFilesCache[cacheKey] = resolved
     }
     resolved
 }

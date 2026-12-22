@@ -10,8 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class HistoryDrawerAgentFilter(
     val native: AgentKind? = null,
@@ -68,9 +71,86 @@ internal data class HistoryDrawerPage(
     val groupLabels: Map<String, String>,
     val workspaceEntries: List<Pair<String, List<Conversation>>>,
     val quickChats: List<Conversation>,
+    val formalWorkspaces: List<Pair<String, List<Conversation>>> = emptyList(),
+    val systemWorkspaces: List<Pair<String, List<Conversation>>> = emptyList(),
+    val flatVisibleTree: List<VisibleChatTreeItem> = emptyList(),
+    val quickVisibleTree: List<VisibleChatTreeItem> = emptyList(),
 )
 
-// Every animated route owns its own projection and ordering.
+private fun buildHistoryDrawerPage(
+    visibleConversations: List<Conversation>,
+    agentFilter: HistoryDrawerAgentFilter?,
+    searchQuery: String,
+    pinnedIds: Set<String>,
+    groupByWorkspace: Boolean,
+    currentConversationId: String?,
+    groupOrder: List<String>,
+    chatOrder: Map<String, List<String>>,
+): HistoryDrawerPage {
+    val visible = visibleConversations.filterNot { it.hideFromConversationList }
+    val scopedConversations = if (agentFilter == null) visible else visible.filter(agentFilter::matches)
+    val filtered = if (searchQuery.isBlank()) scopedConversations else {
+        scopedConversations.filter {
+            it.title.contains(searchQuery, ignoreCase = true) ||
+                (it.subagentRole?.contains(searchQuery, ignoreCase = true) == true)
+        }
+    }
+
+    val ids = filtered.mapTo(HashSet()) { it.id }
+    val (children, rootChats) = filtered.partition { conv ->
+        val parentId = conv.parentConversationId
+        parentId != null && parentId != conv.id && parentId in ids
+    }
+    val subagentsByParent = children.groupBy { it.parentConversationId!! }
+    val topLevelChats = if (groupByWorkspace) rootChats else rootChats.sortedByDescending { it.isPinnedEffective(pinnedIds) }
+    val pinnedRootChats = rootChats.filter { it.isPinnedEffective(pinnedIds) }.sortedByDescending { it.updatedAt }
+    val selectedAncestors = historyAncestorIds(filtered, currentConversationId)
+
+    // Keep workspaces intact even when a chat inside them is pinned (pinned chats surface in Tier 1 strip).
+    val rankedGroups = if (groupByWorkspace) historyOrderedGroups(rootChats, emptySet()) else emptyMap()
+    val groupKeys = rankedGroups.keys.toList()
+    val grouped = historyStableOrder(groupOrder, groupKeys).associateWith { key ->
+        val chats = rankedGroups.getValue(key)
+        val previous = chatOrder[key].orEmpty()
+        if (previous.isEmpty()) chats else {
+            val byId = chats.associateBy { it.id }
+            historyStableOrder(previous, chats.map { it.id }).mapNotNull(byId::get)
+        }
+    }
+    val groupLabels = grouped.mapValues { (key, chats) -> historyWorkspaceLabel(key, chats.first()) }
+    val workspaceEntries = grouped.entries
+        .filter { (key, _) -> key != NO_WORKSPACE_GROUP && key != PINNED_GROUP }
+        .map { it.key to it.value }
+    val (systemWorkspaces, formalWorkspaces) = workspaceEntries.partition { (key, _) ->
+        isSystemOrTempWorkspaceKey(key)
+    }
+    val quickChats = grouped[NO_WORKSPACE_GROUP].orEmpty()
+    val flatVisibleTree = buildVisibleChatTree(topLevelChats, subagentsByParent, emptySet())
+    val quickVisibleTree = if (quickChats.isNotEmpty()) {
+        buildVisibleChatTree(quickChats, subagentsByParent, emptySet())
+    } else {
+        emptyList()
+    }
+
+    return HistoryDrawerPage(
+        scopedConversations = scopedConversations,
+        filtered = filtered,
+        subagentsByParent = subagentsByParent,
+        topLevelChats = topLevelChats,
+        pinnedRootChats = pinnedRootChats,
+        selectedAncestors = selectedAncestors,
+        grouped = grouped,
+        groupLabels = groupLabels,
+        workspaceEntries = workspaceEntries,
+        quickChats = quickChats,
+        formalWorkspaces = formalWorkspaces,
+        systemWorkspaces = systemWorkspaces,
+        flatVisibleTree = flatVisibleTree,
+        quickVisibleTree = quickVisibleTree,
+    )
+}
+
+// Every animated route owns its own projection and ordering, computed off the main thread.
 @Composable
 internal fun rememberHistoryDrawerPage(
     visibleConversations: List<Conversation>,
@@ -83,82 +163,55 @@ internal fun rememberHistoryDrawerPage(
     teamsOnly: Boolean,
     currentConversationId: String?,
 ): HistoryDrawerPage {
-    val scopedConversations = remember(visibleConversations, agentFilter) {
-        val visible = visibleConversations.filterNot { it.hideFromConversationList }
-        if (agentFilter == null) visible else visible.filter(agentFilter::matches)
-    }
-    val filtered = remember(scopedConversations, searchQuery) {
-        if (searchQuery.isBlank()) scopedConversations
-        else scopedConversations.filter {
-            it.title.contains(searchQuery, ignoreCase = true) ||
-                (it.subagentRole?.contains(searchQuery, ignoreCase = true) == true)
-        }
-    }
-
-    val (subagentsByParent, rootChats) = remember(filtered) {
-        val ids = filtered.mapTo(HashSet()) { it.id }
-        val (children, roots) = filtered.partition { conv ->
-            val parentId = conv.parentConversationId
-            parentId != null && parentId != conv.id && parentId in ids
-        }
-        children.groupBy { it.parentConversationId!! } to roots
-    }
-    val topLevelChats = remember(groupByWorkspace, rootChats, pinnedIds) {
-        if (groupByWorkspace) rootChats else rootChats.sortedByDescending { it.isPinnedEffective(pinnedIds) }
-    }
-    val pinnedRootChats = remember(rootChats, pinnedIds) {
-        rootChats.filter { it.isPinnedEffective(pinnedIds) }.sortedByDescending { it.updatedAt }
-    }
-
-    val selectedAncestors = remember(filtered, currentConversationId) {
-        historyAncestorIds(filtered, currentConversationId)
-    }
-
-    // Keep workspaces intact even when a chat inside them is pinned (pinned chats surface in Tier 1 strip).
-    val rankedGroups = remember(groupByWorkspace, rootChats) {
-        if (groupByWorkspace) historyOrderedGroups(rootChats, emptySet()) else emptyMap()
-    }
     var groupOrder by remember(drawerVisible, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
         mutableStateOf(emptyList<String>())
     }
     var chatOrder by remember(drawerVisible, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
         mutableStateOf(emptyMap<String, List<String>>())
     }
-    val groupKeys = rankedGroups.keys
-    val chatKeys = remember(rankedGroups) {
-        rankedGroups.mapValues { (_, chats) -> chats.map { it.id }.toSet() }
+    val initialPage = remember {
+        buildHistoryDrawerPage(
+            visibleConversations = visibleConversations,
+            agentFilter = agentFilter,
+            searchQuery = searchQuery,
+            pinnedIds = pinnedIds,
+            groupByWorkspace = groupByWorkspace,
+            currentConversationId = currentConversationId,
+            groupOrder = groupOrder,
+            chatOrder = chatOrder,
+        )
     }
-    val grouped = remember(rankedGroups, groupOrder, chatOrder) {
-        historyStableOrder(groupOrder, groupKeys.toList())
-            .associateWith { key ->
-                val chats = rankedGroups.getValue(key)
-                val previous = chatOrder[key].orEmpty()
-                if (previous.isEmpty()) chats else {
-                    val byId = chats.associateBy { it.id }
-                    historyStableOrder(previous, chats.map { it.id }).mapNotNull(byId::get)
-                }
-            }
-    }
-    LaunchedEffect(drawerVisible, groupByWorkspace, showArchived, teamsOnly, searchQuery, groupKeys, chatKeys) {
-        if (drawerVisible && groupByWorkspace) {
-            groupOrder = grouped.keys.toList()
-            chatOrder = grouped.mapValues { (_, chats) -> chats.map { it.id } }
+    val page by produceState(
+        initialValue = initialPage,
+        visibleConversations,
+        agentFilter,
+        searchQuery,
+        pinnedIds,
+        groupByWorkspace,
+        currentConversationId,
+        groupOrder,
+        chatOrder,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            buildHistoryDrawerPage(
+                visibleConversations = visibleConversations,
+                agentFilter = agentFilter,
+                searchQuery = searchQuery,
+                pinnedIds = pinnedIds,
+                groupByWorkspace = groupByWorkspace,
+                currentConversationId = currentConversationId,
+                groupOrder = groupOrder,
+                chatOrder = chatOrder,
+            )
         }
     }
-    val groupLabels = remember(grouped) {
-        grouped.mapValues { (key, chats) -> historyWorkspaceLabel(key, chats.first()) }
+    LaunchedEffect(drawerVisible, groupByWorkspace, showArchived, teamsOnly, searchQuery, page.grouped) {
+        if (drawerVisible && groupByWorkspace) {
+            val nextGroupOrder = page.grouped.keys.toList()
+            val nextChatOrder = page.grouped.mapValues { (_, chats) -> chats.map { it.id } }
+            if (nextGroupOrder != groupOrder) groupOrder = nextGroupOrder
+            if (nextChatOrder != chatOrder) chatOrder = nextChatOrder
+        }
     }
-    val workspaceEntries = remember(grouped) {
-        grouped.entries
-            .filter { (key, _) -> key != NO_WORKSPACE_GROUP && key != PINNED_GROUP }
-            .map { it.key to it.value }
-    }
-    val quickChats = remember(grouped) {
-        grouped[NO_WORKSPACE_GROUP].orEmpty()
-    }
-
-    return HistoryDrawerPage(
-        scopedConversations, filtered, subagentsByParent, topLevelChats, pinnedRootChats,
-        selectedAncestors, grouped, groupLabels, workspaceEntries, quickChats,
-    )
+    return page
 }

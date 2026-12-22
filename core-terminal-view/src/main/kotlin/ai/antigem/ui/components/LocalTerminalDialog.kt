@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.termux.terminal.KeyHandler
 import com.termux.view.TerminalView
@@ -93,12 +94,12 @@ fun LocalTerminalContent(
 ) = ai.antigem.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
 
-    val sessions by LocalTerminalManager.sessions.collectAsState()
-    val restoreStatus by LocalTerminalManager.restoreStatus.collectAsState()
+    val sessions by LocalTerminalManager.sessions.collectAsStateWithLifecycle()
+    val restoreStatus by LocalTerminalManager.restoreStatus.collectAsStateWithLifecycle()
     val restoreScope = rememberCoroutineScope()
-    val activeSessionId by LocalTerminalManager.activeSessionId.collectAsState()
+    val activeSessionId by LocalTerminalManager.activeSessionId.collectAsStateWithLifecycle()
 
-    val isSyncingTmux by LocalTerminalManager.isSyncingTmux.collectAsState()
+    val isSyncingTmux by LocalTerminalManager.isSyncingTmux.collectAsStateWithLifecycle()
 
     var hasEverHadSessions by remember { mutableStateOf(false) }
 
@@ -244,18 +245,17 @@ fun LocalTerminalContent(
     }
 
     val terminalDisplay = remember { AuthPreferences.getInstance(context).terminalDisplay }
-    val appearance by terminalDisplay.current.collectAsState()
+    val appearance by terminalDisplay.current.collectAsStateWithLifecycle()
     val initialFontSizeSp = remember { appearance.fontSize }
     val savedFontSize = appearance.fontSize
     val savedCursorStyle = appearance.cursorStyle
     val savedBufferSize = appearance.bufferSize
     val density = androidx.compose.ui.platform.LocalDensity.current
 
-    val isExited by activeSession.isExited.collectAsState()
-    val title by activeSession.title.collectAsState()
-    val hostStatus by activeSession.hostStatus.collectAsState()
-    val exitCode by activeSession.exitCode.collectAsState()
-    val terminalConnected by RuntimeHostClient.connected.collectAsState()
+    val isExited by activeSession.isExited.collectAsStateWithLifecycle()
+    val hostStatus by activeSession.hostStatus.collectAsStateWithLifecycle()
+    val exitCode by activeSession.exitCode.collectAsStateWithLifecycle()
+    val terminalConnected by RuntimeHostClient.connected.collectAsStateWithLifecycle()
     val activeSessionTone = terminalSessionTone(isExited, exitCode, activeSession.serviceOwned, terminalConnected, hostStatus != null)
 
     val terminalTextSizeState = remember {

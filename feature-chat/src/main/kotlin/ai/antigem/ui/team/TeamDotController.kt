@@ -124,6 +124,15 @@ internal class TeamDotController(
     ))
     val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
 
+    internal val _timelineMessagesFlow = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
+    val timelineMessagesFlow: StateFlow<List<TeamDotThreadItem>> = _timelineMessagesFlow.asStateFlow()
+
+    internal val _groupPresenceFlow = MutableStateFlow(TeamDotGroupPresenceState())
+    val groupPresenceFlow: StateFlow<TeamDotGroupPresenceState> = _groupPresenceFlow.asStateFlow()
+
+    internal val _chromeStateFlow = MutableStateFlow(_uiState.value)
+    val chromeStateFlow: StateFlow<TeamDotUiState> = _chromeStateFlow.asStateFlow()
+
     init {
         scope.launch {
             channel.events.collect { onControlEvent(it) }
@@ -397,8 +406,15 @@ internal fun rememberTeamDotController(
 
 
 
+internal data class TeamDotGroupPresenceState(
+    val readingMemberIds: Set<String> = emptySet(),
+    val receipts: Map<String, Map<String, GroupReadStatus>> = emptyMap(),
+)
+
 private val DOT_INTERNAL_HEADER_LINE = Regex("(?m)^\\[(?:Dot IM Chat \\||Team Child Update\\])[^\\n]*\\n?")
 private val DOT_TRAILING_CONTROL_MARKER = Regex("\\s*\\[(?:PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
+private val DOT_LEADING_CODE_FENCE = Regex("^```[a-zA-Z0-9_-]*\\n?")
+private val DOT_TRAILING_CODE_FENCE = Regex("\\n?```$")
 
 internal fun cleanDotReplyText(raw: String): String {
     val trimmed = dotVisibleReply(raw).trim()
@@ -407,8 +423,8 @@ internal fun cleanDotReplyText(raw: String): String {
         .replace(DOT_INTERNAL_HEADER_LINE, "")
         .let { text ->
             if ("<!--" in text) text else text
-                .replace(Regex("^```[a-zA-Z0-9_-]*\\n?"), "")
-                .replace(Regex("\\n?```$"), "")
+                .replace(DOT_LEADING_CODE_FENCE, "")
+                .replace(DOT_TRAILING_CODE_FENCE, "")
         }
         .replace(DOT_TRAILING_CONTROL_MARKER, "")
         .trim()

@@ -35,6 +35,23 @@ class CodeEditorView(
     private var searchKey: Pair<String, Boolean>? = null
     private var isSettingContentProgrammatically = false
     private var knownContent: String? = null
+    private var pendingContentFlush: Boolean = false
+    private val debounceHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val debouncedContentSync = Runnable {
+        dispatchPendingContent()
+    }
+
+    private fun dispatchPendingContent() {
+        val file = currentFile ?: return
+        pendingContentFlush = false
+        val content = editor.text.toString()
+        knownContent = content
+        onFileContentChangeListener?.invoke(file, content) ?: onContentChangeListener?.invoke(content)
+    }
+
+    companion object {
+        private const val CONTENT_SYNC_DEBOUNCE_MS = 300L
+    }
 
     val editor = CodeEditor(context).apply {
         typefaceText = Typeface.MONOSPACE
@@ -125,6 +142,7 @@ class CodeEditorView(
     }
 
     var onContentChangeListener: ((String) -> Unit)? = null
+    internal var onFileContentChangeListener: ((path: String, content: String) -> Unit)? = null
     var onUndoRedoStateListener: ((canUndo: Boolean, canRedo: Boolean) -> Unit)? = null
     var onSearchResultListener: ((matchCount: Int, currentIndex: Int) -> Unit)? = null
 
@@ -155,9 +173,9 @@ class CodeEditorView(
 
         editor.subscribeEvent(ContentChangeEvent::class.java) { _, _ ->
             if (isSettingContentProgrammatically) return@subscribeEvent
-            val content = editor.text.toString()
-            knownContent = content
-            onContentChangeListener?.invoke(content)
+            pendingContentFlush = true
+            debounceHandler.removeCallbacks(debouncedContentSync)
+            debounceHandler.postDelayed(debouncedContentSync, CONTENT_SYNC_DEBOUNCE_MS)
             onUndoRedoStateListener?.invoke(editor.canUndo(), editor.canRedo())
         }
 
@@ -254,7 +272,25 @@ class CodeEditorView(
         return super.dispatchTouchEvent(ev)
     }
 
+    fun currentFilePath(): String? = currentFile
+
+    fun hasPendingContent(): Boolean = pendingContentFlush
+
+    /** Flushes any debounced edit synchronously to listeners and returns the live editor buffer. */
+    fun flushPendingContent(): String? {
+        val file = currentFile ?: return null
+        debounceHandler.removeCallbacks(debouncedContentSync)
+        val content = editor.text.toString()
+        if (pendingContentFlush || knownContent != content) {
+            pendingContentFlush = false
+            knownContent = content
+            onFileContentChangeListener?.invoke(file, content) ?: onContentChangeListener?.invoke(content)
+        }
+        return content
+    }
+
     fun updateContentIfDifferent(content: String) {
+        if (pendingContentFlush) return
         if (knownContent != content) {
             val targetBottomLine = editor.lastVisibleLine
             isSettingContentProgrammatically = true
@@ -278,6 +314,7 @@ class CodeEditorView(
 
     fun setFile(path: String, fileName: String, content: String) {
         if (currentFile != path) {
+            flushPendingContent()
             currentFile = path
             stopSearch()
             val ext = fileName.substringAfterLast('.', "").lowercase()
@@ -290,6 +327,7 @@ class CodeEditorView(
             try {
                 editor.setText(content)
                 knownContent = content
+                pendingContentFlush = false
             } finally {
                 isSettingContentProgrammatically = false
             }
@@ -300,6 +338,9 @@ class CodeEditorView(
     }
 
     fun release() {
+        flushPendingContent()
+        debounceHandler.removeCallbacks(debouncedContentSync)
+        onFileContentChangeListener = null
         onContentChangeListener = null
         onUndoRedoStateListener = null
         onSearchResultListener = null

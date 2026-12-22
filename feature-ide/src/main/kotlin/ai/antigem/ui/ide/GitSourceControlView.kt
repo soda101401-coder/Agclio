@@ -122,10 +122,29 @@ private fun GitSourceControlContent(
                 remoteLog = ""
                 remoteJob = job
             }
+            val logBuffer = StringBuilder()
+            val logLock = Any()
+            var logFlushJob: Job? = null
+            if (live) {
+                logFlushJob = scope.launch {
+                    while (true) {
+                        delay(70L)
+                        if (remoteJob === job && job?.isActive == true) {
+                            val snapshot = synchronized(logLock) {
+                                if (logBuffer.isNotEmpty()) logBuffer.toString() else null
+                            }
+                            if (snapshot != null && snapshot != remoteLog) {
+                                remoteLog = snapshot
+                            }
+                        }
+                    }
+                }
+            }
             val output: ((String) -> Unit)? = if (live) { line ->
-                scope.launch {
-                    if (remoteJob === job && job?.isActive == true) {
-                        remoteLog = (remoteLog + line + "\n").takeLast(24_000)
+                synchronized(logLock) {
+                    logBuffer.append(line).append('\n')
+                    if (logBuffer.length > 24_000) {
+                        logBuffer.delete(0, logBuffer.length - 24_000)
                     }
                 }
             } else null
@@ -148,6 +167,7 @@ private fun GitSourceControlContent(
                 }
                 throw cancelled
             } finally {
+                logFlushJob?.cancel()
                 remoteJob = null
                 remoteLog = ""
                 isOperating = false
@@ -157,10 +177,12 @@ private fun GitSourceControlContent(
     }
 
     // Initial load & Project switch
+    val routeSettled by ai.antigem.ui.designsystem.rememberRouteMotionSettled()
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(activeProject?.path, isVisible, lifecycleOwner) {
-        if (!isVisible || activeProject == null) return@LaunchedEffect
+    LaunchedEffect(activeProject?.path, isVisible, routeSettled, lifecycleOwner) {
+        if (!isVisible || !routeSettled || activeProject == null) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            delay(60L)
             refreshGitData()
             try {
                 while (true) {

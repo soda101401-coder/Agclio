@@ -34,6 +34,9 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTopBarSelector
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 
@@ -59,7 +62,7 @@ private class RunPanelPrefs(context: Context) {
  */
 @Composable
 fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit, onInstallRuntime: (() -> Unit)? = null) {
-    val runs by RunManager.runs.collectAsState()
+    val runs by RunManager.runs.collectAsStateWithLifecycle()
     // Full-screen Back belongs to the retained-route navigation host (M11).
     // results that finish while the screen is in front are seen already (no bubble for them later)
     LaunchedEffect(isVisible, runs) { if (isVisible) RunPanel.markSeen() }
@@ -72,8 +75,8 @@ fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit,
  */
 @Composable
 fun RunBubbleHost(isRunScreen: Boolean) {
-    val runs by RunManager.runs.collectAsState()
-    val seen by RunPanel.seen.collectAsState()
+    val runs by RunManager.runs.collectAsStateWithLifecycle()
+    val seen by RunPanel.seen.collectAsStateWithLifecycle()
     val anyRunning = runs.any { it.status == RunStatus.RUNNING }
     // keepScreenOn on any view of the window keeps it on, without touching the flag other screens set
     androidx.compose.ui.viewinterop.AndroidView(
@@ -90,10 +93,14 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { RunPanelPrefs(context) }
-    val activeProject by IdeDaemonManager.activeProject.collectAsState()
-    val ideProjects by IdeDaemonManager.projects.collectAsState()
+    val activeProjectPath by remember {
+        IdeDaemonManager.activeProject.map { it?.path }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = IdeDaemonManager.activeProject.value?.path)
+    val ideProjectPaths by remember {
+        IdeDaemonManager.projects.map { list -> list.map { it.path } }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = IdeDaemonManager.projects.value.map { it.path })
 
-    var selectedFolder by remember { mutableStateOf(prefs.folder ?: activeProject?.path ?: "") }
+    var selectedFolder by remember { mutableStateOf(prefs.folder ?: activeProjectPath ?: "") }
     val folder = selectedFolder
     var filter by remember { mutableStateOf(CommandFilter.PROJECT) }
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -104,7 +111,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     var loading by remember(folder) { mutableStateOf(folder.isNotBlank()) }
     var editing by remember(folder) { mutableStateOf<CommandEdit?>(null) }
     var showBrowser by remember { mutableStateOf(false) }
-    val selectedRunId by RunPanel.selectedRunId.collectAsState()
+    val selectedRunId by RunPanel.selectedRunId.collectAsStateWithLifecycle()
     val selectedRun = runs.find { it.id == selectedRunId }
     var activeTab by remember { mutableStateOf(if (selectedRun != null) RunScreenTab.RUNS else RunScreenTab.COMMANDS) }
     LaunchedEffect(selectedRunId) { if (selectedRunId != null) activeTab = RunScreenTab.RUNS }
@@ -138,7 +145,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
         selectedFolder = target
         prefs.remember(target)
     }
-    val requestedFolder by RunPanel.requestedFolder.collectAsState()
+    val requestedFolder by RunPanel.requestedFolder.collectAsStateWithLifecycle()
     LaunchedEffect(requestedFolder) {
         requestedFolder?.let { pickFolder(it); RunPanel.requestedFolder.value = null }
     }
@@ -272,8 +279,8 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                     )
                     RunScreenTab.COMMANDS -> CommandsView(
                     folder = folder,
-                    activeProjectPath = activeProject?.path,
-                    ideProjects = ideProjects.map { it.path },
+                    activeProjectPath = activeProjectPath,
+                    ideProjects = ideProjectPaths,
                     recent = prefs.recent,
                     filter = filter,
                     onFilter = { filter = it },

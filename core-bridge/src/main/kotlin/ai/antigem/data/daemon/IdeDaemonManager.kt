@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -264,78 +265,142 @@ object IdeDaemonManager {
     }
 
     fun updateTabContent(path: String, newContent: String) {
-        _openTabs.value = _openTabs.value.map { tab ->
-            if (tab.path == path) {
-                tab.copy(content = newContent, isModified = newContent != tab.originalContent)
-            } else tab
+        scope.launch(Dispatchers.Default) {
+            updateTabContentInternal(path, newContent)
+        }
+    }
+
+    /** Synchronous tab content update used by explicit flush points (save, close, disk reload). */
+    fun updateTabContentImmediate(path: String, newContent: String) {
+        updateTabContentInternal(path, newContent)
+    }
+
+    private fun updateTabContentInternal(path: String, newContent: String) {
+        val current = _openTabs.value
+        val target = current.firstOrNull { it.path == path } ?: return
+        val precomputedModified = newContent != target.originalContent
+        _openTabs.update { tabs ->
+            tabs.map { tab ->
+                if (tab.path == path) {
+                    val isMod = if (tab.originalContent === target.originalContent) {
+                        precomputedModified
+                    } else {
+                        newContent != tab.originalContent
+                    }
+                    tab.copy(content = newContent, isModified = isMod)
+                } else tab
+            }
         }
     }
 
     fun markTabSaved(path: String, newHash: String = "", savedContent: String? = null) {
-        _openTabs.value = _openTabs.value.map { tab ->
-            if (tab.path == path) {
-                val written = savedContent ?: tab.content
-                val finalHash = newHash.ifBlank { computeSha256(written) }
-                tab.copy(
-                    originalContent = written,
-                    originalHash = finalHash,
-                    isModified = tab.content != written,
-                    diskConflict = false,
-                    diskContentOnConflict = ""
-                )
-            } else tab
+        val snapshot = _openTabs.value.firstOrNull { it.path == path } ?: return
+        val written = savedContent ?: snapshot.content
+        if (newHash.isNotBlank()) {
+            _openTabs.update { tabs ->
+                tabs.map { tab ->
+                    if (tab.path == path) {
+                        tab.copy(
+                            originalContent = written,
+                            originalHash = newHash,
+                            isModified = tab.content != written,
+                            diskConflict = false,
+                            diskContentOnConflict = ""
+                        )
+                    } else tab
+                }
+            }
+        } else {
+            scope.launch(Dispatchers.Default) {
+                val computedHash = computeSha256(written)
+                _openTabs.update { tabs ->
+                    tabs.map { tab ->
+                        if (tab.path == path) {
+                            tab.copy(
+                                originalContent = written,
+                                originalHash = computedHash,
+                                isModified = tab.content != written,
+                                diskConflict = false,
+                                diskContentOnConflict = ""
+                            )
+                        } else tab
+                    }
+                }
+            }
         }
     }
 
     fun updateTabFromDisk(path: String, diskContent: String, diskHash: String = ""): TabDiskUpdateResult {
         val finalHash = diskHash.ifBlank { computeSha256(diskContent) }
+        return applyTabFromDisk(path, diskContent, finalHash)
+    }
+
+    suspend fun updateTabFromDiskAsync(path: String, diskContent: String, diskHash: String = ""): TabDiskUpdateResult =
+        withContext(Dispatchers.Default) {
+            val finalHash = diskHash.ifBlank { computeSha256(diskContent) }
+            applyTabFromDisk(path, diskContent, finalHash)
+        }
+
+    private fun applyTabFromDisk(path: String, diskContent: String, finalHash: String): TabDiskUpdateResult {
         var result = TabDiskUpdateResult.NO_CHANGE
-        _openTabs.value = _openTabs.value.map { tab ->
-            if (tab.path == path) {
-                if (!tab.isModified) {
-                    if (tab.content != diskContent || tab.originalHash != finalHash) {
-                        result = TabDiskUpdateResult.AUTO_UPDATED
-                        tab.copy(
-                            content = diskContent,
-                            originalContent = diskContent,
-                            originalHash = finalHash,
-                            isModified = false,
-                            diskConflict = false,
-                            diskContentOnConflict = ""
-                        )
-                    } else tab
-                } else {
-                    if (finalHash != tab.originalHash) {
-                        result = TabDiskUpdateResult.CONFLICT_DETECTED
-                        tab.copy(
-                            diskConflict = true,
-                            diskContentOnConflict = diskContent
-                        )
-                    } else tab
-                }
-            } else tab
+        _openTabs.update { tabs ->
+            result = TabDiskUpdateResult.NO_CHANGE
+            tabs.map { tab ->
+                if (tab.path == path) {
+                    if (!tab.isModified) {
+                        if (tab.content != diskContent || tab.originalHash != finalHash) {
+                            result = TabDiskUpdateResult.AUTO_UPDATED
+                            tab.copy(
+                                content = diskContent,
+                                originalContent = diskContent,
+                                originalHash = finalHash,
+                                isModified = false,
+                                diskConflict = false,
+                                diskContentOnConflict = ""
+                            )
+                        } else tab
+                    } else {
+                        if (finalHash != tab.originalHash) {
+                            result = TabDiskUpdateResult.CONFLICT_DETECTED
+                            tab.copy(
+                                diskConflict = true,
+                                diskContentOnConflict = diskContent
+                            )
+                        } else tab
+                    }
+                } else tab
+            }
         }
         return result
     }
 
     fun resolveTabConflict(path: String, keepMine: Boolean) {
-        _openTabs.value = _openTabs.value.map { tab ->
-            if (tab.path == path) {
-                if (keepMine) {
-                    tab.copy(diskConflict = false)
-                } else {
-                    val diskContent = tab.diskContentOnConflict
-                    val diskHash = computeSha256(diskContent)
-                    tab.copy(
-                        content = diskContent,
-                        originalContent = diskContent,
-                        originalHash = diskHash,
-                        isModified = false,
-                        diskConflict = false,
-                        diskContentOnConflict = ""
-                    )
+        if (keepMine) {
+            _openTabs.update { tabs ->
+                tabs.map { tab ->
+                    if (tab.path == path) tab.copy(diskConflict = false) else tab
                 }
-            } else tab
+            }
+            return
+        }
+        scope.launch(Dispatchers.Default) {
+            val target = _openTabs.value.firstOrNull { it.path == path } ?: return@launch
+            val diskContent = target.diskContentOnConflict
+            val diskHash = computeSha256(diskContent)
+            _openTabs.update { tabs ->
+                tabs.map { tab ->
+                    if (tab.path == path) {
+                        tab.copy(
+                            content = diskContent,
+                            originalContent = diskContent,
+                            originalHash = diskHash,
+                            isModified = false,
+                            diskConflict = false,
+                            diskContentOnConflict = ""
+                        )
+                    } else tab
+                }
+            }
         }
     }
 
@@ -344,10 +409,12 @@ object IdeDaemonManager {
 
     fun closeTab(path: String) {
         if (_openTabs.value.any { it.path == path && !it.isDiff && !it.isExternal }) _closedEditorTabs.tryEmit(path)
-        val updated = _openTabs.value.filterNot { it.path == path }
-        _openTabs.value = updated
-        if (_activeTabPath.value == path) {
-            _activeTabPath.value = updated.firstOrNull()?.path
+        _openTabs.update { current ->
+            val updated = current.filterNot { it.path == path }
+            if (_activeTabPath.value == path) {
+                _activeTabPath.value = updated.firstOrNull()?.path
+            }
+            updated
         }
     }
 
@@ -357,11 +424,13 @@ object IdeDaemonManager {
             path.startsWith(oldPath.trimEnd('/') + "/") -> newPath.trimEnd('/') + path.removePrefix(oldPath.trimEnd('/'))
             else -> null
         }
-        _openTabs.value = _openTabs.value.map { tab ->
-            val mapped = remap(tab.path)
-            if (mapped != null && !tab.isDiff) {
-                tab.copy(path = mapped, name = if (tab.path == oldPath) newName else tab.name)
-            } else tab
+        _openTabs.update { tabs ->
+            tabs.map { tab ->
+                val mapped = remap(tab.path)
+                if (mapped != null && !tab.isDiff) {
+                    tab.copy(path = mapped, name = if (tab.path == oldPath) newName else tab.name)
+                } else tab
+            }
         }
         _activeTabPath.value?.let { active ->
             remap(active)?.let { _activeTabPath.value = it }
@@ -370,20 +439,33 @@ object IdeDaemonManager {
 
     fun openOrSelectTab(path: String, name: String, content: String, hash: String = "", isReadOnly: Boolean = false, isExternal: Boolean = false, homeMarker: String? = null, editorScope: String? = null) {
         val existing = _openTabs.value.find { it.path == path }
-        val finalHash = hash.ifBlank { computeSha256(content) }
         val resolvedIsExternal = isExternal || path.startsWith("content://") || path.startsWith("android.resource://") || path.startsWith("file://")
         if (existing == null) {
-            _openTabs.value = _openTabs.value + OpenTab(
-                path = path,
-                name = name,
-                content = content,
-                originalContent = content,
-                originalHash = finalHash,
-                isReadOnly = isReadOnly || (path.startsWith("/@agclio-guest/") && path.split('/').getOrNull(4) == "system"),
-                isExternal = resolvedIsExternal,
-                homeMarker = if (resolvedIsExternal) null else homeMarker ?: RustPublicServices.homeMutationMarker(listOf(path).filter { it != "~" && !it.startsWith("~/") }),
-                editorScope = if (resolvedIsExternal) null else editorScope ?: RustPublicServices.editorConnectionScope()
-            )
+            _openTabs.update { tabs ->
+                if (tabs.any { it.path == path }) tabs else tabs + OpenTab(
+                    path = path,
+                    name = name,
+                    content = content,
+                    originalContent = content,
+                    originalHash = hash,
+                    isReadOnly = isReadOnly || (path.startsWith("/@agclio-guest/") && path.split('/').getOrNull(4) == "system"),
+                    isExternal = resolvedIsExternal,
+                    homeMarker = if (resolvedIsExternal) null else homeMarker ?: RustPublicServices.homeMutationMarker(listOf(path).filter { it != "~" && !it.startsWith("~/") }),
+                    editorScope = if (resolvedIsExternal) null else editorScope ?: RustPublicServices.editorConnectionScope()
+                )
+            }
+            if (hash.isBlank()) {
+                scope.launch(Dispatchers.Default) {
+                    val computedHash = computeSha256(content)
+                    _openTabs.update { tabs ->
+                        tabs.map { tab ->
+                            if (tab.path == path && tab.originalHash.isBlank() && tab.originalContent === content) {
+                                tab.copy(originalHash = computedHash)
+                            } else tab
+                        }
+                    }
+                }
+            }
         }
         _activeTabPath.value = path
     }

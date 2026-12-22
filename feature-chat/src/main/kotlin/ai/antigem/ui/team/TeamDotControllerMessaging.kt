@@ -472,6 +472,27 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     soloJob?.cancel()
     val job = scope.launch(start = CoroutineStart.LAZY) {
         var latestStreamed = ""
+        val soloCoalescer = StreamBatchCoalescer<String, String>(
+            scope = scope,
+            intervalMs = STREAM_COALESCE_INTERVAL_MS,
+            onFlush = { batch ->
+                val (_, text) = batch.lastOrNull() ?: return@StreamBatchCoalescer
+                coordinatorTyping.value = false
+                onVoiceStreamingText?.invoke(text, true)
+                convStore.upsertMessage(
+                    threadId,
+                    TeamDotThreadItem.DotBubble(
+                        id = pendingId,
+                        text = text,
+                        timestampMs = System.currentTimeMillis(),
+                        isAck = false,
+                        groupStatus = GroupBubbleStatus.STREAMING,
+                        stableKey = pendingId,
+                    ),
+                    persist = false,
+                )
+            },
+        )
         try {
             val result = viewModel.teamRuntime.dotGroup.runMemberTurn(
                 roomId = threadId,
@@ -506,23 +527,11 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                     } else cleanDotReplyText(raw)
                     if (cleaned.isNotEmpty()) {
                         latestStreamed = cleaned
-                        coordinatorTyping.value = false
-                        onVoiceStreamingText?.invoke(cleaned, true)
-                        convStore.upsertMessage(
-                            threadId,
-                            TeamDotThreadItem.DotBubble(
-                                id = pendingId,
-                                text = cleaned,
-                                timestampMs = System.currentTimeMillis(),
-                                isAck = false,
-                                groupStatus = GroupBubbleStatus.STREAMING,
-                                stableKey = pendingId,
-                            ),
-                            persist = false,
-                        )
+                        soloCoalescer.enqueue(pendingId, cleaned)
                     }
                 },
             )
+            soloCoalescer.flushNow()
             when (result) {
                 is DotGroupTurnResult.Completed -> {
                     var awaitingScheduleConfirmation = false
@@ -615,6 +624,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 }
             }
         } catch (cancelled: CancellationException) {
+            soloCoalescer.cancel()
             if (latestStreamed.isNotEmpty()) {
                 convStore.upsertMessage(
                     threadId,
@@ -633,6 +643,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             }
             throw cancelled
         } finally {
+            soloCoalescer.cancel()
             // An interrupted native turn can finish cleanup after its replacement has started.
             if (soloJob === coroutineContext[Job]) {
                 if (pendingCoordinatorBubbleId == pendingId) {

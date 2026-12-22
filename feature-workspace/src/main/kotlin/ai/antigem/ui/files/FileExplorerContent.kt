@@ -34,7 +34,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun FileExplorerContent(
@@ -161,14 +163,21 @@ internal fun FileExplorerContent(
                             else -> Box(Modifier.fillMaxSize()) {
                                 // iOS bounce at both ends, also when the folder fits on screen.
                                 val listBounce = ai.antigem.ui.components.rememberBouncyOverscrollEffect()
-                                val (folders, bytes) = remember(paneVisible) {
-                                    var folderCount = 0
-                                    var fileBytes = 0L
-                                    for (entry in paneVisible) {
-                                        if (entry.isDir) folderCount++ else fileBytes += entry.size
+                                val summaryCounts by produceState(
+                                    initialValue = 0 to 0L,
+                                    paneVisible
+                                ) {
+                                    val snapshot = paneVisible
+                                    value = withContext(Dispatchers.Default) {
+                                        var folderCount = 0
+                                        var fileBytes = 0L
+                                        for (entry in snapshot) {
+                                            if (entry.isDir) folderCount++ else fileBytes += entry.size
+                                        }
+                                        folderCount to fileBytes
                                     }
-                                    folderCount to fileBytes
                                 }
+                                val (folders, bytes) = summaryCounts
                                 val files = paneVisible.size - folders
                                 val summary = buildString {
                                     append(pluralStringResource(R.plurals.agclio_file_ui_folders, folders, folders))
@@ -201,7 +210,7 @@ internal fun FileExplorerContent(
                                             overscrollEffect = listBounce
                                         ) {
                                             // one continuous grid: folders come first through the sort order, no section headers
-                                            items(paneVisible, key = { it.path }) { e ->
+                                            items(paneVisible, key = { it.path }, contentType = { if (it.isDir) "dir" else "file" }) { e ->
                                                 EntryTile(
                                                     e, state.selected.containsKey(e.path), state.selecting, settings.thumbnails,
                                                     dimmed = state.pickingFolder && !e.isDir, cut = e.path in cutPaths,
@@ -224,7 +233,7 @@ internal fun FileExplorerContent(
                                             overscrollEffect = listBounce
                                         ) {
                                             // one continuous list: folders come first through the sort order, no section headers
-                                            items(paneVisible, key = { it.path }) { e ->
+                                            items(paneVisible, key = { it.path }, contentType = { if (it.isDir) "dir" else "file" }) { e ->
                                                 EntryRow(
                                                     e, state.selected.containsKey(e.path), state.selecting, settings.thumbnails,
                                                     dimmed = state.pickingFolder && !e.isDir, cut = e.path in cutPaths,

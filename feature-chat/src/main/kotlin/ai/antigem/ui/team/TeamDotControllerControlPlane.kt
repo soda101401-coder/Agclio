@@ -252,6 +252,24 @@ internal fun TeamDotController.observeUnifiedState() {
             projectUiState(ctrl, conv, extras, grp)
         }.collect { projected ->
             _uiState.value = projected
+            if (_timelineMessagesFlow.value != projected.timeline) {
+                _timelineMessagesFlow.value = projected.timeline
+            }
+            val nextPresence = TeamDotGroupPresenceState(
+                readingMemberIds = projected.groupReadingMemberIds,
+                receipts = projected.groupReceipts,
+            )
+            if (_groupPresenceFlow.value != nextPresence) {
+                _groupPresenceFlow.value = nextPresence
+            }
+            val nextChrome = projected.copy(
+                timeline = emptyList(),
+                groupReadingMemberIds = emptySet(),
+                groupReceipts = emptyMap(),
+            )
+            if (_chromeStateFlow.value != nextChrome) {
+                _chromeStateFlow.value = nextChrome
+            }
         }
     }
 }

@@ -84,7 +84,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import ai.antigem.ui.designsystem.DsSpacedColumn
@@ -413,19 +417,55 @@ private fun DshJobsDialog(
     LaunchedEffect(selectedJobId) {
         val jid = selectedJobId ?: return@LaunchedEffect
         val flow = backend.followJobOutput(jid) ?: return@LaunchedEffect
-        val sb = StringBuilder()
+        val maxChars = 24_000
+        val truncatedNotice = resources.getString(R.string.agclio_dsh_chat_runtime_output_truncated)
+        val lock = Any()
+        val sb = StringBuilder(maxChars)
+        var dirty = false
+        val flusher = launch(Dispatchers.Default) {
+            while (isActive) {
+                delay(50L)
+                val snapshot = synchronized(lock) {
+                    if (!dirty) null else {
+                        dirty = false
+                        sb.toString()
+                    }
+                }
+                if (snapshot != null) {
+                    withContext(Dispatchers.Main.immediate) {
+                        outputText = snapshot
+                    }
+                }
+            }
+        }
         try {
-            flow.collect { frame ->
-                if (frame.droppedGap) sb.append(resources.getString(R.string.agclio_dsh_chat_runtime_output_truncated))
-                if (frame.text.isNotEmpty()) {
-                    sb.append(frame.text)
-                    outputText = sb.toString().takeLast(24_000)
+            withContext(Dispatchers.Default) {
+                flow.collect { frame ->
+                    if (!frame.droppedGap && frame.text.isEmpty()) return@collect
+                    synchronized(lock) {
+                        if (frame.droppedGap) sb.append(truncatedNotice)
+                        if (frame.text.isNotEmpty()) sb.append(frame.text)
+                        val overflow = sb.length - maxChars
+                        if (overflow > 0) sb.delete(0, overflow)
+                        dirty = true
+                    }
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             streamError = e.message
+        } finally {
+            flusher.cancel()
+            val finalSnapshot = synchronized(lock) {
+                if (!dirty) null else {
+                    dirty = false
+                    sb.toString()
+                }
+            }
+            if (finalSnapshot != null) {
+                outputText = finalSnapshot
+            }
         }
     }
 

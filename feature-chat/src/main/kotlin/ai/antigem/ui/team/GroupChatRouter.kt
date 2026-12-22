@@ -14,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +65,19 @@ internal class GroupChatRouter(
     private val stateLock = Any()
     private var turn: Job? = null
     private var runningRoom: String? = null
+    private val streamCoalescer = StreamBatchCoalescer<Pair<String, String>, TeamDotThreadItem.DotBubble>(
+        scope = scope,
+        intervalMs = STREAM_COALESCE_INTERVAL_MS,
+        onFlush = { batch ->
+            val byRoom = HashMap<String, MutableList<TeamDotThreadItem.DotBubble>>(2)
+            batch.forEach { (key, bubble) ->
+                byRoom.getOrPut(key.first) { ArrayList() }.add(bubble)
+            }
+            byRoom.forEach { (roomId, bubbles) ->
+                store.updateGroupReplies(roomId, bubbles, persist = false)
+            }
+        },
+    )
 
     private data class UserWave(
         val user: TeamDotThreadItem.UserBubble,
@@ -581,6 +595,7 @@ internal class GroupChatRouter(
             reason: String? = null,
             replyTo: TeamDotReplyRef? = null,
         ) {
+            streamCoalescer.remove(roomId to streamingBubble.id)
             val finalBubble = streamingBubble.copy(
                 text = text,
                 groupStatus = status,
@@ -630,9 +645,9 @@ internal class GroupChatRouter(
                                     store.upsertMessage(roomId, streamingBubble.copy(text = cleaned), persist = false)
                                     bubbleInserted = true
                                     lastStreamEmitMs = now
-                                } else if (now - lastStreamEmitMs >= 80L) {
+                                } else {
                                     lastStreamEmitMs = now
-                                    store.updateGroupReply(roomId, streamingBubble.copy(text = cleaned), persist = false)
+                                    streamCoalescer.enqueue(roomId to streamingBubble.id, streamingBubble.copy(text = cleaned))
                                 }
                             }
                         },
@@ -828,13 +843,103 @@ internal class GroupChatRouter(
             return members.drop(start) + members.take(start)
         }
 
+        private val selfPrefixRegexLock = Any()
+        private val selfPrefixRegexCache = object : LinkedHashMap<String, Regex>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Regex>?): Boolean = size > 64
+        }
+
+        private fun selfPrefixRegex(displayName: String): Regex = synchronized(selfPrefixRegexLock) {
+            selfPrefixRegexCache[displayName] ?: Regex(
+                "^\\[?${Regex.escape(displayName)}\\]?\\s*[:：]\\s*",
+                RegexOption.IGNORE_CASE,
+            ).also { selfPrefixRegexCache[displayName] = it }
+        }
+
         private fun stripSelfPrefix(raw: String, displayName: String): String {
             val trimmed = raw.trim()
             if (displayName.isBlank() || trimmed.isBlank()) return trimmed
-            return trimmed.replaceFirst(
-                Regex("^\\[?${Regex.escape(displayName)}\\]?\\s*[:：]\\s*", RegexOption.IGNORE_CASE),
-                "",
-            ).trim()
+            return trimmed.replaceFirst(selfPrefixRegex(displayName), "").trim()
         }
+    }
+}
+
+internal const val STREAM_COALESCE_INTERVAL_MS = 36L
+
+/**
+ * Frame-paced coalescer that batches high-frequency streaming updates so at most
+ * one flush runs per [intervalMs] window (~27-28 updates/sec).
+ */
+internal class StreamBatchCoalescer<K, V>(
+    private val scope: CoroutineScope,
+    private val intervalMs: Long = STREAM_COALESCE_INTERVAL_MS,
+    private val onFlush: (List<Pair<K, V>>) -> Unit,
+) {
+    private val lock = Any()
+    private val pending = LinkedHashMap<K, V>()
+    private var lastFlushMs = 0L
+    private var flushJob: Job? = null
+
+    fun enqueue(key: K, value: V) {
+        val immediate: List<Pair<K, V>>? = synchronized(lock) {
+            pending[key] = value
+            val now = System.currentTimeMillis()
+            val elapsed = now - lastFlushMs
+            if (elapsed >= intervalMs) {
+                flushJob?.cancel()
+                flushJob = null
+                lastFlushMs = now
+                drainLocked()
+            } else {
+                if (flushJob?.isActive != true) {
+                    val waitMs = (intervalMs - elapsed).coerceAtLeast(1L)
+                    flushJob = scope.launch {
+                        delay(waitMs)
+                        val batch = synchronized(lock) {
+                            flushJob = null
+                            if (pending.isEmpty()) return@launch
+                            lastFlushMs = System.currentTimeMillis()
+                            drainLocked()
+                        }
+                        onFlush(batch)
+                    }
+                }
+                null
+            }
+        }
+        if (immediate != null) {
+            onFlush(immediate)
+        }
+    }
+
+    fun remove(key: K) {
+        synchronized(lock) {
+            pending.remove(key)
+        }
+    }
+
+    fun flushNow() {
+        val batch = synchronized(lock) {
+            flushJob?.cancel()
+            flushJob = null
+            if (pending.isEmpty()) return
+            lastFlushMs = System.currentTimeMillis()
+            drainLocked()
+        }
+        onFlush(batch)
+    }
+
+    fun cancel() {
+        synchronized(lock) {
+            flushJob?.cancel()
+            flushJob = null
+            pending.clear()
+        }
+    }
+
+    private fun drainLocked(): List<Pair<K, V>> {
+        val out = ArrayList<Pair<K, V>>(pending.size)
+        pending.entries.forEach { (k, v) -> out.add(k to v) }
+        pending.clear()
+        return out
     }
 }

@@ -36,7 +36,6 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,10 +49,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private val EmptyConversationsFlow: StateFlow<List<Conversation>> = MutableStateFlow(emptyList())
@@ -70,12 +73,35 @@ fun IdeScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val allProjects by IdeDaemonManager.projects.collectAsState()
-    val activeProject by IdeDaemonManager.activeProject.collectAsState()
-    val openTabs by IdeDaemonManager.openTabs.collectAsState()
-    val activeTabPath by IdeDaemonManager.activeTabPath.collectAsState()
-    val sourceLocation by IdeDaemonManager.sourceLocation.collectAsState()
-    val commitReference by IdeDaemonManager.commitReference.collectAsState()
+    val allProjects by IdeDaemonManager.projects.collectAsStateWithLifecycle()
+    val activeProject by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
+    val openTabs by remember {
+        IdeDaemonManager.openTabs
+            .map { tabs ->
+                tabs.map { tab ->
+                    tab.copy(
+                        content = "",
+                        originalContent = "",
+                        diskContentOnConflict = ""
+                    )
+                }
+            }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = IdeDaemonManager.openTabs.value.map { tab ->
+            tab.copy(content = "", originalContent = "", diskContentOnConflict = "")
+        }
+    )
+    val activeTabPath by IdeDaemonManager.activeTabPath.collectAsStateWithLifecycle()
+    val activeTab by remember(activeTabPath) {
+        IdeDaemonManager.openTabs
+            .map { tabs -> tabs.find { it.path == activeTabPath } }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = IdeDaemonManager.openTabs.value.find { it.path == activeTabPath }
+    )
+    val sourceLocation by IdeDaemonManager.sourceLocation.collectAsStateWithLifecycle()
+    val commitReference by IdeDaemonManager.commitReference.collectAsStateWithLifecycle()
 
     var isWordWrap by remember { mutableStateOf(false) }
     var showFileManager by remember { mutableStateOf(false) }
@@ -100,7 +126,7 @@ fun IdeScreen(
     var selectedProfileName by remember { mutableStateOf<String?>(null) }
     // The IDE's run goes through RunManager (so the Run panel shows it too); closing the runner here still stops it
     var currentRun by remember { mutableStateOf<IdeRunSelection.Visible?>(null) }
-    val allRuns by ai.antigem.data.run.RunManager.runs.collectAsState()
+    val allRuns by ai.antigem.data.run.RunManager.runs.collectAsStateWithLifecycle()
     val projectPath = activeProject?.path
     val shownConnection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
     val launchedHere = currentRun?.takeIf { it.projectPath == projectPath &&
@@ -226,29 +252,39 @@ fun IdeScreen(
     }
 
     // Refresh on visible entry or app resume. Chat owns the shared reconnect subscription.
+    val routeSettled by rememberRouteMotionSettled()
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(isVisible, lifecycleOwner, conversations) {
-        if (!isVisible) return@LaunchedEffect
+    LaunchedEffect(isVisible, routeSettled, lifecycleOwner, conversations) {
+        if (!isVisible || !routeSettled) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(60L)
             IdeDaemonManager.loadProjects(conversations.value)
         }
     }
 
     // Detect external edits only while the editor is actually visible.
-    LaunchedEffect(isVisible, activeProject?.path, activeTabPath, lifecycleOwner) {
-        if (!isVisible) return@LaunchedEffect
+    LaunchedEffect(isVisible, routeSettled, activeProject?.path, activeTabPath, lifecycleOwner) {
+        if (!isVisible || !routeSettled) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(120L)
             while (true) {
                 val currentTab = IdeDaemonManager.openTabs.value.find { it.path == activeTabPath }
                 if (currentTab != null && !currentTab.isDiff && !currentTab.isExternal &&
                     currentTab.editorScope != null) {
                     val disk = IdeApiClient.readFileDetailed(currentTab.path, currentTab.originalHash)
+                    val editor = currentEditorView
+                    if (editor != null && editor.currentFilePath() == currentTab.path && editor.hasPendingContent()) {
+                        val live = editor.flushPendingContent()
+                        if (live != null) {
+                            IdeDaemonManager.updateTabContentImmediate(currentTab.path, live)
+                        }
+                    }
                     val latest = IdeDaemonManager.openTabs.value.find { it.path == currentTab.path }
                     if (disk != null && disk.category == "text" && latest != null &&
                         latest.editorScope == currentTab.editorScope && latest.homeMarker == currentTab.homeMarker &&
                         latest.originalHash == currentTab.originalHash &&
                         (disk.hash.isBlank() || disk.hash != latest.originalHash)) {
-                        val res = IdeDaemonManager.updateTabFromDisk(currentTab.path, disk.content, disk.hash)
+                        val res = IdeDaemonManager.updateTabFromDiskAsync(currentTab.path, disk.content, disk.hash)
                         if (res == TabDiskUpdateResult.AUTO_UPDATED) {
                             autoUpdateNotification = "${currentTab.name} reloaded from disk"
                         }
@@ -267,7 +303,6 @@ fun IdeScreen(
         }
     }
 
-    val activeTab = openTabs.find { it.path == activeTabPath }
     val activeName = activeTab?.name.orEmpty()
     val isImageFile = FileKinds.of(activeName) == FileKind.IMAGE
     val isSvgFile = FileKinds.extOf(activeName) == "svg"
@@ -359,7 +394,19 @@ fun IdeScreen(
                             openTabs = openTabs,
                             activeTabPath = activeTabPath,
                             tabListState = tabListState,
-                            onCloseModifiedTab = { tabToClose = it }
+                            onCloseTab = { tab ->
+                                if (currentEditorView?.currentFilePath() == tab.path) {
+                                    currentEditorView?.flushPendingContent()?.let { live ->
+                                        IdeDaemonManager.updateTabContentImmediate(tab.path, live)
+                                    }
+                                }
+                                val latest = IdeDaemonManager.openTabs.value.find { it.path == tab.path } ?: tab
+                                if (latest.isModified) {
+                                    tabToClose = latest
+                                } else {
+                                    IdeDaemonManager.closeTab(tab.path)
+                                }
+                            }
                         )
                     }
 

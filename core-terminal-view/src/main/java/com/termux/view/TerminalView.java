@@ -581,6 +581,30 @@ public final class TerminalView extends View {
         return mEmulator == null ? 1 : mEmulator.getScreen().getActiveRows() + mTopRow - mEmulator.mRows;
     }
 
+    private static final long ACCESSIBILITY_UPDATE_INTERVAL_MS = 250L;
+    private boolean mInvalidateScheduled = false;
+    private boolean mAccessibilityUpdatePending = false;
+    private long mLastAccessibilityUpdateTime = 0L;
+
+    private final Runnable mInvalidateRunnable = new Runnable() {
+        @Override
+        public void run() {
+            mInvalidateScheduled = false;
+            invalidate();
+        }
+    };
+
+    private final Runnable mAccessibilityUpdateRunnable = new Runnable() {
+        @Override
+        public void run() {
+            mAccessibilityUpdatePending = false;
+            mLastAccessibilityUpdateTime = SystemClock.uptimeMillis();
+            if (mAccessibilityEnabled && mEmulator != null) {
+                setContentDescription(getText());
+            }
+        }
+    };
+
     public void onScreenUpdated() {
         onScreenUpdated(false);
     }
@@ -621,8 +645,22 @@ public final class TerminalView extends View {
 
         mEmulator.clearScrollCounter();
 
-        invalidate();
-        if (mAccessibilityEnabled) setContentDescription(getText());
+        if (!mInvalidateScheduled) {
+            mInvalidateScheduled = true;
+            postOnAnimation(mInvalidateRunnable);
+        }
+        if (mAccessibilityEnabled) {
+            long now = SystemClock.uptimeMillis();
+            long elapsed = now - mLastAccessibilityUpdateTime;
+            if (elapsed >= ACCESSIBILITY_UPDATE_INTERVAL_MS && !mAccessibilityUpdatePending) {
+                mLastAccessibilityUpdateTime = now;
+                setContentDescription(getText());
+            } else if (!mAccessibilityUpdatePending) {
+                mAccessibilityUpdatePending = true;
+                long delayMs = Math.max(0L, ACCESSIBILITY_UPDATE_INTERVAL_MS - elapsed);
+                postDelayed(mAccessibilityUpdateRunnable, delayMs);
+            }
+        }
     }
 
     /** This must be called by the hosting activity in {@link Activity#onContextMenuClosed(Menu)}
@@ -1703,6 +1741,11 @@ public final class TerminalView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+
+        removeCallbacks(mInvalidateRunnable);
+        mInvalidateScheduled = false;
+        removeCallbacks(mAccessibilityUpdateRunnable);
+        mAccessibilityUpdatePending = false;
 
         if (mTextSelectionCursorController != null) {
             // Might solve the following exception

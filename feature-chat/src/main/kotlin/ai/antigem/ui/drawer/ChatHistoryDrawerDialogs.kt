@@ -222,7 +222,7 @@ fun SearchChatsDialog(
         conversations.forEach { conv ->
             if (conv.workspaceUri.isNotBlank()) {
                 val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                val name = java.io.File(clean).name.ifBlank { fallbackWorkspaceName }
+                val name = clean.substringAfterLast('/').ifBlank { fallbackWorkspaceName }
                 if (!list.contains(name)) list.add(name)
             }
         }
@@ -243,7 +243,7 @@ fun SearchChatsDialog(
                 "All" -> true
                 else -> {
                     val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                    val name = java.io.File(clean).name.ifBlank { fallbackWorkspaceName }
+                    val name = clean.substringAfterLast('/').ifBlank { fallbackWorkspaceName }
                     name.equals(selectedWorkspaceFilter, ignoreCase = true)
                 }
             }
@@ -472,7 +472,7 @@ fun SearchChatsDialog(
                                     ) {
                                         if (conv.workspaceUri.isNotBlank()) {
                                             val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                                            val name = java.io.File(clean).name.ifBlank { fallbackWorkspaceName }
+                                            val name = clean.substringAfterLast('/').ifBlank { fallbackWorkspaceName }
                                             Surface(
                                                 modifier = Modifier.weight(1f, fill = false),
                                                 shape = RoundedCornerShape(4.dp),

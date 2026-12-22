@@ -128,6 +128,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import ai.antigem.domain.model.AgentKind
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -152,7 +155,7 @@ internal fun TeamDotConversation(
     onStartVoiceCall: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val state by controller.uiState.collectAsStateWithLifecycle()
+    val state by controller.chromeStateFlow.collectAsStateWithLifecycle()
     TeamDotScheduleConfirmation(controller, state.activeThreadId)
     var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
     var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }
@@ -176,8 +179,12 @@ internal fun TeamDotConversation(
     } else {
         stringResource(R.string.team_dot_you)
     }
-    val memberOptions = state.groupModelOptions.mapTo(hashSetOf()) { it.groupMemberId }
-    val members = state.groupMembers.filter { it.baseModelKey in memberOptions }
+    val memberOptions = remember(state.groupModelOptions) {
+        state.groupModelOptions.mapTo(hashSetOf()) { it.groupMemberId }
+    }
+    val members = remember(state.groupMembers, memberOptions) {
+        state.groupMembers.filter { it.baseModelKey in memberOptions }
+    }
     val membersById = remember(members) { members.associateBy { it.memberId } }
     val sendEnabled = if (inGroup) members.size >= 2 else !state.isSending
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
@@ -347,72 +354,8 @@ internal fun TeamDotConversation(
 
     // Seed seen keys per thread so history never re-animates, while newly arriving messages animate in.
     val animatedIds = remember(state.activeThreadId) {
-        state.timeline.mapTo(hashSetOf()) { item ->
+        controller.timelineMessagesFlow.value.mapTo(hashSetOf()) { item ->
             (item as? TeamDotThreadItem.DotBubble)?.stableKey ?: item.id
-        }
-    }
-
-    val visibleItemCount = state.timeline.size
-    val density = LocalDensity.current
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    var isUserDragging by remember { mutableStateOf(false) }
-    var shouldAutoScroll by remember(state.activeThreadId) { mutableStateOf(true) }
-    val isAtBottom by remember {
-        derivedStateOf { !listState.canScrollForward }
-    }
-
-    LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is DragInteraction.Start -> {
-                    isUserDragging = true
-                    shouldAutoScroll = false
-                }
-                is DragInteraction.Stop, is DragInteraction.Cancel -> {
-                    isUserDragging = false
-                    shouldAutoScroll = !listState.canScrollForward
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(isAtBottom, isUserDragging) {
-        if (!isUserDragging && isAtBottom) {
-            shouldAutoScroll = true
-        }
-    }
-
-    // Always jump to bottom when switching threads.
-    LaunchedEffect(state.activeThreadId) {
-        shouldAutoScroll = true
-        if (visibleItemCount > 0) {
-            listState.scrollToItem(visibleItemCount - 1)
-        }
-    }
-
-    // Follow newly arriving bubbles or typing indicator only when anchored and user is not scrolling.
-    LaunchedEffect(visibleItemCount) {
-        if (visibleItemCount > 0 && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
-            listState.animateScrollToItem(visibleItemCount - 1)
-        }
-    }
-
-    // Follow IME opening when anchored and user is not dragging.
-    LaunchedEffect(imeBottomPx) {
-        if (imeBottomPx > 0 && visibleItemCount > 0 && shouldAutoScroll && !isUserDragging) {
-            listState.scrollToItem(visibleItemCount - 1, scrollOffset = Int.MAX_VALUE / 2)
-        }
-    }
-
-    // Follow growing streaming replies while anchored and user is not scrolling.
-    val lastStreamingLength = (state.timeline.lastOrNull() as? TeamDotThreadItem.DotBubble)
-        ?.takeIf { it.groupStatus == GroupBubbleStatus.STREAMING }
-        ?.text
-        ?.length
-        ?: 0
-    LaunchedEffect(state.activeThreadId, state.timeline.size, lastStreamingLength) {
-        if (lastStreamingLength > 0 && state.timeline.isNotEmpty() && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
-            listState.scrollToItem(state.timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
         }
     }
 
@@ -465,11 +408,11 @@ internal fun TeamDotConversation(
         },
         footer = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                if (inGroup && state.groupReadingMemberIds.isNotEmpty()) {
-                    val readingMembers = remember(members, state.groupReadingMemberIds) {
-                        members.filter { it.memberId in state.groupReadingMemberIds }
-                    }
-                    TeamDotGroupReadingStrip(readingMembers = readingMembers)
+                if (inGroup) {
+                    TeamDotGroupReadingStripHost(
+                        controller = controller,
+                        members = members,
+                    )
                 }
                 TeamDotComposerFooter(
                 draft = draft,
@@ -512,141 +455,37 @@ internal fun TeamDotConversation(
     ) {
         val headerHeight = LocalPageHeaderHeight.current
         val footerHeight = LocalPageFooterHeight.current
-        if (state.timeline.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        top = headerHeight + AgclioDesign.spacing.lg,
-                        bottom = footerHeight + AgclioDesign.spacing.lg,
-                        start = AgclioDesign.spacing.screenHorizontal,
-                        end = AgclioDesign.spacing.screenHorizontal,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                DsEmptyState(
-                    icon = DsRoundedIcons.Chat,
-                    title = stringResource(R.string.team_dot_empty_title),
-                    subtitle = stringResource(if (inGroup) R.string.team_dot_group_members_hint else R.string.team_dot_empty_subtitle),
-                    actionLabel = if (inGroup && members.size < 2) {
-                        stringResource(R.string.team_dot_group_members_section)
-                    } else null,
-                    onAction = if (inGroup && members.size < 2) {
-                        { showGroupInfoSheet = true }
-                    } else null,
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize()
-                    .teamDotReplyBackdrop(active = replyFromSwipe),
-                contentPadding = PaddingValues(
-                    top = headerHeight + AgclioDesign.spacing.md,
-                    bottom = footerHeight + AgclioDesign.spacing.md,
-                    start = AgclioDesign.spacing.screenHorizontal,
-                    end = AgclioDesign.spacing.screenHorizontal,
-                ),
-            ) {
-                itemsIndexed(
-                    items = state.timeline,
-                    key = { _, it -> (it as? TeamDotThreadItem.DotBubble)?.stableKey ?: it.id },
-                ) { index, item ->
-                    val prev = state.timeline.getOrNull(index - 1)
-                    val sameSenderAsPrev = isSameBubbleSender(prev, item)
-                    val topGap = when {
-                        index == 0 -> 0.dp
-                        sameSenderAsPrev -> 3.dp
-                        else -> 10.dp
-                    }
-                    val stableKey = (item as? TeamDotThreadItem.DotBubble)?.stableKey ?: item.id
-                    val shouldAnimate = remember(stableKey) { stableKey !in animatedIds }
-                    val itemModifier = dsObjectItemMotion().padding(top = topGap)
-                    when (item) {
-                        is TeamDotThreadItem.UserBubble -> {
-                            fun target(text: String) = TeamDotMessageMenuTarget(
-                                messageId = item.id,
-                                senderName = selfSenderLabel,
-                                text = text,
-                                isUser = true,
-                            )
-                            TeamDotSwipeReply(
-                                text = item.text,
-                                enabled = true,
-                                onReply = { selectReply(target(it), fromSwipe = true) },
-                            ) {
-                                Column(modifier = itemModifier) {
-                                    TeamDotUserBubble(
-                                        item = item,
-                                        bubbleStyle = state.dotBubbleStyle,
-                                        animateEnter = shouldAnimate,
-                                        onEnterFinished = { animatedIds.add(stableKey) },
-                                        onLongPress = { contextTarget = target(it) },
-                                        onOpenAttachment = openUserAttachment,
-                                    )
-                                    if (inGroup) {
-                                        val msgReceipts = state.groupReceipts[item.id].orEmpty()
-                                        if (msgReceipts.isNotEmpty()) {
-                                            TeamDotUserReadReceiptPill(
-                                                members = members,
-                                                receipts = msgReceipts,
-                                                onClick = { receiptSheetMessageId = item.id },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        is TeamDotThreadItem.DotBubble -> {
-                            fun target(text: String) = TeamDotMessageMenuTarget(
-                                messageId = item.id,
-                                senderName = item.senderName?.takeIf { it.isNotBlank() } ?: state.coordinatorDisplayName,
-                                text = text,
-                                isUser = false,
-                                groupMemberId = item.groupMemberId,
-                                senderAgent = item.senderAgent ?: state.coordinatorAgent,
-                            )
-                            TeamDotSwipeReply(
-                                text = item.text,
-                                enabled = !item.failed && item.groupStatus != GroupBubbleStatus.FAILED &&
-                                    item.groupStatus != GroupBubbleStatus.STREAMING &&
-                                    item.groupStatus != GroupBubbleStatus.QUEUED &&
-                                    !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
-                                onReply = { selectReply(target(it), fromSwipe = true) },
-                            ) {
-                                TeamDotLeftBubble(
-                                    item = item,
-                                    bubbleStyle = state.dotBubbleStyle,
-                                    memberConfig = item.groupMemberId?.let { membersById[it] },
-                                    showSenderHeader = inGroup && !sameSenderAsPrev,
-                                    animateEnter = shouldAnimate,
-                                    onEnterFinished = { animatedIds.add(stableKey) },
-                                    onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
-                                    onLongPress = { contextTarget = target(it) },
-                                    runtimeHomePath = runtimeHomePath,
-                                    onOpenOutputFile = openOutputFile,
-                                    onSaveOutputFile = saveOutputFile,
-                                    onShareOutputFile = shareOutputFile,
-                                    modifier = itemModifier,
-                                )
-                            }
-                        }
-                        is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
-                            modifier = itemModifier,
-                        )
-                        is TeamDotThreadItem.SystemNotice -> TeamDotSystemNoticeRow(
-                            item = item,
-                            modifier = itemModifier,
-                        )
-                    }
-                }
-            }
-        }
+        TeamDotTimelineHost(
+            controller = controller,
+            activeThreadId = state.activeThreadId,
+            inGroup = inGroup,
+            selfSenderLabel = selfSenderLabel,
+            coordinatorDisplayName = state.coordinatorDisplayName,
+            coordinatorAgent = state.coordinatorAgent,
+            bubbleStyle = state.dotBubbleStyle,
+            members = members,
+            membersById = membersById,
+            animatedIds = animatedIds,
+            listState = listState,
+            replyFromSwipe = replyFromSwipe,
+            headerHeight = headerHeight,
+            footerHeight = footerHeight,
+            runtimeHomePath = runtimeHomePath,
+            onOpenGroupInfo = { showGroupInfoSheet = true },
+            onSelectReply = { target, fromSwipe -> selectReply(target, fromSwipe = fromSwipe) },
+            onOpenContext = { contextTarget = it },
+            onOpenReceiptSheet = { receiptSheetMessageId = it },
+            onOpenAttachment = openUserAttachment,
+            onOpenOutputFile = openOutputFile,
+            onSaveOutputFile = saveOutputFile,
+            onShareOutputFile = shareOutputFile,
+        )
     }
 
-        TeamDotPullDownHudOverlay(
+        TeamDotPullDownHudHost(
             pull = dotHudPull,
-            state = state,
+            chromeState = state,
+            controller = controller,
             members = members,
             onSwitchMode = controller::setMode,
             onOpenSettings = {
@@ -689,10 +528,10 @@ internal fun TeamDotConversation(
     }
 
     receiptSheetMessageId?.let { targetMsgId ->
-        val msgReceipts = state.groupReceipts[targetMsgId].orEmpty()
-        TeamDotReadReceiptSheet(
+        TeamDotReadReceiptSheetHost(
+            controller = controller,
+            messageId = targetMsgId,
             members = members,
-            receipts = msgReceipts,
             onNudgeMember = controller::nudgeGroupMember,
             onDismiss = { receiptSheetMessageId = null },
         )
@@ -845,4 +684,325 @@ private fun isSameBubbleSender(prev: TeamDotThreadItem?, curr: TeamDotThreadItem
             prev.groupMemberId == curr.groupMemberId &&
             prev.senderName == curr.senderName
     else -> false
+}
+
+@Composable
+private fun TeamDotImeBottomFollower(
+    listState: LazyListState,
+    shouldFollow: () -> Boolean,
+) {
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    LaunchedEffect(imeBottomPx) {
+        val total = listState.layoutInfo.totalItemsCount
+        if (imeBottomPx > 0 && total > 0 && shouldFollow()) {
+            listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
+        }
+    }
+}
+
+@Composable
+private fun TeamDotGroupReadingStripHost(
+    controller: TeamDotController,
+    members: List<GroupMemberConfig>,
+) {
+    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
+    if (presence.readingMemberIds.isNotEmpty()) {
+        val readingMembers = remember(members, presence.readingMemberIds) {
+            members.filter { it.memberId in presence.readingMemberIds }
+        }
+        TeamDotGroupReadingStrip(readingMembers = readingMembers)
+    }
+}
+
+@Composable
+private fun TeamDotReadReceiptPillHost(
+    controller: TeamDotController,
+    messageId: String,
+    members: List<GroupMemberConfig>,
+    onClick: () -> Unit,
+) {
+    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
+    val msgReceipts = presence.receipts[messageId].orEmpty()
+    if (msgReceipts.isNotEmpty()) {
+        TeamDotUserReadReceiptPill(
+            members = members,
+            receipts = msgReceipts,
+            onClick = onClick,
+        )
+    }
+}
+
+@Composable
+private fun TeamDotReadReceiptSheetHost(
+    controller: TeamDotController,
+    messageId: String,
+    members: List<GroupMemberConfig>,
+    onNudgeMember: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
+    val msgReceipts = presence.receipts[messageId].orEmpty()
+    TeamDotReadReceiptSheet(
+        members = members,
+        receipts = msgReceipts,
+        onNudgeMember = onNudgeMember,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun TeamDotPullDownHudHost(
+    pull: HudPull,
+    chromeState: TeamDotUiState,
+    controller: TeamDotController,
+    members: List<GroupMemberConfig>,
+    onSwitchMode: (TeamDotMode) -> Unit,
+    onOpenSettings: () -> Unit,
+    onNudgeMember: ((String) -> Unit)? = null,
+) {
+    if (!pull.mounted) {
+        TeamDotPullDownHudOverlay(
+            pull = pull,
+            state = chromeState,
+            members = members,
+            onSwitchMode = onSwitchMode,
+            onOpenSettings = onOpenSettings,
+            onNudgeMember = onNudgeMember,
+        )
+        return
+    }
+    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
+    val hudState = remember(chromeState, presence) {
+        chromeState.copy(
+            groupReadingMemberIds = presence.readingMemberIds,
+            groupReceipts = presence.receipts,
+        )
+    }
+    TeamDotPullDownHudOverlay(
+        pull = pull,
+        state = hudState,
+        members = members,
+        onSwitchMode = onSwitchMode,
+        onOpenSettings = onOpenSettings,
+        onNudgeMember = onNudgeMember,
+    )
+}
+
+@Composable
+private fun TeamDotTimelineHost(
+    controller: TeamDotController,
+    activeThreadId: String,
+    inGroup: Boolean,
+    selfSenderLabel: String,
+    coordinatorDisplayName: String,
+    coordinatorAgent: AgentKind,
+    bubbleStyle: DotBubbleStyle,
+    members: List<GroupMemberConfig>,
+    membersById: Map<String, GroupMemberConfig>,
+    animatedIds: MutableSet<String>,
+    listState: LazyListState,
+    replyFromSwipe: Boolean,
+    headerHeight: Dp,
+    footerHeight: Dp,
+    runtimeHomePath: String?,
+    onOpenGroupInfo: () -> Unit,
+    onSelectReply: (TeamDotMessageMenuTarget, Boolean) -> Unit,
+    onOpenContext: (TeamDotMessageMenuTarget) -> Unit,
+    onOpenReceiptSheet: (String) -> Unit,
+    onOpenAttachment: (TeamDotAttachment) -> Unit,
+    onOpenOutputFile: (TeamDotOutputFile) -> Unit,
+    onSaveOutputFile: (TeamDotOutputFile) -> Unit,
+    onShareOutputFile: (TeamDotOutputFile) -> Unit,
+) {
+    val timeline by controller.timelineMessagesFlow.collectAsStateWithLifecycle()
+    val visibleItemCount = timeline.size
+    var isUserDragging by remember { mutableStateOf(false) }
+    var shouldAutoScroll by remember(activeThreadId) { mutableStateOf(true) }
+    val isAtBottom by remember {
+        derivedStateOf { !listState.canScrollForward }
+    }
+
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    isUserDragging = true
+                    shouldAutoScroll = false
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    isUserDragging = false
+                    shouldAutoScroll = !listState.canScrollForward
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isAtBottom, isUserDragging) {
+        if (!isUserDragging && isAtBottom) {
+            shouldAutoScroll = true
+        }
+    }
+
+    // Always jump to bottom when switching threads.
+    LaunchedEffect(activeThreadId) {
+        shouldAutoScroll = true
+        if (visibleItemCount > 0) {
+            listState.scrollToItem(visibleItemCount - 1)
+        }
+    }
+
+    // Follow newly arriving bubbles or typing indicator only when anchored and user is not scrolling.
+    LaunchedEffect(visibleItemCount) {
+        if (visibleItemCount > 0 && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
+            listState.animateScrollToItem(visibleItemCount - 1)
+        }
+    }
+
+    // Follow IME opening when anchored and user is not dragging.
+    TeamDotImeBottomFollower(
+        listState = listState,
+        shouldFollow = { shouldAutoScroll && !isUserDragging },
+    )
+
+    // Follow growing streaming replies while anchored and user is not scrolling.
+    val lastStreamingLength = (timeline.lastOrNull() as? TeamDotThreadItem.DotBubble)
+        ?.takeIf { it.groupStatus == GroupBubbleStatus.STREAMING }
+        ?.text
+        ?.length
+        ?: 0
+    LaunchedEffect(activeThreadId, visibleItemCount, lastStreamingLength) {
+        if (lastStreamingLength > 0 && timeline.isNotEmpty() && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
+            listState.scrollToItem(timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
+        }
+    }
+
+    if (timeline.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    top = headerHeight + AgclioDesign.spacing.lg,
+                    bottom = footerHeight + AgclioDesign.spacing.lg,
+                    start = AgclioDesign.spacing.screenHorizontal,
+                    end = AgclioDesign.spacing.screenHorizontal,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            DsEmptyState(
+                icon = DsRoundedIcons.Chat,
+                title = stringResource(R.string.team_dot_empty_title),
+                subtitle = stringResource(if (inGroup) R.string.team_dot_group_members_hint else R.string.team_dot_empty_subtitle),
+                actionLabel = if (inGroup && members.size < 2) {
+                    stringResource(R.string.team_dot_group_members_section)
+                } else null,
+                onAction = if (inGroup && members.size < 2) {
+                    onOpenGroupInfo
+                } else null,
+            )
+        }
+    } else {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize()
+                .teamDotReplyBackdrop(active = replyFromSwipe),
+            contentPadding = PaddingValues(
+                top = headerHeight + AgclioDesign.spacing.md,
+                bottom = footerHeight + AgclioDesign.spacing.md,
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+            ),
+        ) {
+            itemsIndexed(
+                items = timeline,
+                key = { _, it -> (it as? TeamDotThreadItem.DotBubble)?.stableKey ?: it.id },
+            ) { index, item ->
+                val prev = timeline.getOrNull(index - 1)
+                val sameSenderAsPrev = isSameBubbleSender(prev, item)
+                val topGap = when {
+                    index == 0 -> 0.dp
+                    sameSenderAsPrev -> 3.dp
+                    else -> 10.dp
+                }
+                val stableKey = (item as? TeamDotThreadItem.DotBubble)?.stableKey ?: item.id
+                val shouldAnimate = remember(stableKey) { stableKey !in animatedIds }
+                val itemModifier = dsObjectItemMotion().padding(top = topGap)
+                when (item) {
+                    is TeamDotThreadItem.UserBubble -> {
+                        fun target(text: String) = TeamDotMessageMenuTarget(
+                            messageId = item.id,
+                            senderName = selfSenderLabel,
+                            text = text,
+                            isUser = true,
+                        )
+                        TeamDotSwipeReply(
+                            text = item.text,
+                            enabled = true,
+                            onReply = { onSelectReply(target(it), true) },
+                        ) {
+                            Column(modifier = itemModifier) {
+                                TeamDotUserBubble(
+                                    item = item,
+                                    bubbleStyle = bubbleStyle,
+                                    animateEnter = shouldAnimate,
+                                    onEnterFinished = { animatedIds.add(stableKey) },
+                                    onLongPress = { onOpenContext(target(it)) },
+                                    onOpenAttachment = onOpenAttachment,
+                                )
+                                if (inGroup) {
+                                    TeamDotReadReceiptPillHost(
+                                        controller = controller,
+                                        messageId = item.id,
+                                        members = members,
+                                        onClick = { onOpenReceiptSheet(item.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    is TeamDotThreadItem.DotBubble -> {
+                        fun target(text: String) = TeamDotMessageMenuTarget(
+                            messageId = item.id,
+                            senderName = item.senderName?.takeIf { it.isNotBlank() } ?: coordinatorDisplayName,
+                            text = text,
+                            isUser = false,
+                            groupMemberId = item.groupMemberId,
+                            senderAgent = item.senderAgent ?: coordinatorAgent,
+                        )
+                        TeamDotSwipeReply(
+                            text = item.text,
+                            enabled = !item.failed && item.groupStatus != GroupBubbleStatus.FAILED &&
+                                item.groupStatus != GroupBubbleStatus.STREAMING &&
+                                item.groupStatus != GroupBubbleStatus.QUEUED &&
+                                !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
+                            onReply = { onSelectReply(target(it), true) },
+                        ) {
+                            TeamDotLeftBubble(
+                                item = item,
+                                bubbleStyle = bubbleStyle,
+                                memberConfig = item.groupMemberId?.let { membersById[it] },
+                                showSenderHeader = inGroup && !sameSenderAsPrev,
+                                animateEnter = shouldAnimate,
+                                onEnterFinished = { animatedIds.add(stableKey) },
+                                onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
+                                onLongPress = { onOpenContext(target(it)) },
+                                runtimeHomePath = runtimeHomePath,
+                                onOpenOutputFile = onOpenOutputFile,
+                                onSaveOutputFile = onSaveOutputFile,
+                                onShareOutputFile = onShareOutputFile,
+                                modifier = itemModifier,
+                            )
+                        }
+                    }
+                    is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
+                        modifier = itemModifier,
+                    )
+                    is TeamDotThreadItem.SystemNotice -> TeamDotSystemNoticeRow(
+                        item = item,
+                        modifier = itemModifier,
+                    )
+                }
+            }
+        }
+    }
 }

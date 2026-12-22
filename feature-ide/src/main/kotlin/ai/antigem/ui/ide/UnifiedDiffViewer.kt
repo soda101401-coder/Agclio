@@ -39,6 +39,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private data class ParsedDiffData(
+    val lines: List<ParsedDiffLine>,
+    val additions: Int,
+    val deletions: Int,
+    val hasLineNumbers: Boolean
+)
+
 @Composable
 internal fun UnifiedDiffViewer(
     filePath: String,
@@ -56,18 +66,35 @@ internal fun UnifiedDiffViewer(
 ) {
     val fileName = remember(filePath) { File(filePath).name }
 
-    val parsedLines = remember(rawDiff) {
-        parseUnifiedDiff(rawDiff)
+    val parsedDiff by produceState<ParsedDiffData?>(initialValue = null, key1 = rawDiff) {
+        value = withContext(Dispatchers.Default) {
+            val lines = parseUnifiedDiff(rawDiff)
+            var additions = 0
+            var deletions = 0
+            var hasLineNumbers = false
+            for (line in lines) {
+                when (line.type) {
+                    DiffLineType.Addition -> additions++
+                    DiffLineType.Deletion -> deletions++
+                    else -> {}
+                }
+                if (!hasLineNumbers && (line.oldLineNum != null || line.newLineNum != null)) {
+                    hasLineNumbers = true
+                }
+            }
+            ParsedDiffData(lines, additions, deletions, hasLineNumbers)
+        }
     }
 
+    val parsedLines = parsedDiff?.lines.orEmpty()
+    val isParsing = parsedDiff == null
+    val hasLineNumbers = parsedDiff?.hasLineNumbers == true
+
+    // Keyed cleanly on (filePath, rawDiff) inside rememberDiffReviewControls so stale indices are never selected.
     val review = reviewScope?.let { rememberDiffReviewControls(it, filePath, rawDiff, parsedLines) }
 
-    val additionsCount = remember(parsedLines) {
-        parsedLines.count { it.type == DiffLineType.Addition }
-    }
-    val deletionsCount = remember(parsedLines) {
-        parsedLines.count { it.type == DiffLineType.Deletion }
-    }
+    val additionsCount = parsedDiff?.additions ?: 0
+    val deletionsCount = parsedDiff?.deletions ?: 0
 
     Column(
         modifier = modifier
@@ -190,13 +217,26 @@ internal fun UnifiedDiffViewer(
                     )
                 }
             }
-            if (parsedLines.any { it.oldLineNum != null || it.newLineNum != null }) review?.toolbar?.invoke()
+            if (!isParsing && hasLineNumbers) review?.toolbar?.invoke()
             DsHairlineDivider()
         }
 
 
         // --- 2. Unified Diff Content ---
-        if (parsedLines.isEmpty()) {
+        if (isParsing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                DsActivityIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                    color = AppColors.current.editorMuted
+                )
+            }
+        } else if (parsedLines.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -243,10 +283,16 @@ internal fun UnifiedDiffViewer(
                                 .widthIn(min = minRowWidth),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            itemsIndexed(parsedLines) { index, line ->
+                            itemsIndexed(
+                                items = parsedLines,
+                                key = { index, line ->
+                                    "${line.type::class.simpleName}:$index:${line.oldLineNum ?: -1}:${line.newLineNum ?: -1}"
+                                },
+                                contentType = { _, line -> line.type }
+                            ) { index, line ->
                                 DiffLineRow(
                                     line, minRowWidth,
-                                    onSelect = review?.takeIf { it.selecting && (line.oldLineNum != null || line.newLineNum != null) }
+                                    onSelect = review?.takeIf { !isParsing && it.selecting && (line.oldLineNum != null || line.newLineNum != null) }
                                         ?.let { { it.select(index) } },
                                     selected = review?.selected?.invoke(index) == true
                                 )

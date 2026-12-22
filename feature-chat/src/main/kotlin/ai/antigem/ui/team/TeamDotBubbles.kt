@@ -534,7 +534,6 @@ internal fun TeamDotPullDownHudOverlay(
         stringResource(R.string.team_dot_group_title_count, members.size + 1)
     }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val bodyAlpha = ((pull.progress - 0.16f) / 0.50f).coerceIn(0f, 1f)
     val inputEnabled = pull.interactive
 
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -638,7 +637,9 @@ internal fun TeamDotPullDownHudOverlay(
                             else -> MaterialTheme.colorScheme.primary
                         }
                         Box(
-                            Modifier.widthIn(max = 148.dp).graphicsLayer { alpha = bodyAlpha },
+                            Modifier.widthIn(max = 148.dp).graphicsLayer {
+                                alpha = ((pull.progress - 0.16f) / 0.50f).coerceIn(0f, 1f)
+                            },
                             contentAlignment = Alignment.CenterEnd,
                         ) {
                             DsStatusPill(label = statusLabel, dotColor = statusDot)
@@ -965,7 +966,7 @@ internal fun TeamDotLeftBubble(
         isPlaceholder -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val renderMarkdown = !isFailed && !isPlaceholder && hasMarkdownFormatting(displayText)
+    val renderMarkdown = !isFailed && !isPlaceholder && remember(displayText) { hasMarkdownFormatting(displayText) }
     val bodyTextStyle = teamDotMessageTextStyle()
 
     Column(
@@ -1003,7 +1004,10 @@ internal fun TeamDotLeftBubble(
                         }
                     },
                 )
-                .animateContentSize(animationSpec = AppMotion.Springs.gentle(reducedMotion))
+                .then(
+                    if (isLiveStreaming) Modifier
+                    else Modifier.animateContentSize(animationSpec = AppMotion.Springs.gentle(reducedMotion))
+                )
                 .padding(horizontal = 13.dp, vertical = 9.dp),
             contentAlignment = if (isTypingOnly) {
                 Alignment.Center

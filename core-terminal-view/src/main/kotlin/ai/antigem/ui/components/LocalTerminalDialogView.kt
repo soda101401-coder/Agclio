@@ -72,6 +72,55 @@ internal fun LocalTerminalViewHost(
     var ctrlState by ctrlStateHolder
     var altState by altStateHolder
 
+    val currentActiveSession by rememberUpdatedState(activeSession)
+    val currentCustomSession by rememberUpdatedState(customSession)
+    val currentDensity by rememberUpdatedState(density)
+    val currentOnFontSizeChanged by rememberUpdatedState(onFontSizeChanged)
+    val currentOnClose by rememberUpdatedState(onClose)
+
+    val inputListener = remember {
+        object : TerminalView.TerminalInputListener {
+            override fun onTerminalInput(text: String) {
+                val tv = currentTerminalViewState.value
+                val custom = currentCustomSession
+                val targetPty = custom
+                    ?: LocalTerminalManager.sessions.value.find { it.terminalSession == tv?.currentSession }
+                    ?: currentActiveSession
+                if (targetPty.isExited.value && (text.contains("\n") || text.contains("\r"))) {
+                    if (custom != null) {
+                        currentOnClose()
+                    } else {
+                        LocalTerminalManager.closeSession(targetPty.id)
+                    }
+                    return
+                }
+                targetPty.write(text)
+            }
+            override fun onTerminalInputCodePoint(prependEscape: Boolean, codePoint: Int) {
+                val tv = currentTerminalViewState.value
+                val custom = currentCustomSession
+                val targetPty = custom
+                    ?: LocalTerminalManager.sessions.value.find { it.terminalSession == tv?.currentSession }
+                    ?: currentActiveSession
+                if (targetPty.isExited.value && (codePoint == '\n'.code || codePoint == '\r'.code)) {
+                    if (custom != null) {
+                        currentOnClose()
+                    } else {
+                        LocalTerminalManager.closeSession(targetPty.id)
+                    }
+                    return
+                }
+                targetPty.writeCodePoint(prependEscape, codePoint)
+            }
+        }
+    }
+
+    val sizeListener = remember {
+        TerminalView.TerminalSizeListener { cols, rows, widthPx, heightPx ->
+            currentActiveSession.updateSize(cols, rows, widthPx, heightPx)
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -79,222 +128,167 @@ internal fun LocalTerminalViewHost(
             .background(backgroundColor)
             .padding(horizontal = 4.dp)
     ) {
-        key(activeSession.id) {
-            AndroidView(
-                factory = { ctx ->
-                    TerminalView(ctx, null).apply {
-                        setTopPadding(if (customSession != null) 0 else statusBarHeightPx)
-                        setTextSize(terminalTextSize)
-                        isFocusable = true
-                        isFocusableInTouchMode = true
+        AndroidView(
+            factory = { ctx ->
+                TerminalView(ctx, null).apply {
+                    setTopPadding(if (currentCustomSession != null) 0 else statusBarHeightPx)
+                    setTextSize(terminalTextSizeState.intValue)
+                    isFocusable = true
+                    isFocusableInTouchMode = true
 
-                        val createClient: () -> TerminalViewClient = {
-                            object : TerminalViewClient {
-                                override fun onScale(scale: Float): Float {
-                                    if (scale < 0.92f || scale > 1.08f) {
-                                        val doIncrease = scale > 1.0f
-                                        val newSize = if (doIncrease) terminalTextSize + 1 else terminalTextSize - 1
-                                        if (newSize in 16..60) {
-                                            terminalTextSize = newSize
-                                            currentTerminalView?.setTextSize(terminalTextSize)
-                                            val newSp = (newSize / density.density).roundToInt().coerceIn(8, 28)
-                                            onFontSizeChanged(newSp)
-                                        }
-                                        return 1.0f
-                                    }
-                                    return scale
+                    val client = object : TerminalViewClient {
+                        override fun onScale(scale: Float): Float {
+                            if (scale < 0.92f || scale > 1.08f) {
+                                val doIncrease = scale > 1.0f
+                                val newSize = if (doIncrease) terminalTextSizeState.intValue + 1 else terminalTextSizeState.intValue - 1
+                                if (newSize in 16..60) {
+                                    terminalTextSizeState.intValue = newSize
+                                    currentTerminalViewState.value?.setTextSize(newSize)
+                                    val newSp = (newSize / currentDensity.density).roundToInt().coerceIn(8, 28)
+                                    currentOnFontSizeChanged(newSp)
                                 }
-                                override fun onSingleTapUp(e: MotionEvent) {
-                                    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                                    this@apply.requestFocus()
-                                    imm.showSoftInput(this@apply, 0)
-                                }
-                                override fun shouldBackButtonBeMappedToEscape(): Boolean = false
-                                override fun shouldEnforceCharBasedInput(): Boolean = true
-                                override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
-                                override fun isTerminalViewSelected(): Boolean = true
-                                override fun copyModeChanged(copyMode: Boolean) {}
-                                override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean {
-                                    val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == session } ?: activeSession
-                                    if (targetPty.isExited.value) {
-                                        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
-                                            if (customSession != null) {
-                                                onClose()
-                                            } else {
-                                                LocalTerminalManager.closeSession(targetPty.id)
-                                            }
-                                            return true
-                                        }
-                                    }
-                                    val isCtrl = e.isCtrlPressed || ctrlState != ModifierState.OFF
-                                    if (isCtrl) {
-                                        when (keyCode) {
-                                            KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> {
-                                                LocalTerminalManager.selectPreviousSession(ctx)
-                                                if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                return true
-                                            }
-                                            KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> {
-                                                LocalTerminalManager.selectNextSession(ctx)
-                                                if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                return true
-                                            }
-                                            KeyEvent.KEYCODE_T -> {
-                                                LocalTerminalManager.createNewSession(ctx)
-                                                if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                return true
-                                            }
-                                        }
-                                    }
-                                    return false
-                                }
-                                override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean = false
-                                override fun onLongPress(event: MotionEvent): Boolean = false
-                                override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
-                                    val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == session } ?: activeSession
-                                    if (targetPty.isExited.value) {
-                                        if (codePoint == '\n'.code || codePoint == '\r'.code) {
-                                            if (customSession != null) {
-                                                onClose()
-                                            } else {
-                                                LocalTerminalManager.closeSession(targetPty.id)
-                                            }
-                                            return true
-                                        }
-                                    }
-                                    if (ctrlDown) {
-                                        when (codePoint.toChar()) {
-                                            '1' -> {
-                                                LocalTerminalManager.selectPreviousSession(ctx)
-                                                if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                return true
-                                            }
-                                            '2' -> {
-                                                LocalTerminalManager.selectNextSession(ctx)
-                                                if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                return true
-                                            }
-                                            't', 'T' -> {
-                                                LocalTerminalManager.createNewSession(ctx)
-                                                if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                return true
-                                            }
-                                        }
-                                    }
-                                    return false
-                                }
-                                override fun readControlKey(): Boolean {
-                                    val active = ctrlState != ModifierState.OFF
-                                    if (ctrlState == ModifierState.ONE_SHOT) {
-                                        ctrlState = ModifierState.OFF
-                                    }
-                                    return active
-                                }
-                                override fun readAltKey(): Boolean {
-                                    val active = altState != ModifierState.OFF
-                                    if (altState == ModifierState.ONE_SHOT) {
-                                        altState = ModifierState.OFF
-                                    }
-                                    return active
-                                }
-                                override fun readShiftKey(): Boolean = false
-                                override fun readFnKey(): Boolean = false
-                                override fun onEmulatorSet() {}
-                                override fun logError(tag: String, message: String) { android.util.Log.e("TerminalViewKey", message) }
-                                override fun logWarn(tag: String, message: String) { android.util.Log.w("TerminalViewKey", message) }
-                                override fun logInfo(tag: String, message: String) {}
-                                override fun logDebug(tag: String, message: String) {}
-                                override fun logVerbose(tag: String, message: String) {}
-                                override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) { android.util.Log.e("TerminalViewKey", message, e) }
-                                override fun logStackTrace(tag: String, e: Exception) { android.util.Log.e("TerminalViewKey", "stacktrace", e) }
+                                return 1.0f
                             }
+                            return scale
                         }
-
-                        setTerminalViewClient(createClient())
-                        setTerminalInputListener(object : TerminalView.TerminalInputListener {
-                            override fun onTerminalInput(text: String) {
-                                val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == currentSession } ?: activeSession
-                                if (targetPty.isExited.value && (text.contains("\n") || text.contains("\r"))) {
-                                    if (customSession != null) {
-                                        onClose()
-                                    } else {
-                                        LocalTerminalManager.closeSession(targetPty.id)
-                                    }
-                                    return
-                                }
-                                targetPty.write(text)
-                            }
-                            override fun onTerminalInputCodePoint(prependEscape: Boolean, codePoint: Int) {
-                                val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == currentSession } ?: activeSession
-                                if (targetPty.isExited.value && (codePoint == '\n'.code || codePoint == '\r'.code)) {
-                                    if (customSession != null) {
-                                        onClose()
-                                    } else {
-                                        LocalTerminalManager.closeSession(targetPty.id)
-                                    }
-                                    return
-                                }
-                                targetPty.writeCodePoint(prependEscape, codePoint)
-                            }
-                        })
-                        setTerminalSizeListener { cols, rows, widthPx, heightPx ->
-                            activeSession.updateSize(cols, rows, widthPx, heightPx)
-                        }
-                        attachSession(activeSession.terminalSession, activeSession.externalEmulator)
-                        activeSession.terminalSession.emulator?.setCursorStyle()
-                        currentTerminalView = this
-                        if (showKeyboardOnOpen) post {
-                            requestFocus()
+                        override fun onSingleTapUp(e: MotionEvent) {
                             val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                            imm.showSoftInput(this, 0)
+                            this@apply.requestFocus()
+                            imm.showSoftInput(this@apply, 0)
                         }
-                    }
-                },
-                update = { tv ->
-                    tv.setTopPadding(if (customSession != null) 0 else statusBarHeightPx)
-                    tv.setTextSize(terminalTextSize)
-                    if (tv.currentSession != activeSession.terminalSession) {
-                        tv.setTerminalSizeListener(null)
-                        tv.attachSession(activeSession.terminalSession, activeSession.externalEmulator)
-                        activeSession.terminalSession.emulator?.setCursorStyle()
-                    }
-                    tv.setTerminalInputListener(object : TerminalView.TerminalInputListener {
-                        override fun onTerminalInput(text: String) {
-                            val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == tv.currentSession } ?: activeSession
-                            if (targetPty.isExited.value && (text.contains("\n") || text.contains("\r"))) {
-                                if (customSession != null) {
-                                    onClose()
-                                } else {
-                                    LocalTerminalManager.closeSession(targetPty.id)
+                        override fun shouldBackButtonBeMappedToEscape(): Boolean = false
+                        override fun shouldEnforceCharBasedInput(): Boolean = true
+                        override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
+                        override fun isTerminalViewSelected(): Boolean = true
+                        override fun copyModeChanged(copyMode: Boolean) {}
+                        override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean {
+                            val custom = currentCustomSession
+                            val targetPty = custom ?: LocalTerminalManager.sessions.value.find { it.terminalSession == session } ?: currentActiveSession
+                            if (targetPty.isExited.value) {
+                                if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
+                                    if (custom != null) {
+                                        currentOnClose()
+                                    } else {
+                                        LocalTerminalManager.closeSession(targetPty.id)
+                                    }
+                                    return true
                                 }
-                                return
                             }
-                            targetPty.write(text)
-                        }
-                        override fun onTerminalInputCodePoint(prependEscape: Boolean, codePoint: Int) {
-                            val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == tv.currentSession } ?: activeSession
-                            if (targetPty.isExited.value && (codePoint == '\n'.code || codePoint == '\r'.code)) {
-                                if (customSession != null) {
-                                    onClose()
-                                } else {
-                                    LocalTerminalManager.closeSession(targetPty.id)
+                            val isCtrl = e.isCtrlPressed || ctrlStateHolder.value != ModifierState.OFF
+                            if (isCtrl) {
+                                when (keyCode) {
+                                    KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> {
+                                        LocalTerminalManager.selectPreviousSession(ctx)
+                                        if (ctrlStateHolder.value == ModifierState.ONE_SHOT) ctrlStateHolder.value = ModifierState.OFF
+                                        return true
+                                    }
+                                    KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> {
+                                        LocalTerminalManager.selectNextSession(ctx)
+                                        if (ctrlStateHolder.value == ModifierState.ONE_SHOT) ctrlStateHolder.value = ModifierState.OFF
+                                        return true
+                                    }
+                                    KeyEvent.KEYCODE_T -> {
+                                        LocalTerminalManager.createNewSession(ctx)
+                                        if (ctrlStateHolder.value == ModifierState.ONE_SHOT) ctrlStateHolder.value = ModifierState.OFF
+                                        return true
+                                    }
                                 }
-                                return
                             }
-                            targetPty.writeCodePoint(prependEscape, codePoint)
+                            return false
                         }
-                    })
-                    tv.setTerminalSizeListener { cols, rows, widthPx, heightPx ->
-                        activeSession.updateSize(cols, rows, widthPx, heightPx)
+                        override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean = false
+                        override fun onLongPress(event: MotionEvent): Boolean = false
+                        override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
+                            val custom = currentCustomSession
+                            val targetPty = custom ?: LocalTerminalManager.sessions.value.find { it.terminalSession == session } ?: currentActiveSession
+                            if (targetPty.isExited.value) {
+                                if (codePoint == '\n'.code || codePoint == '\r'.code) {
+                                    if (custom != null) {
+                                        currentOnClose()
+                                    } else {
+                                        LocalTerminalManager.closeSession(targetPty.id)
+                                    }
+                                    return true
+                                }
+                            }
+                            if (ctrlDown) {
+                                when (codePoint.toChar()) {
+                                    '1' -> {
+                                        LocalTerminalManager.selectPreviousSession(ctx)
+                                        if (ctrlStateHolder.value == ModifierState.ONE_SHOT) ctrlStateHolder.value = ModifierState.OFF
+                                        return true
+                                    }
+                                    '2' -> {
+                                        LocalTerminalManager.selectNextSession(ctx)
+                                        if (ctrlStateHolder.value == ModifierState.ONE_SHOT) ctrlStateHolder.value = ModifierState.OFF
+                                        return true
+                                    }
+                                    't', 'T' -> {
+                                        LocalTerminalManager.createNewSession(ctx)
+                                        if (ctrlStateHolder.value == ModifierState.ONE_SHOT) ctrlStateHolder.value = ModifierState.OFF
+                                        return true
+                                    }
+                                }
+                            }
+                            return false
+                        }
+                        override fun readControlKey(): Boolean {
+                            val active = ctrlStateHolder.value != ModifierState.OFF
+                            if (ctrlStateHolder.value == ModifierState.ONE_SHOT) {
+                                ctrlStateHolder.value = ModifierState.OFF
+                            }
+                            return active
+                        }
+                        override fun readAltKey(): Boolean {
+                            val active = altStateHolder.value != ModifierState.OFF
+                            if (altStateHolder.value == ModifierState.ONE_SHOT) {
+                                altStateHolder.value = ModifierState.OFF
+                            }
+                            return active
+                        }
+                        override fun readShiftKey(): Boolean = false
+                        override fun readFnKey(): Boolean = false
+                        override fun onEmulatorSet() {}
+                        override fun logError(tag: String, message: String) { android.util.Log.e("TerminalViewKey", message) }
+                        override fun logWarn(tag: String, message: String) { android.util.Log.w("TerminalViewKey", message) }
+                        override fun logInfo(tag: String, message: String) {}
+                        override fun logDebug(tag: String, message: String) {}
+                        override fun logVerbose(tag: String, message: String) {}
+                        override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) { android.util.Log.e("TerminalViewKey", message, e) }
+                        override fun logStackTrace(tag: String, e: Exception) { android.util.Log.e("TerminalViewKey", "stacktrace", e) }
                     }
-                    currentTerminalView = tv
-                },
-                onRelease = { tv ->
-                    if (currentTerminalView === tv) currentTerminalView = null
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+
+                    setTerminalViewClient(client)
+                    setTerminalInputListener(inputListener)
+                    setTerminalSizeListener(sizeListener)
+                    attachSession(currentActiveSession.terminalSession, currentActiveSession.externalEmulator)
+                    currentActiveSession.terminalSession.emulator?.setCursorStyle()
+                    currentTerminalView = this
+                    if (showKeyboardOnOpen) post {
+                        requestFocus()
+                        val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                        imm.showSoftInput(this, 0)
+                    }
+                }
+            },
+            update = { tv ->
+                tv.setTopPadding(if (customSession != null) 0 else statusBarHeightPx)
+                tv.setTextSize(terminalTextSize)
+                if (tv.currentSession !== activeSession.terminalSession) {
+                    tv.setTerminalSizeListener(null)
+                    tv.attachSession(activeSession.terminalSession, activeSession.externalEmulator)
+                    activeSession.terminalSession.emulator?.setCursorStyle()
+                    tv.setTerminalSizeListener(sizeListener)
+                }
+                currentTerminalView = tv
+            },
+            onRelease = { tv ->
+                tv.setTerminalInputListener(null)
+                tv.setTerminalSizeListener(null)
+                if (currentTerminalView === tv) currentTerminalView = null
+            },
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
