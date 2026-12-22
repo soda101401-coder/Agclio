@@ -120,10 +120,31 @@ pub struct RunState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ToolRecord {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub meta: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionMessage {
     pub id: String,
     pub role: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thought: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ToolRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
     #[serde(default)]
@@ -240,6 +261,23 @@ pub enum SessionDelta {
         message_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         final_text: Option<String>,
+    },
+    ThoughtAppend {
+        message_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<String>,
+        delta: String,
+    },
+    ToolRecordUpsert {
+        message_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<String>,
+        tool: ToolRecord,
+    },
+    ToolOutputAppend {
+        message_id: String,
+        tool_id: String,
+        delta: String,
     },
     RunStateChanged {
         run_state: RunState,

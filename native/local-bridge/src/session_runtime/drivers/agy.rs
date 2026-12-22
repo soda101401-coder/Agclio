@@ -237,6 +237,8 @@ pub(crate) fn project_agy_event(store: &SessionStore, key: &SessionKey, ev: &Val
                         id,
                         role,
                         text,
+                        thought: None,
+                        tool_calls: Vec::new(),
                         turn_id: ev["turnId"].as_str().map(str::to_owned),
                         streaming: ev["streaming"].as_bool().unwrap_or(false),
                         meta: ev["meta"].clone(),

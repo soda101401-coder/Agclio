@@ -10,6 +10,8 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolType
 
 fun ProviderId.toAgentKind(): AgentKind = when (this) {
     ProviderId.CODEX -> AgentKind.CODEX
@@ -28,6 +30,26 @@ fun RunPhase.toAgentRunPhase(): AgentRunPhase = when (this) {
     RunPhase.ERROR -> AgentRunPhase.FAILED
 }
 
+fun ToolRecord.toToolCall(): ToolCall {
+    val mappedType = when (kind.lowercase()) {
+        "bash" -> ToolType.BASH
+        "edit_file" -> ToolType.EDIT_FILE
+        "view_file" -> ToolType.VIEW_FILE
+        "search_web" -> ToolType.SEARCH_WEB
+        "mcp", "hook" -> ToolType.MCP
+        else -> ToolType.UNKNOWN
+    }
+    return ToolCall(
+        id = id,
+        name = name,
+        toolType = mappedType,
+        command = command.orEmpty(),
+        status = status,
+        output = output,
+        exitCode = exitCode,
+    )
+}
+
 fun SessionMessage.toChatMessage(conversationId: String): ChatMessage {
     val mappedRole = when (role.lowercase()) {
         "user" -> MessageRole.USER
@@ -41,6 +63,8 @@ fun SessionMessage.toChatMessage(conversationId: String): ChatMessage {
         conversationId = conversationId,
         role = mappedRole,
         content = text,
+        thoughtText = thought,
+        toolCalls = toolCalls.map { it.toToolCall() },
         isStreaming = streaming,
         createdAt = updatedAtMs,
         nativeTurnId = turnId,

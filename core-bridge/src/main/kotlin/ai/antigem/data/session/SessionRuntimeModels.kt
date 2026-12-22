@@ -52,10 +52,24 @@ data class RunState(
 )
 
 @Serializable
+data class ToolRecord(
+    val id: String,
+    val kind: String,
+    val name: String,
+    val status: String,
+    val command: String? = null,
+    val output: String = "",
+    val exitCode: Int? = null,
+    val meta: JsonElement = JsonNull,
+)
+
+@Serializable
 data class SessionMessage(
     val id: String,
     val role: String,
     val text: String,
+    val thought: String? = null,
+    val toolCalls: List<ToolRecord> = emptyList(),
     val turnId: String? = null,
     val streaming: Boolean = false,
     val meta: JsonElement = JsonNull,
@@ -138,6 +152,30 @@ sealed class SessionDelta {
     data class MessageFinish(
         val messageId: String,
         val finalText: String? = null,
+    ) : SessionDelta()
+
+    @Serializable
+    @SerialName("thoughtAppend")
+    data class ThoughtAppend(
+        val messageId: String,
+        val turnId: String? = null,
+        val delta: String,
+    ) : SessionDelta()
+
+    @Serializable
+    @SerialName("toolRecordUpsert")
+    data class ToolRecordUpsert(
+        val messageId: String,
+        val turnId: String? = null,
+        val tool: ToolRecord,
+    ) : SessionDelta()
+
+    @Serializable
+    @SerialName("toolOutputAppend")
+    data class ToolOutputAppend(
+        val messageId: String,
+        val toolId: String,
+        val delta: String,
     ) : SessionDelta()
 
     @Serializable
@@ -246,6 +284,65 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             val next = messages.map { msg ->
                 if (msg.id == delta.messageId) {
                     msg.copy(text = delta.finalText ?: msg.text, streaming = false, updatedAtMs = ts)
+                } else msg
+            }
+            copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
+        }
+        is SessionDelta.ThoughtAppend -> {
+            val next = messages.toMutableList()
+            val idx = next.indexOfFirst { it.id == delta.messageId }
+            if (idx >= 0) {
+                val cur = next[idx]
+                next[idx] = cur.copy(thought = (cur.thought ?: "") + delta.delta, streaming = true, updatedAtMs = ts)
+            } else {
+                next.add(
+                    SessionMessage(
+                        id = delta.messageId,
+                        role = "assistant",
+                        text = "",
+                        thought = delta.delta,
+                        turnId = delta.turnId,
+                        streaming = true,
+                        updatedAtMs = ts,
+                    )
+                )
+            }
+            copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
+        }
+        is SessionDelta.ToolRecordUpsert -> {
+            val next = messages.toMutableList()
+            val idx = next.indexOfFirst { it.id == delta.messageId }
+            val cur = if (idx >= 0) next[idx] else SessionMessage(
+                id = delta.messageId,
+                role = "assistant",
+                text = "",
+                turnId = delta.turnId,
+                streaming = true,
+                updatedAtMs = ts,
+            )
+            val tools = cur.toolCalls.toMutableList()
+            val tIdx = tools.indexOfFirst { it.id == delta.tool.id }
+            if (tIdx >= 0) {
+                val prevOut = tools[tIdx].output
+                tools[tIdx] = if (delta.tool.output.isEmpty() && prevOut.isNotEmpty()) {
+                    delta.tool.copy(output = prevOut)
+                } else delta.tool
+            } else {
+                tools.add(delta.tool)
+            }
+            val updated = cur.copy(toolCalls = tools, updatedAtMs = ts)
+            if (idx >= 0) next[idx] = updated else next.add(updated)
+            copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
+        }
+        is SessionDelta.ToolOutputAppend -> {
+            val next = messages.map { msg ->
+                if (msg.id == delta.messageId) {
+                    msg.copy(
+                        toolCalls = msg.toolCalls.map { t ->
+                            if (t.id == delta.toolId) t.copy(output = t.output + delta.delta) else t
+                        },
+                        updatedAtMs = ts,
+                    )
                 } else msg
             }
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)

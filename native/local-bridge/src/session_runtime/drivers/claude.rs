@@ -323,6 +323,8 @@ pub(crate) fn project_claude_stream_event(store: &SessionStore, key: &SessionKey
                         id,
                         role: "assistant".to_owned(),
                         text,
+                        thought: None,
+                        tool_calls: Vec::new(),
                         turn_id: None,
                         streaming: false,
                         meta: Value::Null,

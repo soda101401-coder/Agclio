@@ -220,6 +220,8 @@ fn apply_delta_to_snapshot(
                     id: message_id.clone(),
                     role: role.clone(),
                     text: chunk.clone(),
+                    thought: None,
+                    tool_calls: Vec::new(),
                     turn_id: turn_id.clone(),
                     streaming: true,
                     meta: Value::Null,
@@ -237,6 +239,73 @@ fn apply_delta_to_snapshot(
                 }
                 existing.streaming = false;
                 existing.updated_at_ms = ts_ms;
+            }
+        }
+        SessionDelta::ThoughtAppend {
+            message_id,
+            turn_id,
+            delta: chunk,
+        } => {
+            if let Some(existing) = snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
+                existing.thought.get_or_insert_with(String::new).push_str(chunk);
+                existing.streaming = true;
+                existing.updated_at_ms = ts_ms;
+            } else {
+                snapshot.messages.push(SessionMessage {
+                    id: message_id.clone(),
+                    role: "assistant".to_owned(),
+                    text: String::new(),
+                    thought: Some(chunk.clone()),
+                    tool_calls: Vec::new(),
+                    turn_id: turn_id.clone(),
+                    streaming: true,
+                    meta: Value::Null,
+                    updated_at_ms: ts_ms,
+                });
+            }
+        }
+        SessionDelta::ToolRecordUpsert {
+            message_id,
+            turn_id,
+            tool,
+        } => {
+            let msg = if let Some(existing) = snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
+                existing
+            } else {
+                snapshot.messages.push(SessionMessage {
+                    id: message_id.clone(),
+                    role: "assistant".to_owned(),
+                    text: String::new(),
+                    thought: None,
+                    tool_calls: Vec::new(),
+                    turn_id: turn_id.clone(),
+                    streaming: true,
+                    meta: Value::Null,
+                    updated_at_ms: ts_ms,
+                });
+                snapshot.messages.last_mut().unwrap()
+            };
+            if let Some(existing) = msg.tool_calls.iter_mut().find(|t| t.id == tool.id) {
+                let prev_output = std::mem::take(&mut existing.output);
+                *existing = tool.clone();
+                if existing.output.is_empty() && !prev_output.is_empty() {
+                    existing.output = prev_output;
+                }
+            } else {
+                msg.tool_calls.push(tool.clone());
+            }
+            msg.updated_at_ms = ts_ms;
+        }
+        SessionDelta::ToolOutputAppend {
+            message_id,
+            tool_id,
+            delta: chunk,
+        } => {
+            if let Some(msg) = snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
+                if let Some(tool) = msg.tool_calls.iter_mut().find(|t| t.id == *tool_id) {
+                    tool.output.push_str(chunk);
+                    msg.updated_at_ms = ts_ms;
+                }
             }
         }
         SessionDelta::RunStateChanged { run_state } => {

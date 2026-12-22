@@ -2,7 +2,7 @@
 
 use super::{
     driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
-    drivers::codex::project_codex_bridge_frame,
+    drivers::codex_projection::project_codex_bridge_frame,
     store::{ReplayResult, SessionStore},
     types::{
         ApprovalItem, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionSnapshot,
@@ -538,4 +538,113 @@ fn projects_opencode_sse_stream_and_unified_ingest_across_all_providers() {
         &json!({ "type": "session.idle", "properties": { "sessionID": "oc-live" } }),
     );
     assert_eq!(runtime.store().snapshot(&oc_key).unwrap().run_state.phase, RunPhase::Idle);
+}
+
+#[test]
+fn projects_codex_reasoning_tools_hooks_and_goals_without_loss() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr-full").unwrap();
+
+    // Reasoning delta
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/reasoning/summaryTextDelta",
+                "params": { "threadId": "thr-full", "turnId": "t1", "delta": "Checking files..." }
+            }
+        }),
+    );
+    // Command execution started + streaming output + completed
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/started",
+                "params": {
+                    "threadId": "thr-full",
+                    "turnId": "t1",
+                    "item": { "id": "cmd-1", "type": "commandExecution", "command": "ls -la", "status": "inProgress" }
+                }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/commandExecution/outputDelta",
+                "params": { "threadId": "thr-full", "turnId": "t1", "itemId": "cmd-1", "delta": "Cargo.toml\n" }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/completed",
+                "params": {
+                    "threadId": "thr-full",
+                    "turnId": "t1",
+                    "item": { "id": "cmd-1", "type": "commandExecution", "command": "ls -la", "status": "completed", "exitCode": 0 }
+                }
+            }
+        }),
+    );
+    // Hook started then completed updates the same record by native hookId
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "hook/started",
+                "params": { "threadId": "thr-full", "turnId": "t1", "hookId": "h1", "hookName": "pre-commit" }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "hook/completed",
+                "params": { "threadId": "thr-full", "turnId": "t1", "hookId": "h1", "hookName": "pre-commit", "status": "completed", "output": "ok" }
+            }
+        }),
+    );
+    // Goal updated preserved in nativeExt
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "thread/goal/updated",
+                "params": { "threadId": "thr-full", "status": "active", "goal": "Migrate to Rust" }
+            }
+        }),
+    );
+
+    let snap = store.snapshot(&key).unwrap();
+    let turn_msg = snap.messages.iter().find(|m| m.id == "turn:t1").unwrap();
+    assert_eq!(turn_msg.thought.as_deref(), Some("Checking files..."));
+    assert_eq!(turn_msg.tool_calls.len(), 2);
+    assert_eq!(turn_msg.tool_calls[0].id, "cmd-1");
+    assert_eq!(turn_msg.tool_calls[0].status, "SUCCESS");
+    assert_eq!(turn_msg.tool_calls[0].output, "Cargo.toml\n");
+    assert_eq!(turn_msg.tool_calls[0].exit_code, Some(0));
+    assert_eq!(turn_msg.tool_calls[1].id, "hook:h1");
+    assert_eq!(turn_msg.tool_calls[1].status, "SUCCESS");
+    assert_eq!(turn_msg.tool_calls[1].output, "ok");
+    assert_eq!(snap.native_ext["goal"]["goal"], "Migrate to Rust");
 }

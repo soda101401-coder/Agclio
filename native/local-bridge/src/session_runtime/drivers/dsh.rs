@@ -214,6 +214,8 @@ pub(crate) fn project_dsh_event(store: &SessionStore, key: &SessionKey, ev: &Val
                         id: ev["id"].as_str().unwrap_or("dsh-msg").to_owned(),
                         role: ev["role"].as_str().unwrap_or("assistant").to_owned(),
                         text: ev["text"].as_str().unwrap_or("").to_owned(),
+                        thought: None,
+                        tool_calls: Vec::new(),
                         turn_id: ev["requestId"].as_str().map(str::to_owned),
                         streaming: false,
                         meta: ev["meta"].clone(),

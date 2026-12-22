@@ -217,6 +217,8 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
                         id: ev["id"].as_str().unwrap_or("paseo-msg").to_owned(),
                         role: ev["role"].as_str().unwrap_or("assistant").to_owned(),
                         text: ev["text"].as_str().unwrap_or("").to_owned(),
+                        thought: None,
+                        tool_calls: Vec::new(),
                         turn_id: None,
                         streaming: false,
                         meta: ev["meta"].clone(),
