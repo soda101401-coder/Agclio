@@ -401,6 +401,7 @@ internal fun AgyChatBackend.deleteConversationImpl(id: String) {
             uiHooks.onErrorMessage("无法删除：${deleted.exceptionOrNull()?.message ?: "Hub 未确认删除"}")
             return@launch
         }
+        CloudPreviewServer.closeConversation(id)
         _conversations.value = _conversations.value.filter { it.id != id }
         knownDaemonCascadeIds.remove(id)
         unstartedCascadeIds.remove(id)

@@ -611,15 +611,8 @@ object AttachedFiles {
             "application/x-yaml", "application/javascript")
 
     fun readInlineText(input: java.io.InputStream): ByteArray? {
-        val output = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            if (output.size() + count > INLINE_TEXT_BYTES) return null
-            output.write(buffer, 0, count)
-        }
-        return output.toByteArray().takeIf { it.isNotEmpty() && decodeUtf8(it) != null }
+        val bytes = input.readNBytes(INLINE_TEXT_BYTES + 1)
+        return bytes.takeIf { it.isNotEmpty() && it.size <= INLINE_TEXT_BYTES && decodeUtf8(it) != null }
     }
 
     fun decodeInlineText(attachment: ChatAttachment): String? {

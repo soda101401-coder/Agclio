@@ -9,7 +9,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -23,14 +22,28 @@ object CloudPreviewServer {
 
     private class Running(val server: ServerSocket, val conversationId: String, val vmPort: Int)
 
-    private val servers = ConcurrentHashMap<String, Running>()
+    private val servers = mutableMapOf<String, Running>()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "cloud-preview").apply { isDaemon = true } }
 
-    /** The local address showing [vmPort] of the chat's VM (started on first use, then kept while the app runs). */
+    /** The local address showing [vmPort] of the chat's VM, valid while the chat exists and the app runs. */
+    @Synchronized
     fun urlFor(conversationId: String, vmPort: Int): String {
         val key = "$conversationId:$vmPort"
         val running = servers[key]?.takeIf { !it.server.isClosed } ?: start(conversationId, vmPort).also { servers[key] = it }
         return "http://127.0.0.1:${running.server.localPort}/"
+    }
+
+    /** Stop accepting new browser connections only after the owning conversation was deleted. */
+    @Synchronized
+    internal fun closeConversation(conversationId: String) {
+        val previews = servers.values.iterator()
+        while (previews.hasNext()) {
+            val running = previews.next()
+            if (running.conversationId != conversationId) continue
+            previews.remove()
+            runCatching { running.server.close() }
+                .onFailure { Log.w(TAG, "Failed to close deleted cloud preview", it) }
+        }
     }
 
     private fun start(conversationId: String, vmPort: Int): Running {

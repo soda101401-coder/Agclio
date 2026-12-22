@@ -644,17 +644,8 @@ internal fun AcpChatBackend.nativeTextResource(runtime: RuntimeEnvironment, atta
     val file = readableAttachment(runtime, attachment.path) ?: return null
     if (file.length() > remaining.toLong()) return null
     return runCatching {
-        val bytes = file.inputStream().use { input ->
-            val output = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                require(output.size() + count <= remaining)
-                output.write(buffer, 0, count)
-            }
-            output.toByteArray()
-        }
+        val bytes = file.inputStream().use { it.readNBytes(remaining + 1) }
+        require(bytes.size <= remaining)
         val text = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
         require(!text.contains('\u0000'))
         buildJsonObject {
