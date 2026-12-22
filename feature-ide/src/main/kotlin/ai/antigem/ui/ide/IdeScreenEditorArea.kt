@@ -20,7 +20,10 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.content.Context
@@ -606,17 +609,27 @@ internal fun IdeRunnerTerminalOverlay(
         )
         val panelHeightDp = with(density) { (maxHeightPx * animatedHeightFraction).toDp() }
 
+        val runnerShape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(panelHeightDp),
-            shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
+                .height(panelHeightDp)
+                .dsSurfaceInnerRim(
+                    shape = runnerShape,
+                    tier = DsSurfaceRimTier.TACTILE,
+                    enabled = !isRunnerMaximized
+                ),
+            shape = runnerShape,
             color = ai.antigem.theme.AppColors.current.editorBg,
-            border = if (isRunnerMaximized) null else BorderStroke(1.dp, ai.antigem.theme.AppColors.current.editorText.copy(alpha = 0.2f)),
+            border = null,
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
-            LocalTerminalContent(
+            androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
+                if (isRunnerMaximized) {
+                    DsHairlineDivider(color = ai.antigem.theme.AppColors.current.editorText.copy(alpha = 0.14f))
+                }
+                LocalTerminalContent(
                 customSession = session,
                 isVisible = isVisible,
                 showFloatingPill = false,
@@ -650,6 +663,7 @@ internal fun IdeRunnerTerminalOverlay(
                 onRetry = onRetry,
                 onClose = onClose
             )
+            }
         }
     }
 }

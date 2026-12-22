@@ -2,7 +2,11 @@ package ai.antigem.ui.ide
 
 import ai.antigem.ui.designsystem.DsIconButton
 
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsElasticPress
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.dsReadableForeground
 
 import ai.antigem.theme.AppColors
@@ -12,9 +16,7 @@ import android.content.Context
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -173,7 +175,6 @@ fun IdeExecutionRunnerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(ai.antigem.theme.AppColors.current.editorPanel)
-                    .border(BorderStroke(0.5.dp, ai.antigem.theme.AppColors.current.editorBorder))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Row(
@@ -273,6 +274,7 @@ fun IdeExecutionRunnerSheet(
                     )
                 }
             }
+            DsHairlineDivider(color = ai.antigem.theme.AppColors.current.editorBorder.copy(alpha = 0.6f))
 
             // Interactive Native Termux Terminal View
             Box(
@@ -404,9 +406,9 @@ fun IdeExecutionRunnerSheet(
             }
 
             // Bottom Extra Keys Bar (Quick access to terminal navigation)
+            DsHairlineDivider(color = ai.antigem.theme.AppColors.current.editorBorder.copy(alpha = 0.6f))
             Surface(
                 color = ai.antigem.theme.AppColors.current.editorBg,
-                border = BorderStroke(0.5.dp, ai.antigem.theme.AppColors.current.editorBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -515,19 +517,17 @@ private fun IdeTermKey(
         else -> AppColors.current.editorText
     }
 
-    val border = when {
-        isLocked -> BorderStroke(1.dp, accent)
-        isActive -> BorderStroke(0.5.dp, accent.copy(alpha = 0.5f))
-        else -> BorderStroke(0.5.dp, AppColors.current.editorBorder)
-    }
+    val keyShape = RoundedCornerShape(10.dp)
 
     Surface(
         modifier = keyModifier
             .heightIn(min = 32.dp)
-            .clip(RoundedCornerShape(6.dp)),
+            .dsElasticPress(highlightShape = keyShape)
+            .dsSurfaceInnerRim(shape = keyShape, tier = DsSurfaceRimTier.TACTILE)
+            .clip(keyShape),
         color = backgroundColor,
-        border = border,
-        shape = RoundedCornerShape(6.dp)
+        border = null,
+        shape = keyShape
     ) {
         Box(
             modifier = Modifier

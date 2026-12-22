@@ -9,7 +9,6 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -43,6 +42,7 @@ import ai.antigem.theme.isAppInDarkTheme
 import kotlin.math.roundToInt
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsElasticPress
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsSoftPopoverShadow
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
@@ -60,10 +60,9 @@ fun FloatingVideoPlayerOverlay(
     val activeState = playback ?: return
     val context = androidx.compose.ui.platform.LocalContext.current
     val thumbnailRequest = remember(context, activeState.thumbnailUrl) {
-        coil.request.ImageRequest.Builder(context)
-            .data(activeState.thumbnailUrl)
-            .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-            .build()
+        activeState.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            buildAgclioImageRequest(context, url, crossfade = false)
+        }
     }
 
     var isExpanded by remember { mutableStateOf(false) }
@@ -88,7 +87,6 @@ fun FloatingVideoPlayerOverlay(
 
     val isDark = isAppInDarkTheme()
     val bgColor = ai.antigem.theme.AppColors.card
-    val borderColor = ai.antigem.theme.AppColors.border
     val contentColor = ai.antigem.theme.AppColors.current.onBackground
 
     Box(
@@ -119,10 +117,11 @@ fun FloatingVideoPlayerOverlay(
                     onClick = { isExpanded = true },
                     shape = CircleShape,
                     color = bgColor,
-                    border = BorderStroke(1.5.dp, Color(0xFFFF0000).copy(alpha = 0.85f)),
+                    border = null,
                     shadowElevation = 0.dp,
                     modifier = Modifier
                         .size(50.dp)
+                        .dsElasticPress(highlightShape = CircleShape)
                         .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
                         .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
                         .semantics {
@@ -159,14 +158,14 @@ fun FloatingVideoPlayerOverlay(
                             modifier = Modifier.size(22.dp)
                         )
 
-                        // Small YouTube Red Dot Indicator
+                        // Active Playback Status Dot
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(3.dp)
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFFF0000))
+                                .background(MaterialTheme.colorScheme.error)
                         )
                     }
                 }
@@ -217,7 +216,7 @@ fun FloatingVideoPlayerOverlay(
                                     Icon(
                                         imageVector = DsRoundedIcons.Play,
                                         contentDescription = null,
-                                        tint = Color(0xFFFF0000),
+                                        tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }

@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsFolderIcon
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -13,7 +14,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -132,12 +132,19 @@ fun FileDetailsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = if (isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
-                        contentDescription = null,
-                        tint = DsRoundedIcons.foreground(),
-                        modifier = Modifier.size(DsRoundedIcons.fileListSize)
-                    )
+                    if (isDir) {
+                        DsFolderIcon(size = 42.dp)
+                    } else {
+                        AttachmentTypeBadge(
+                            name = name,
+                            uri = "",
+                            isAudio = ext in setOf("mp3", "wav", "m4a", "ogg", "opus", "flac", "aac"),
+                            isVideo = ext in setOf("mp4", "mov", "mkv", "webm", "avi", "m4v"),
+                            isFolder = false,
+                            size = 42.dp,
+                            cornerRadius = 12.dp,
+                        )
+                    }
                     Spacer(Modifier.width(AgclioDesign.spacing.md))
                     Text(
                         text = name,

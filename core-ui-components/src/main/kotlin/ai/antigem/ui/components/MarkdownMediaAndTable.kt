@@ -19,7 +19,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import ai.antigem.theme.isAppInDarkTheme
@@ -50,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import ai.antigem.ui.designsystem.DsCard
@@ -333,12 +331,7 @@ fun YouTubeVideoView(
             ?: "https://img.youtube.com/vi/${video.videoId}/hqdefault.jpg"
     }
     val thumbnailRequest = remember(context, thumbnailUrl) {
-        ImageRequest.Builder(context)
-            .data(thumbnailUrl)
-            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
-            .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-            .crossfade(false)
-            .build()
+        buildAgclioImageRequest(context, thumbnailUrl, crossfade = false)
     }
     val activeVideoId by remember {
         ai.antigem.data.media.YouTubeMediaSessionManager.playbackState

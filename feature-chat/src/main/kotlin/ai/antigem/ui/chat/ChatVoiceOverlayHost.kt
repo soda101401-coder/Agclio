@@ -14,7 +14,10 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.dsElasticPress
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconKind
@@ -27,11 +30,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,7 +76,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
@@ -242,7 +240,8 @@ internal fun ChatVoiceOverlayHost(
                             iconSize = 18.dp,
                             containerColor = controlFill,
                             contentColor = primaryInk,
-                            border = BorderStroke(AgclioDesign.borders.hairline, borderColor)
+                            border = null,
+                            separatedSurface = true
                         )
                     } else {
                         Spacer(Modifier.size(42.dp))
@@ -458,7 +457,8 @@ internal fun ChatVoiceOverlayHost(
                             iconSize = 23.dp,
                             containerColor = controlFill,
                             contentColor = primaryInk,
-                            border = BorderStroke(AgclioDesign.borders.hairline, borderColor)
+                            border = null,
+                            separatedSurface = true
                         )
                     }
 
@@ -492,7 +492,8 @@ internal fun ChatVoiceOverlayHost(
                             iconSize = 22.dp,
                             containerColor = if (state.isMuted) highContrastBg else controlFill,
                             contentColor = if (state.isMuted) highContrastFg else primaryInk,
-                            border = if (state.isMuted) null else BorderStroke(AgclioDesign.borders.hairline, borderColor)
+                            border = null,
+                            separatedSurface = !state.isMuted
                         )
                     }
 
@@ -515,46 +516,20 @@ internal fun ChatVoiceOverlayHost(
 
             // In-overlay voice selector bottom sheet
             val picker = voicePicker
-            val pickerVisible = picker != null && availableVoices.isNotEmpty()
-            AnimatedVisibility(
-                visible = pickerVisible,
-                enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)),
-                exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)),
-                modifier = Modifier.fillMaxSize().then(
-                    if (visible && pickerVisible) Modifier
-                    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                )
-            ) {
+            if (visible && picker != null && availableVoices.isNotEmpty()) {
                 val dismissPicker: () -> Unit = { if (voicePicker === picker) voicePicker = null }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.42f))
-                        .clickable(onClick = dismissPicker),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    AnimatedVisibility(
-                        visible = pickerVisible,
-                        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
-                    ) {
-                        VoicePickerSheet(
-                            voices = availableVoices,
-                            selectedVoice = effectiveVoiceName,
-                            onSelect = { voice ->
-                                if (currentCallVisible && picker != null && voicePicker === picker &&
-                                    voice in currentVoiceChoices) {
-                                    voicePicker = null
-                                    onSelectVoice(voice)
-                                }
-                            },
-                            onDismiss = dismissPicker,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = false) {}
-                        )
-                    }
-                }
+                VoicePickerSheet(
+                    voices = availableVoices,
+                    selectedVoice = effectiveVoiceName,
+                    onSelect = { voice ->
+                        if (currentCallVisible && picker != null && voicePicker === picker &&
+                            voice in currentVoiceChoices) {
+                            voicePicker = null
+                            onSelectVoice(voice)
+                        }
+                    },
+                    onDismiss = dismissPicker
+                )
             }
         }
     }
@@ -580,12 +555,14 @@ private fun VoiceTopActionCapsule(
         stringResource(R.string.voice_call_settings)
     }
 
+    val capsuleShape = RoundedCornerShape(999.dp)
     Row(
         modifier = Modifier
             .height(42.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .dsFloatingControlElevation(shape = capsuleShape, isDark = isAppInDarkTheme())
+            .clip(capsuleShape)
             .background(containerColor)
-            .border(AgclioDesign.borders.hairline, borderColor, RoundedCornerShape(999.dp))
+            .dsSurfaceInnerRim(shape = capsuleShape, tier = DsSurfaceRimTier.FLOATING)
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -665,12 +642,14 @@ private fun VoiceQuickTextCapsule(
 ) {
     val hasText = value.isNotBlank()
     val inputLabel = stringResource(R.string.voice_call_quick_text_placeholder)
+    val quickCapsuleShape = RoundedCornerShape(999.dp)
     Row(
         modifier = modifier
             .height(54.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .dsFloatingControlElevation(shape = quickCapsuleShape, isDark = isAppInDarkTheme())
+            .clip(quickCapsuleShape)
             .background(containerColor)
-            .border(AgclioDesign.borders.hairline, borderColor, RoundedCornerShape(999.dp))
+            .dsSurfaceInnerRim(shape = quickCapsuleShape, tier = DsSurfaceRimTier.FLOATING)
             .padding(start = 16.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -817,47 +796,35 @@ private fun VoicePickerSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardFill = MaterialTheme.colorScheme.surface
     val itemFill = MaterialTheme.colorScheme.surfaceVariant
+    val voiceItemShape = RoundedCornerShape(14.dp)
 
-    Surface(
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        color = cardFill,
-        border = BorderStroke(
-            AgclioDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        ),
+    DsBottomSheet(
+        onDismiss = onDismiss,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.voice_upgrade_pick_voice_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.accounts_ui_close),
-                    onClick = onDismiss,
-                    size = 32.dp,
-                    iconSize = 16.dp,
-                    containerColor = itemFill,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    border = null
-                )
-            }
+            DsSheetHeader(
+                title = stringResource(R.string.voice_upgrade_pick_voice_title),
+                actions = {
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Close,
+                        contentDescription = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        size = 32.dp,
+                        iconSize = 16.dp,
+                        containerColor = itemFill,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = null
+                    )
+                }
+            )
 
             Column(
                 modifier = Modifier
@@ -875,14 +842,14 @@ private fun VoicePickerSheet(
                             val isSelected = voice == selectedVoice
                             Surface(
                                 onClick = { onSelect(voice) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else itemFill,
-                                border = BorderStroke(
-                                    if (isSelected) 1.5.dp else AgclioDesign.borders.hairline,
-                                    if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                                ),
-                                modifier = Modifier.weight(1f).semantics { selected = isSelected }
+                                shape = voiceItemShape,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else itemFill,
+                                border = null,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .dsElasticPress(highlightShape = voiceItemShape)
+                                    .dsSurfaceInnerRim(shape = voiceItemShape, tier = DsSurfaceRimTier.TACTILE)
+                                    .semantics { selected = isSelected }
                             ) {
                                 Row(
                                     modifier = Modifier

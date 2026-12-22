@@ -16,11 +16,15 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsElasticPress
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsStatusContentColor
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -255,6 +259,8 @@ internal fun LocalTerminalFloatingTabPill(
     val minY = 0f
     val maxY by rememberUpdatedState((screenHeightPx - pillSize.height - verticalMarginPx).coerceAtLeast(0f))
 
+    val pillShape = RoundedCornerShape(20.dp)
+    val isDark = isAppInDarkTheme()
     Surface(
         modifier = modifier
             .statusBarsPadding()
@@ -262,6 +268,9 @@ internal fun LocalTerminalFloatingTabPill(
             .padding(top = 8.dp, end = 10.dp)
             .onSizeChanged { pillSize = it }
             .offset { IntOffset(dragOffsetX.coerceIn(minX, maxX).roundToInt(), dragOffsetY.coerceIn(minY, maxY).roundToInt()) }
+            .dsElasticPress(highlightShape = pillShape)
+            .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
+            .dsSurfaceInnerRim(shape = pillShape, tier = DsSurfaceRimTier.FLOATING)
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -269,10 +278,10 @@ internal fun LocalTerminalFloatingTabPill(
                     dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(minY, maxY)
                 }
             },
-        shape = RoundedCornerShape(20.dp),
+        shape = pillShape,
         color = ai.antigem.theme.AppColors.current.editorPanel.copy(alpha = 0.95f),
-        border = BorderStroke(1.dp, ai.antigem.theme.AppColors.current.editorText.copy(alpha = 0.22f)),
-        shadowElevation = AgclioDesign.elevation.floating
+        border = null,
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -281,9 +290,11 @@ internal fun LocalTerminalFloatingTabPill(
             // Active Tab Name & Switcher Dropdown Anchor
             Box {
                 val activeTitle by activeSession.title.collectAsState()
+                val tabSwitchShape = RoundedCornerShape(12.dp)
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .dsElasticPress(highlightShape = tabSwitchShape)
+                        .clip(tabSwitchShape)
                         .clickable { isTabsMenuExpanded = true }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically

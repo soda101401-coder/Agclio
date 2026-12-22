@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.core.voice.OpenAiAudioClient
 import ai.antigem.core.voice.VoiceCredentialSlot
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import ai.antigem.core.voice.SttProviderKind
@@ -17,6 +16,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsPresetChip
@@ -44,10 +44,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -133,7 +129,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.GraphicEq,
+                        imageVector = DsRoundedIcons.AudioWave,
                         contentDescription = null,
                         tint = c.primary,
                         modifier = Modifier.size(20.dp)
@@ -157,7 +153,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     Spacer(Modifier.height(AgclioDesign.spacing.sm))
                     DsButton(
                         text = stringResource(R.string.voice_settings_grant_mic),
-                        leadingIcon = Icons.Outlined.Mic,
+                        leadingIcon = DsRoundedIcons.Mic,
                         kind = DsButtonKind.TEXT,
                         onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                     )
@@ -229,7 +225,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.RecordVoiceOver,
+                        imageVector = DsRoundedIcons.VolumeUp,
                         contentDescription = null,
                         tint = c.primary,
                         modifier = Modifier.size(20.dp)
@@ -440,7 +436,7 @@ private fun VoiceExternalApiCard(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Cloud,
+                    imageVector = DsRoundedIcons.Cloud,
                     contentDescription = null,
                     tint = c.primary,
                     modifier = Modifier.size(20.dp)

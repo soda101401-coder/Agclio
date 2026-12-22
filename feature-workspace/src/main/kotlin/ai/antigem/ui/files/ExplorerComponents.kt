@@ -1,6 +1,5 @@
 package ai.antigem.ui.files
 
-import androidx.compose.foundation.border
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.theme.AppMotion
 
@@ -14,7 +13,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -49,17 +47,20 @@ import ai.antigem.data.files.FileExplorerApi
 import ai.antigem.data.files.FileKind
 import ai.antigem.data.files.FileKinds
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.components.AttachmentTypeBadge
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsElasticPress
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -112,15 +113,22 @@ internal fun EntryIcon(entry: ExplorerEntry, size: Dp, thumbnails: Boolean, corn
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(if (entry.isDir) Color.Transparent else tint.copy(alpha = 0.13f)),
+            .background(if (showThumb) tint.copy(alpha = 0.08f) else Color.Transparent),
         contentAlignment = Alignment.Center
     ) {
         val fallback: @Composable () -> Unit = {
             if (entry.isDir) {
-                ExplorerFolderIcon(if (size <= 36.dp) 29.dp else size * 0.75f)
+                ExplorerFolderIcon(if (size <= 36.dp) 30.dp else size * 0.80f)
             } else {
-                Icon(fileKindIcon(kind, entry.name), contentDescription = null,
-                    tint = tint, modifier = Modifier.size(size * 0.58f))
+                AttachmentTypeBadge(
+                    name = entry.name,
+                    uri = "",
+                    isAudio = kind == FileKind.AUDIO,
+                    isVideo = kind == FileKind.VIDEO,
+                    isFolder = false,
+                    size = if (size <= 36.dp) 34.dp else size * 0.82f,
+                    cornerRadius = corner,
+                )
             }
         }
         if (showThumb) {
@@ -217,21 +225,15 @@ internal fun EntryTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val isDark = isAppInDarkTheme()
     val tileShape = RoundedCornerShape(AgclioDesign.radii.lg)
-    val tileBorderWidth = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline
-    val tileBorderColor = when {
-        selected -> MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder)
-        isDark -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(AgclioDesign.spacing.xs)
+            .dsElasticPress(highlightShape = tileShape)
             .clip(tileShape)
             .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
-            .border(tileBorderWidth, tileBorderColor, tileShape)
+            .dsSurfaceInnerRim(shape = tileShape, tier = DsSurfaceRimTier.TACTILE)
             .combinedClickable(
                 role = if (selecting) Role.Checkbox else null,
                 onClick = onClick,

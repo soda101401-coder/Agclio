@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,11 +62,6 @@ internal fun ChatInputCollapsedCapsule(
         val pillAttention = activePhase?.needsAttention == true ||
             activePhase == AgentRunPhase.RETRYING || activePhase == AgentRunPhase.RECONNECTING
         val showStop = pillRunning && !pillAttention
-        val pillBorder = if (pillAttention) {
-            BorderStroke(0.8.dp, ai.antigem.theme.AppColors.warning.copy(alpha = if (isDark) 0.42f else 0.36f))
-        } else {
-            null
-        }
         val pillSurfaceModifier = Modifier.dsFloatingSurfaceChrome(
             shape = CircleShape,
             isDark = isDark,
@@ -102,7 +94,7 @@ internal fun ChatInputCollapsedCapsule(
                 onClick = { onExpandComposer?.invoke() },
                 shape = CircleShape,
                 color = pillColor,
-                border = pillBorder,
+                border = null,
                 shadowElevation = 0.dp,
                 modifier = if (showStop) Modifier.weight(1f, fill = false).then(pillSurfaceModifier)
                     else pillSurfaceModifier
@@ -150,7 +142,7 @@ internal fun ChatInputCollapsedCapsule(
                     }
                     if (pillAttention) {
                         Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            imageVector = DsRoundedIcons.Down,
                             contentDescription = null,
                             tint = labelColor,
                             modifier = Modifier.size(16.dp)

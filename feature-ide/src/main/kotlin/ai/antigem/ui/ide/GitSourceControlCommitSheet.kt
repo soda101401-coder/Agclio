@@ -21,11 +21,14 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsElasticPress
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -148,7 +151,6 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
     val displayHash = details?.shortHash?.ifBlank { reference.hash.take(7) } ?: reference.hash
     val scheme = MaterialTheme.colorScheme
     val cardColor = scheme.surfaceContainerHigh
-    val hairlineBorder = scheme.outlineVariant.copy(alpha = 0.45f)
 
     DsBottomSheet(
         onDismiss = onDismiss,
@@ -168,12 +170,13 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
+                val branchBadgeShape = RoundedCornerShape(AgclioDesign.radii.sm)
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                        .clip(branchBadgeShape)
                         .background(AppColors.current.primary.copy(alpha = 0.14f))
-                        .border(AgclioDesign.borders.hairline, AppColors.current.primary.copy(alpha = 0.25f), RoundedCornerShape(AgclioDesign.radii.sm)),
+                        .dsSurfaceInnerRim(shape = branchBadgeShape, tier = DsSurfaceRimTier.TACTILE),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -197,14 +200,16 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface,
                         )
+                        val shaChipShape = RoundedCornerShape(8.dp)
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(cardColor)
-                                .border(AgclioDesign.borders.hairline, hairlineBorder, RoundedCornerShape(6.dp))
                                 .align(Alignment.CenterVertically)
+                                .dsElasticPress(highlightShape = shaChipShape)
+                                .clip(shaChipShape)
+                                .background(cardColor)
+                                .dsSurfaceInnerRim(shape = shaChipShape, tier = DsSurfaceRimTier.TACTILE)
                                 .clickable { copyHash(displayHash) }
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -299,12 +304,13 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {
+                            val errorIconShape = RoundedCornerShape(AgclioDesign.radii.md)
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
+                                    .clip(errorIconShape)
                                     .background(AppColors.current.dangerContainer)
-                                    .border(AgclioDesign.borders.hairline, AppColors.current.danger.copy(alpha = 0.3f), RoundedCornerShape(AgclioDesign.radii.md)),
+                                    .dsSurfaceInnerRim(shape = errorIconShape, tier = DsSurfaceRimTier.TACTILE),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -320,11 +326,12 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 color = scheme.onSurface,
                                 textAlign = TextAlign.Center
                             )
+                            val errorShaShape = RoundedCornerShape(8.dp)
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(AgclioDesign.radii.xs))
+                                    .clip(errorShaShape)
                                     .background(AppColors.current.dangerContainer)
-                                    .border(AgclioDesign.borders.hairline, AppColors.current.danger.copy(alpha = 0.25f), RoundedCornerShape(AgclioDesign.radii.xs))
+                                    .dsSurfaceInnerRim(shape = errorShaShape, tier = DsSurfaceRimTier.TACTILE)
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
@@ -390,13 +397,9 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         }
 
                         // Commit Summary Card
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                                .background(cardColor)
-                                .border(AgclioDesign.borders.hairline, hairlineBorder, RoundedCornerShape(AgclioDesign.radii.md))
-                                .padding(AgclioDesign.spacing.md),
+                        DsGroupedCard(
+                            containerColor = cardColor,
+                            contentPadding = PaddingValues(AgclioDesign.spacing.md),
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {
                             Text(
@@ -497,12 +500,14 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                     }
                                     val fileName = fileChange.path.substringAfterLast('/')
                                     val parentDir = fileChange.path.substringBeforeLast('/', "")
+                                    val fileRowShape = RoundedCornerShape(AgclioDesign.radii.sm)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                                            .dsElasticPress(enabled = !openingDiff, highlightShape = fileRowShape)
+                                            .clip(fileRowShape)
                                             .background(cardColor)
-                                            .border(AgclioDesign.borders.hairline, hairlineBorder, RoundedCornerShape(AgclioDesign.radii.sm))
+                                            .dsSurfaceInnerRim(shape = fileRowShape, tier = DsSurfaceRimTier.TACTILE)
                                             .clickable(enabled = !openingDiff) {
                                                 scope.launch {
                                                     openingDiff = true

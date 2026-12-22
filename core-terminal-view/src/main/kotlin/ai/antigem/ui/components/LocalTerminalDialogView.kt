@@ -4,12 +4,15 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsElasticPress
 import ai.antigem.ui.designsystem.dsReadableForeground
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import android.content.Context
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -303,13 +306,15 @@ internal fun LocalTerminalExtraKeysBar(
     onAltStateChange: (ModifierState) -> Unit,
     onSendKey: (Int, String) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        // ROW 1: ESC | / | - | HOME | ↑ | END | PGUP
+    Column(modifier = Modifier.fillMaxWidth()) {
+        DsHairlineDivider(color = AppColors.current.editorText.copy(alpha = 0.1f))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            // ROW 1: ESC | / | - | HOME | ↑ | END | PGUP
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -382,6 +387,7 @@ internal fun LocalTerminalExtraKeysBar(
                 onSendKey(KeyEvent.KEYCODE_PAGE_DOWN, "\u001B[6~")
             }
         }
+    }
     }
 }
 
@@ -468,16 +474,18 @@ private fun ExtraKey(
         else -> AppColors.current.editorText
     }
 
-    val border = when {
-        isLocked -> BorderStroke(1.dp, accent)
-        isActive -> BorderStroke(0.5.dp, accent.copy(alpha = 0.5f))
-        else -> null
-    }
+    val keyShape = RoundedCornerShape(10.dp)
 
     Surface(
         modifier = keyModifier
             .heightIn(min = 34.dp)
-            .clip(RoundedCornerShape(5.dp))
+            .dsElasticPress(highlightShape = keyShape)
+            .dsSurfaceInnerRim(
+                shape = keyShape,
+                tier = DsSurfaceRimTier.TACTILE,
+                enabled = isActive || isLocked || isPressed
+            )
+            .clip(keyShape)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 this.onClick {
@@ -495,8 +503,8 @@ private fun ExtraKey(
                 }
             },
         color = backgroundColor,
-        border = border,
-        shape = RoundedCornerShape(5.dp)
+        border = null,
+        shape = keyShape
     ) {
         Box(
             modifier = Modifier
