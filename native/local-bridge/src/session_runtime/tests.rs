@@ -364,3 +364,73 @@ async fn runtime_dispatches_driver_commands_with_profile_isolation() {
     let snap = runtime.store().snapshot(&created.key).unwrap();
     assert_eq!(snap.messages[0].text, "echo:ping");
 }
+
+#[test]
+fn projects_claude_opencode_and_acp_native_events() {
+    use super::drivers::{
+        acp::project_acp_update, claude::project_claude_stream_event,
+        opencode::parse_opencode_messages,
+    };
+
+    let store = SessionStore::new();
+
+    // 1. Claude stream-json projection
+    let claude_key = SessionKey::validated("default", ProviderId::Claude, "cl-1").unwrap();
+    project_claude_stream_event(
+        &store,
+        &claude_key,
+        &json!({
+            "type": "stream_event",
+            "uuid": "u1",
+            "event": { "type": "content_block_delta", "delta": { "type": "text_delta", "text": "Hi Claude" } }
+        }),
+    );
+    project_claude_stream_event(
+        &store,
+        &claude_key,
+        &json!({
+            "type": "result",
+            "is_error": false,
+            "usage": { "input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 2 }
+        }),
+    );
+    let cl_snap = store.snapshot(&claude_key).unwrap();
+    assert_eq!(cl_snap.messages[0].text, "Hi Claude");
+    assert_eq!(cl_snap.usage.total_tokens, 15);
+    assert_eq!(cl_snap.run_state.phase, RunPhase::Idle);
+
+    // 2. OpenCode native message list projection
+    let oc_key = SessionKey::validated("default", ProviderId::Opencode, "oc-1").unwrap();
+    let oc_snap = parse_opencode_messages(
+        &oc_key,
+        &[json!({
+            "info": { "id": "m1", "role": "assistant", "time": { "created": 123 } },
+            "parts": [{ "type": "text", "text": "Direct OpenCode" }]
+        })],
+    );
+    assert_eq!(oc_snap.messages.len(), 1);
+    assert_eq!(oc_snap.messages[0].text, "Direct OpenCode");
+
+    // 3. ACP session/update projection
+    let acp_key = SessionKey::validated("default", ProviderId::Acp, "acp-1").unwrap();
+    project_acp_update(
+        &store,
+        &acp_key,
+        &json!({
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "a1",
+            "content": { "type": "text", "text": "Native ACP" }
+        }),
+    );
+    project_acp_update(
+        &store,
+        &acp_key,
+        &json!({
+            "sessionUpdate": "config_option_update",
+            "configOptions": [{ "id": "model", "category": "model", "name": "Model", "currentValue": "gemini" }]
+        }),
+    );
+    let acp_snap = store.snapshot(&acp_key).unwrap();
+    assert_eq!(acp_snap.messages[0].text, "Native ACP");
+    assert_eq!(acp_snap.config_options[0].id, "model");
+}

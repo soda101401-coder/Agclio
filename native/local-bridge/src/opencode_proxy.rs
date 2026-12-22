@@ -200,6 +200,24 @@ impl OpenCodeProxy {
         Ok(endpoint)
     }
 
+    pub(crate) fn resolve_upstream(&self, generation: Option<&str>) -> Option<(u16, String, Client)> {
+        let endpoint = match (&self.upstream, generation) {
+            (Upstream::Instances(instances), None) => {
+                let guard = instances.lock().unwrap();
+                if guard.len() == 1 {
+                    guard.values().next().cloned()
+                } else {
+                    None
+                }
+            }
+            _ => self.endpoint(generation),
+        }?;
+        if endpoint.port == self.listener_port {
+            return None;
+        }
+        Some((endpoint.port, endpoint.password.clone(), self.client.clone()))
+    }
+
     pub(crate) fn manages_instances(&self) -> bool {
         matches!(self.upstream, Upstream::Instances(_))
     }

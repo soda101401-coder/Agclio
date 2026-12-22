@@ -53,6 +53,7 @@ impl DriverError {
 pub struct DriverContext {
     pub profile: String,
     pub codex_generation: Option<u64>,
+    pub opencode_generation: Option<String>,
     pub instance_id: Option<String>,
 }
 

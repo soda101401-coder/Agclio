@@ -503,6 +503,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             }
             protected = protected.merge(opencode_config::routes(config, opencode.clone()));
         }
+        let opencode_for_runtime = opencode.clone();
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
         }
@@ -545,6 +546,17 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             capabilities.push("claude-remote-v1");
         }
         let mut session_builder = session_runtime::SessionRuntime::builder();
+        if let Some(opencode_proxy) = opencode_for_runtime {
+            let oc_driver = Arc::new(session_runtime::drivers::opencode::OpenCodeDriver::new(
+                opencode_proxy,
+                session_builder.store(),
+            ));
+            session_builder = session_builder.register_driver(oc_driver);
+        }
+        let acp_store = session_builder.store();
+        session_builder = session_builder.register_driver(Arc::new(
+            session_runtime::drivers::acp::AcpDriver::new(acp_store),
+        ));
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
             let started = match plan {
@@ -601,6 +613,11 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 let (routes, host) = claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?;
                 protected = protected.merge(routes);
                 local_claude_cleanup = Some(host.clone());
+                let claude_driver = Arc::new(session_runtime::drivers::claude::ClaudeDriver::new(
+                    host.clone(),
+                    session_builder.store(),
+                ));
+                session_builder = session_builder.register_driver(claude_driver);
                 Some(host)
             } else {
                 None

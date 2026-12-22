@@ -105,6 +105,10 @@ fn extract_context(headers: &HeaderMap, profile_override: Option<String>) -> Res
         .get("x-agclio-codex-generation")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.parse::<u64>().ok());
+    let opencode_generation = headers
+        .get("x-agclio-opencode-generation")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     let instance_id = headers
         .get("x-agclio-instance-id")
         .and_then(|v| v.to_str().ok())
@@ -112,6 +116,7 @@ fn extract_context(headers: &HeaderMap, profile_override: Option<String>) -> Res
     Ok(DriverContext {
         profile,
         codex_generation,
+        opencode_generation,
         instance_id,
     })
 }

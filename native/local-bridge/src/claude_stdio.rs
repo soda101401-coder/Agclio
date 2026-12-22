@@ -678,6 +678,33 @@ impl Host {
 
 impl Host {
     /// Seal the owner before draining so a concurrent bind cannot invalidate the receipt.
+    pub(crate) async fn session_ids(&self) -> Vec<String> {
+        self.sessions.lock().await.keys().cloned().collect()
+    }
+
+    pub(crate) async fn send_frame(&self, id: &str, frame: Value) -> io::Result<()> {
+        let instance = self
+            .sessions
+            .lock()
+            .await
+            .get(id)
+            .cloned()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
+        instance.send(frame).await
+    }
+
+    pub(crate) async fn snapshot_events(&self, id: &str) -> io::Result<Vec<Value>> {
+        let instance = self
+            .sessions
+            .lock()
+            .await
+            .get(id)
+            .cloned()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
+        let stream = instance.stream.lock().await;
+        Ok(stream.replay.iter().map(|(_, _, v)| (**v).clone()).collect())
+    }
+
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let sessions = {
             let sessions = self.sessions.lock().await;
