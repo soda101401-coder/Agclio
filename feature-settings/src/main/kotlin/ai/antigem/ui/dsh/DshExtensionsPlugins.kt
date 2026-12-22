@@ -138,6 +138,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                     .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_market_failed)) to false }
             } else {
                 marketPlugins = emptyList()
+                marketVersions = emptyMap()
             }
             marketLoading = false
         }
@@ -162,6 +163,8 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
             val target = selectedMarketUrl?.takeIf { u -> indexes.any { it.url == u } } ?: indexes.firstOrNull()?.url
             selectedMarketUrl = target
             if (indexes.isEmpty()) {
+                marketPlugins = emptyList()
+                marketVersions = emptyMap()
                 feedback = resources.getString(R.string.agclio_dsh_plugins_no_index_for_update) to false
             } else {
                 val aggregatedVersions = linkedMapOf<String, String>()

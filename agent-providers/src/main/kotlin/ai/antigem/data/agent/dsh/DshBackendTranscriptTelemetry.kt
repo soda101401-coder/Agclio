@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.data.agent.AgentCoalescingTask
+import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -186,6 +187,7 @@ internal fun DshBackendService.publishFollowTranscript(
     transcript: DshTranscript,
     includeHeavyMetadata: Boolean
 ) {
+    if (activeTranscript !== transcript || _currentConversation.value?.id != sessionId) return
     bindPendingLocalSentImages(sessionId, transcript)
     val enrichedMsgs = pricedTranscriptMessages(transcript)
     val pendingOpt = pendingOptimisticMessage?.let { pending ->
@@ -290,16 +292,11 @@ internal fun DshBackendService.publishFollowTranscript(
     } else {
         rawUpdatedTitle
     }
-    if (updatedTitle != null) {
-        _currentConversation.value = _currentConversation.value?.copy(
-            title = updatedTitle,
-            isRunning = transcript.isRunning
+    _currentConversation.updateFocusedConversation(sessionId) { current ->
+        if (activeTranscript !== transcript) current else current.copy(
+            title = updatedTitle ?: current.title,
+            isRunning = transcript.isRunning,
         )
-    } else {
-        val cur = _currentConversation.value
-        if (cur != null && cur.id == sessionId && cur.isRunning != transcript.isRunning) {
-            _currentConversation.value = cur.copy(isRunning = transcript.isRunning)
-        }
     }
     val list = _conversations.value
     val idx = list.indexOfFirst { it.id == sessionId }
