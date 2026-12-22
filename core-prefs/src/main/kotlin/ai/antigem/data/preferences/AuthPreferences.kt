@@ -40,6 +40,9 @@ class AuthPreferences(context: Context) {
         @Volatile
         private var instance: AuthPreferences? = null
         private val processStateHydrated = java.util.concurrent.atomic.AtomicBoolean(false)
+        @Volatile
+        private var cachedThemeMode: String? = null
+        private val themeModeHydrated = java.util.concurrent.atomic.AtomicBoolean(false)
 
         /**
          * Returns the process-wide [AuthPreferences] singleton backed by applicationContext so all
@@ -319,6 +322,27 @@ class AuthPreferences(context: Context) {
             currentSecurityToken = token
             currentEdgeHeaderName = syncPrefs.getString("edge_header_name", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_EDGE_HEADER_NAME
             currentEdgeHeaderValue = syncPrefs.getString("edge_header_value", "") ?: ""
+            cachedThemeMode = syncPrefs.getString("app_theme_mode", null)
+        }
+        ensureThemeModeHydrated()
+    }
+
+    private fun ensureThemeModeHydrated() {
+        if (!themeModeHydrated.compareAndSet(false, true)) return
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val persisted = context.dataStore.data.first()[APP_THEME_MODE]
+                if (!persisted.isNullOrBlank()) {
+                    cachedThemeMode = persisted
+                    if (syncPrefs.getString("app_theme_mode", null) != persisted) {
+                        syncPrefs.edit().putString("app_theme_mode", persisted).apply()
+                    }
+                } else if (cachedThemeMode == null) {
+                    cachedThemeMode = syncPrefs.getString("app_theme_mode", null)
+                }
+            }.onFailure {
+                themeModeHydrated.set(false)
+            }
         }
     }
 
@@ -353,29 +377,8 @@ class AuthPreferences(context: Context) {
     val userEmail: Flow<String?> = context.dataStore.data.map { it[USER_EMAIL] }
 
     fun getThemeModeSync(): String {
-        val cached = syncPrefs.getString("app_theme_mode", null)
-        if (cached != null) return cached
-
-        // Fast fallback: parse datastore pb file directly if syncPrefs not yet populated
-        try {
-            val pbFile = java.io.File(context.filesDir, "datastore/auth_prefs.preferences_pb")
-            if (pbFile.exists()) {
-                val content = pbFile.readBytes().toString(Charsets.ISO_8859_1)
-                val key = "app_theme_mode"
-                val idx = content.indexOf(key)
-                if (idx != -1) {
-                    val sub = content.substring(idx + key.length, minOf(content.length, idx + key.length + 30))
-                    val mode = when {
-                        sub.contains("LIGHT") -> "LIGHT"
-                        sub.contains("DARK") -> "DARK"
-                        else -> "SYSTEM"
-                    }
-                    syncPrefs.edit().putString("app_theme_mode", mode).apply()
-                    return mode
-                }
-            }
-        } catch (_: Exception) {}
-
+        cachedThemeMode?.let { return it }
+        ensureThemeModeHydrated()
         return "DARK"
     }
 
@@ -383,7 +386,9 @@ class AuthPreferences(context: Context) {
     val chatFontScale: Flow<Float> = context.dataStore.data.map { it[CHAT_FONT_SCALE] ?: 1.0f }
 
     val themeMode: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[APP_THEME_MODE] ?: "DARK"
+        val mode = prefs[APP_THEME_MODE] ?: "DARK"
+        cachedThemeMode = mode
+        mode
     }
     val terminalDisplay: TerminalDisplayPreferences by lazy {
         TerminalDisplayPreferences(syncPrefs).also { terminal ->
@@ -652,6 +657,7 @@ class AuthPreferences(context: Context) {
     }
 
     suspend fun saveThemeMode(mode: String) {
+        cachedThemeMode = mode
         commitSyncPrefs { putString("app_theme_mode", mode) }
         context.dataStore.edit { prefs ->
             prefs[APP_THEME_MODE] = mode

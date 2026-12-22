@@ -69,9 +69,18 @@ object WavEncoder {
     /**
      * Resamples mono 16-bit little-endian PCM using linear interpolation.
      */
-    fun resamplePcm16Mono(pcm16: ByteArray, fromRate: Int, toRate: Int): ByteArray {
-        if (fromRate == toRate || pcm16.size < 2) return pcm16
-        val inSamples = pcm16.size / 2
+    fun resamplePcm16Mono(pcm16: ByteArray, fromRate: Int, toRate: Int): ByteArray =
+        resamplePcm16Mono(pcm16, pcm16.size, fromRate, toRate)
+
+    /**
+     * Resamples mono 16-bit little-endian PCM using linear interpolation from a slice of [pcm16].
+     */
+    fun resamplePcm16Mono(pcm16: ByteArray, length: Int, fromRate: Int, toRate: Int): ByteArray {
+        val usableBytes = min(length, pcm16.size) and 1.inv()
+        if (fromRate == toRate || usableBytes < 2) {
+            return if (usableBytes == pcm16.size) pcm16 else pcm16.copyOf(usableBytes)
+        }
+        val inSamples = usableBytes / 2
         val outSamples = ((inSamples.toLong() * toRate) / fromRate).toInt().coerceAtLeast(1)
         val out = ByteArray(outSamples * 2)
         val ratio = fromRate.toDouble() / toRate.toDouble()

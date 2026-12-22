@@ -16,6 +16,7 @@ import android.media.audiofx.NoiseSuppressor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -54,6 +55,8 @@ class DuplexAudioEngine(
     private var playbackChannel: Channel<ByteArray>? = null
     private var playbackJob: Job? = null
 
+    private var onPlaybackAmplitudeCallback: ((Float) -> Unit)? = null
+
     val captureFrameBytes: Int = (captureSampleRate / 50) * 2 // 20ms mono PCM16
 
     fun setMuted(isMuted: Boolean) {
@@ -68,10 +71,12 @@ class DuplexAudioEngine(
         enablePlayback: Boolean = true,
         onCaptureFrame: (pcm16: ByteArray, rmsAmplitude: Float) -> Unit,
         onError: (Throwable) -> Unit = {},
-        onFocusPaused: ((Boolean) -> Unit)? = null
+        onFocusPaused: ((Boolean) -> Unit)? = null,
+        onPlaybackAmplitude: ((Float) -> Unit)? = null
     ) {
         synchronized(lock) {
             if (running.get()) return
+            onPlaybackAmplitudeCallback = onPlaybackAmplitude
             try {
                 configureAudioSession(
                     enablePlayback = enablePlayback,
@@ -91,13 +96,20 @@ class DuplexAudioEngine(
                     val track = buildLowLatencyTrack(playbackSampleRate)
                     audioTrack = track
                     track.play()
-                    val channel = Channel<ByteArray>(Channel.UNLIMITED)
+                    // 250 chunks = ~5s buffer at 20ms frames (10s at 40ms) to avoid mid-sentence drops while bounding memory.
+                    val channel = Channel<ByteArray>(
+                        capacity = PLAYBACK_CHANNEL_CAPACITY,
+                        onBufferOverflow = BufferOverflow.DROP_OLDEST
+                    )
                     playbackChannel = channel
                     playbackJob = scope.launch(Dispatchers.IO) {
                         for (pcm16 in channel) {
                             if (!isActive || !running.get()) break
+                            val rms = WavEncoder.computeRmsAmplitude(pcm16)
+                            onPlaybackAmplitudeCallback?.invoke(rms)
                             writeBlockingToTrack(track, pcm16)
                         }
+                        onPlaybackAmplitudeCallback?.invoke(0f)
                     }
                 }
 
@@ -108,20 +120,26 @@ class DuplexAudioEngine(
                 val hardwareFrameBytes = (actualCaptureRate / 50) * 2
                 captureJob = scope.launch(Dispatchers.IO) {
                     val frameBuffer = ByteArray(hardwareFrameBytes)
+                    val silenceBuffer = ByteArray(captureFrameBytes)
                     try {
                         while (isActive && running.get()) {
                             val read = record.read(frameBuffer, 0, frameBuffer.size)
                             if (!running.get() || !isActive) break
                             if (read > 0) {
-                                val rawSlice = frameBuffer.copyOf(read)
-                                val normalizedSlice = if (actualCaptureRate != captureSampleRate) {
-                                    WavEncoder.resamplePcm16Mono(rawSlice, actualCaptureRate, captureSampleRate)
-                                } else {
-                                    rawSlice
-                                }
                                 if (muted.get() || focusPaused.get()) {
-                                    onCaptureFrame(ByteArray(normalizedSlice.size), 0f)
+                                    val expectedBytes = if (actualCaptureRate != captureSampleRate) {
+                                        (((read / 2).toLong() * captureSampleRate) / actualCaptureRate).toInt().coerceAtLeast(1) * 2
+                                    } else {
+                                        read
+                                    }
+                                    val mutedFrame = if (expectedBytes == silenceBuffer.size) silenceBuffer else ByteArray(expectedBytes)
+                                    onCaptureFrame(mutedFrame, 0f)
                                 } else {
+                                    val normalizedSlice = if (actualCaptureRate != captureSampleRate) {
+                                        WavEncoder.resamplePcm16Mono(frameBuffer, read, actualCaptureRate, captureSampleRate)
+                                    } else {
+                                        frameBuffer.copyOf(read)
+                                    }
                                     val rms = WavEncoder.computeRmsAmplitude(normalizedSlice, normalizedSlice.size)
                                     onCaptureFrame(normalizedSlice, rms)
                                 }
@@ -142,26 +160,27 @@ class DuplexAudioEngine(
 
     /**
      * Non-blocking playback enqueue so WebSocket reader threads never stall waiting on
-     * AudioTrack.WRITE_BLOCKING and barge-in signals can flush immediately.
+     * AudioTrack.WRITE_BLOCKING or RMS computation and barge-in signals can flush immediately.
      */
     fun writePlayback(pcm16: ByteArray): Float {
         if (pcm16.isEmpty() || !running.get()) return 0f
         val channel = synchronized(lock) { playbackChannel } ?: return 0f
-        val rms = WavEncoder.computeRmsAmplitude(pcm16)
         channel.trySend(pcm16)
-        return rms
+        return 0f
     }
 
     /**
      * Immediately discards queued playback buffers and flushes AudioTrack for instant barge-in cutoff.
      */
     fun flushPlayback() {
+        val ampCallback: ((Float) -> Unit)?
         synchronized(lock) {
             playbackChannel?.let { ch ->
                 while (ch.tryReceive().isSuccess) {
                     // Drain stale queued audio frames.
                 }
             }
+            ampCallback = onPlaybackAmplitudeCallback
             val track = audioTrack ?: return
             runCatching {
                 if (track.state == AudioTrack.STATE_INITIALIZED) {
@@ -173,6 +192,7 @@ class DuplexAudioEngine(
                 }
             }
         }
+        ampCallback?.invoke(0f)
     }
 
     fun stop() {
@@ -265,6 +285,8 @@ class DuplexAudioEngine(
         playbackJob = null
         playbackChannel?.close()
         playbackChannel = null
+        onPlaybackAmplitudeCallback?.invoke(0f)
+        onPlaybackAmplitudeCallback = null
 
         try {
             releaseHardwareEffects()
@@ -449,6 +471,9 @@ class DuplexAudioEngine(
     }
 
     companion object {
+        // 250 frames = ~5s at 20ms chunks (10s at 40ms chunks), preventing mid-sentence drops while bounding memory.
+        private const val PLAYBACK_CHANNEL_CAPACITY = 250
+
         fun buildLowLatencyTrack(sampleRate: Int): AudioTrack {
             val minBuf = AudioTrack.getMinBufferSize(
                 sampleRate,

@@ -2,6 +2,7 @@ package ai.antigem.core.voice
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal fun VoiceModeSessionController.startAgyNativeSession(settings: VoiceSettings) {
@@ -65,10 +66,12 @@ private suspend fun VoiceModeSessionController.connectAgyVoiceTarget(target: Agy
             AgyVoiceClient.buildAcceptLanguage(settings.dictationLanguage)
         }
     )
-    _state.value = _state.value.copy(
-        phase = VoiceSessionPhase.CONNECTING,
-        statusDetail = "Checking AGY Hub voice service…"
-    )
+    _state.update {
+        it.copy(
+            phase = VoiceSessionPhase.CONNECTING,
+            statusDetail = "Checking AGY Hub voice service…"
+        )
+    }
     if (!normalizedTarget.isCurrent()) {
         failSession("The original AGY voice connection is no longer active.")
         return
@@ -187,10 +190,12 @@ private fun VoiceModeSessionController.handleAgyVoiceEvent(event: AgyVoiceEvent,
             }
             when (event.state) {
                 AgyVoiceState.STARTING -> {
-                    _state.value = _state.value.copy(
-                        phase = VoiceSessionPhase.CONNECTING,
-                        statusDetail = event.message.ifBlank { if (zh()) "正在连接…" else "Connecting..." }
-                    )
+                    _state.update {
+                        it.copy(
+                            phase = VoiceSessionPhase.CONNECTING,
+                            statusDetail = event.message.ifBlank { if (zh()) "正在连接…" else "Connecting..." }
+                        )
+                    }
                 }
                 AgyVoiceState.RETRYING -> {
                     if (event.failureKind.isPermanent) {
@@ -202,23 +207,28 @@ private fun VoiceModeSessionController.handleAgyVoiceEvent(event: AgyVoiceEvent,
                         } else {
                             if (zh()) "正在重连…" else "Reconnecting…"
                         }
-                        _state.value = _state.value.copy(
-                            phase = VoiceSessionPhase.CONNECTING,
-                            isReconnecting = true,
-                            statusDetail = event.message.ifBlank { retryLabel }
-                        )
+                        _state.update {
+                            it.copy(
+                                phase = VoiceSessionPhase.CONNECTING,
+                                isReconnecting = true,
+                                statusDetail = event.message.ifBlank { retryLabel }
+                            )
+                        }
                     }
                 }
                 AgyVoiceState.LISTENING -> {
                     liveReady = true
                     reconnectAttempts = 0
-                    _state.value = _state.value.copy(
-                        phase = VoiceSessionPhase.LISTENING,
-                        outputAmplitude = 0f,
-                        isReconnecting = false,
-                        statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
-                        error = null
-                    )
+                    _outputAmplitude.value = 0f
+                    _state.update {
+                        it.copy(
+                            phase = VoiceSessionPhase.LISTENING,
+                            outputAmplitude = 0f,
+                            isReconnecting = false,
+                            statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
+                            error = null
+                        )
+                    }
                 }
                 AgyVoiceState.STOPPING -> scope.launch { stop() }
                 AgyVoiceState.FAILED -> {
@@ -234,34 +244,39 @@ private fun VoiceModeSessionController.handleAgyVoiceEvent(event: AgyVoiceEvent,
         }
 
         is AgyVoiceEvent.OutputAudioChunk -> {
-            val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
-            _state.value = _state.value.copy(
-                phase = VoiceSessionPhase.SPEAKING,
-                outputAmplitude = outRms,
-                statusDetail = if (zh()) "正在说话" else "Speaking"
-            )
+            synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k)
+            val speakingLabel = if (zh()) "正在说话" else "Speaking"
+            _state.update { cur ->
+                if (cur.phase == VoiceSessionPhase.SPEAKING && cur.statusDetail == speakingLabel) cur
+                else cur.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = speakingLabel)
+            }
         }
 
         AgyVoiceEvent.ClearAudio -> {
             if (settings.bargeInEnabled) synchronized(engineLock) { duplexEngine }?.flushPlayback()
-            _state.value = _state.value.copy(
-                phase = VoiceSessionPhase.LISTENING,
-                outputAmplitude = 0f,
-                statusDetail = if (zh()) "正在聆听" else "Listening"
-            )
+            _outputAmplitude.value = 0f
+            _state.update {
+                it.copy(
+                    phase = VoiceSessionPhase.LISTENING,
+                    outputAmplitude = 0f,
+                    statusDetail = if (zh()) "正在聆听" else "Listening"
+                )
+            }
         }
 
         is AgyVoiceEvent.InputTranscript -> {
-            _state.value = _state.value.copy(
-                userTranscript = event.text,
-                assistantTranscript = if (!event.interim) "" else _state.value.assistantTranscript
-            )
+            _state.update { cur ->
+                cur.copy(
+                    userTranscript = event.text,
+                    assistantTranscript = if (!event.interim) "" else cur.assistantTranscript
+                )
+            }
         }
 
         is AgyVoiceEvent.OutputTranscript -> {
             if (event.seq > 0 && event.seq == lastAgyAssistantSeq) return
             lastAgyAssistantSeq = event.seq
-            _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.text)
+            _state.update { it.copy(assistantTranscript = it.assistantTranscript + event.text) }
         }
 
         is AgyVoiceEvent.Error -> {

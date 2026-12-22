@@ -260,7 +260,7 @@ internal suspend fun <T> AcpChatBackend.withAgyHistoryClient(
 }
 
 /** Explicit, read-only discovery. Keep app IDs and Hub IDs in separate namespaces. */
-internal suspend fun AcpChatBackend.syncAgyNativeHistoryImpl(): HistorySync = withContext(Dispatchers.Main.immediate) {
+internal suspend fun AcpChatBackend.syncAgyNativeHistoryImpl(): HistorySync = withContext(acpWorker) {
     check(!selectedAgyAuthBusy()) { "AGY 账号操作正在进行" }
     val (runtimeId, account, entries) = withAgyHistoryClient { client, runtimeId ->
         check(client.canListSessions && client.canLoadSession) {
@@ -428,7 +428,7 @@ internal suspend fun AcpChatBackend.inspectAgyNativeTasksImpl(id: String): AgyNa
     inspectAgyBoundRecord(id) { runtime, root -> AgyNativeChildHistory.inspectTasks(app, runtime, root) }
 
 internal suspend fun <T> AcpChatBackend.inspectAgyBoundRecord(id: String, reader: suspend (RuntimeEnvironment, String) -> T): T =
-    withContext(Dispatchers.Main.immediate) {
+    withContext(acpWorker) {
         val before = state(id).transcript
         check(before.provider.id == "agy" && before.conversation.sessionId.isNotBlank()) {
             "请先连接当前 AGY 原生会话。"

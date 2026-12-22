@@ -94,7 +94,7 @@ private fun AcpChatBackend.readyBackgroundPrompt(
 }
 
 suspend fun AcpChatBackend.captureBackgroundTurn(conversation: Conversation, modelId: String): LiveBackgroundTurn? =
-    withContext(Dispatchers.Main.immediate) {
+    withContext(acpWorker) {
         val id = conversation.id
         val (executor, receipt) = readyBackgroundPrompt(conversation, modelId) ?: return@withContext null
         val original = receipt
@@ -105,9 +105,9 @@ suspend fun AcpChatBackend.captureBackgroundTurn(conversation: Conversation, mod
             original.directory, original.permissionMode, receipt.model,
         ).joinToString("\u0000").toByteArray()).joinToString("") { "%02x".format(it) }
         LiveBackgroundTurn(fingerprint,
-            isActive = { withContext(Dispatchers.Main.immediate) { matches() } },
+            isActive = { withContext(acpWorker) { matches() } },
             requestStop = {
-                withContext(Dispatchers.Main.immediate) {
+                withContext(acpWorker) {
                     if (!matches() || executor.cancel?.isActive == true) false
                     else {
                         cancelImpl(id, stillOwned = ::matches)
@@ -117,7 +117,7 @@ suspend fun AcpChatBackend.captureBackgroundTurn(conversation: Conversation, mod
             },
             changes = merge(sessions, backgroundReadinessChanges),
             terminalEvidence = {
-                withContext(Dispatchers.Main.immediate) {
+                withContext(acpWorker) {
                     val latest = stateOrNull(id)?.transcript
                     receipt.terminal?.takeIf {
                         executors[id] === executor && executor.client === receipt.client &&

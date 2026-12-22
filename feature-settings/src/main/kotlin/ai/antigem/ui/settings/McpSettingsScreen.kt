@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Settings → Antigravity → MCP Servers: self-contained slice backed directly by
@@ -33,7 +35,7 @@ internal fun McpSettingsScreen(
     targetWorkspace: String? = null
 ) {
     if (useNativeSettings ?: usesNativeAgySettings()) {
-        val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+        val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
         val projectPath = if (targetRuntimeId != null) targetWorkspace?.takeIf { it.isNotBlank() }
             else project?.path?.takeIf { it.isNotBlank() }
         var workspace by remember(projectPath) { mutableStateOf(false) }
@@ -52,21 +54,26 @@ internal fun McpSettingsScreen(
         }
         return
     }
-    val configAndLastFetch by mcpManager.mcpServers.collectAsState()
-    val nativeMcpStreamError by mcpManager.nativeMcpStreamError.collectAsState()
-    val hubStatus by ai.antigem.data.remote.AgyBridgeService.instance.hubStatus.collectAsState()
-    val ownerStatus by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
-    val account by ai.antigem.data.remote.AgyAccounts.state.collectAsState()
-    val accountBusy by ai.antigem.data.remote.AgyAccounts.busy.collectAsState()
-    val loadedOrigin by mcpManager.mcpReadOrigin.collectAsState()
+    val configAndLastFetch by mcpManager.mcpServers.collectAsStateWithLifecycle()
+    val nativeMcpStreamError by mcpManager.nativeMcpStreamError.collectAsStateWithLifecycle()
+    val hubStatus by ai.antigem.data.remote.AgyBridgeService.instance.hubStatus.collectAsStateWithLifecycle()
+    val ownerStatus by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
+    val account by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
+    val accountBusy by ai.antigem.data.remote.AgyAccounts.busy.collectAsStateWithLifecycle()
+    val loadedOrigin by mcpManager.mcpReadOrigin.collectAsStateWithLifecycle()
     val origin = mcpManager.readOrigin()
     val online = hubStatus.status == "online" && !accountBusy
     var streamRevision by remember { mutableIntStateOf(0) }
     var nativeMcp by remember(origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
         mutableStateOf<ai.antigem.data.remote.services.AgyMcpService.Snapshot?>(null)
     }
-    LaunchedEffect(origin, online) { mcpManager.loadMcpServers() }
-    LaunchedEffect(origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
+    val routeSettled by rememberRouteMotionSettled()
+    LaunchedEffect(routeSettled, origin, online) {
+        if (!routeSettled) return@LaunchedEffect
+        mcpManager.loadMcpServers()
+    }
+    LaunchedEffect(routeSettled, origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
+        if (!routeSettled) return@LaunchedEffect
         if (online) mcpManager.observeNativeMcp { nativeMcp = it }
     }
     val lastFetch = configAndLastFetch.takeIf { loadedOrigin == origin && !accountBusy }.orEmpty()
@@ -81,15 +88,15 @@ internal fun McpSettingsScreen(
                 needsPluginSignIn = false, toolErrors = emptyList(), serverVersion = null)
         }).sortedBy { it.name.lowercase() }
     } ?: if (online) lastFetch else cached
-    val isMcpLoading by mcpManager.isMcpLoading.collectAsState()
-    val isMcpRefreshing by mcpManager.isMcpRefreshing.collectAsState()
-    val refreshingMcpServer by mcpManager.refreshingMcpServer.collectAsState()
-    val mcpErrorMessage by mcpManager.mcpErrorMessage.collectAsState()
-    val mcpStatusMessage by mcpManager.mcpStatusMessage.collectAsState()
-    val availableCascadePlugins by mcpManager.availableCascadePlugins.collectAsState()
-    val isCascadePluginsLoading by mcpManager.isCascadePluginsLoading.collectAsState()
-    val cascadePluginsError by mcpManager.cascadePluginsError.collectAsState()
-    val installingCascadePluginId by mcpManager.installingCascadePluginId.collectAsState()
+    val isMcpLoading by mcpManager.isMcpLoading.collectAsStateWithLifecycle()
+    val isMcpRefreshing by mcpManager.isMcpRefreshing.collectAsStateWithLifecycle()
+    val refreshingMcpServer by mcpManager.refreshingMcpServer.collectAsStateWithLifecycle()
+    val mcpErrorMessage by mcpManager.mcpErrorMessage.collectAsStateWithLifecycle()
+    val mcpStatusMessage by mcpManager.mcpStatusMessage.collectAsStateWithLifecycle()
+    val availableCascadePlugins by mcpManager.availableCascadePlugins.collectAsStateWithLifecycle()
+    val isCascadePluginsLoading by mcpManager.isCascadePluginsLoading.collectAsStateWithLifecycle()
+    val cascadePluginsError by mcpManager.cascadePluginsError.collectAsStateWithLifecycle()
+    val installingCascadePluginId by mcpManager.installingCascadePluginId.collectAsStateWithLifecycle()
 
     if (accountBusy) {
         Box(Modifier.padding(top = LocalPageHeaderHeight.current)) {
@@ -145,24 +152,24 @@ internal fun SkillsAndPluginsSettingsScreen(
         AgyNativeExtensionsScreen()
         return
     }
-    val allSkills by pluginsManager.allSkills.collectAsState()
-    val isSkillsLoading by pluginsManager.isSkillsLoading.collectAsState()
-    val skillsFilterScope by pluginsManager.skillsFilterScope.collectAsState()
-    val installedPlugins by pluginsManager.installedPlugins.collectAsState()
-    val isInstalledPluginsLoading by pluginsManager.isInstalledPluginsLoading.collectAsState()
-    val googlePluginsCatalog by pluginsManager.googlePluginsCatalog.collectAsState()
-    val isGooglePluginsLoading by pluginsManager.isGooglePluginsLoading.collectAsState()
-    val installingGooglePluginId by pluginsManager.installingGooglePluginId.collectAsState()
-    val deletingPluginId by pluginsManager.deletingPluginId.collectAsState()
-    val pluginActionStatusMessage by pluginsManager.pluginActionStatusMessage.collectAsState()
-    val pluginActionErrorMessage by pluginsManager.pluginActionErrorMessage.collectAsState()
+    val allSkills by pluginsManager.allSkills.collectAsStateWithLifecycle()
+    val isSkillsLoading by pluginsManager.isSkillsLoading.collectAsStateWithLifecycle()
+    val skillsFilterScope by pluginsManager.skillsFilterScope.collectAsStateWithLifecycle()
+    val installedPlugins by pluginsManager.installedPlugins.collectAsStateWithLifecycle()
+    val isInstalledPluginsLoading by pluginsManager.isInstalledPluginsLoading.collectAsStateWithLifecycle()
+    val googlePluginsCatalog by pluginsManager.googlePluginsCatalog.collectAsStateWithLifecycle()
+    val isGooglePluginsLoading by pluginsManager.isGooglePluginsLoading.collectAsStateWithLifecycle()
+    val installingGooglePluginId by pluginsManager.installingGooglePluginId.collectAsStateWithLifecycle()
+    val deletingPluginId by pluginsManager.deletingPluginId.collectAsStateWithLifecycle()
+    val pluginActionStatusMessage by pluginsManager.pluginActionStatusMessage.collectAsStateWithLifecycle()
+    val pluginActionErrorMessage by pluginsManager.pluginActionErrorMessage.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
-    val hub by auth.agyHubUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
-    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
-    val account by ai.antigem.data.remote.AgyAccounts.state.collectAsState()
-    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val hub by auth.agyHubUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
+    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
+    val account by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
+    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val origin = remember(hub, owner.accountRevision, owner.hostGeneration, owner.generation, account?.current?.email) {
         pluginsManager.readOrigin()
     }

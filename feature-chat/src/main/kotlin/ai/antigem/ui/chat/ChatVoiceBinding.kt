@@ -40,10 +40,44 @@ import exa.language_server_pb.Metadata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.ByteString.Companion.toByteString
+
+/**
+ * Lightweight internal holder exposing the active [VoiceModeSessionController]'s high-frequency
+ * amplitude flows to [ChatVoiceOverlayHost] without changing [ChatScreen]'s call signature.
+ */
+internal object VoiceAmplitudeBus {
+    private val zeroFlow: StateFlow<Float> = MutableStateFlow(0f).asStateFlow()
+
+    @Volatile
+    private var owner: VoiceModeSessionController? = null
+
+    private val _inputFlow = MutableStateFlow(zeroFlow)
+    val inputFlow: StateFlow<StateFlow<Float>> = _inputFlow.asStateFlow()
+
+    private val _outputFlow = MutableStateFlow(zeroFlow)
+    val outputFlow: StateFlow<StateFlow<Float>> = _outputFlow.asStateFlow()
+
+    fun bind(controller: VoiceModeSessionController) {
+        owner = controller
+        _inputFlow.value = controller.inputAmplitudeFlow
+        _outputFlow.value = controller.outputAmplitudeFlow
+    }
+
+    fun unbind(controller: VoiceModeSessionController) {
+        if (owner === controller) {
+            owner = null
+            _inputFlow.value = zeroFlow
+            _outputFlow.value = zeroFlow
+        }
+    }
+}
 
 internal class DotVoiceBridge(
     val canSend: () -> Boolean,
@@ -366,7 +400,7 @@ internal fun rememberChatVoiceBinding(
                         trimmed,
                         directive,
                         { text, isStreaming ->
-                            scope.launch(Dispatchers.Main.immediate) {
+                            scope.launch(Dispatchers.Default) {
                                 if (dotVoiceCallActive) {
                                     activeController?.onAgentStreamingText(text, isStreaming)
                                 }
@@ -626,13 +660,15 @@ internal fun rememberChatVoiceBinding(
         }
     }
 
-    // Bind VoiceLiveSessionBridge controls for Live Island / lock-screen actions.
+    // Bind VoiceLiveSessionBridge controls and high-frequency amplitude flows.
     DisposableEffect(controller) {
+        VoiceAmplitudeBus.bind(controller)
         VoiceLiveSessionBridge.bindControls(
             onToggleMute = controller::toggleMute,
             onEnd = controller::stop
         )
         onDispose {
+            VoiceAmplitudeBus.unbind(controller)
             VoiceLiveSessionBridge.unbindControls()
         }
     }
@@ -803,12 +839,14 @@ internal fun rememberChatVoiceBinding(
             session.phase in setOf(VoiceSessionPhase.THINKING, VoiceSessionPhase.SPEAKING)) ||
             activeTask != null
         )
-    val reply = if (!watchingTurn || previous == null) null
-    else {
-        val user = messages.indexOfLast { it.role == MessageRole.USER && it.conversationId == conversationId }
-        if (user < 0 || messages[user].id in previous || PromptExpansion.collapse(messages[user].content).trim() != expectedPrompt) null
-        else messages.subList(user + 1, messages.size).lastOrNull {
-            it.role == MessageRole.ASSISTANT && it.conversationId == conversationId && it.id !in previous
+    val reply = remember(watchingTurn, previous, messages, conversationId, expectedPrompt) {
+        if (!watchingTurn || previous == null) null
+        else {
+            val user = messages.indexOfLast { it.role == MessageRole.USER && it.conversationId == conversationId }
+            if (user < 0 || messages[user].id in previous || PromptExpansion.collapse(messages[user].content).trim() != expectedPrompt) null
+            else messages.subList(user + 1, messages.size).lastOrNull {
+                it.role == MessageRole.ASSISTANT && it.conversationId == conversationId && it.id !in previous
+            }
         }
     }
     var sawRunningForTurn by remember(previous, dispatchedPrompt) { mutableStateOf(false) }
@@ -823,7 +861,9 @@ internal fun rememberChatVoiceBinding(
             val streaming = reply.isStreaming || running
             if (activeTask != null) {
                 if (!streaming) {
-                    val summary = SpeakableTextFilter.toSpeakableText(reply.content, skipCodeBlocks = true)
+                    val summary = withContext(Dispatchers.Default) {
+                        SpeakableTextFilter.toSpeakableText(reply.content, skipCodeBlocks = true)
+                    }
                     beforeTurn = null
                     dispatchedPrompt = null
                     pendingTaskResult = null

@@ -87,7 +87,7 @@ internal fun AcpChatBackend.sessionAgyAccountImpl(session: SessionState): AgyAcp
 }
 
 internal suspend fun AcpChatBackend.activeAgyAccountClient(runtime: RuntimeEnvironment): AcpClient? =
-    withContext(Dispatchers.Main.immediate) {
+    withContext(acpWorker) {
         val key = agyTransportKey(runtime, "")
         val existing = if (agyTransports.containsKey(key) && !agyAuthBusy(runtime.id)) {
             agyTransportLocks.getValue(key).withLock {
@@ -104,7 +104,7 @@ internal suspend fun AcpChatBackend.probeAgyAccountImpl(targetRuntimeId: String?
     val runtime = checkNotNull(RuntimeEnvironments.byId(app, owner)) { "原运行环境不可用。" }
     executionUnavailable(runtime)?.let { error(it) }
     val existing = activeAgyAccountClient(runtime)
-    val client = withContext(Dispatchers.Main.immediate) {
+    val client = withContext(acpWorker) {
         val transport = agyTransports.values.firstOrNull { it.client === existing }
         existing?.takeUnless { transport != null && discardIdleRejectedAgyTransport(transport, includeUnverified = true) }
     } ?: return nativeAgyAccount(owner, "status").also { publishAgyAccount(it) }
@@ -117,7 +117,7 @@ internal suspend fun AcpChatBackend.probeAgyAccountImpl(targetRuntimeId: String?
             null
         }
         checkAgyAccountRuntime(runtime)
-        if (auth != null) withContext(Dispatchers.Main.immediate) {
+        if (auth != null) withContext(acpWorker) {
             agyTransports.values.firstOrNull { it.client === client }?.let { transport ->
                 transport.authentication = auth
                 transportMembers(transport).keys.forEach { id -> updateAuth(id, auth) }
@@ -200,7 +200,7 @@ internal fun AcpChatBackend.beginAgyAuthentication(): String {
 
 internal suspend fun AcpChatBackend.applySelectedAgyReleaseImpl(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity,
     startIfStopped: Boolean = false) =
-    withContext(Dispatchers.Main.immediate) {
+    withContext(acpWorker) {
         check(RuntimeEnvironments.current(app).identity == origin) { "运行环境已切换，请重新检查" }
         val operation = beginAgyAuthentication()
         AgyAccounts.versionChanging = true
@@ -353,7 +353,7 @@ internal suspend fun AcpChatBackend.nativeAccountOperation(runtime: RuntimeEnvir
     }
 }
 
-internal suspend fun AcpChatBackend.signInAgyImpl(methodId: String = "oauth-personal"): AgyAcpAccount = withContext(Dispatchers.Main.immediate) {
+internal suspend fun AcpChatBackend.signInAgyImpl(methodId: String = "oauth-personal"): AgyAcpAccount = withContext(acpWorker) {
     require(methodId in setOf("oauth-personal", "oauth-business")) { "不支持此 AGY 浏览器登录方式" }
     val runtimeId = RuntimeEnvironments.current(app).id
     val operation = beginAgyAuthentication()
@@ -372,7 +372,7 @@ internal suspend fun AcpChatBackend.signInAgyImpl(methodId: String = "oauth-pers
     }
 }
 
-internal suspend fun AcpChatBackend.signOutAgyImpl(): AgyAcpAccount = withContext(Dispatchers.Main.immediate) {
+internal suspend fun AcpChatBackend.signOutAgyImpl(): AgyAcpAccount = withContext(acpWorker) {
     val runtimeId = RuntimeEnvironments.current(app).id
     val operation = beginAgyAuthentication()
     try {

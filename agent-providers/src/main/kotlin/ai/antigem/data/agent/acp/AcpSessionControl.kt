@@ -99,7 +99,7 @@ internal fun AcpChatBackend.submitAcpControl(
                             checkWrite()
                             nativeAtWrite = owner.executor.legacyModeOrder.beforeWrite()
                         }, onResponse = {
-                            withContext(Dispatchers.Main.immediate) {
+                            withContext(acpWorker) {
                                 if (owns() && choice() == value && owner.executor.legacyModeOrder.canApplyAck(nativeAtWrite)) {
                                     change(id, persist = true) {
                                         val setup = it.transcript.setup?.withLegacyCurrentMode(request.choiceId) ?: return@change it
@@ -111,7 +111,7 @@ internal fun AcpChatBackend.submitAcpControl(
                         })
                     }
                     AcpConfigRoute.LEGACY_MODEL -> owner.client.setModel(session, request.choiceId, beforeWrite = ::checkWrite, onResponse = {
-                        withContext(Dispatchers.Main.immediate) {
+                        withContext(acpWorker) {
                             if (owns() && choice() == value) change(id, persist = true) {
                                 val setup = it.transcript.setup ?: return@change it
                                 val models = setup.obj("models") ?: return@change it
@@ -124,7 +124,7 @@ internal fun AcpChatBackend.submitAcpControl(
                     })
                     AcpConfigRoute.NATIVE_OPTION -> owner.client.setConfigOption(session, request.optionId, value.value, beforeWrite = ::checkWrite, onResponse = { reply ->
                         // The native full snapshot is applied in wire order before subsequent push updates.
-                        withContext(Dispatchers.Main.immediate) {
+                        withContext(acpWorker) {
                             if (owns()) {
                                 val setup = state(id).transcript.setup.updatedAcpConfigOptions(reply)
                                 if (setup != null) {

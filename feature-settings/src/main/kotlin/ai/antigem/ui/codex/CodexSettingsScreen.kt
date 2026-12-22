@@ -59,8 +59,9 @@ import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,12 +107,14 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 /** Settings → Codex: one row per page, each with its current state. */
 @Composable
 fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (CodexSettingsPage) -> Unit) {
-    val state by backend.state.collectAsState()
-    val status by backend.status.collectAsState()
-    val account by backend.account.collectAsState()
-    val limits by backend.rateLimits.collectAsState()
+    val state by backend.state.collectAsStateWithLifecycle()
+    val status by backend.status.collectAsStateWithLifecycle()
+    val account by backend.account.collectAsStateWithLifecycle()
+    val limits by backend.rateLimits.collectAsStateWithLifecycle()
     var mcp by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(Unit) {
+    val routeSettled by rememberRouteMotionSettled()
+    LaunchedEffect(routeSettled) {
+        if (!routeSettled) return@LaunchedEffect
         backend.refreshStatus()
         backend.mcpServerNames().onSuccess { mcp = it.size }
     }
@@ -190,9 +193,9 @@ fun CodexSettingsScreen(
     }
     if (page == CodexSettingsPage.MEMORY) {
         val target = codexSettingsTarget(backend)
-        val conversation by backend.currentConversation.collectAsState()
-        val account by backend.account.collectAsState()
-        val focusedAccount by backend.focusedNativeAccount.collectAsState()
+        val conversation by backend.currentConversation.collectAsStateWithLifecycle()
+        val account by backend.account.collectAsStateWithLifecycle()
+        val focusedAccount by backend.focusedNativeAccount.collectAsStateWithLifecycle()
         val threadAccount = focusedAccount?.takeIf { it.first == conversation?.id }?.second?.account
         androidx.compose.runtime.key(backend, target, conversation?.id, account, threadAccount) {
             CodexNativeMemoryPage(backend)
@@ -212,7 +215,7 @@ fun CodexSettingsScreen(
         SettingsPageBody {
             var inventoryRevision by remember { mutableStateOf(0) }
             val target = codexSettingsTarget(backend)
-            val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+            val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
             androidx.compose.runtime.key(target, project?.path) { CodexNativeSkillsPanel(backend, inventoryRevision, target) }
             ai.antigem.ui.settings.AgentSkillsPanel(AgentKind.CODEX, AppColors.primary) {
                 inventoryRevision++
@@ -223,20 +226,20 @@ fun CodexSettingsScreen(
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val state by backend.state.collectAsState()
-    val status by backend.status.collectAsState()
-    val account by backend.account.collectAsState()
-    val limits by backend.rateLimits.collectAsState()
-    val login by backend.login.collectAsState()
-    val startingLogin by backend.startingLoginState.collectAsState()
-    val observedJob by backend.cliJob.collectAsState()
+    val state by backend.state.collectAsStateWithLifecycle()
+    val status by backend.status.collectAsStateWithLifecycle()
+    val account by backend.account.collectAsStateWithLifecycle()
+    val limits by backend.rateLimits.collectAsStateWithLifecycle()
+    val login by backend.login.collectAsStateWithLifecycle()
+    val startingLogin by backend.startingLoginState.collectAsStateWithLifecycle()
+    val observedJob by backend.cliJob.collectAsStateWithLifecycle()
     val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
     var loading by remember { mutableStateOf(false) }
     var restarting by remember { mutableStateOf(false) }
     val remote = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "codex") }.collectAsState(initial = null)
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "codex") }.collectAsStateWithLifecycle(initialValue = null)
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
     val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
@@ -244,7 +247,7 @@ fun CodexSettingsScreen(
     var alternateLogin by remember(runtime.identity, remote) { mutableStateOf(false) }
 
     val managedLocal = RustCodexRuntime.managesLocal(context)
-    val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val hostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     var waitingForHost by remember { mutableStateOf(false) }
 
     suspend fun reload() {
@@ -438,7 +441,7 @@ fun CodexSettingsScreen(
                         context,
                         ai.antigem.data.local.LocalCliSandboxAgent.CODEX
                     )
-                }.collectAsState()
+                }.collectAsStateWithLifecycle()
                 ai.antigem.ui.designsystem.DsSettingsGroup(1) {
                     ai.antigem.ui.designsystem.DsSettingsRow(
                         title = stringResource(R.string.agclio_codex_settings_terminal_sandbox),
@@ -644,10 +647,10 @@ private fun codexSettingsMinutesLabel(minutes: Long, hoursOnlyUntil48: Boolean =
 private fun codexSettingsTarget(backend: CodexChatBackend): String {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
-    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     return remember(runtime.id, remote, endpoint) { backend.mcpSettingsTarget() }
 }
 

@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -86,6 +87,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 internal fun ChatVoiceOverlayHost(
@@ -107,7 +110,9 @@ internal fun ChatVoiceOverlayHost(
     onOpenVoiceSettings: () -> Unit = {},
     activeAgent: AgentKind? = null,
     callTitle: String? = null,
-    onSendTextInCall: ((String) -> Boolean)? = null
+    onSendTextInCall: ((String) -> Boolean)? = null,
+    inputAmplitudeFlow: StateFlow<Float>? = null,
+    outputAmplitudeFlow: StateFlow<Float>? = null
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     val haptics = LocalHapticFeedback.current
@@ -162,10 +167,34 @@ internal fun ChatVoiceOverlayHost(
         val highContrastFg = dsOnHighContrastFill()
 
         val effectiveVoiceName = activeVoiceName.ifBlank { availableVoices.firstOrNull().orEmpty() }
-        val activeAmplitude = when (state.phase) {
-            VoiceSessionPhase.SPEAKING -> state.outputAmplitude
-            VoiceSessionPhase.LISTENING -> if (state.isMuted) 0f else state.inputAmplitude
-            else -> 0f
+        val activeAmplitudeState = remember { mutableFloatStateOf(0f) }
+        val amplitudeProvider = remember { { activeAmplitudeState.floatValue } }
+        val useOutputFlow = state.phase == VoiceSessionPhase.SPEAKING
+        val useInputFlow = state.phase == VoiceSessionPhase.LISTENING && !state.isMuted
+        LaunchedEffect(useOutputFlow, useInputFlow, inputAmplitudeFlow, outputAmplitudeFlow) {
+            when {
+                useOutputFlow -> {
+                    val direct = outputAmplitudeFlow
+                    if (direct != null) {
+                        direct.collect { activeAmplitudeState.floatValue = it }
+                    } else {
+                        VoiceAmplitudeBus.outputFlow.collectLatest { flow ->
+                            flow.collect { activeAmplitudeState.floatValue = it }
+                        }
+                    }
+                }
+                useInputFlow -> {
+                    val direct = inputAmplitudeFlow
+                    if (direct != null) {
+                        direct.collect { activeAmplitudeState.floatValue = it }
+                    } else {
+                        VoiceAmplitudeBus.inputFlow.collectLatest { flow ->
+                            flow.collect { activeAmplitudeState.floatValue = it }
+                        }
+                    }
+                }
+                else -> activeAmplitudeState.floatValue = 0f
+            }
         }
         val canSendQuickText = onSendTextInCall != null &&
             state.engine == VoiceModeEngine.AGENT_CASCADED &&
@@ -209,7 +238,7 @@ internal fun ChatVoiceOverlayHost(
             // Subtle bottom aurora edge glow synced with active agent & audio amplitude
             VoiceAmbientBottomGlow(
                 phase = state.phase,
-                amplitude = activeAmplitude,
+                amplitudeProvider = amplitudeProvider,
                 isMuted = state.isMuted,
                 activeAgent = activeAgent,
                 reducedMotion = reducedMotion,
@@ -284,7 +313,7 @@ internal fun ChatVoiceOverlayHost(
                     ) {
                         VoiceMistOrb(
                             phase = state.phase,
-                            amplitude = activeAmplitude,
+                            amplitudeProvider = amplitudeProvider,
                             isMuted = state.isMuted,
                             activeAgent = activeAgent,
                             reducedMotion = reducedMotion,

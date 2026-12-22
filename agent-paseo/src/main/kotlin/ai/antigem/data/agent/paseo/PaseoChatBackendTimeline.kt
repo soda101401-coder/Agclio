@@ -395,6 +395,11 @@ internal fun PaseoChatBackend.acceptTimelineEvent(id: String, payload: JSONObjec
         return
     }
     val row = PaseoTimelineRow(PaseoTimelinePosition(epoch, seq), item, payload.optString("timestamp").ifBlank { event.optString("timestamp") })
+    val deferredAttachmentIds = mutableListOf<String>()
+    var deferredServer: String? = null
+    var deferredGeneration = 0L
+    var phaseTransition: AgentRunPhase? = null
+    var clearRunning = false
     val needsRecovery = synchronized(replica) {
         val decision = replica.position?.classify(row.position) ?: TimelineDelivery.RECOVER
         if (replica.recovering || decision == TimelineDelivery.RECOVER) {
@@ -403,30 +408,18 @@ internal fun PaseoChatBackend.acceptTimelineEvent(id: String, payload: JSONObjec
             !replica.recovering
         } else {
             if (decision == TimelineDelivery.APPLY) {
-                applyTimelineRow(id, replica.messages, row, live = true)
+                applyTimelineRow(id, replica.messages, row, live = true, deferredAttachmentIds = deferredAttachmentIds)
+                if (deferredAttachmentIds.isNotEmpty()) {
+                    deferredServer = client.serverId
+                    deferredGeneration = replica.generation
+                }
                 if (turnPhases.value[id]?.isActive == true) {
                     paseoTimelineItemPhase(item)?.let { nextPhase ->
+                        phaseTransition = nextPhase
                         if (nextPhase == AgentRunPhase.IDLE) {
                             val responding = _conversations.value.firstOrNull { it.id == id }?.isRunning == true
-                            if (responding) {
-                                turnPhases.update { current ->
-                                    current[id]?.takeIf { it.phase == AgentRunPhase.COMPACTING }?.let {
-                                        current + (id to it.copy(phase = AgentRunPhase.IDLE))
-                                    } ?: current
-                                }
-                            } else {
-                                turnPhases.update { current ->
-                                    current[id]?.takeIf { it.isActive }?.let {
-                                        current + (id to it.copy(phase = AgentRunPhase.IDLE))
-                                    } ?: current
-                                }
-                                setAgentRunning(id, false)
-                            }
-                        } else {
-                            turnPhases.update { current ->
-                                current[id]?.takeIf { it.isActive }?.let {
-                                    current + (id to it.copy(phase = nextPhase))
-                                } ?: current
+                            if (!responding) {
+                                clearRunning = true
                             }
                         }
                     }
@@ -439,10 +432,77 @@ internal fun PaseoChatBackend.acceptTimelineEvent(id: String, payload: JSONObjec
             false
         }
     }
+    phaseTransition?.let { nextPhase ->
+        if (nextPhase == AgentRunPhase.IDLE) {
+            if (!clearRunning) {
+                turnPhases.update { current ->
+                    current[id]?.takeIf { it.phase == AgentRunPhase.COMPACTING }?.let {
+                        current + (id to it.copy(phase = AgentRunPhase.IDLE))
+                    } ?: current
+                }
+            } else {
+                turnPhases.update { current ->
+                    current[id]?.takeIf { it.isActive }?.let {
+                        current + (id to it.copy(phase = AgentRunPhase.IDLE))
+                    } ?: current
+                }
+                setAgentRunning(id, false)
+            }
+        } else {
+            turnPhases.update { current ->
+                current[id]?.takeIf { it.isActive }?.let {
+                    current + (id to it.copy(phase = nextPhase))
+                } ?: current
+            }
+        }
+    }
+    deferredServer?.let { server ->
+        scheduleAttachmentRestore(id, replica, deferredGeneration, server, deferredAttachmentIds)
+    }
     if (needsRecovery) timelineRefreshes.trySend(id)
 }
 
-internal fun PaseoChatBackend.applyTimelineRow(id: String, messages: MutableList<ChatMessage>, row: PaseoTimelineRow, live: Boolean) {
+internal fun PaseoChatBackend.scheduleAttachmentRestore(
+    id: String,
+    replica: PaseoChatBackend.TimelineReplica,
+    generation: Long,
+    server: String,
+    nativeIds: List<String>,
+) {
+    if (nativeIds.isEmpty()) return
+    scope.launch(Dispatchers.IO) {
+        val restored = nativeIds.asSequence()
+            .map { restoreAttachments(server, id, it) }
+            .firstOrNull { it.isNotEmpty() }
+            ?: return@launch
+        val nativeIdSet = nativeIds.toSet()
+        val updated = synchronized(replica) {
+            if (timelineReplicas[id] !== replica || replica.generation != generation) return@synchronized false
+            var changed = false
+            for (index in replica.messages.indices) {
+                val message = replica.messages[index]
+                if (message.role == MessageRole.USER && message.id in nativeIdSet && message.attachments.isEmpty()) {
+                    replica.messages[index] = message.copy(attachments = restored)
+                    changed = true
+                }
+            }
+            if (changed) {
+                replica.revision++
+                dirtyTimelines.add(id)
+            }
+            changed
+        }
+        if (updated) timelinePublications.trySend(Unit)
+    }
+}
+
+internal fun PaseoChatBackend.applyTimelineRow(
+    id: String,
+    messages: MutableList<ChatMessage>,
+    row: PaseoTimelineRow,
+    live: Boolean,
+    deferredAttachmentIds: MutableList<String>? = null,
+) {
     val attachments = if (row.item.optString("type") == "user_message") {
         val clientId = (row.item.opt("clientMessageId") as? String).orEmpty()
         val messageId = (row.item.opt("messageId") as? String).orEmpty()
@@ -465,8 +525,15 @@ internal fun PaseoChatBackend.applyTimelineRow(id: String, messages: MutableList
             }
         }
         val known = pending?.attachments?.takeIf { it.isNotEmpty() } ?: cached.takeIf { it.isNotEmpty() }
-            ?: if (server != null) nativeIds.asSequence().map { restoreAttachments(server, id, it) }
-                .firstOrNull { it.isNotEmpty() } else null
+            ?: if (server != null) {
+                if (deferredAttachmentIds != null) {
+                    deferredAttachmentIds.addAll(nativeIds)
+                    null
+                } else {
+                    nativeIds.asSequence().map { restoreAttachments(server, id, it) }
+                        .firstOrNull { it.isNotEmpty() }
+                }
+            } else null
         // Only older initial echoes without a client ID need the existing text-based display fallback.
         // Never persist that guess under a native ID.
         known ?: if (clientId.isBlank() && messages.none { it.role == MessageRole.USER }) {
@@ -481,21 +548,22 @@ internal fun PaseoChatBackend.applyTimelineRow(id: String, messages: MutableList
 
 internal fun PaseoChatBackend.publishTimeline(id: String) {
     val replica = timelineReplicas[id] ?: return
-    synchronized(replica) {
-        if (timelineReplicas[id] !== replica) return
-        if (replica.publishedRevision == replica.revision) return
+    val messages = synchronized(replica) {
+        if (timelineReplicas[id] !== replica) return@synchronized null
+        if (replica.publishedRevision == replica.revision) return@synchronized null
         replica.publishedRevision = replica.revision
-        val messages = replica.messages.toList()
-        replica.publishedMessages = messages
-        if (store.currentConversation.value?.id == id) store.messages.value = messages
-        if (_submissions.value.values.any { it.conversationId == id }) {
-            val echoed = messages.asSequence().filter { it.role == MessageRole.USER }.map { it.id }.toSet()
-            val first = messages.firstOrNull { it.role == MessageRole.USER }?.content
-            _submissions.update { current ->
-                current.filterValues {
-                    it.serverId != client.serverId || it.conversationId != id ||
-                        (it.id !in echoed && !(it.initial && it.text == first))
-                }
+        val snapshot = replica.messages.toList()
+        replica.publishedMessages = snapshot
+        snapshot
+    } ?: return
+    if (store.currentConversation.value?.id == id) store.messages.value = messages
+    if (_submissions.value.values.any { it.conversationId == id }) {
+        val echoed = messages.asSequence().filter { it.role == MessageRole.USER }.map { it.id }.toSet()
+        val first = messages.firstOrNull { it.role == MessageRole.USER }?.content
+        _submissions.update { current ->
+            current.filterValues {
+                it.serverId != client.serverId || it.conversationId != id ||
+                    (it.id !in echoed && !(it.initial && it.text == first))
             }
         }
     }
@@ -586,6 +654,7 @@ internal suspend fun PaseoChatBackend.refreshTimeline(id: String) = withContext(
             check(epoch.isNotBlank() && end > (after?.seq ?: 0L)) { "Paseo 时间线游标未向前移动" }
             cursor = PaseoTimelinePosition(epoch, end)
         }
+        val deferredAttachmentIds = mutableListOf<String>()
         val installed = synchronized(replica) {
             if (timelineReplicas[id] !== replica || replica.generation != generation) {
                 retry = true
@@ -613,7 +682,7 @@ internal suspend fun PaseoChatBackend.refreshTimeline(id: String) = withContext(
             for (row in pending) {
                 when (replica.position?.classify(row.position)) {
                     TimelineDelivery.APPLY -> {
-                        applyTimelineRow(id, replica.messages, row, live = isAgentRunning(id))
+                        applyTimelineRow(id, replica.messages, row, live = isAgentRunning(id), deferredAttachmentIds = deferredAttachmentIds)
                         replica.position = row.position
                     }
                     TimelineDelivery.RECOVER -> if (row.position.epoch == epoch) {
@@ -625,11 +694,18 @@ internal suspend fun PaseoChatBackend.refreshTimeline(id: String) = withContext(
             }
             replica.recovering = false
             released = true
-            publishTimeline(id)
             true
         }
-        if (installed && turnPhases.value[id] === phaseBeforePage) {
-            payload.optJSONObject("agent")?.let { applySnapshot(it) }
+        if (installed) {
+            publishTimeline(id)
+            if (deferredAttachmentIds.isNotEmpty()) {
+                client.serverId?.let { server ->
+                    scheduleAttachmentRestore(id, replica, generation, server, deferredAttachmentIds)
+                }
+            }
+            if (turnPhases.value[id] === phaseBeforePage) {
+                payload.optJSONObject("agent")?.let { applySnapshot(it) }
+            }
         }
     } catch (timeout: TimeoutCancellationException) {
         if (store.currentConversation.value?.id == id) _error.value = "读取 Paseo 会话超时。"

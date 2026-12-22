@@ -67,6 +67,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         get() = manualWakeLockRequested || ((activeAgentWork || retainChatTurn) && !autoWakeSuppressed)
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     companion object {
         private const val TAG = "AgclioService"
@@ -133,7 +134,9 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 }
             }
         }
-        ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
+        backgroundScope.launch {
+            ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(applicationContext)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -154,7 +157,9 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             else -> {
                 runStartForeground()
-                ai.antigem.data.local.LocalServerManager.initializeRustHost(this)
+                backgroundScope.launch {
+                    ai.antigem.data.local.LocalServerManager.initializeRustHost(applicationContext)
+                }
             }
         }
 
@@ -167,6 +172,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         _isRunning = false
         BackgroundChatTurn.revoke(this)
         serviceScope.cancel()
+        backgroundScope.cancel()
         manualWakeLockRequested = false
         activeAgentWork = false
         releaseWakeLocksInternal(showToast = false)

@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +58,9 @@ class VoiceDictationController(
 
     private val _state = MutableStateFlow(DictationState())
     val state: StateFlow<DictationState> = _state.asStateFlow()
+
+    private val _amplitudeFlow = MutableStateFlow(0f)
+    val amplitudeFlow: StateFlow<Float> = _amplitudeFlow.asStateFlow()
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var stopSystemListening: (() -> Unit)? = null
@@ -124,6 +128,7 @@ class VoiceDictationController(
         sawSpeechActivity = false
         silenceFrames = 0
 
+        _amplitudeFlow.value = 0f
         _state.value = DictationState(isRecording = true, partialText = "", amplitude = 0f, error = null)
 
         when (config.provider) {
@@ -149,7 +154,8 @@ class VoiceDictationController(
 
     fun stop() {
         val config = activeConfig ?: run {
-            _state.value = _state.value.copy(isRecording = false, amplitude = 0f)
+            _amplitudeFlow.value = 0f
+            _state.update { it.copy(isRecording = false, amplitude = 0f) }
             return
         }
         when (config.provider) {
@@ -183,6 +189,7 @@ class VoiceDictationController(
         claudeStopping = false
 
         releaseSystemRecognizer()
+        _amplitudeFlow.value = 0f
         _state.value = DictationState(isRecording = false)
     }
 
@@ -191,7 +198,7 @@ class VoiceDictationController(
     }
 
     fun clearNeedsModelSetup() {
-        _state.value = _state.value.copy(needsVoiceModelSetup = false)
+        _state.update { it.copy(needsVoiceModelSetup = false) }
     }
 
     private fun destroyRecognizerOnMain(recognizer: SpeechRecognizer) {
@@ -269,13 +276,13 @@ class VoiceDictationController(
                 override fun onRmsChanged(rmsdB: Float) {
                     if (activeConfig !== config || speechRecognizer !== recognizer) return
                     val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                    _state.value = _state.value.copy(amplitude = normalized)
+                    _amplitudeFlow.value = normalized
                 }
 
                 override fun onEndOfSpeech() {
                     if (!isCurrent()) return
                     stopGate.ended()
-                    _state.value = _state.value.copy(amplitude = 0f)
+                    _amplitudeFlow.value = 0f
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -288,7 +295,7 @@ class VoiceDictationController(
                         ?.trim()
                         .orEmpty()
                     if (text.isNotEmpty()) {
-                        _state.value = _state.value.copy(partialText = text)
+                        _state.update { it.copy(partialText = text) }
                         onPartialCallback?.invoke(text)
                     }
                 }
@@ -412,13 +419,13 @@ class VoiceDictationController(
                 override fun onRmsChanged(rmsdB: Float) {
                     if (activeConfig !== config || speechRecognizer !== recognizer) return
                     val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                    _state.value = _state.value.copy(amplitude = normalized)
+                    _amplitudeFlow.value = normalized
                 }
 
                 override fun onEndOfSpeech() {
                     if (!isCurrent()) return
                     stopGate.ended()
-                    _state.value = _state.value.copy(amplitude = 0f)
+                    _amplitudeFlow.value = 0f
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -431,7 +438,7 @@ class VoiceDictationController(
                         ?.trim()
                         .orEmpty()
                     if (text.isNotEmpty()) {
-                        _state.value = _state.value.copy(partialText = text)
+                        _state.update { it.copy(partialText = text) }
                         onPartialCallback?.invoke(text)
                     }
                 }
@@ -569,7 +576,7 @@ class VoiceDictationController(
                                 claudePendingText = seg
                                 mainHandler.post {
                                     if (activeConfig === config) {
-                                        _state.value = _state.value.copy(partialText = seg)
+                                        _state.update { it.copy(partialText = seg) }
                                         onPartialCallback?.invoke(seg)
                                     }
                                 }
@@ -640,7 +647,7 @@ class VoiceDictationController(
                     onCaptureFrame = { frame, rms ->
                         if (activeConfig !== config || claudeStopping) return@start
                         claudeVoiceClient.sendAudioPcm(frame)
-                        _state.value = _state.value.copy(amplitude = rms)
+                        _amplitudeFlow.value = rms
                     },
                     onError = { err ->
                         mainHandler.post {
@@ -676,7 +683,8 @@ class VoiceDictationController(
         if (claudeStopping) return
         claudeStopping = true
         stopAudioEngine()
-        _state.value = _state.value.copy(isRecording = false, amplitude = 0f)
+        _amplitudeFlow.value = 0f
+        _state.update { it.copy(isRecording = false, amplitude = 0f) }
         claudeVoiceClient.finish()
         transcribeJob?.cancel()
         transcribeJob = scope.launch {
@@ -746,7 +754,7 @@ class VoiceDictationController(
                         }
                         buffer.write(frame)
                     }
-                    _state.value = _state.value.copy(amplitude = rms)
+                    _amplitudeFlow.value = rms
                     if (config.autoStopOnSilence) {
                         if (rms >= SPEECH_RMS_THRESHOLD) {
                             sawSpeechActivity = true
@@ -798,7 +806,8 @@ class VoiceDictationController(
             return
         }
 
-        _state.value = _state.value.copy(isRecording = false, amplitude = 0f)
+        _amplitudeFlow.value = 0f
+        _state.update { it.copy(isRecording = false, amplitude = 0f) }
         val finalCallback = onFinalCallback
         val errorCallback = onErrorCallback
 
@@ -919,6 +928,7 @@ class VoiceDictationController(
 
     private fun reportError(message: String) {
         val errCb = onErrorCallback
+        _amplitudeFlow.value = 0f
         _state.value = DictationState(isRecording = false, amplitude = 0f, error = message)
         errCb?.invoke(message)
     }

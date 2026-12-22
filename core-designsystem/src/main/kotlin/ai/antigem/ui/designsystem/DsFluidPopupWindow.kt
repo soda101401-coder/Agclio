@@ -381,12 +381,11 @@ internal fun DsFluidPopupWindowBody(
                     val old = p.body.topLeft
                     val target = pose.platter.topLeft
                     bodyLayer.alpha = pose.bodyAlpha
-                    val rawBlur = pose.bodyBlurDp * densityValue
-                    val blur = if (rawBlur < .5f) 0 else ((rawBlur / 2f).roundToInt() * 2).coerceAtLeast(1)
-                    val nextEffect = if (blur > 0) blurs.getOrPut(blur) {
-                        AndroidRenderEffect.createBlurEffect(blur.toFloat(), blur.toFloat(), Shader.TileMode.DECAL)
-                            .asComposeRenderEffect()
-                    } else null
+                    val nextEffect = dsCachedBlurEffect(
+                        cache = blurs,
+                        rawBlurPx = pose.bodyBlurDp * densityValue,
+                        tileMode = Shader.TileMode.DECAL,
+                    )
                     if (bodyLayer.renderEffect != nextEffect) bodyLayer.renderEffect = nextEffect
                     withTransform({
                         translate(target.x - old.x * factor, target.y - old.y * factor)
@@ -466,6 +465,26 @@ private fun fluidSmoothStep(edge0: Float, edge1: Float, x: Float): Float {
     if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
     val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
+}
+
+/**
+ * Returns a 2px-quantized [RenderEffect] blur cached in [cache] so animations do not allocate
+ * platform RenderEffect objects every frame. Returns null when [rawBlurPx] is below 0.5px.
+ */
+internal fun dsCachedBlurEffect(
+    cache: MutableMap<Int, RenderEffect>,
+    rawBlurPx: Float,
+    tileMode: Shader.TileMode = Shader.TileMode.DECAL,
+): RenderEffect? {
+    val blur = if (rawBlurPx < 0.5f) 0 else ((rawBlurPx / 2f).roundToInt() * 2).coerceAtLeast(1)
+    return if (blur > 0) {
+        cache.getOrPut(blur) {
+            AndroidRenderEffect.createBlurEffect(blur.toFloat(), blur.toFloat(), tileMode)
+                .asComposeRenderEffect()
+        }
+    } else {
+        null
+    }
 }
 
 /** Smooth union of two rounded signed-distance fields (third_party/NOTICES.md). */

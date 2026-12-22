@@ -52,10 +52,15 @@ internal class AgentCoalescingTask(
                             }
                         }
                         if (!shouldRun) break
-                        lastRunAtNs = System.nanoTime()
+                        val startedAtNs = System.nanoTime()
+                        lastRunAtNs = startedAtNs
                         action()
                         if (intervalMs > 0L) {
-                            delay(intervalMs)
+                            val elapsedMs = (System.nanoTime() - startedAtNs) / 1_000_000L
+                            val remainingMs = (intervalMs - elapsedMs).coerceAtLeast(0L)
+                            if (remainingMs > 0L) {
+                                delay(remainingMs)
+                            }
                         }
                     }
                 } finally {

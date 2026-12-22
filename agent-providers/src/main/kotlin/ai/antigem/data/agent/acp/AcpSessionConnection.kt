@@ -106,7 +106,7 @@ internal suspend fun AcpChatBackend.connectSession(
             val launch = launch(runtime, record.provider, selectedDirectory(conversation), applyPermissionMode = !teamOpenCode)
             AcpConnection(
                 launch,
-                onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
+                onNotification = { envelope -> withContext(acpWorker) {
                     if (executors[id] === executor && executor.connectionRevision == revision) update(id, executor, envelope)
                 } },
                 onPermission = { request -> requestApproval(id, executor, revision, request) },
@@ -210,7 +210,7 @@ internal suspend fun AcpChatBackend.connectSession(
             }
         }
         val onSetupResponse: suspend (JsonObject) -> Unit = { response ->
-            withContext(Dispatchers.Main.immediate) {
+            withContext(acpWorker) {
                 check(executors[id] === executor && executor.connectionRevision == revision) {
                     "ACP 会话连接已失效"
                 }

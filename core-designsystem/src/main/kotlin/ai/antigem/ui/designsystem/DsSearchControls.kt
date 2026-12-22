@@ -4,7 +4,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.isAppInDarkTheme
-import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +30,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,8 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -75,30 +74,51 @@ fun DsJellySearchBarHost(
     expandedAccessory: (@Composable () -> Unit)? = null,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
-    val progress by animateFloatAsState(
+    val progressState = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Springs.jellySearchMorph(),
         label = "ds_jelly_search_morph",
     )
-    val clamped = progress.coerceIn(0f, 1f)
-    val collapsedAlpha = (1f - clamped * 2.2f).coerceIn(0f, 1f)
-    val actionAlpha = ((clamped - 0.35f) / 0.65f).coerceIn(0f, 1f)
-    val fieldVisible = clamped > 0.02f || expanded
-    val fieldAlpha = (clamped / 0.18f).coerceIn(0f, 1f)
-    val inputPhase = ((clamped - 0.25f) / 0.75f).coerceIn(0f, 1f)
+    val isMorphing by remember(progressState, expanded) {
+        derivedStateOf {
+            val p = progressState.value
+            if (expanded) p < 0.999f else p > 0.001f
+        }
+    }
+    DsRouteMotionToken(active = isMorphing, kind = DsRouteMotionKind.Gesture)
+
+    val showCollapsed by remember(progressState) {
+        derivedStateOf {
+            val clamped = progressState.value.coerceIn(0f, 1f)
+            (1f - clamped * 2.2f) > 0.01f
+        }
+    }
+    val showField by remember(progressState, expanded) {
+        derivedStateOf {
+            expanded || progressState.value.coerceIn(0f, 1f) > 0.02f
+        }
+    }
+    val showAction by remember(progressState) {
+        derivedStateOf {
+            val clamped = progressState.value.coerceIn(0f, 1f)
+            ((clamped - 0.35f) / 0.65f) > 0.01f
+        }
+    }
     val hasGlassBackdrop = dsMaterialHasBackdrop()
-    val blurEffectCache = remember { mutableMapOf<Int, RenderEffect>() }
+    val blurCache = remember { mutableMapOf<Int, RenderEffect>() }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (collapsedAlpha > 0.01f) {
+            if (showCollapsed) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
+                            val clamped = progressState.value.coerceIn(0f, 1f)
+                            val collapsedAlpha = (1f - clamped * 2.2f).coerceIn(0f, 1f)
                             alpha = collapsedAlpha
                             translationX = -12.dp.toPx() * (1f - collapsedAlpha)
                         },
@@ -107,49 +127,78 @@ fun DsJellySearchBarHost(
                 }
             }
 
-            if (fieldVisible || actionAlpha > 0.01f) {
-                BoxWithConstraints(
+            if (showField || showAction) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(expandedRowPadding)
                         .heightIn(min = 46.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
-                    if (fieldVisible) {
-                        val expandedFieldWidth = (maxWidth - actionSlotSize - gap).coerceAtLeast(actionSlotSize)
-                        val capsuleWidth = actionSlotSize + (expandedFieldWidth - actionSlotSize) * clamped
-                        val endOffset = if (triggerOnEnd) (actionSlotSize + gap) * clamped else 0.dp
+                    if (showField) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(end = endOffset)
-                                .width(capsuleWidth)
-                                .heightIn(min = 46.dp)
-                                .graphicsLayer { alpha = fieldAlpha },
+                                .layout { measurable, constraints ->
+                                    val clamped = progressState.value.coerceIn(0f, 1f)
+                                    val slotPx = actionSlotSize.toPx()
+                                    val gapPx = gap.toPx()
+                                    val maxW = constraints.maxWidth.toFloat()
+                                    val expandedFieldW = (maxW - slotPx - gapPx).coerceAtLeast(slotPx)
+                                    val capsuleW = (slotPx + (expandedFieldW - slotPx) * clamped)
+                                        .roundToInt()
+                                        .coerceAtLeast(0)
+                                    val endOffsetPx = if (triggerOnEnd) {
+                                        ((slotPx + gapPx) * clamped).roundToInt()
+                                    } else {
+                                        0
+                                    }
+                                    val minH = 46.dp.roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
+                                    val placeable = measurable.measure(
+                                        constraints.copy(
+                                            minWidth = capsuleW,
+                                            maxWidth = capsuleW,
+                                            minHeight = minH,
+                                        ),
+                                    )
+                                    layout((placeable.width + endOffsetPx).coerceAtLeast(0), placeable.height) {
+                                        placeable.placeRelative(0, 0)
+                                    }
+                                }
+                                .graphicsLayer {
+                                    val clamped = progressState.value.coerceIn(0f, 1f)
+                                    alpha = (clamped / 0.18f).coerceIn(0f, 1f)
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             expandedField(
                                 Modifier
                                     .fillMaxWidth()
                                     .graphicsLayer {
-                                        val blurPx = if (!hasGlassBackdrop && clamped in 0.05f..0.85f) (1f - inputPhase) * 4.dp.toPx() else 0f
-                                        val blurBucket = if (blurPx >= 0.5f) ((blurPx * 0.5f).roundToInt().coerceAtLeast(1) * 2) else 0
-                                        renderEffect = if (blurBucket > 0) {
-                                            blurEffectCache.getOrPut(blurBucket) {
-                                                val r = blurBucket.toFloat()
-                                                AndroidRenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP).asComposeRenderEffect()
-                                            }
-                                        } else null
+                                        val clamped = progressState.value.coerceIn(0f, 1f)
+                                        val inputPhase = ((clamped - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                                        val blurPx = if (!hasGlassBackdrop && clamped in 0.05f..0.85f) {
+                                            (1f - inputPhase) * 4.dp.toPx()
+                                        } else {
+                                            0f
+                                        }
+                                        renderEffect = dsCachedBlurEffect(
+                                            cache = blurCache,
+                                            rawBlurPx = blurPx,
+                                            tileMode = Shader.TileMode.CLAMP,
+                                        )
                                     }
                             )
                         }
                     }
 
-                    if (actionAlpha > 0.01f) {
+                    if (showAction) {
                         Box(
                             modifier = Modifier
                                 .align(if (triggerOnEnd) Alignment.CenterEnd else Alignment.CenterStart)
                                 .graphicsLayer {
+                                    val clamped = progressState.value.coerceIn(0f, 1f)
+                                    val actionAlpha = ((clamped - 0.35f) / 0.65f).coerceIn(0f, 1f)
                                     alpha = actionAlpha
                                     val s = 0.6f + 0.4f * actionAlpha
                                     scaleX = s

@@ -396,7 +396,7 @@ fun DsSnapBottomSheet(
                 source: NestedScrollSource,
             ): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
-                // FlClash startedAtEdge gate: never pull the sheet down mid-gesture after scrolling a list to top.
+                // startedAtEdge gate: never pull the sheet down mid-gesture after scrolling a list to top.
                 if (consumed.y > 0f && !sheetHeld) {
                     startedAtEdge = false
                 }
@@ -476,7 +476,7 @@ fun DsSnapBottomSheet(
             val hasBelow = myIndex > 0
             val nextAbove = if (myIndex >= 0) sheetStack.entries.getOrNull(myIndex + 1) else null
 
-            val sheetMoving = presentation.isRunning || heightAnim.isRunning || isClosing
+            val sheetMoving = isDragging || presentation.isRunning || heightAnim.isRunning || isClosing
             DsRouteMotionToken(active = sheetMoving, kind = DsRouteMotionKind.Sheet)
 
             val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
@@ -564,45 +564,58 @@ fun DsSnapBottomSheet(
 
                 // 2. Unified floating-card-to-full-width SnapSheet container
                 val minH = stopsPx.firstOrNull() ?: mediumPx
-                val maxH = stopsPx.lastOrNull() ?: tallestPx
-                val currentH = if (initializedHeight) shownHeight() else minH
-                val reach = DsSnapSheetMath.reach(currentH, mediumPx, tallestPx)
-                val floatFactor = DsSnapSheetMath.floatFactor(reach, imePx, keyboardUnfloatPx)
-                val floatScale = DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
-                currentFloatScale = floatScale
-                val coverPresentation = nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                val coverReach = nextAbove?.reach?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                val cover = coverPresentation * coverReach * reach
-                val totalScale =
-                    (1f - (1f - DsSnapSheetMath.STACKED_SCALE) * cover) * floatScale
-
-                val corners = DsSnapSheetMath.adaptiveCornerRadiiPx(
-                    displayTopStartPx = displayCornersPx[0],
-                    displayTopEndPx = displayCornersPx[1],
-                    displayBottomStartPx = displayCornersPx[2],
-                    displayBottomEndPx = displayCornersPx[3],
-                    maxCornerPx = maxCornerPx,
-                    fallbackCornerPx = fallbackCornerPx,
-                    floatFactor = floatFactor,
-                )
-                val dynamicShape = RoundedCornerShape(
-                    topStart = corners.topStart,
-                    topEnd = corners.topEnd,
-                    bottomStart = corners.bottomStart,
-                    bottomEnd = corners.bottomEnd,
-                )
-
-                val sheetPx = max(currentH, minH) + imePx
-                val belowPx = max(minH - currentH, 0f)
-                val compensatedH = DsSnapSheetMath.compensatedHeight(
-                    sheetPx = sheetPx,
-                    belowPx = belowPx,
-                    stackedPeekPx = stackedPeekPx,
-                    cover = cover,
-                    floatInsetPx = floatInsetPx,
-                    floatFactor = floatFactor,
-                    totalScale = totalScale,
-                )
+                val currentDisplayCorners by rememberUpdatedState(displayCornersPx)
+                val currentMaxCornerPx by rememberUpdatedState(maxCornerPx)
+                val currentFallbackCornerPx by rememberUpdatedState(fallbackCornerPx)
+                val currentImePxState by rememberUpdatedState(imePx)
+                val currentKeyboardUnfloatPx by rememberUpdatedState(keyboardUnfloatPx)
+                val currentMinH by rememberUpdatedState(minH)
+                val currentMediumPxState by rememberUpdatedState(mediumPx)
+                val currentTallestPxState by rememberUpdatedState(tallestPx)
+                val sheetShape = remember {
+                    object : Shape {
+                        override fun createOutline(
+                            size: androidx.compose.ui.geometry.Size,
+                            layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                            density: androidx.compose.ui.unit.Density,
+                        ): androidx.compose.ui.graphics.Outline {
+                            val h = if (initializedHeight) shownHeight() else currentMinH
+                            val reach = DsSnapSheetMath.reach(h, currentMediumPxState, currentTallestPxState)
+                            val floatFactor = DsSnapSheetMath.floatFactor(
+                                reach = reach,
+                                imePx = currentImePxState,
+                                keyboardUnfloatPx = currentKeyboardUnfloatPx,
+                            )
+                            val dc = currentDisplayCorners
+                            val corners = DsSnapSheetMath.adaptiveCornerRadiiPx(
+                                displayTopStartPx = dc[0],
+                                displayTopEndPx = dc[1],
+                                displayBottomStartPx = dc[2],
+                                displayBottomEndPx = dc[3],
+                                maxCornerPx = currentMaxCornerPx,
+                                fallbackCornerPx = currentFallbackCornerPx,
+                                floatFactor = floatFactor,
+                            )
+                            val isLtr = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr
+                            val tl = if (isLtr) corners.topStart else corners.topEnd
+                            val tr = if (isLtr) corners.topEnd else corners.topStart
+                            val bl = if (isLtr) corners.bottomStart else corners.bottomEnd
+                            val br = if (isLtr) corners.bottomEnd else corners.bottomStart
+                            return androidx.compose.ui.graphics.Outline.Rounded(
+                                androidx.compose.ui.geometry.RoundRect(
+                                    left = 0f,
+                                    top = 0f,
+                                    right = size.width,
+                                    bottom = size.height,
+                                    topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(tl),
+                                    topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(tr),
+                                    bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(br),
+                                    bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(bl),
+                                ),
+                            )
+                        }
+                    }
+                }
 
                 val dragState = rememberDraggableState { delta ->
                     applyDragDelta(-delta, stretches = true)
@@ -614,6 +627,18 @@ fun DsSnapBottomSheet(
                         .widthIn(max = sheetMaxWidth)
                         .fillMaxWidth()
                         .graphicsLayer {
+                            val currentH = if (initializedHeight) shownHeight() else minH
+                            val reach = DsSnapSheetMath.reach(currentH, mediumPx, tallestPx)
+                            val floatFactor = DsSnapSheetMath.floatFactor(reach, imePx, keyboardUnfloatPx)
+                            val floatScale = DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
+                            currentFloatScale = floatScale
+                            val coverPresentation = nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                            val coverReach = nextAbove?.reach?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                            val cover = coverPresentation * coverReach * reach
+                            val totalScale =
+                                (1f - (1f - DsSnapSheetMath.STACKED_SCALE) * cover) * floatScale
+                            val sheetPx = max(currentH, minH) + imePx
+                            val belowPx = max(minH - currentH, 0f)
                             val p = shownPresentation()
                             val topY = (viewportH - sheetPx) + belowPx +
                                 (1f - p) * (sheetPx + floatInsetPx) - stackedPeekPx * cover
@@ -621,7 +646,7 @@ fun DsSnapBottomSheet(
                             scaleX = totalScale
                             scaleY = totalScale
                             transformOrigin = TransformOrigin(0.5f, 0f)
-                            shape = dynamicShape
+                            shape = sheetShape
                             clip = false
                         }
                         .pointerInput(Unit) {
@@ -650,11 +675,11 @@ fun DsSnapBottomSheet(
                                     alphaScale = 1f,
                                 )
                                 .dsSurfaceInnerRim(
-                                    shape = dynamicShape,
+                                    shape = sheetShape,
                                     tier = DsSurfaceRimTier.FLOATING,
                                     enabled = frostedBackdrop == null,
                                 )
-                                .dsFrostedSurface(frostedBackdrop, dynamicShape, containerColor, sheetIsDark)
+                                .dsFrostedSurface(frostedBackdrop, sheetShape, containerColor, sheetIsDark)
                                 .semantics {
                                     if (dismissible) dismiss {
                                         requestAnimatedDismiss()
@@ -666,8 +691,35 @@ fun DsSnapBottomSheet(
                                     val maxNaturalH = tallestPx.roundToInt().coerceAtLeast(1)
                                     val targetH = when {
                                         isLookingAhead -> null
-                                        initializedHeight && compensatedH > 1f ->
-                                            compensatedH.roundToInt().coerceIn(1, viewportH.roundToInt())
+                                        initializedHeight -> {
+                                            val currentH = shownHeight()
+                                            val reach = DsSnapSheetMath.reach(currentH, mediumPx, tallestPx)
+                                            val floatFactor = DsSnapSheetMath.floatFactor(reach, imePx, keyboardUnfloatPx)
+                                            val floatScale = DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
+                                            val coverPresentation =
+                                                nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                                            val coverReach =
+                                                nextAbove?.reach?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                                            val cover = coverPresentation * coverReach * reach
+                                            val totalScale =
+                                                (1f - (1f - DsSnapSheetMath.STACKED_SCALE) * cover) * floatScale
+                                            val sheetPx = max(currentH, minH) + imePx
+                                            val belowPx = max(minH - currentH, 0f)
+                                            val compensatedH = DsSnapSheetMath.compensatedHeight(
+                                                sheetPx = sheetPx,
+                                                belowPx = belowPx,
+                                                stackedPeekPx = stackedPeekPx,
+                                                cover = cover,
+                                                floatInsetPx = floatInsetPx,
+                                                floatFactor = floatFactor,
+                                                totalScale = totalScale,
+                                            )
+                                            if (compensatedH > 1f) {
+                                                compensatedH.roundToInt().coerceIn(1, viewportH.roundToInt())
+                                            } else {
+                                                null
+                                            }
+                                        }
                                         measuredContentPx > 0f -> measuredContentPx.roundToInt().coerceIn(1, maxNaturalH)
                                         else -> null
                                     }
@@ -685,7 +737,7 @@ fun DsSnapBottomSheet(
                                         placeable.placeRelative(0, 0)
                                     }
                                 },
-                            shape = dynamicShape,
+                            shape = sheetShape,
                             color = if (frostedBackdrop == null) containerColor else Color.Transparent,
                             contentColor = contentColor,
                             tonalElevation = AgclioDesign.elevation.flat,

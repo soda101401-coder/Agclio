@@ -179,7 +179,7 @@ internal suspend fun AcpChatBackend.requestApproval(id: String, executor: Execut
     val reply = CompletableDeferred<JsonObject>()
     val approval = Approval(request, reply)
     return try {
-        val accepted = withContext(Dispatchers.Main.immediate) {
+        val accepted = withContext(acpWorker) {
             val current = stateOrNull(id)
             val accepted = if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
                 localTeamOwner(id)?.active?.invoke() == false ||
@@ -198,7 +198,7 @@ internal suspend fun AcpChatBackend.requestApproval(id: String, executor: Execut
         }
         if (!accepted) permissionResult(null) else reply.await()
     } finally {
-        withContext(Dispatchers.Main.immediate + kotlinx.coroutines.NonCancellable) {
+        withContext(acpWorker + kotlinx.coroutines.NonCancellable) {
             change(id) { it.copy(approvals = it.approvals.filterNot { pending -> pending === approval }) }
         }
     }
@@ -211,7 +211,7 @@ internal suspend fun AcpChatBackend.requestElicitation(id: String, executor: Exe
     val urlRequest = AcpUrlElicitation.parse(params)
     if (form == null && urlRequest == null) return elicitationResult("decline")
     val requestScopeId = params["requestId"]
-    val pending = withContext(Dispatchers.Main.immediate) {
+    val pending = withContext(acpWorker) {
         val record = stateOrNull(id)?.transcript
         val scopeSession = if (requestScopeId != null) {
             val client = executor.client ?: executor.sharedAgy?.client
@@ -223,7 +223,7 @@ internal suspend fun AcpChatBackend.requestElicitation(id: String, executor: Exe
             requestScopeId = requestScopeId, connectionRevision = revision)
     }
     return try {
-        val accepted = withContext(Dispatchers.Main.immediate) {
+        val accepted = withContext(acpWorker) {
             val current = stateOrNull(id)
             val accepted = if (executors[id] !== executor || executor.connectionRevision != revision ||
                 current == null ||
@@ -241,7 +241,7 @@ internal suspend fun AcpChatBackend.requestElicitation(id: String, executor: Exe
         }
         if (!accepted) elicitationResult("cancel") else pending.reply.await()
     } finally {
-        withContext(Dispatchers.Main.immediate + NonCancellable) {
+        withContext(acpWorker + NonCancellable) {
             change(id) { it.copy(elicitations = it.elicitations.filterNot { item -> item === pending }) }
         }
     }
@@ -333,13 +333,13 @@ private class AcpChunkCoalescer(
     var lastChunkKind: String? = null
     val task = AgentCoalescingTask(
         scope = backend.scope,
-        context = Dispatchers.Main.immediate,
+        context = backend.acpWorker,
         intervalMs = ACP_CHUNK_COALESCE_MS,
         action = { backend.flushBufferedAcpChunks(id, executor) },
     )
 }
 
-private val acpChunkCoalescers = java.util.WeakHashMap<Executor, AcpChunkCoalescer>()
+private val acpChunkCoalescers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Executor, AcpChunkCoalescer>())
 
 internal fun AcpChatBackend.flushBufferedAcpChunks(id: String, executor: Executor, resetWindow: Boolean = false) {
     val coalescer = acpChunkCoalescers[executor] ?: return
@@ -466,7 +466,9 @@ internal fun AcpChatBackend.update(id: String, executor: Executor, envelope: Jso
             val target = transcript.messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT && it.isStreaming }
             if (foreground && toolOwner < 0 && target != null) {
                 transcriptStore.append(id, envelope)
-                val coalescer = acpChunkCoalescers.getOrPut(executor) { AcpChunkCoalescer(this, id, executor) }
+                val coalescer = synchronized(acpChunkCoalescers) {
+                    acpChunkCoalescers.getOrPut(executor) { AcpChunkCoalescer(this, id, executor) }
+                }
                 val desiredPhase = if (incomingKind == "agent_thought_chunk") AgentRunPhase.THINKING else AgentRunPhase.GENERATING
                 val isFirstOrPhaseChange = coalescer.lastMessageId != target.id ||
                     coalescer.lastChunkKind != incomingKind ||

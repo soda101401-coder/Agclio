@@ -12,8 +12,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Orchestrates full-duplex Voice Mode across five interchangeable engines:
@@ -73,6 +76,14 @@ class VoiceModeSessionController(
     internal val _state = MutableStateFlow(VoiceSessionState())
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
 
+    internal val _inputAmplitude = MutableStateFlow(0f)
+    val inputAmplitudeFlow: StateFlow<Float> = _inputAmplitude.asStateFlow()
+
+    internal val _outputAmplitude = MutableStateFlow(0f)
+    val outputAmplitudeFlow: StateFlow<Float> = _outputAmplitude.asStateFlow()
+
+    private val streamingTextMutex = Mutex()
+
     private data class CascadedSentence(val turnGen: Long, val text: String)
 
     internal val engineLock = Any()
@@ -127,6 +138,8 @@ class VoiceModeSessionController(
         activeEngine = resolvedEngine
         cascadedStartedAtMs = if (resolvedEngine == VoiceModeEngine.AGENT_CASCADED) System.currentTimeMillis() else 0L
 
+        _inputAmplitude.value = 0f
+        _outputAmplitude.value = 0f
         _state.value = VoiceSessionState(
             phase = VoiceSessionPhase.CONNECTING,
             engine = resolvedEngine,
@@ -172,7 +185,7 @@ class VoiceModeSessionController(
         }
         val updated = VoicePreferences.settings.value
         activeSettings = updated
-        _state.value = _state.value.copy(activeVoiceName = voiceNameFor(targetEngine, updated))
+        _state.update { it.copy(activeVoiceName = voiceNameFor(targetEngine, updated)) }
 
         if (sessionActive && (
                 targetEngine == VoiceModeEngine.AGY_NATIVE ||
@@ -245,6 +258,8 @@ class VoiceModeSessionController(
         codexPlaybackJob = null
         engineToStop?.stop()
 
+        _inputAmplitude.value = 0f
+        _outputAmplitude.value = 0f
         _state.value = VoiceSessionState(
             phase = VoiceSessionPhase.IDLE,
             engine = activeEngine,
@@ -254,26 +269,32 @@ class VoiceModeSessionController(
 
     fun toggleDiscussOnly() {
         if (!sessionActive || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
-        val next = !_state.value.discussOnly
-        _state.value = _state.value.copy(discussOnly = next)
+        var next = false
+        _state.update { cur ->
+            next = !cur.discussOnly
+            cur.copy(discussOnly = next)
+        }
         VoicePreferences.update(appContext) { it.copy(voiceCallDiscussOnly = next) }
     }
 
     fun updatePhoneCallThinkingTier(tier: VoiceCallThinkingTier?) {
         if (sessionActive && activeEngine == VoiceModeEngine.AGENT_CASCADED) {
-            _state.value = _state.value.copy(activeThinkingTier = tier)
+            _state.update { it.copy(activeThinkingTier = tier) }
         }
     }
 
     fun updatePhoneCallTeam(count: Int, announcement: String?) {
         if (!sessionActive || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
-        val current = _state.value
-        _state.value = current.copy(activeTeamTasks = count, teamUpdate = announcement ?: current.teamUpdate)
+        var current = _state.value
+        _state.update { cur ->
+            cur.copy(activeTeamTasks = count, teamUpdate = announcement ?: cur.teamUpdate).also { current = it }
+        }
         if (announcement == null || current.isMuted || current.phase != VoiceSessionPhase.LISTENING ||
-            current.inputAmplitude > 0f || pendingTranscript != null || awaitingAnswer) return
+            _inputAmplitude.value > 0f || pendingTranscript != null || awaitingAnswer) return
         val channel = sentenceChannel ?: return
         dictationController.cancel()
-        _state.value = _state.value.copy(phase = VoiceSessionPhase.SPEAKING, inputAmplitude = 0f)
+        _inputAmplitude.value = 0f
+        _state.update { it.copy(phase = VoiceSessionPhase.SPEAKING, inputAmplitude = 0f) }
         val turnGen = ttsTurnGeneration.get()
         channel.trySend(CascadedSentence(turnGen, announcement))
         channel.trySend(CascadedSentence(turnGen, ""))
@@ -287,18 +308,17 @@ class VoiceModeSessionController(
         } else {
             null
         }
-        if (_state.value.statusDetail != detail) {
-            _state.value = _state.value.copy(statusDetail = detail)
-        }
+        _state.update { cur -> if (cur.statusDetail != detail) cur.copy(statusDetail = detail) else cur }
     }
 
     fun toggleMute() {
         if (!sessionActive) return
-        val nextMuted = !_state.value.isMuted
-        _state.value = _state.value.copy(
-            isMuted = nextMuted,
-            inputAmplitude = if (nextMuted) 0f else _state.value.inputAmplitude
-        )
+        var nextMuted = false
+        _state.update { cur ->
+            nextMuted = !cur.isMuted
+            cur.copy(isMuted = nextMuted, inputAmplitude = 0f)
+        }
+        if (nextMuted) _inputAmplitude.value = 0f
         synchronized(engineLock) { duplexEngine }?.setMuted(nextMuted)
 
         if (activeEngine == VoiceModeEngine.AGENT_CASCADED) {
@@ -327,62 +347,81 @@ class VoiceModeSessionController(
                 spokenSentenceCount = 0
                 awaitingAnswer = false
                 onInterruptAgent()
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.INTERRUPTED,
-                    outputAmplitude = 0f,
-                    statusDetail = if (zh()) "已打断" else "Interrupted"
-                )
+                _outputAmplitude.value = 0f
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.INTERRUPTED,
+                        outputAmplitude = 0f,
+                        statusDetail = if (zh()) "已打断" else "Interrupted"
+                    )
+                }
                 beginCascadedListening(activeSettings)
             }
 
             VoiceModeEngine.OPENAI_REALTIME -> {
                 synchronized(engineLock) { duplexEngine }?.flushPlayback()
                 realtimeClient.cancelResponse()
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.LISTENING,
-                    outputAmplitude = 0f,
-                    statusDetail = if (zh()) "正在聆听" else "Listening"
-                )
+                _outputAmplitude.value = 0f
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        outputAmplitude = 0f,
+                        statusDetail = if (zh()) "正在聆听" else "Listening"
+                    )
+                }
             }
 
             VoiceModeEngine.AGY_NATIVE,
             VoiceModeEngine.CODEX_NATIVE,
             VoiceModeEngine.GEMINI_LIVE -> {
                 synchronized(engineLock) { duplexEngine }?.flushPlayback()
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.LISTENING,
-                    outputAmplitude = 0f,
-                    statusDetail = if (zh()) "正在聆听" else "Listening"
-                )
+                _outputAmplitude.value = 0f
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        outputAmplitude = 0f,
+                        statusDetail = if (zh()) "正在聆听" else "Listening"
+                    )
+                }
             }
         }
     }
 
     fun onAgentStreamingText(fullText: String, isStreaming: Boolean) {
         if (!sessionActive || !awaitingAnswer || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
+        val expectedTurnGen = ttsTurnGeneration.get()
+        val skipCode = activeSettings.speakableCodeFilterEnabled
+        scope.launch(Dispatchers.Default) {
+            streamingTextMutex.withLock {
+                if (!sessionActive || !awaitingAnswer || activeEngine != VoiceModeEngine.AGENT_CASCADED ||
+                    expectedTurnGen != ttsTurnGeneration.get()
+                ) return@withLock
 
-        val filtered = SpeakableTextFilter.toSpeakableText(
-            raw = fullText,
-            skipCodeBlocks = activeSettings.speakableCodeFilterEnabled
-        )
-        _state.value = _state.value.copy(assistantTranscript = filtered)
+                val filtered = SpeakableTextFilter.toSpeakableText(
+                    raw = fullText,
+                    skipCodeBlocks = skipCode
+                )
+                _state.update { it.copy(assistantTranscript = filtered) }
 
-        val sentences = SpeakableTextFilter.splitStreamingChunks(filtered, aggressiveFirstClause = true)
-        val readyCount = if (isStreaming) (sentences.size - 1).coerceAtLeast(0) else sentences.size
-        val turnGen = ttsTurnGeneration.get()
+                val sentences = SpeakableTextFilter.splitStreamingChunks(filtered, aggressiveFirstClause = true)
+                val readyCount = if (isStreaming) (sentences.size - 1).coerceAtLeast(0) else sentences.size
+                val turnGen = ttsTurnGeneration.get()
+                if (turnGen != expectedTurnGen || !sessionActive || !awaitingAnswer) return@withLock
 
-        if (readyCount > spokenSentenceCount) {
-            val channel = sentenceChannel
-            for (index in spokenSentenceCount until readyCount) {
-                channel?.trySend(CascadedSentence(turnGen, sentences[index]))
+                if (readyCount > spokenSentenceCount) {
+                    val channel = sentenceChannel
+                    for (index in spokenSentenceCount until readyCount) {
+                        channel?.trySend(CascadedSentence(turnGen, sentences[index]))
+                    }
+                    spokenSentenceCount = readyCount
+                }
+
+                if (!isStreaming) {
+                    awaitingAnswer = false
+                    // Queue an end-of-turn marker behind the last utterance, including an empty reply.
+                    sentenceChannel?.trySend(CascadedSentence(turnGen, ""))
+                }
             }
-            spokenSentenceCount = readyCount
-        }
-
-        if (!isStreaming) {
-            awaitingAnswer = false
-            // Queue an end-of-turn marker behind the last utterance, including an empty reply.
-            sentenceChannel?.trySend(CascadedSentence(turnGen, ""))
         }
     }
 
@@ -413,20 +452,29 @@ class VoiceModeSessionController(
         cascadedTtsSession = readAloudController.openCascadedTtsSession()
         startCascadedTtsPipeline()
         amplitudeCollectorJob = scope.launch {
-            dictationController.state.collect { dState ->
-                if (sessionActive && activeEngine == VoiceModeEngine.AGENT_CASCADED) {
-                    if (dState.needsVoiceModelSetup) {
-                        _state.value = _state.value.copy(
-                            phase = VoiceSessionPhase.ERROR,
-                            error = null,
-                            needsVoiceModelSetup = true,
-                            inputAmplitude = 0f,
-                            outputAmplitude = 0f,
-                            statusDetail = null
-                        )
-                        return@collect
+            launch {
+                dictationController.amplitudeFlow.collect { amp ->
+                    if (sessionActive && activeEngine == VoiceModeEngine.AGENT_CASCADED) {
+                        _inputAmplitude.value = amp
                     }
-                    _state.value = _state.value.copy(inputAmplitude = dState.amplitude)
+                }
+            }
+            launch {
+                dictationController.state.collect { dState ->
+                    if (sessionActive && activeEngine == VoiceModeEngine.AGENT_CASCADED && dState.needsVoiceModelSetup) {
+                        _inputAmplitude.value = 0f
+                        _outputAmplitude.value = 0f
+                        _state.update {
+                            it.copy(
+                                phase = VoiceSessionPhase.ERROR,
+                                error = null,
+                                needsVoiceModelSetup = true,
+                                inputAmplitude = 0f,
+                                outputAmplitude = 0f,
+                                statusDetail = null
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -447,9 +495,11 @@ class VoiceModeSessionController(
         pendingTranscript = null
         spokenSentenceCount = 0
         awaitingAnswer = true
-        _state.value = _state.value.copy(
-            phase = VoiceSessionPhase.THINKING, assistantTranscript = "", statusDetail = null, teamUpdate = null
-        )
+        _state.update {
+            it.copy(
+                phase = VoiceSessionPhase.THINKING, assistantTranscript = "", statusDetail = null, teamUpdate = null
+            )
+        }
         val directive = cascadedVoiceInstruction(activeSettings.voiceConcisePromptEnabled, _state.value.discussOnly)
         if (!onDispatchAgentPrompt(text, directive)) failSession("The current conversation is not ready to send.")
     }
@@ -474,14 +524,17 @@ class VoiceModeSessionController(
         confirmed = false
         spokenSentenceCount = 0
         awaitingAnswer = true
-        _state.value = _state.value.copy(
-            phase = VoiceSessionPhase.THINKING,
-            userTranscript = text,
-            assistantTranscript = "",
-            outputAmplitude = 0f,
-            statusDetail = null,
-            teamUpdate = null
-        )
+        _outputAmplitude.value = 0f
+        _state.update {
+            it.copy(
+                phase = VoiceSessionPhase.THINKING,
+                userTranscript = text,
+                assistantTranscript = "",
+                outputAmplitude = 0f,
+                statusDetail = null,
+                teamUpdate = null
+            )
+        }
         val directive = cascadedVoiceInstruction(activeSettings.voiceConcisePromptEnabled, _state.value.discussOnly)
         val ok = onDispatchAgentPrompt(text, directive)
         if (!ok) failSession("The current conversation is not ready to send.")
@@ -492,15 +545,17 @@ class VoiceModeSessionController(
         confirmed = false
         if (!sessionActive) return
         if (_state.value.isMuted) {
-            _state.value = _state.value.copy(phase = VoiceSessionPhase.LISTENING, statusDetail = null)
+            _state.update { it.copy(phase = VoiceSessionPhase.LISTENING, statusDetail = null) }
             return
         }
-        _state.value = _state.value.copy(
-            phase = VoiceSessionPhase.LISTENING,
-            statusDetail = if (zh()) "正在聆听" else "Listening",
-            error = null,
-            needsVoiceModelSetup = false
-        )
+        _state.update {
+            it.copy(
+                phase = VoiceSessionPhase.LISTENING,
+                statusDetail = if (zh()) "正在聆听" else "Listening",
+                error = null,
+                needsVoiceModelSetup = false
+            )
+        }
         val config = if (settings.voiceModeSttProvider == SttProviderKind.AUTO) {
             resolveAutoSttConfig?.invoke(settings.autoSendOnSilence) ?: DictationRequestConfig(
                 provider = SttProviderKind.SYSTEM_OFFLINE,
@@ -527,11 +582,12 @@ class VoiceModeSessionController(
         }
         dictationController.startWithConfig(
             config = config,
-            onPartial = { partial -> _state.value = _state.value.copy(userTranscript = partial) },
+            onPartial = { partial -> _state.update { it.copy(userTranscript = partial) } },
             onFinal = { finalText ->
                 if (!sessionActive || _state.value.isMuted) return@startWithConfig
                 pendingTranscript = finalText
-                _state.value = _state.value.copy(userTranscript = finalText, inputAmplitude = 0f, statusDetail = null)
+                _inputAmplitude.value = 0f
+                _state.update { it.copy(userTranscript = finalText, inputAmplitude = 0f, statusDetail = null) }
                 if (settings.autoSendOnSilence || confirmed) submitTranscript()
             },
             onError = { err ->
@@ -543,11 +599,13 @@ class VoiceModeSessionController(
                 ) {
                     beginCascadedListening(settings)
                 } else {
-                    _state.value = _state.value.copy(
-                        phase = VoiceSessionPhase.ERROR,
-                        error = err,
-                        statusDetail = err
-                    )
+                    _state.update {
+                        it.copy(
+                            phase = VoiceSessionPhase.ERROR,
+                            error = err,
+                            statusDetail = err
+                        )
+                    }
                 }
             }
         )
@@ -634,12 +692,12 @@ class VoiceModeSessionController(
                     }
 
                     is CascadedPlaybackItem.OpenAiStream -> {
-                        _state.value = _state.value.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null)
+                        _state.update { it.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null) }
                         try {
                             for (pcm in item.chunks) {
                                 if (!isActive || !sessionActive || item.turnGen != ttsTurnGeneration.get()) break
                                 ttsSession.writePcm(pcm, item.turnGen, ttsTurnGeneration::get) { amp ->
-                                    _state.value = _state.value.copy(outputAmplitude = amp)
+                                    _outputAmplitude.value = amp
                                 }
                             }
                             val synthErr = item.synthesisError.await()
@@ -658,12 +716,12 @@ class VoiceModeSessionController(
                             failSession(if (zh()) "朗读失败。" else "Read-aloud failed.")
                             break
                         } finally {
-                            _state.value = _state.value.copy(outputAmplitude = 0f)
+                            _outputAmplitude.value = 0f
                         }
                     }
 
                     is CascadedPlaybackItem.SystemSpeak -> {
-                        _state.value = _state.value.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null)
+                        _state.update { it.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null) }
                         try {
                             readAloudController.speakSystemSentence(item.sentence, item.speed)
                         } catch (cancelled: CancellationException) {
@@ -672,7 +730,7 @@ class VoiceModeSessionController(
                             failSession(if (zh()) "朗读失败。" else "Read-aloud failed.")
                             break
                         } finally {
-                            _state.value = _state.value.copy(outputAmplitude = 0f)
+                            _outputAmplitude.value = 0f
                         }
                     }
                 }
@@ -723,55 +781,66 @@ class VoiceModeSessionController(
             RealtimeServerEvent.SessionReady -> {
                 liveReady = true
                 reconnectAttempts = 0
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.LISTENING,
-                    isReconnecting = false,
-                    error = null,
-                    statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening"
-                )
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        isReconnecting = false,
+                        error = null,
+                        statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening"
+                    )
+                }
             }
 
             RealtimeServerEvent.SpeechStarted -> {
                 if (settings.bargeInEnabled) synchronized(engineLock) { duplexEngine }?.flushPlayback()
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.LISTENING,
-                    outputAmplitude = 0f,
-                    assistantTranscript = "",
-                    statusDetail = if (zh()) "正在聆听" else "Listening"
-                )
+                _outputAmplitude.value = 0f
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        outputAmplitude = 0f,
+                        assistantTranscript = "",
+                        statusDetail = if (zh()) "正在聆听" else "Listening"
+                    )
+                }
             }
 
             RealtimeServerEvent.SpeechStopped ->
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.THINKING,
-                    statusDetail = if (zh()) "思考中…" else "Thinking..."
-                )
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.THINKING,
+                        statusDetail = if (zh()) "思考中…" else "Thinking..."
+                    )
+                }
 
             is RealtimeServerEvent.InputTranscriptCompleted ->
-                _state.value = _state.value.copy(userTranscript = event.transcript)
+                _state.update { it.copy(userTranscript = event.transcript) }
 
             is RealtimeServerEvent.OutputAudioDelta -> {
-                val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.SPEAKING,
-                    outputAmplitude = outRms,
-                    statusDetail = if (zh()) "正在说话" else "Speaking"
-                )
+                synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k)
+                val speakingLabel = if (zh()) "正在说话" else "Speaking"
+                _state.update { cur ->
+                    if (cur.phase == VoiceSessionPhase.SPEAKING && cur.statusDetail == speakingLabel) cur
+                    else cur.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = speakingLabel)
+                }
             }
 
             is RealtimeServerEvent.OutputTranscriptDelta ->
-                _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.delta)
+                _state.update { it.copy(assistantTranscript = it.assistantTranscript + event.delta) }
 
             is RealtimeServerEvent.ToolCall -> runLiveAgentToolCall(ticket, event.instruction) { result ->
                 realtimeClient.sendToolOutput(event.callId, result)
             }
 
-            RealtimeServerEvent.ResponseDone ->
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.LISTENING,
-                    outputAmplitude = 0f,
-                    statusDetail = if (zh()) "正在聆听" else "Listening"
-                )
+            RealtimeServerEvent.ResponseDone -> {
+                _outputAmplitude.value = 0f
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        outputAmplitude = 0f,
+                        statusDetail = if (zh()) "正在聆听" else "Listening"
+                    )
+                }
+            }
 
             is RealtimeServerEvent.Error -> {
                 if (isPermanentReconnectError(event.message) ||
@@ -825,48 +894,57 @@ class VoiceModeSessionController(
             GeminiLiveEvent.SetupComplete -> {
                 liveReady = true
                 reconnectAttempts = 0
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.LISTENING,
-                    isReconnecting = false,
-                    error = null,
-                    statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening"
-                )
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        isReconnecting = false,
+                        error = null,
+                        statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening"
+                    )
+                }
             }
 
             GeminiLiveEvent.Interrupted -> {
                 synchronized(engineLock) { duplexEngine }?.flushPlayback()
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.INTERRUPTED,
-                    outputAmplitude = 0f,
-                    statusDetail = if (zh()) "已打断" else "Interrupted"
-                )
+                _outputAmplitude.value = 0f
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.INTERRUPTED,
+                        outputAmplitude = 0f,
+                        statusDetail = if (zh()) "已打断" else "Interrupted"
+                    )
+                }
             }
 
             is GeminiLiveEvent.InputTranscript ->
-                _state.value = _state.value.copy(userTranscript = (_state.value.userTranscript + " " + event.text).trim())
+                _state.update { it.copy(userTranscript = (it.userTranscript + " " + event.text).trim()) }
 
             is GeminiLiveEvent.OutputTranscript ->
-                _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.text)
+                _state.update { it.copy(assistantTranscript = it.assistantTranscript + event.text) }
 
             is GeminiLiveEvent.ToolCall -> runLiveAgentToolCall(ticket, event.instruction) { result ->
                 geminiLiveClient.sendToolResponse(event.id, event.name, result)
             }
 
             is GeminiLiveEvent.OutputAudioChunk -> {
-                val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.SPEAKING,
-                    outputAmplitude = outRms,
-                    statusDetail = if (zh()) "正在说话" else "Speaking"
-                )
+                synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k)
+                val speakingLabel = if (zh()) "正在说话" else "Speaking"
+                _state.update { cur ->
+                    if (cur.phase == VoiceSessionPhase.SPEAKING && cur.statusDetail == speakingLabel) cur
+                    else cur.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = speakingLabel)
+                }
             }
 
-            GeminiLiveEvent.TurnComplete ->
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.LISTENING,
-                    outputAmplitude = 0f,
-                    statusDetail = if (zh()) "正在聆听" else "Listening"
-                )
+            GeminiLiveEvent.TurnComplete -> {
+                _outputAmplitude.value = 0f
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        outputAmplitude = 0f,
+                        statusDetail = if (zh()) "正在聆听" else "Listening"
+                    )
+                }
+            }
 
             is GeminiLiveEvent.Error -> {
                 if (isPermanentReconnectError(event.message) ||
@@ -888,10 +966,12 @@ class VoiceModeSessionController(
             respond("No task instruction was provided.")
             return
         }
-        _state.value = _state.value.copy(
-            phase = VoiceSessionPhase.THINKING,
-            statusDetail = if (zh()) "正在执行 Agent 任务…" else "Running agent task..."
-        )
+        _state.update {
+            it.copy(
+                phase = VoiceSessionPhase.THINKING,
+                statusDetail = if (zh()) "正在执行 Agent 任务…" else "Running agent task..."
+            )
+        }
         scope.launch(Dispatchers.IO) {
             val raw = runCatching { executor(clean) }
                 .getOrElse { err -> "Task failed: ${err.message ?: "unknown error"}" }
@@ -905,15 +985,17 @@ class VoiceModeSessionController(
         if (!sessionActive || generation != ticket) return false
         if (settings.voiceModeEngine != VoiceModeEngine.AUTO || !canFallbackToCascaded()) return false
         activeEngine = VoiceModeEngine.AGENT_CASCADED
-        _state.value = _state.value.copy(
-            phase = VoiceSessionPhase.CONNECTING,
-            engine = VoiceModeEngine.AGENT_CASCADED,
-            manualSend = !settings.autoSendOnSilence,
-            statusDetail = reasonNote,
-            error = null,
-            isReconnecting = false,
-            activeVoiceName = voiceNameFor(VoiceModeEngine.AGENT_CASCADED, settings)
-        )
+        _state.update {
+            it.copy(
+                phase = VoiceSessionPhase.CONNECTING,
+                engine = VoiceModeEngine.AGENT_CASCADED,
+                manualSend = !settings.autoSendOnSilence,
+                statusDetail = reasonNote,
+                error = null,
+                isReconnecting = false,
+                activeVoiceName = voiceNameFor(VoiceModeEngine.AGENT_CASCADED, settings)
+            )
+        }
         startCascadedSession(settings)
         return true
     }
@@ -954,45 +1036,52 @@ class VoiceModeSessionController(
         when (event) {
             CodexRealtimeEvent.Started -> {
                 liveReady = true
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.LISTENING,
-                    outputAmplitude = 0f,
-                    isReconnecting = false,
-                    statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
-                    error = null
-                )
+                _outputAmplitude.value = 0f
+                _state.update {
+                    it.copy(
+                        phase = VoiceSessionPhase.LISTENING,
+                        outputAmplitude = 0f,
+                        isReconnecting = false,
+                        statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
+                        error = null
+                    )
+                }
             }
             is CodexRealtimeEvent.OutputAudioDelta -> {
                 liveReady = true
-                val outRms = synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k) ?: 0f
-                _state.value = _state.value.copy(
-                    phase = VoiceSessionPhase.SPEAKING,
-                    outputAmplitude = outRms,
-                    statusDetail = if (zh()) "正在说话" else "Speaking"
-                )
+                synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k)
+                val speakingLabel = if (zh()) "正在说话" else "Speaking"
+                _state.update { cur ->
+                    if (cur.phase == VoiceSessionPhase.SPEAKING && cur.statusDetail == speakingLabel) cur
+                    else cur.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = speakingLabel)
+                }
                 codexPlaybackJob?.cancel()
                 codexPlaybackJob = scope.launch {
                     delay(700L)
                     if (sessionActive && generation == ticket && _state.value.phase == VoiceSessionPhase.SPEAKING) {
-                        _state.value = _state.value.copy(
-                            phase = VoiceSessionPhase.LISTENING,
-                            outputAmplitude = 0f,
-                            statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
-                        )
+                        _outputAmplitude.value = 0f
+                        _state.update {
+                            it.copy(
+                                phase = VoiceSessionPhase.LISTENING,
+                                outputAmplitude = 0f,
+                                statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
+                            )
+                        }
                     }
                 }
             }
             is CodexRealtimeEvent.TranscriptDelta -> {
                 if (event.role.equals("user", ignoreCase = true)) {
-                    _state.value = _state.value.copy(userTranscript = _state.value.userTranscript + event.delta)
+                    _state.update { it.copy(userTranscript = it.userTranscript + event.delta) }
                 } else {
-                    _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.delta)
+                    _state.update { it.copy(assistantTranscript = it.assistantTranscript + event.delta) }
                 }
             }
             is CodexRealtimeEvent.TranscriptDone -> {
-                _state.value = if (event.role.equals("user", ignoreCase = true)) {
-                    _state.value.copy(userTranscript = event.text)
-                } else _state.value.copy(assistantTranscript = event.text)
+                val isUser = event.role.equals("user", ignoreCase = true)
+                _state.update { cur ->
+                    if (isUser) cur.copy(userTranscript = event.text) else cur.copy(assistantTranscript = event.text)
+                }
             }
             is CodexRealtimeEvent.Error, is CodexRealtimeEvent.Closed -> Unit
         }
@@ -1049,15 +1138,19 @@ class VoiceModeSessionController(
         agyVoiceClient.disconnect()
         engineToStop?.stop()
 
-        _state.value = _state.value.copy(
-            phase = VoiceSessionPhase.CONNECTING,
-            isReconnecting = true,
-            inputAmplitude = 0f,
-            outputAmplitude = 0f,
-            error = null,
-            statusDetail = if (zh()) "网络波动，正在重连 ($attempt/$MAX_RECONNECT_ATTEMPTS)…"
-            else "Network hiccup, reconnecting ($attempt/$MAX_RECONNECT_ATTEMPTS)…"
-        )
+        _inputAmplitude.value = 0f
+        _outputAmplitude.value = 0f
+        _state.update {
+            it.copy(
+                phase = VoiceSessionPhase.CONNECTING,
+                isReconnecting = true,
+                inputAmplitude = 0f,
+                outputAmplitude = 0f,
+                error = null,
+                statusDetail = if (zh()) "网络波动，正在重连 ($attempt/$MAX_RECONNECT_ATTEMPTS)…"
+                else "Network hiccup, reconnecting ($attempt/$MAX_RECONNECT_ATTEMPTS)…"
+            )
+        }
 
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
@@ -1091,7 +1184,7 @@ class VoiceModeSessionController(
             engine.start(
                 scope = scope, enablePlayback = true,
                 onCaptureFrame = { pcm, rms ->
-                    _state.value = _state.value.copy(inputAmplitude = rms)
+                    _inputAmplitude.value = rms
                     val isCurrent = synchronized(engineLock) { duplexEngine === engine }
                     if (sessionActive && liveReady && isCurrent && !engine.isMuted()) onUnmutedFrame(pcm, rms)
                 },
@@ -1105,16 +1198,27 @@ class VoiceModeSessionController(
                 onFocusPaused = { paused ->
                     scope.launch {
                         if (sessionActive && synchronized(engineLock) { duplexEngine === engine }) {
-                            _state.value = _state.value.copy(
-                                inputAmplitude = if (paused) 0f else _state.value.inputAmplitude,
-                                outputAmplitude = if (paused) 0f else _state.value.outputAmplitude,
-                                statusDetail = if (paused) {
-                                    if (zh()) "音频焦点暂时中断，已暂停…" else "Audio focus paused..."
-                                } else {
-                                    if (zh()) "已恢复 · 聆听中" else "Resumed · Listening"
-                                }
-                            )
+                            if (paused) {
+                                _inputAmplitude.value = 0f
+                                _outputAmplitude.value = 0f
+                            }
+                            _state.update {
+                                it.copy(
+                                    inputAmplitude = 0f,
+                                    outputAmplitude = 0f,
+                                    statusDetail = if (paused) {
+                                        if (zh()) "音频焦点暂时中断，已暂停…" else "Audio focus paused..."
+                                    } else {
+                                        if (zh()) "已恢复 · 聆听中" else "Resumed · Listening"
+                                    }
+                                )
+                            }
                         }
+                    }
+                },
+                onPlaybackAmplitude = { rms ->
+                    if (sessionActive && synchronized(engineLock) { duplexEngine === engine }) {
+                        _outputAmplitude.value = rms
                     }
                 }
             )
@@ -1132,10 +1236,14 @@ class VoiceModeSessionController(
 
     internal fun failSession(message: String) {
         stop()
-        _state.value = _state.value.copy(
-            phase = VoiceSessionPhase.ERROR, inputAmplitude = 0f, outputAmplitude = 0f,
-            statusDetail = message, error = message, isReconnecting = false
-        )
+        _inputAmplitude.value = 0f
+        _outputAmplitude.value = 0f
+        _state.update {
+            it.copy(
+                phase = VoiceSessionPhase.ERROR, inputAmplitude = 0f, outputAmplitude = 0f,
+                statusDetail = message, error = message, isReconnecting = false
+            )
+        }
     }
 
     private companion object {

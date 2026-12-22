@@ -27,7 +27,8 @@ internal fun Modifier.placeRouteContent(
     .layout { measurable, constraints ->
         // The route host is full-screen. Keep hidden content composed but do not
         // measure its subtree when the outer size is already known.
-        if (!visible && !preview && !keepMeasured && constraints.hasFixedWidth && constraints.hasFixedHeight) {
+        val keepMeasuredNow = keepMeasured && backProgress.isPreviewActive
+        if (!visible && !preview && !keepMeasuredNow && constraints.hasFixedWidth && constraints.hasFixedHeight) {
             layout(constraints.minWidth, constraints.minHeight) {}
         } else {
             val content = measurable.measure(constraints)

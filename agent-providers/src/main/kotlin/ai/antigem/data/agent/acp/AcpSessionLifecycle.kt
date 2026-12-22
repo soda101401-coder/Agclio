@@ -635,7 +635,7 @@ internal suspend fun AcpChatBackend.acpDeliverTeamMessage(
     message: String,
     mode: TeamDeliveryMode,
     ownsRoot: () -> Boolean,
-): Boolean = withContext(Dispatchers.Main.immediate) {
+): Boolean = withContext(acpWorker) {
     val state = stateOrNull(id) ?: return@withContext false
     val executor = executors[id] ?: return@withContext false
     if (!ownsRoot() || executor.client?.isOpen != true || executionUnavailable(id) != null) return@withContext false

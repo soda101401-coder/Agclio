@@ -67,8 +67,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,16 +107,18 @@ fun DshSettingsGroup(
     header: (@Composable () -> Unit)? = null,
     onOpen: (DshSettingsPage) -> Unit
 ) {
-    val runtimeStatus by backend.runtimeStatus.collectAsState()
-    val accountState by backend.accountState.collectAsState()
-    val connected by backend.connected.collectAsState()
-    val models by backend.availableModels.collectAsState()
-    val mcpServers by backend.mcpServers.collectAsState()
-    val runtimeSkills by backend.runtimeSkills.collectAsState()
-    val schedules by backend.schedules.collectAsState()
-    val defaultPerm by backend.defaultPermissionPreset.collectAsState()
+    val runtimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
+    val accountState by backend.accountState.collectAsStateWithLifecycle()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
+    val mcpServers by backend.mcpServers.collectAsStateWithLifecycle()
+    val runtimeSkills by backend.runtimeSkills.collectAsStateWithLifecycle()
+    val schedules by backend.schedules.collectAsStateWithLifecycle()
+    val defaultPerm by backend.defaultPermissionPreset.collectAsStateWithLifecycle()
 
-    LaunchedEffect(backend) {
+    val routeSettled by rememberRouteMotionSettled()
+    LaunchedEffect(routeSettled, backend) {
+        if (!routeSettled) return@LaunchedEffect
         backend.refreshAccountInfo()
     }
 
@@ -266,17 +269,17 @@ fun DshSettingsScreen(
 @Composable
 private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
     val context = LocalContext.current
-    val remoteUrl by backend.remoteBaseUrl.collectAsState()
+    val remoteUrl by backend.remoteBaseUrl.collectAsStateWithLifecycle()
     val remote = remoteUrl.isNotBlank()
     val navigator = ai.antigem.navigation.LocalAppNavigator.current
     val installed by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeInstalled(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled)
-    val runtimeStatus by backend.runtimeStatus.collectAsState()
-    val accountState by backend.accountState.collectAsState()
-    val connected by backend.connected.collectAsState()
-    val serviceError by backend.conversationError.collectAsState()
-    val models by backend.availableModels.collectAsState()
-    val accountNotifications by backend.accountNotifications.collectAsState()
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled)
+    val runtimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
+    val accountState by backend.accountState.collectAsStateWithLifecycle()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val serviceError by backend.conversationError.collectAsStateWithLifecycle()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
+    val accountNotifications by backend.accountNotifications.collectAsStateWithLifecycle()
 
     var confirmSignOut by remember { mutableStateOf(false) }
     var apiKeyInput by remember { mutableStateOf("") }
@@ -652,12 +655,12 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
 @Composable
 private fun DshServerPage(backend: DshChatBackend) {
     val context = LocalContext.current
-    val runtimeStatus by backend.runtimeStatus.collectAsState()
-    val connected by backend.connected.collectAsState()
-    val models by backend.availableModels.collectAsState()
-    val remoteBaseUrl by backend.remoteBaseUrl.collectAsState()
-    val remoteHostHeader by backend.remoteHostHeader.collectAsState()
-    val serviceError by backend.conversationError.collectAsState()
+    val runtimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
+    val remoteBaseUrl by backend.remoteBaseUrl.collectAsStateWithLifecycle()
+    val remoteHostHeader by backend.remoteHostHeader.collectAsStateWithLifecycle()
+    val serviceError by backend.conversationError.collectAsStateWithLifecycle()
 
     var showRemoteForm by remember { mutableStateOf(false) }
     var remoteUrlInput by remember(remoteBaseUrl) { mutableStateOf(remoteBaseUrl) }

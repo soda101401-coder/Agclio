@@ -106,7 +106,7 @@ internal fun AcpChatBackend.transportOwner(transport: AgyTransport, envelope: Js
 
 internal suspend fun AcpChatBackend.routeAgyInteraction(transport: AgyTransport, request: JsonObject,
     registered: () -> Unit = {}): JsonObject {
-    val owner = withContext(Dispatchers.Main.immediate) {
+    val owner = withContext(acpWorker) {
         if (agyTransports[transport.key] !== transport) null
         else if (request.str("method") == "elicitation/create" && request.obj("params")?.containsKey("requestId") == true) {
             val requestScope = transport.client?.pendingRequestScope(request.obj("params")?.get("requestId"))
@@ -170,7 +170,7 @@ internal suspend fun AcpChatBackend.getAgyTransport(runtime: RuntimeEnvironment,
             }
             AcpConnection(
                 process,
-                onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
+                onNotification = { envelope -> withContext(acpWorker) {
                     if (agyTransports[key] !== transport) return@withContext
                     if (envelope.str("method") == "elicitation/complete") {
                         controlNotice("外部网页交互已完成。")

@@ -25,6 +25,7 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.UUID
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
 internal data class UsageCheckpoint(
@@ -301,6 +302,8 @@ object TokenUsageStatsStore {
     private var storageFile: AtomicFile? = null
     private var writeScheduled = false
     private var revision = 0L
+    private val prefsInitDispatched = AtomicBoolean(false)
+    private val fullInitDispatched = AtomicBoolean(false)
 
     private val _collectionStart = MutableStateFlow<Long?>(null)
     val collectionStart: StateFlow<Long?> = _collectionStart.asStateFlow()
@@ -308,19 +311,26 @@ object TokenUsageStatsStore {
     val ledger: StateFlow<TokenUsageLedger> = _ledger.asStateFlow()
 
     fun init(context: Context, onlyWhenCollecting: Boolean = false) {
-        synchronized(lock) {
-            if (prefs == null) {
-                val app = context.applicationContext
-                val settings = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val salt = settings.getString(KEY_SALT, null)
-                val collectionStart = settings.getLong(KEY_START, 0L).takeIf { salt != null && it > 0L }
-                if (onlyWhenCollecting && collectionStart == null) return
-                prefs = settings
-                storageFile = AtomicFile(File(app.noBackupFilesDir, FILE_NAME))
-                _collectionStart.value = collectionStart
+        val guard = if (onlyWhenCollecting) prefsInitDispatched else fullInitDispatched
+        if (!guard.compareAndSet(false, true)) return
+        val app = context.applicationContext ?: context
+        ioScope.launch {
+            synchronized(lock) {
+                if (prefs == null) {
+                    val settings = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    val salt = settings.getString(KEY_SALT, null)
+                    val collectionStart = settings.getLong(KEY_START, 0L).takeIf { salt != null && it > 0L }
+                    if (onlyWhenCollecting && collectionStart == null) {
+                        prefsInitDispatched.set(false)
+                        return@launch
+                    }
+                    prefs = settings
+                    storageFile = AtomicFile(File(app.noBackupFilesDir, FILE_NAME))
+                    _collectionStart.value = collectionStart
+                }
+                // Start observing usage immediately, but only open the ledger when it is used.
+                if (!onlyWhenCollecting) loadLedgerLocked()
             }
-            // Start observing usage immediately, but only open the ledger when it is used.
-            if (!onlyWhenCollecting) loadLedgerLocked()
         }
     }
 
@@ -338,20 +348,22 @@ object TokenUsageStatsStore {
     }
 
     fun setCollectionEnabled(enabled: Boolean) {
-        synchronized(lock) {
-            val settings = prefs ?: return
-            if ((_collectionStart.value != null) == enabled) return
-            val current = loadLedgerLocked()
-            val next = System.currentTimeMillis().takeIf { enabled }
-            val salt = settings.getString(KEY_SALT, null)
-            val editor = settings.edit().putLong(KEY_START, next ?: 0L)
-            val resolvedSalt = salt ?: if (enabled) UUID.randomUUID().toString() else null
-            if (resolvedSalt != null) editor.putString(KEY_SALT, resolvedSalt)
-            if (!editor.commit()) return
-            val buckets = current?.snapshotBuckets().orEmpty()
-            state = TokenUsageLedgerState(resolvedSalt.orEmpty()).apply { load(buckets, emptyMap()) }
-            revision++
-            _collectionStart.value = next
+        ioScope.launch {
+            synchronized(lock) {
+                val settings = prefs ?: return@launch
+                if ((_collectionStart.value != null) == enabled) return@launch
+                val current = loadLedgerLocked()
+                val next = System.currentTimeMillis().takeIf { enabled }
+                val salt = settings.getString(KEY_SALT, null)
+                val editor = settings.edit().putLong(KEY_START, next ?: 0L)
+                val resolvedSalt = salt ?: if (enabled) UUID.randomUUID().toString() else null
+                if (resolvedSalt != null) editor.putString(KEY_SALT, resolvedSalt)
+                if (!editor.commit()) return@launch
+                val buckets = current?.snapshotBuckets().orEmpty()
+                state = TokenUsageLedgerState(resolvedSalt.orEmpty()).apply { load(buckets, emptyMap()) }
+                revision++
+                _collectionStart.value = next
+            }
         }
     }
 
@@ -374,15 +386,17 @@ object TokenUsageStatsStore {
     }
 
     fun clearAll() {
-        synchronized(lock) {
-            val settings = prefs ?: return
-            val next = _collectionStart.value?.let { max(System.currentTimeMillis(), it + 1L) }
-            if (!settings.edit().putLong(KEY_START, next ?: 0L).commit()) return
-            loadLedgerLocked()?.clear()
-            revision++
-            _collectionStart.value = next
-            _ledger.value = TokenUsageLedger()
-            storageFile?.delete()
+        ioScope.launch {
+            synchronized(lock) {
+                val settings = prefs ?: return@launch
+                val next = _collectionStart.value?.let { max(System.currentTimeMillis(), it + 1L) }
+                if (!settings.edit().putLong(KEY_START, next ?: 0L).commit()) return@launch
+                loadLedgerLocked()?.clear()
+                revision++
+                _collectionStart.value = next
+                _ledger.value = TokenUsageLedger()
+                storageFile?.delete()
+            }
         }
     }
 

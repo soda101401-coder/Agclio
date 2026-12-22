@@ -247,7 +247,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
         ): NativeTeamOutcome =
-            withContext(Dispatchers.Main.immediate) {
+            withContext(backend.acpWorker) {
                 if (canceled) return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
                 check(binding.isLive()) { "The original runtime is unavailable." }
                 started = true
@@ -275,7 +275,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
         ): NativeTeamOutcome? =
-            withContext(Dispatchers.Main.immediate) {
+            withContext(backend.acpWorker) {
                 if (!started || canceled || !binding.isLive()) return@withContext null
                 owner.permissionRejected = false
                 owner.nativeStopReason = null
@@ -351,7 +351,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
             return true
         }
 
-        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean = withContext(Dispatchers.Main.immediate) {
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean = withContext(backend.acpWorker) {
             if (!started || canceled || !binding.isLive()) return@withContext false
             val state = backend.sessions.value[id] ?: return@withContext false
             when (mode) {
@@ -369,7 +369,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
             }
         }
 
-        override suspend fun cancel(): Boolean = withContext(Dispatchers.Main.immediate) {
+        override suspend fun cancel(): Boolean = withContext(backend.acpWorker) {
             if (canceled) return@withContext false
             if (!started) {
                 canceled = true

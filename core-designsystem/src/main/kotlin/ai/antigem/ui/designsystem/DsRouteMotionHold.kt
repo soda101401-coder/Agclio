@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
@@ -20,7 +21,7 @@ import kotlinx.coroutines.delay
 enum class DsRouteMotionKind { Route, Sheet, Gesture }
 
 /**
- * Aggregated motion coordinator matching FlClash/prism_ui's `_RouteMotion`:
+ * Aggregated motion coordinator for Agclio surfaces:
  * tracks active route transitions, sheet animations, and interactive drags across nested scopes
  * so heavy subtrees can defer non-critical recomputations while surfaces are moving.
  */
@@ -96,7 +97,7 @@ fun DsRouteMotionToken(
 }
 
 /**
- * Settling gate matching FlClash/prism_ui's `route_motion_hold.dart`:
+ * Motion settling gate for Agclio routes and sheets:
  * becomes active synchronously on the same frame [isMoving] turns true and releases
  * after [settleGraceMs] once motion stops. Adds no extra layout node.
  */
@@ -108,7 +109,8 @@ fun DsRouteMotionHold(
 ) {
     val parent = LocalRouteMotionState.current
     val reduced = LocalReducedMotion.current
-    val state = remember(parent) { DsRouteMotionState(parent = parent, reducedMotion = { reduced }) }
+    val currentReduced by rememberUpdatedState(reduced)
+    val state = remember(parent) { DsRouteMotionState(parent = parent, reducedMotion = { currentReduced }) }
     val token = remember { Any() }
 
     SideEffect {
@@ -137,8 +139,8 @@ fun DsRouteMotionHold(
 }
 
 /**
- * Mirrors FlClash `RouteSettledMixin`: returns `true` once enclosing route/sheet motion has
- * remained idle for [settleGraceMs] (or immediately under reduced motion).
+ * Returns `true` once enclosing route/sheet motion has remained idle for [settleGraceMs]
+ * (or immediately under reduced motion).
  */
 @Composable
 fun rememberRouteMotionSettled(settleGraceMs: Long = 32L): State<Boolean> {
@@ -159,8 +161,8 @@ fun rememberRouteMotionSettled(settleGraceMs: Long = 32L): State<Boolean> {
 }
 
 /**
- * Mirrors FlClash `RouteMotionHoldMixin`: holds the last committed [value] while enclosing
- * route/sheet motion is active and flushes the latest value once settled (last-write-wins).
+ * Holds the last committed [value] while enclosing route/sheet motion is active
+ * and flushes the latest value once settled (last-write-wins).
  */
 @Composable
 fun <T> rememberDeferredDuringRouteMotion(value: T): T {

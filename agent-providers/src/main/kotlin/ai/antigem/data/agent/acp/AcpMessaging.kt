@@ -690,7 +690,7 @@ internal fun AcpChatBackend.prepareAttachment(
 }
 
 /** The current native capability grants cancel only; never prompt/load/resume a child. */
-internal suspend fun AcpChatBackend.cancelNativeChildImpl(id: String, childId: String): Unit = withContext(Dispatchers.Main.immediate) {
+internal suspend fun AcpChatBackend.cancelNativeChildImpl(id: String, childId: String): Unit = withContext(acpWorker) {
     val current = stateOrNull(id) ?: error("ACP 会话已关闭")
     check(current.transcript.provider.id == "agy" && current.connected) { "请先连接 AGY 原生会话" }
     val executor = executors[id] ?: error("ACP 会话已关闭")

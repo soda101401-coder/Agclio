@@ -330,7 +330,7 @@ class PaseoChatBackend(
         }
         scope.launch(Dispatchers.Default) {
             for (signal in timelinePublications) {
-                delay(24)
+                delay(33)
                 for (id in dirtyTimelines.toList()) {
                     if (dirtyTimelines.remove(id)) {
                         touchTimelineReplica(id)

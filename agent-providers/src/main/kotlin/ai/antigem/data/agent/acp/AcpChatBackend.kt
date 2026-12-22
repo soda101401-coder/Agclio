@@ -358,7 +358,8 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         val pendingTeamDeliveries = ArrayDeque<AcpTeamDelivery>()
     }
 
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val acpWorker = Dispatchers.Default.limitedParallelism(1)
+    internal val scope = CoroutineScope(SupervisorJob() + acpWorker)
     private val backgroundRevision = MutableStateFlow(0L)
     val backgroundReadinessChanges = backgroundRevision.asStateFlow()
 
@@ -417,7 +418,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
                 messages = record.restoredMessages().replaceLast { it.copy(isStreaming = false) },
             ), error = if (interrupted) "上次 ACP 回复已中断，已保留本地内容" else null)
         }
-        withContext(Dispatchers.Main.immediate) {
+        withContext(acpWorker) {
             val current = mutableSessions.value
             mutableSessions.value = if (current.isEmpty()) restored else restored + current
         }

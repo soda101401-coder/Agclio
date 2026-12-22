@@ -96,12 +96,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         }
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.preferences.AuthPreferences.getInstance(this)
-        runStartupStep("LinuxMaintenanceRecovery") {
-            ai.antigem.data.local.LinuxEnvironmentManager.recoverInterruptedOnStartup(this)
-        }
-        ai.antigem.data.local.LocalCliJobs.initialize(this)
-        ai.antigem.data.local.RustPublicServices.initialize(this)
-        ai.antigem.data.local.LocalSkillsService.initialize(this)
         ai.antigem.data.local.RustCodexRuntime.configure(BuildConfig.RUST_CODEX_PACKAGED)
         ai.antigem.data.remote.DataUiBridge.showToast = { message, isError, isSuccess ->
             val type = when {
@@ -145,7 +139,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             if (ai.antigem.data.service.AgclioService.isRunning) true
             else runCatching { ai.antigem.data.service.AgclioService.start(context); true }.getOrDefault(false)
         }
-        ai.antigem.data.agent.BackgroundChatTurn.initialize(this)
         ai.antigem.ui.components.CodeBlockHooks.commandRunDialog = { cmd, onDismiss ->
             ai.antigem.ui.components.ChatCommandRunDialog(command = cmd, onDismiss = onDismiss)
         }
@@ -163,17 +156,24 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             ai.antigem.theme.ThemeTerminal.apply(colors)
         }
         ai.antigem.theme.ThemeManager.init(this)
-        // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
-        runStartupStep("LinuxShizukuBridge") { ai.antigem.data.adb.LinuxShizukuBridge.attach(this) }
-        runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
-        // Initialize local independent Linux runtime selection and network observers
-        runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(this) }
-        runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(this) }
-        // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
-        runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(this) }
         ai.antigem.data.local.LocalAgentLifecycleSignal.install(this)
-        // The bridge may serve workers before there is a window. Only the UI admits CLI preloads.
+        // Non-UI-blocking startup initialization runs sequentially off the main thread.
         applicationScope.launch {
+            runStartupStep("LinuxMaintenanceRecovery") {
+                ai.antigem.data.local.LinuxEnvironmentManager.recoverInterruptedOnStartup(applicationContext)
+            }
+            runStartupStep("LocalCliJobs") { ai.antigem.data.local.LocalCliJobs.initialize(applicationContext) }
+            runStartupStep("RustPublicServices") { ai.antigem.data.local.RustPublicServices.initialize(applicationContext) }
+            runStartupStep("LocalSkillsService") { ai.antigem.data.local.LocalSkillsService.initialize(applicationContext) }
+            runStartupStep("BackgroundChatTurn") { ai.antigem.data.agent.BackgroundChatTurn.initialize(applicationContext) }
+            // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
+            runStartupStep("LinuxShizukuBridge") { ai.antigem.data.adb.LinuxShizukuBridge.attach(this@AgclioApplication) }
+            runStartupStep("AdbConnectManager") { AdbConnectManager.init(applicationContext) }
+            // Initialize local independent Linux runtime selection and network observers
+            runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(applicationContext) }
+            runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(applicationContext) }
+            // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
+            runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(applicationContext) }
             runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(applicationContext) }
             runStartupStep("LocalAutomationScheduler") {
                 ai.antigem.data.automation.LocalAutomationScheduler.initialize(applicationContext)

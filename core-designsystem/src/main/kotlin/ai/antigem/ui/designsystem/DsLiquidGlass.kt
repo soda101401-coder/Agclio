@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -62,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.tanh
 
@@ -84,6 +86,7 @@ internal fun rememberDsGlassLuminance(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    val routeMotionActive by rememberUpdatedState(LocalRouteMotionActive.current)
 
     LaunchedEffect(source, sample, enabled, lifecycle, density, layoutDirection) {
         if (!enabled) return@LaunchedEffect
@@ -91,7 +94,7 @@ internal fun rememberDsGlassLuminance(
             val pixels = IntArray(LUMINANCE_SAMPLE_SIZE * LUMINANCE_SAMPLE_SIZE)
             while (isActive) {
                 val sourceSize = source.size
-                if (sourceSize.width > 0 && sourceSize.height > 0) {
+                if (!routeMotionActive && sourceSize.width > 0 && sourceSize.height > 0) {
                     val target =
                         try {
                             sample.record(
@@ -283,6 +286,7 @@ fun Modifier.dsTouchGlow(
  * The element MUST be a sibling of the [com.kyant.backdrop.backdrops.layerBackdrop] source.
  */
 
+@Composable
 internal fun Modifier.dsDrawInteractiveLiquidGlass(
     isDark: Boolean,
     backdrop: Backdrop,
@@ -300,6 +304,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
     lensAmount: Dp? = null,
     innerShadow: InnerShadow? = null,
 ): Modifier {
+    val routeMotionActive by rememberUpdatedState(LocalRouteMotionActive.current)
     val activeInteraction = if (reducedMotion) null else interaction
     val resolvedHighlight = highlight
     return this
@@ -311,7 +316,9 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             highlight = resolvedHighlight?.let { rim -> { rim } },
             effects = {
                 if (size.width >= 1f && size.height >= 1f) {
-                    val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
+                    // Quantize luminance to 0.05 steps so animating luminance does not rebuild RenderEffect every frame.
+                    val quantizedLum = (luminance() * 20f).roundToInt() / 20f
+                    val l = (quantizedLum * 2f - 1f).let { sign(it) * it * it }
                     colorControls(
                         brightness = 0.04f,
                         contrast = 1f,
@@ -349,7 +356,9 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             onDrawBackdrop = { drawBackdrop ->
                 if (size.width > 0f && size.height > 0f) {
                     drawBackdrop()
-                    layer?.record { drawBackdrop() }
+                    if (!routeMotionActive) {
+                        layer?.record { drawBackdrop() }
+                    }
                 }
             },
             onDrawSurface = {

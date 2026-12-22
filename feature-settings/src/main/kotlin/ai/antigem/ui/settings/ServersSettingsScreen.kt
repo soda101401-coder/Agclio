@@ -41,8 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +84,7 @@ internal fun ServersSubScreen(
 
     var remote by remember { mutableStateOf(AuthPreferences.currentRemoteMode) }
     var tunnel by remember { mutableStateOf(AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel) }
-    val savedEnvironment by authPrefs.observeEnvironmentType().collectAsState(authPrefs.getEnvironmentTypeSync())
+    val savedEnvironment by authPrefs.observeEnvironmentType().collectAsStateWithLifecycle(initialValue = authPrefs.getEnvironmentTypeSync())
     var phoneLinux by remember { mutableStateOf(RuntimeEnvironments.independentDistro(authPrefs.getEnvironmentTypeSync())) }
     var showGuide by remember { mutableStateOf(false) }
     var hubText by remember { mutableStateOf(currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }) }
@@ -229,14 +230,16 @@ internal fun ServersSubScreen(
     }
 
     var savedSnapshot by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    val routeSettled by rememberRouteMotionSettled()
+    LaunchedEffect(routeSettled) {
+        if (!routeSettled) return@LaunchedEffect
         val bridgeHost = AuthPreferences.hostOf(currentBridgeUrl)
-        val storedHost = authPrefs.termuxSshHost.first()
-        sshHost = if (AuthPreferences.currentRemoteMode && AuthPreferences.isLoopbackHost(storedHost) && bridgeHost.isNotBlank() && !AuthPreferences.isLoopbackHost(bridgeHost)) bridgeHost
-        else if (AuthPreferences.currentRemoteMode) storedHost else ""
-        sshPort = (if (AuthPreferences.currentRemoteMode) authPrefs.termuxSshPort.first() else 22).toString()
-        sshUser = if (AuthPreferences.currentRemoteMode) authPrefs.termuxSshUser.first() else ""
-        sshPass = if (AuthPreferences.currentRemoteMode) authPrefs.termuxSshPass.first() else ""
+        val ssh = authPrefs.sshSettings.first()
+        sshHost = if (AuthPreferences.currentRemoteMode && AuthPreferences.isLoopbackHost(ssh.host) && bridgeHost.isNotBlank() && !AuthPreferences.isLoopbackHost(bridgeHost)) bridgeHost
+        else if (AuthPreferences.currentRemoteMode) ssh.host else ""
+        sshPort = (if (AuthPreferences.currentRemoteMode) ssh.port else 22).toString()
+        sshUser = if (AuthPreferences.currentRemoteMode) ssh.user else ""
+        sshPass = if (AuthPreferences.currentRemoteMode) ssh.password else ""
         savedSnapshot = snapshot()
     }
     val hasUnsavedChanges = savedSnapshot != null && snapshot() != savedSnapshot
@@ -346,13 +349,13 @@ internal fun ServersSubScreen(
 
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
 
-    val linuxStates by LinuxEnvironmentManager.states.collectAsState()
+    val linuxStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     val installedDistros = remember(context, linuxStates) {
         LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
     }
     val linuxModeLabel = stringResource(R.string.linux_independent_no_root)
     val displayDistros = (installedDistros + listOfNotNull(phoneLinux, RuntimeEnvironments.independentDistro(savedEnvironment), LinuxTerminalRuntime.DEBIAN)).distinct()
-    val executorRefreshTick by LinuxEnvironmentManager.executorChanges.collectAsState()
+    val executorRefreshTick by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
     val runtimeModes = displayDistros.map { distro ->
         val isInstalled = distro in installedDistros
         val status = stringResource(if (isInstalled) R.string.linux_maintenance_installed else R.string.linux_maintenance_absent)
@@ -378,7 +381,7 @@ internal fun ServersSubScreen(
         AuthPreferences.currentRemoteTunnel -> "tunnel"
         else -> "server"
     }
-    val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val rustHostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     val bridgePort = ai.antigem.data.preferences.AppBuildConfig.bridgePort
     val hubPort = ai.antigem.data.preferences.AppBuildConfig.hubPort
     val bridgeAddress = AuthPreferences.normalizeServerUrl(bridgeText, bridgePort)

@@ -38,9 +38,11 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.SettingsGlyphTone
 
@@ -55,9 +57,9 @@ internal fun MainSettingsMenuScreen(
     paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
     onNavigate: (SettingsSection) -> Unit
 ) {
-    val useSshTerminal by authPrefs.useSshTerminal.collectAsState(initial = false)
+    val useSshTerminal by authPrefs.useSshTerminal.collectAsStateWithLifecycle(initialValue = false)
     val initialThemeMode = remember(authPrefs) { authPrefs.getThemeModeSync() }
-    val themeMode by authPrefs.themeMode.collectAsState(initial = initialThemeMode)
+    val themeMode by authPrefs.themeMode.collectAsStateWithLifecycle(initialValue = initialThemeMode)
     MainSettingsMenu(
         themeMode = themeMode,
         useSshTerminal = useSshTerminal,
@@ -73,16 +75,17 @@ internal fun MainSettingsMenuScreen(
 @Composable
 internal fun currentSettingsRuntimeLabel(): String {
     val context = LocalContext.current
-    val initialRuntime = remember(context) { ai.antigem.data.local.RuntimeEnvironments.current(context) }
-    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = initialRuntime)
-    return currentSettingsRuntimeLabel(runtime)
+    val runtime by remember(context) {
+        ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context)
+            .flowOn(Dispatchers.IO)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    return if (runtime != null) currentSettingsRuntimeLabel(runtime!!) else ""
 }
 
 @Composable
 private fun currentSettingsRuntimeLabel(runtime: RuntimeEnvironment): String {
     val context = LocalContext.current
-    val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsState()
+    val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     return when {
         AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
         AuthPreferences.currentRemoteMode -> stringResource(R.string.agclio_ui_runtime_server)
@@ -116,10 +119,10 @@ internal fun ServersSettingsRoute(
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {}
 ) {
-    val agyHubUrl by authPrefs.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
-    val agyBridgeHttpUrl by authPrefs.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
-    val isServerOnline by agyBackend.isServerOnline.collectAsState()
-    val isBridgeOnline by agyBackend.isBridgeOnline.collectAsState()
+    val agyHubUrl by authPrefs.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
+    val agyBridgeHttpUrl by authPrefs.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
+    val isServerOnline by agyBackend.isServerOnline.collectAsStateWithLifecycle()
+    val isBridgeOnline by agyBackend.isBridgeOnline.collectAsStateWithLifecycle()
 
     ServersSubScreen(
         currentHubUrl = agyHubUrl,
@@ -150,7 +153,7 @@ internal fun AgyCliSettingsRoute(
     agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry?
 ) {
-    val agyAuth by agyBackend.agyAuthInfo.collectAsState()
+    val agyAuth by agyBackend.agyAuthInfo.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val acpMode = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
         (useAcp ?: (ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"))
@@ -243,16 +246,21 @@ private fun MainSettingsMenu(
         ) { onNavigate(section) }
     }
 
-    remember(context) { ai.antigem.core.voice.VoicePreferences.init(context) }
-    remember(context) { ai.antigem.data.preferences.TokenUsageStatsStore.init(context) }
-    val tokenLedger by ai.antigem.data.preferences.TokenUsageStatsStore.ledger.collectAsState()
+    LaunchedEffect(context) {
+        withContext(Dispatchers.IO) {
+            ai.antigem.core.voice.VoicePreferences.init(context)
+            ai.antigem.data.preferences.TokenUsageStatsStore.init(context)
+            ai.antigem.data.render.RenderBundle.init(context)
+        }
+    }
+    val tokenLedger by ai.antigem.data.preferences.TokenUsageStatsStore.ledger.collectAsStateWithLifecycle()
     val todayTokens = remember(tokenLedger.buckets) { ai.antigem.data.preferences.TokenUsageStatsStore.todayTotalTokens(tokenLedger.buckets) }
     val tokenStatsSummary = if (todayTokens > 0L) {
         ai.antigem.data.preferences.TokenUsageStatsStore.formatCompactTokensString(todayTokens)
     } else {
         resources.getString(R.string.token_stats_summary_empty)
     }
-    val voiceSettings by ai.antigem.core.voice.VoicePreferences.settings.collectAsState()
+    val voiceSettings by ai.antigem.core.voice.VoicePreferences.settings.collectAsStateWithLifecycle()
     val voiceSummary = if (!voiceSettings.voiceEnabled) {
         stringResource(R.string.voice_settings_status_off)
     } else {
@@ -265,9 +273,8 @@ private fun MainSettingsMenu(
             ai.antigem.core.voice.VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
         })
     }
-    remember(context) { ai.antigem.data.render.RenderBundle.init(context) }
-    val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
-    val renderTellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
+    val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsStateWithLifecycle()
+    val renderTellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsStateWithLifecycle()
     val renderEnabledCount = if (renderTellAgents) {
         renderActive.size
     } else if (ai.antigem.data.render.RenderComponent.CHEM in renderActive) {
@@ -287,14 +294,20 @@ private fun MainSettingsMenu(
         else -> stringResource(R.string.review_ui_theme_system)
     }
 
-    val acpProviders by remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context).providers }.collectAsState()
-    val paseoConfigState = paseo?.connectionConfig?.collectAsState()
-    val paseoEnabled = paseoConfigState?.value?.enabled ?: remember(context) {
-        ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled
+    val acpProviders by remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
+    val paseoConfigState = paseo?.connectionConfig?.collectAsStateWithLifecycle()
+    var fallbackPaseoEnabled by remember(context) { mutableStateOf(false) }
+    LaunchedEffect(context, paseo) {
+        if (paseo == null) {
+            fallbackPaseoEnabled = withContext(Dispatchers.IO) {
+                ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled
+            }
+        }
     }
-    val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsState()
+    val paseoEnabled = paseoConfigState?.value?.enabled ?: fallbackPaseoEnabled
+    val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsStateWithLifecycle()
     LaunchedEffect(context) { ai.antigem.data.preferences.WebPreviewPrefs.ensureInit(context) }
-    val webPreviewSettings by ai.antigem.data.preferences.WebPreviewPrefs.settings.collectAsState()
+    val webPreviewSettings by ai.antigem.data.preferences.WebPreviewPrefs.settings.collectAsStateWithLifecycle()
     val webPreviewEnabledCount = listOf(
         webPreviewSettings.agentActionOverlay,
         webPreviewSettings.hmrPulseAndFlash,
@@ -304,19 +317,16 @@ private fun MainSettingsMenu(
         webPreviewSettings.beforeAfterCompare,
         webPreviewSettings.autoDetectDevUrls,
     ).count { it }
-    val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsState()
+    val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
-    val initialRuntime = remember(context) {
-        RuntimeEnvironments.current(context).let { it to it.isInstalled }
-    }
     val (runtime, isLocalToolsInstalled) = remember(context) {
         RuntimeEnvironments.observeCurrent(context)
-            .map { it to it.isInstalled }
+            .map<RuntimeEnvironment, Pair<RuntimeEnvironment?, Boolean>> { it to it.isInstalled }
             .flowOn(Dispatchers.IO)
-    }.collectAsState(initial = initialRuntime).value
-    val runtimeLabel = currentSettingsRuntimeLabel(runtime)
+    }.collectAsStateWithLifecycle(initialValue = null to false).value
+    val runtimeLabel = if (runtime != null) currentSettingsRuntimeLabel(runtime) else ""
     val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
-    val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsState()
+    val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsStateWithLifecycle()
     var hasLegacyHistory by remember(storageScope) { mutableStateOf(false) }
     LaunchedEffect(storageScope, historyChanges) {
         hasLegacyHistory = ai.antigem.data.memory.MemoryBridgeClient.historyList(storageScope)
@@ -505,14 +515,14 @@ internal fun AntigravitySettingsMenu(
     val context = LocalContext.current
     val nativeSettings = usesNativeAgySettings()
     val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
-    val fullAccess by acpPreferences.agyFullAccessState.collectAsState()
+    val fullAccess by acpPreferences.agyFullAccessState.collectAsStateWithLifecycle()
     LaunchedEffect(nativeSettings, securityManager) {
         if (!nativeSettings) securityManager.loadSecurityAndProjectSettings()
     }
-    val hubSettings by securityManager.globalSecuritySettings.collectAsState()
+    val hubSettings by securityManager.globalSecuritySettings.collectAsStateWithLifecycle()
     val commandAutoExecutionPolicy = hubSettings?.autoExecutionPolicy.orEmpty()
-    val mcpServers = if (nativeSettings) emptyList() else mcpManager.mcpServers.collectAsState().value
-    val mcpOrigin = if (nativeSettings) null else mcpManager.mcpReadOrigin.collectAsState().value
+    val mcpServers = if (nativeSettings) emptyList() else mcpManager.mcpServers.collectAsStateWithLifecycle().value
+    val mcpOrigin = if (nativeSettings) null else mcpManager.mcpReadOrigin.collectAsStateWithLifecycle().value
     val c = ai.antigem.theme.AppColors
     val activeMcp = mcpServers.count { it.isEnabled }
     val (mcpValue, mcpColor) = when {
@@ -531,7 +541,7 @@ internal fun AntigravitySettingsMenu(
         else -> stringResource(R.string.agclio_settings_unknown_policy) to null
     }
     // the CLI row shows the installed version (like Claude Code's Account & CLI row)
-    val cli by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsState()
+    val cli by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { if (cli == null) ai.antigem.data.remote.BridgeInfo.refreshAgyCli() }
     val (cliValue, cliColor) = when {
         cli == null -> null to null
@@ -604,7 +614,7 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
             ai.antigem.data.github.GitHubManager.refreshIfStale()
         }
     }
-    val gh by ai.antigem.data.github.GitHubManager.state.collectAsState()
+    val gh by ai.antigem.data.github.GitHubManager.state.collectAsStateWithLifecycle()
     val c = ai.antigem.theme.AppColors
     val (value, color) = when {
         gh.signedIn -> (gh.account?.login ?: stringResource(R.string.claude_settings_screen_signed_in)) to QuotaGreen
@@ -649,11 +659,11 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
             ai.antigem.data.adb.AdbConnectManager.refresh()
         }
     }
-    val adb by ai.antigem.data.adb.AdbConnectManager.state.collectAsState()
-    val shellReady by ai.antigem.data.adb.LinuxShizukuBridge.ready.collectAsState()
+    val adb by ai.antigem.data.adb.AdbConnectManager.state.collectAsStateWithLifecycle()
+    val shellReady by ai.antigem.data.adb.LinuxShizukuBridge.ready.collectAsStateWithLifecycle()
     val connected = adb.connectedDevice
-    val automationAllowed by AutomationControl.accessibilityRunning.collectAsState()
-    val automationTasks by ai.antigem.data.automation.LocalAutomationScheduler.tasks.collectAsState()
+    val automationAllowed by AutomationControl.accessibilityRunning.collectAsStateWithLifecycle()
+    val automationTasks by ai.antigem.data.automation.LocalAutomationScheduler.tasks.collectAsStateWithLifecycle()
     val enabledAutomations = automationTasks.count { it.enabled }
     val c = ai.antigem.theme.AppColors
     return DeviceToolRows(
