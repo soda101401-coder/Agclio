@@ -74,4 +74,24 @@
     <string name="agclio_context_ui_state_update_required">Needs updating</string>
     <string name="agclio_context_ui_state_remove_required">Needs removal</string>
     <string name="agclio_context_ui_state_unavailable">Could not verify</string>
+    <string name="agclio_native_instruction_unsupported">This engine has no native instruction file. Use App Global Context instead.</string>
+    <string name="agclio_native_instruction_remote">The instruction files are on the remote host and cannot be edited here.</string>
+    <string name="agclio_native_instruction_global">Global instructions</string>
+    <string name="agclio_native_instruction_global_footer">Read directly by this engine, not by other engines</string>
+    <string name="agclio_native_instruction_project">Project instructions</string>
+    <string name="agclio_native_instruction_no_workspace">No workspace is open</string>
+    <string name="agclio_native_instruction_not_created">Not created</string>
+    <string name="agclio_native_instruction_agy_global">AGY global instructions</string>
+    <string name="agclio_native_instruction_agy_rules">AGY global rules</string>
+    <string name="agclio_native_instruction_claude_global">Claude global instructions</string>
+    <string name="agclio_native_instruction_claude_rules">Claude global rules</string>
+    <string name="agclio_native_instruction_codex_global">Codex global instructions</string>
+    <string name="agclio_native_instruction_codex_override">Codex global override</string>
+    <string name="agclio_native_instruction_opencode_global">OpenCode global instructions</string>
+    <string name="agclio_native_instruction_dsh_global">DSH global instructions</string>
+    <string name="agclio_native_instruction_shared_global">Shared Agent global instructions</string>
+    <plurals name="agclio_native_instruction_line_count">
+        <item quantity="one">%1$d line</item>
+        <item quantity="other">%1$d lines</item>
+    </plurals>
 </resources>

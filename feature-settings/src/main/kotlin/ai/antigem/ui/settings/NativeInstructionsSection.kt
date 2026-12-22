@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
@@ -22,6 +23,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 
 private data class InstructionRowState(val exists: Boolean, val lineCount: Int)
 
@@ -36,7 +39,7 @@ private data class InstructionRowState(val exists: Boolean, val lineCount: Int)
 fun NativeInstructionsSection(agent: AgentKind, workspace: String?) {
     if (!NativeInstructions.supports(agent)) {
         Text(
-            text = "该引擎没有原生指令文件，使用 App 全局上下文即可。",
+            text = stringResource(R.string.agclio_native_instruction_unsupported),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -45,7 +48,7 @@ fun NativeInstructionsSection(agent: AgentKind, workspace: String?) {
     if (AuthPreferences.isRemoteEndpoint()) {
         // 远端环境里引擎读的是远端文件，本机编辑不生效，直接不展示入口。
         Text(
-            text = "当前连接远端环境，原生指令文件在远端，App 暂不支持编辑，避免误改本机文件。",
+            text = stringResource(R.string.agclio_native_instruction_remote),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -84,14 +87,14 @@ fun NativeInstructionsSection(agent: AgentKind, workspace: String?) {
     val global = visible.filter { it.scope == NativeInstructions.Scope.GLOBAL }
     val projectSources = visible.filter { it.scope == NativeInstructions.Scope.PROJECT }
     if (global.isNotEmpty()) {
-        SettingsSection(title = "全局指令", footer = "由该引擎直接读取，其他引擎读不到") {
+        SettingsSection(title = stringResource(R.string.agclio_native_instruction_global), footer = stringResource(R.string.agclio_native_instruction_global_footer)) {
             DsSettingsGroup(global.size) { index ->
                 SourceRow(global[index], states) { editing = it }
             }
         }
     }
     if (projectSources.isNotEmpty()) {
-        SettingsSection(title = "项目指令", footer = project ?: "当前没有打开的工作区") {
+        SettingsSection(title = stringResource(R.string.agclio_native_instruction_project), footer = project ?: stringResource(R.string.agclio_native_instruction_no_workspace)) {
             DsSettingsGroup(projectSources.size) { index ->
                 SourceRow(projectSources[index], states) { editing = it }
             }
@@ -100,7 +103,7 @@ fun NativeInstructionsSection(agent: AgentKind, workspace: String?) {
 
     editing?.let { source ->
         NativeContextFileEditor(
-            label = source.pathHint,
+            label = source.displayTitle(),
             target = AgyNativeConfigTarget(
                 source.kind,
                 workspace = project.takeIf { source.scope == NativeInstructions.Scope.PROJECT },
@@ -121,13 +124,17 @@ private fun SourceRow(
 ) {
     val state = states[source.label]
     DsSettingsRow(
-        title = source.pathHint,
+        title = source.displayTitle(),
         subtitle = source.label,
         icon = DsRoundedIcons.File,
         trailing = state?.let { st ->
             {
                 DsStatusPill(
-                    label = if (st.exists) "${st.lineCount} 行" else "未创建",
+                    label = if (st.exists) {
+                        pluralStringResource(R.plurals.agclio_native_instruction_line_count, st.lineCount, st.lineCount)
+                    } else {
+                        stringResource(R.string.agclio_native_instruction_not_created)
+                    },
                     tone = if (st.exists) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
                 )
             }
@@ -135,4 +142,18 @@ private fun SourceRow(
         showChevron = true,
         onClick = { onOpen(source) },
     )
+}
+
+@Composable
+private fun NativeInstructions.Source.displayTitle(): String = when (kind) {
+    AgyNativeConfigKind.AGENTS_MD -> stringResource(R.string.agclio_native_instruction_agy_global)
+    AgyNativeConfigKind.GEMINI_MD -> stringResource(R.string.agclio_native_instruction_agy_rules)
+    AgyNativeConfigKind.CLAUDE_USER_MD -> stringResource(R.string.agclio_native_instruction_claude_global)
+    AgyNativeConfigKind.CLAUDE_USER_RULES -> stringResource(R.string.agclio_native_instruction_claude_rules)
+    AgyNativeConfigKind.CODEX_USER_AGENTS -> stringResource(R.string.agclio_native_instruction_codex_global)
+    AgyNativeConfigKind.CODEX_USER_OVERRIDE -> stringResource(R.string.agclio_native_instruction_codex_override)
+    AgyNativeConfigKind.OPENCODE_USER_AGENTS -> stringResource(R.string.agclio_native_instruction_opencode_global)
+    AgyNativeConfigKind.DSH_HOME_AGENTS -> stringResource(R.string.agclio_native_instruction_dsh_global)
+    AgyNativeConfigKind.DSH_SHARED_AGENTS -> stringResource(R.string.agclio_native_instruction_shared_global)
+    else -> pathHint
 }

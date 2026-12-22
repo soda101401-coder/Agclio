@@ -74,4 +74,23 @@
     <string name="agclio_context_ui_state_update_required">待更新</string>
     <string name="agclio_context_ui_state_remove_required">待撤销</string>
     <string name="agclio_context_ui_state_unavailable">无法核验</string>
+    <string name="agclio_native_instruction_unsupported">该引擎没有原生指令文件，使用 App 全局上下文即可。</string>
+    <string name="agclio_native_instruction_remote">当前连接远端环境，原生指令文件在远端，App 暂不支持编辑，避免误改本机文件。</string>
+    <string name="agclio_native_instruction_global">全局指令</string>
+    <string name="agclio_native_instruction_global_footer">由该引擎直接读取，其他引擎读不到</string>
+    <string name="agclio_native_instruction_project">项目指令</string>
+    <string name="agclio_native_instruction_no_workspace">当前没有打开的工作区</string>
+    <string name="agclio_native_instruction_not_created">未创建</string>
+    <string name="agclio_native_instruction_agy_global">AGY 全局指令</string>
+    <string name="agclio_native_instruction_agy_rules">AGY 全局规则</string>
+    <string name="agclio_native_instruction_claude_global">Claude 全局指令</string>
+    <string name="agclio_native_instruction_claude_rules">Claude 全局规则</string>
+    <string name="agclio_native_instruction_codex_global">Codex 全局指令</string>
+    <string name="agclio_native_instruction_codex_override">Codex 全局覆盖</string>
+    <string name="agclio_native_instruction_opencode_global">OpenCode 全局指令</string>
+    <string name="agclio_native_instruction_dsh_global">DSH 全局指令</string>
+    <string name="agclio_native_instruction_shared_global">共享 Agent 全局指令</string>
+    <plurals name="agclio_native_instruction_line_count">
+        <item quantity="other">%1$d 行</item>
+    </plurals>
 </resources>

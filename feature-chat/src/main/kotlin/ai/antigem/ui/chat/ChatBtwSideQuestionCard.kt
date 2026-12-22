@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -59,6 +60,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,6 +84,7 @@ internal fun ChatBtwSideQuestionCard(
         lastRendered = sideQuestion
     }
     val shown = visible && sideQuestion != null
+    val actionsEnabled by rememberUpdatedState(shown)
     val state = sideQuestion ?: lastRendered
 
     DsOverlayVisibility(
@@ -117,6 +121,7 @@ internal fun ChatBtwSideQuestionCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (shown) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() })
                 .padding(horizontal = AgclioDesign.spacing.md),
             contentAlignment = Alignment.TopCenter,
         ) {
@@ -135,6 +140,7 @@ internal fun ChatBtwSideQuestionCard(
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.small)
                         .clickable(
+                            enabled = shown,
                             interactionSource = headerInteraction,
                             indication = null,
                             onClickLabel = stringResource(
@@ -142,8 +148,10 @@ internal fun ChatBtwSideQuestionCard(
                             ),
                             role = Role.Button,
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                expanded = !expanded
+                                if (actionsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    expanded = !expanded
+                                }
                             },
                         ),
                     verticalAlignment = Alignment.CenterVertically,
@@ -196,8 +204,10 @@ internal fun ChatBtwSideQuestionCard(
                         icon = DsRoundedIcons.Close,
                         contentDescription = stringResource(R.string.accounts_ui_close),
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onDismiss()
+                            if (actionsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDismiss()
+                            }
                         },
                         size = 28.dp,
                         iconSize = 15.dp,
