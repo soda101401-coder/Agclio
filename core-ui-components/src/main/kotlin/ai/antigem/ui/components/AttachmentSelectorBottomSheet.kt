@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import android.view.Gravity
@@ -68,7 +69,8 @@ fun AttachmentSelectorBottomSheet(
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
     onOpenDshGoal: (() -> Unit)? = null,
-    anchor: IntRect? = null
+    anchor: IntRect? = null,
+    trigger: DsPopupTriggerState? = null,
 ) {
     val menuPadding = AgclioDesign.spacing.sm
     val maxWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - menuPadding * 2).coerceAtLeast(1.dp).coerceAtMost(220.dp)
@@ -80,6 +82,7 @@ fun AttachmentSelectorBottomSheet(
     val menu: @Composable () -> Unit = {
         DsCompactPopoverMotion(
             closing = afterClose != null,
+            trigger = trigger,
             onClosed = {
                 val action = afterClose
                 onDismiss()

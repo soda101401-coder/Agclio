@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
@@ -93,6 +94,7 @@ internal fun ChatComposerExecutionPlanSlot(
     var processAnchor by remember { mutableStateOf<IntRect?>(null) }
     var processExpanded by remember(convId, autoExpandOnAttention) { mutableStateOf(false) }
     val processTransition = remember(convId, autoExpandOnAttention) { MutableTransitionState(false) }
+    val processTrigger = rememberDsPopupTriggerState()
     val waitingCount = if (autoExpandOnAttention) subagents.count { it.isWaiting() } else 0
     LaunchedEffect(convId, waitingCount) {
         if (waitingCount > 0) processExpanded = true
@@ -106,7 +108,7 @@ internal fun ChatComposerExecutionPlanSlot(
             expanded = processExpanded,
             modifier = Modifier
                 .dsReportButtonAnchor { processAnchor = it }
-                .dsJellyPopupRebound(processExpanded),
+                .dsJellyPopupRebound(trigger = processTrigger),
             onClick = {
                 if (imeInsets.getBottom(density) > 0) {
                     focusManager.clearFocus(force = true)
@@ -122,7 +124,7 @@ internal fun ChatComposerExecutionPlanSlot(
                 onDismissRequest = { processExpanded = false },
                 horizontalAlignment = Alignment.End
             ) {
-                DsAnchoredPopupMotion(visibleState = processTransition) {
+                DsAnchoredPopupMotion(visibleState = processTransition, trigger = processTrigger) {
                     ai.antigem.ui.designsystem.DsFloatingPopover(
                         modifier = Modifier
                             .widthIn(min = 280.dp, max = 356.dp)
@@ -179,6 +181,7 @@ internal fun ChatComposerWorkspaceControl(
     var dotBounds by remember { mutableStateOf<IntRect?>(null) }
     var nameBounds by remember { mutableStateOf<IntRect?>(null) }
     var openedFromDot by remember { mutableStateOf(false) }
+    val workspaceTrigger = rememberDsPopupTriggerState()
     val showGitTab = showLocalRuntime && !activeLocalWorkspacePath.isNullOrBlank()
     val activeTab = if (workspaceTab == WorkspacePopoverTab.GIT && !showGitTab) {
         WorkspacePopoverTab.PROJECTS
@@ -247,7 +250,7 @@ internal fun ChatComposerWorkspaceControl(
                         interactionSource = workspaceDotInteraction,
                         modifier = Modifier
                             .dsReportButtonAnchor { dotBounds = it }
-                            .dsJellyPopupRebound(workspaceExpanded && openedFromDot)
+                            .dsJellyPopupRebound(trigger = workspaceTrigger, activeAnchor = openedFromDot)
                     ) {
                         openedFromDot = true
                         if (imeInsets.getBottom(density) > 0) {
@@ -262,7 +265,7 @@ internal fun ChatComposerWorkspaceControl(
                     Modifier
                         .weight(1f, fill = false)
                         .dsReportButtonAnchor { nameBounds = it }
-                        .dsJellyPopupRebound(workspaceExpanded && (!showLocalRuntime || !openedFromDot))
+                        .dsJellyPopupRebound(trigger = workspaceTrigger, activeAnchor = !showLocalRuntime || !openedFromDot)
                         .heightIn(min = 32.dp)
                         .clickable(
                             interactionSource = workspaceNameInteraction,
@@ -313,7 +316,7 @@ internal fun ChatComposerWorkspaceControl(
                 horizontalAlignment = Alignment.Start,
                 motionAnchor = (if (showLocalRuntime && openedFromDot) dotBounds else nameBounds) ?: anchor
             ) {
-                DsAnchoredPopupMotion(visibleState = workspaceTransition) {
+                DsAnchoredPopupMotion(visibleState = workspaceTransition, trigger = workspaceTrigger) {
                     ai.antigem.ui.designsystem.DsFloatingPopover(
                         modifier = Modifier
                             .width(panelWidth)

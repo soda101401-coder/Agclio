@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.preferences.AuthPreferences
@@ -55,6 +57,7 @@ internal class ChatScreenDialogState(
     showDshTrajectoryDialogState: MutableState<Boolean>,
     showDshGoalDialogState: MutableState<Boolean>,
     attachmentAnchorState: MutableState<androidx.compose.ui.unit.IntRect?>,
+    val attachmentMenuTrigger: DsPopupTriggerState,
     showAttachFromFilesState: MutableState<Boolean>,
     showStopConfirmDialogState: MutableState<Boolean>,
     pendingMessageActionState: MutableState<PendingMessageAction?>,
@@ -187,6 +190,7 @@ internal fun rememberChatScreenDialogState(
         showDshTrajectoryDialogState = showDshTrajectoryDialogState,
         showDshGoalDialogState = showDshGoalDialogState,
         attachmentAnchorState = attachmentAnchorState,
+        attachmentMenuTrigger = rememberDsPopupTriggerState(),
         showAttachFromFilesState = showAttachFromFilesState,
         showStopConfirmDialogState = showStopConfirmDialogState,
         pendingMessageActionState = pendingMessageActionState,
@@ -454,6 +458,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onDismissRawPayload = { dialogs.showRawPayloadDialog = null },
         showAttachmentSelector = dialogs.showAttachmentSelector,
         attachmentAnchor = dialogs.attachmentAnchor,
+        attachmentMenuTrigger = dialogs.attachmentMenuTrigger,
         onDismissAttachmentSelector = { dialogs.showAttachmentSelector = false },
         onOpenSkills = openSkills,
         onOpenMcp = when {

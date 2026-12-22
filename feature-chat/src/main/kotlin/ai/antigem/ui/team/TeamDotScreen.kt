@@ -14,7 +14,7 @@ import ai.antigem.ui.components.SelectTextSheet
 import ai.antigem.data.files.FileOpener
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.ui.components.FullScreenImageDialog
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
@@ -187,6 +187,7 @@ internal fun TeamDotConversation(
     var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
     var showAttachPicker by remember { mutableStateOf(false) }
     var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val attachmentMenuTrigger = rememberDsPopupTriggerState()
     var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingSaveFile by remember { mutableStateOf<TeamDotOutputFile?>(null) }
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -449,6 +450,7 @@ internal fun TeamDotConversation(
                     showHubSheet = true
                 },
                 isAttachmentMenuOpen = showAttachPicker,
+                attachmentMenuTrigger = attachmentMenuTrigger,
                 onAttachmentAnchorChanged = { attachmentAnchor = it },
                 onPickAttachment = { showAttachPicker = !showAttachPicker },
                 onRemovePendingAttachment = controller::removePendingAttachment,
@@ -680,6 +682,7 @@ internal fun TeamDotConversation(
             showCamera = true,
             showWorkspace = false,
             anchor = attachmentAnchor,
+            trigger = attachmentMenuTrigger,
         )
     }
 

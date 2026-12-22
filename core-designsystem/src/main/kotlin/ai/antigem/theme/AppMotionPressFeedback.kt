@@ -1,5 +1,10 @@
 package ai.antigem.theme
 
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -212,6 +217,68 @@ private class PressScaleFeedbackNode(
         }
     }
 }
+/** The popup alone publishes whether its glass is still visually taking part in the handoff. */
+@Stable
+class DsPopupTriggerState internal constructor() {
+    private enum class Phase { Idle, Open, Landed }
+
+    private var phase by mutableStateOf(Phase.Idle)
+    private var source: Any? = null
+    internal val openForRebound: Boolean get() = phase == Phase.Open
+    internal val hasLanded: Boolean get() = phase == Phase.Landed
+
+    internal fun opened(source: Any) {
+        this.source = source
+        phase = Phase.Open
+    }
+
+    internal fun landed(source: Any) {
+        if (this.source === source) {
+            this.source = null
+            phase = Phase.Landed
+        }
+    }
+
+    internal fun released(source: Any) {
+        if (this.source === source) {
+            this.source = null
+            phase = Phase.Idle
+        }
+    }
+}
+
+@Composable
+fun rememberDsPopupTriggerState(): DsPopupTriggerState =
+    remember { DsPopupTriggerState() }
+
+@Composable
+fun Modifier.dsCollapseRebound(expanded: Boolean, trigger: DsPopupTriggerState): Modifier =
+    if (isJellyPopupMotionEnabled()) dsPairedPopupRebound(trigger.openForRebound, trigger)
+    else dsCollapseRebound(expanded)
+
+/** Keep a paired button's glyph/tint on the same visual state without changing its business state. */
+@Composable
+fun isPopupTriggerVisuallyOpen(expanded: Boolean, trigger: DsPopupTriggerState?): Boolean =
+    expanded && (trigger == null || !isJellyPopupMotionEnabled() || trigger.openForRebound)
+
+@Composable
+fun Modifier.dsJellyPopupRebound(expanded: Boolean, trigger: DsPopupTriggerState?): Modifier =
+    if (trigger == null) dsJellyPopupRebound(expanded, closeAlreadyLanded = true)
+    else dsPairedPopupRebound(expanded && trigger.openForRebound, trigger)
+
+@Composable
+fun Modifier.dsJellyPopupRebound(trigger: DsPopupTriggerState, activeAnchor: Boolean = true): Modifier =
+    if (activeAnchor) dsPairedPopupRebound(trigger.openForRebound, trigger) else this
+
+@Composable
+private fun Modifier.dsPairedPopupRebound(expanded: Boolean, trigger: DsPopupTriggerState): Modifier =
+    if (isJellyPopupMotionEnabled()) this then CollapseReboundElement(
+        expanded = expanded,
+        style = PopupMotionStyle.JELLY,
+        closeAlreadyLanded = true,
+        playCloseRebound = trigger.hasLanded,
+    ) else this
+
 /** M03/M05 触发胶囊：展开时轻弹，收回时与同一帧钟上的卡片落点接力。 */
 fun Modifier.dsCollapseRebound(
     expanded: Boolean,
@@ -230,11 +297,12 @@ private data class CollapseReboundElement(
     val expanded: Boolean,
     val style: PopupMotionStyle,
     val closeAlreadyLanded: Boolean,
+    val playCloseRebound: Boolean = true,
 ) : ModifierNodeElement<CollapseReboundNode>() {
     override fun create() = CollapseReboundNode(expanded, style, closeAlreadyLanded)
 
     override fun update(node: CollapseReboundNode) {
-        node.update(expanded, style, closeAlreadyLanded)
+        node.update(expanded, style, closeAlreadyLanded, playCloseRebound)
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -263,14 +331,16 @@ private class CollapseReboundNode(
 
     override fun onReset() = onDetach()
 
-    fun update(newExpanded: Boolean, newStyle: PopupMotionStyle, landed: Boolean) {
+    fun update(newExpanded: Boolean, newStyle: PopupMotionStyle, landed: Boolean, playCloseRebound: Boolean) {
         val changed = expanded != newExpanded
         expanded = newExpanded
         style = newStyle
         closeAlreadyLanded = landed
         if (!isAttached) return
         reboundJob?.cancel()
-        if (!changed || currentValueOf(LocalReducedMotion) || style == PopupMotionStyle.CRISP) {
+        if (!changed || (!newExpanded && !playCloseRebound) ||
+            currentValueOf(LocalReducedMotion) || style == PopupMotionStyle.CRISP
+        ) {
             reboundJob = coroutineScope.launch {
                 scaleXAnim.snapTo(1f)
                 scaleYAnim.snapTo(1f)

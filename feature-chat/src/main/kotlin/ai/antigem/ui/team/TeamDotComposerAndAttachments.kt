@@ -1,5 +1,6 @@
 package ai.antigem.ui.team
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.theme.AgclioDesign
@@ -145,6 +146,7 @@ internal fun TeamDotComposerFooter(
     pendingAttachments: List<TeamDotAttachment>,
     onOpenHub: () -> Unit,
     isAttachmentMenuOpen: Boolean,
+    attachmentMenuTrigger: DsPopupTriggerState,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
     onPickAttachment: () -> Unit,
     onRemovePendingAttachment: (String) -> Unit,
@@ -238,7 +240,7 @@ internal fun TeamDotComposerFooter(
                     onClick = onPickAttachment,
                     modifier = Modifier
                         .dsReportButtonAnchor(onAttachmentAnchorChanged)
-                        .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, closeAlreadyLanded = true),
+                        .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger),
                     size = AgclioDesign.sizes.composerActionButton,
                     iconSize = 18.dp,
                     containerColor = Color.Transparent, // ui-native: clean inline composer icon

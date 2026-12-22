@@ -1,5 +1,7 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.runtime.CompositionLocalProvider
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.PopupMotionStyle
@@ -269,8 +271,9 @@ fun DsTopBarActionCapsule(
     if (actions.isEmpty()) return
     val slotSize = (height - 4.dp).coerceAtLeast(32.dp)
     val defaultTint = MaterialTheme.colorScheme.onSurface
+    val trigger = rememberDsPopupTriggerState()
     val capsuleModifier = if (actions.any { it.menuContent != null }) {
-        modifier.dsCollapseRebound(expanded = actions.any { it.menuExpanded })
+        modifier.dsCollapseRebound(expanded = actions.any { it.menuExpanded }, trigger = trigger)
     } else {
         modifier
     }
@@ -316,7 +319,9 @@ fun DsTopBarActionCapsule(
                         tint = resolvedTint,
                         modifier = Modifier.size(AgclioDesign.iconSizes.md),
                     )
-                    action.menuContent?.invoke()
+                    action.menuContent?.let { menu ->
+                        CompositionLocalProvider(LocalTopBarPopupTrigger provides trigger) { menu() }
+                    }
                 }
             }
         }

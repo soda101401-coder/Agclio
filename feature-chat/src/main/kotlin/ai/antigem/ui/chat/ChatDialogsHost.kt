@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.dsSoftPopoverShadow
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
@@ -238,6 +239,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onDismissRawPayload: () -> Unit,
     showAttachmentSelector: Boolean,
     attachmentAnchor: androidx.compose.ui.unit.IntRect?,
+    attachmentMenuTrigger: DsPopupTriggerState,
     onDismissAttachmentSelector: () -> Unit,
     showAttachFromFiles: Boolean,
     onOpenAttachFromFiles: () -> Unit,
@@ -357,7 +359,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenDshSessionRef = onOpenDshSessionRef,
             onOpenDshTrajectory = onOpenDshTrajectory,
             onOpenDshGoal = onOpenDshGoal,
-            anchor = attachmentAnchor
+            anchor = attachmentAnchor,
+            trigger = attachmentMenuTrigger,
         )
     }
 

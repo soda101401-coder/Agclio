@@ -1,5 +1,6 @@
 package ai.antigem.ui.files
 
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
@@ -72,6 +73,7 @@ internal fun FileExplorerPathPill(
     val reversedCrumbs = remember(crumbs) { crumbs.asReversed() }
     val triggerDescription = stringResource(R.string.explorer_components_places)
     val togglePathMenu = { onExpandedChange(!expanded) }
+    val trigger = rememberDsPopupTriggerState()
 
     Box(
         modifier = modifier,
@@ -84,7 +86,7 @@ internal fun FileExplorerPathPill(
             modifier = Modifier
                 .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
                 .heightIn(min = 40.dp)
-                .dsCollapseRebound(expanded = expanded),
+                .dsCollapseRebound(expanded = expanded, trigger = trigger),
         ) {
             Box(
                 modifier = Modifier
@@ -130,6 +132,7 @@ internal fun FileExplorerPathPill(
 
         DsAnchoredPopup(
             expanded = expanded,
+            trigger = trigger,
             onDismissRequest = { onExpandedChange(false) },
             maxMenuWidth = 280.dp,
             fitContent = false,

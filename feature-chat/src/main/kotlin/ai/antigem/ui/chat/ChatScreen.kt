@@ -503,6 +503,7 @@ fun ChatScreen(
         activeRunState = activeRunState,
         activeContextState = activeContextState,
         isAttachmentMenuOpen = dialogs.showAttachmentSelector,
+        attachmentMenuTrigger = dialogs.attachmentMenuTrigger,
         isModelPopoverOpen = showModelPopover,
         showModelQuota = showModelQuota,
         showContextUsage = showContextUsage && !showTopContext,

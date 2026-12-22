@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.domain.model.ModelFamily
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.BrandLogo
@@ -124,6 +125,7 @@ internal fun ComposerQuickModelPopover(
     currentModelId: String,
     composerWidth: Dp,
     anchor: IntRect,
+    trigger: DsPopupTriggerState,
     drag: QuickModelDragState,
     onSelect: (QuickModelEntry) -> Unit,
     onDismiss: () -> Unit,
@@ -161,6 +163,7 @@ internal fun ComposerQuickModelPopover(
     ) {
         DsCompactPopoverMotion(
             closing = closing,
+            trigger = trigger,
             onClosed = {
                 val picked = if (sliderRelease != null) sliderRelease.picked else pendingSelection
                 pendingSelection = null

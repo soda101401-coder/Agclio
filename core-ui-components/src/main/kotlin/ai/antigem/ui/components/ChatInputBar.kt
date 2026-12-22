@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.DsPopupTriggerState
+import ai.antigem.theme.isPopupTriggerVisuallyOpen
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
@@ -140,6 +142,8 @@ fun ChatInputBar(
     modelAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
     isAttachmentMenuOpen: Boolean = false,
     isModelMenuOpen: Boolean = false,
+    attachmentMenuTrigger: DsPopupTriggerState? = null,
+    modelMenuTrigger: DsPopupTriggerState? = null,
     contextState: ai.antigem.domain.model.ContextWindowState? = null,
     onOpenContextDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -436,7 +440,7 @@ fun ChatInputBar(
                         val quickEnabled = onQuickModelDragStart != null
                         val modelPillModifier = Modifier
                             .dsReportButtonAnchor(onModelAnchorChanged)
-                            .dsJellyPopupRebound(expanded = isModelMenuOpen, closeAlreadyLanded = true)
+                            .dsJellyPopupRebound(expanded = isModelMenuOpen, trigger = modelMenuTrigger)
                             .pressScaleFeedback(pressed = if (quickEnabled) isPressingModel else modelSurfacePressed)
                             .onGloballyPositioned { pillCoords = it }
                             .then(
@@ -600,14 +604,15 @@ fun ChatInputBar(
                     val actionBtnSize = AgclioDesign.sizes.composerActionButton
                     val highContrastBg = dsHighContrastFill()
                     val highContrastFg = dsOnHighContrastFill()
-                    val plusRotation = AppMotion.topBarExpandRotation(expanded = isAttachmentMenuOpen)
+                    val attachmentVisuallyOpen = isPopupTriggerVisuallyOpen(isAttachmentMenuOpen, attachmentMenuTrigger)
+                    val plusRotation = AppMotion.topBarExpandRotation(expanded = attachmentVisuallyOpen)
                     val attachBtnFill by animateColorAsState(
-                        targetValue = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
+                        targetValue = if (attachmentVisuallyOpen) highContrastBg else composerControlFill,
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
                         label = "composer_plus_fill"
                     )
                     val attachBtnTint by animateColorAsState(
-                        targetValue = if (isAttachmentMenuOpen) highContrastFg else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        targetValue = if (attachmentVisuallyOpen) highContrastFg else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
                         label = "composer_plus_tint"
                     )
@@ -634,7 +639,7 @@ fun ChatInputBar(
                                     .size(actionBtnSize)
                                     .pressScaleFeedback(attachInteraction)
                                     .dsReportButtonAnchor(onAttachmentAnchorChanged)
-                                    .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, closeAlreadyLanded = true)
+                                    .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger)
                             ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(

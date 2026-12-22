@@ -1,5 +1,6 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.foundation.background
@@ -58,6 +59,7 @@ fun <T> DsOptionRow(
     var pendingSelection by remember { mutableStateOf<(() -> Unit)?>(null) }
     val currentOnSelect by rememberUpdatedState(onSelect)
     val carryState = rememberDsPopupCarryState()
+    val trigger = rememberDsPopupTriggerState()
     val canOpen = enabled && options.isNotEmpty() && pendingSelection == null
     val resolvedValue = selectedLabel ?: options.firstOrNull { it.value == selected }?.label.orEmpty()
     val scheme = MaterialTheme.colorScheme
@@ -124,7 +126,7 @@ fun <T> DsOptionRow(
                     imageVector = DsRoundedIcons.Down,
                     contentDescription = null,
                     tint = valueColor,
-                    modifier = Modifier.dsCollapseRebound(expanded = expanded),
+                    modifier = Modifier.dsCollapseRebound(expanded = expanded, trigger = trigger),
                 )
             }
         }
@@ -133,6 +135,7 @@ fun <T> DsOptionRow(
             onDismissRequest = { expanded = false },
             fitContent = true,
             carryState = carryState,
+            trigger = trigger,
             onClosed = {
                 val action = pendingSelection
                 pendingSelection = null

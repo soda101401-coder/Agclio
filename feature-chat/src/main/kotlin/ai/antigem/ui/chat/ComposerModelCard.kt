@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.data.agent.AgentControlCategory
@@ -93,6 +94,7 @@ internal fun ComposerModelCardPopover(
     currentModel: AiModel,
     composerSpan: IntRange,
     anchor: IntRect,
+    trigger: DsPopupTriggerState,
     quotaWindows: List<QuotaWindowUi>,
     quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
     accountBalance: ComposerBalanceUi? = null,
@@ -154,6 +156,7 @@ internal fun ComposerModelCardPopover(
         // The measured composer surface is the source of truth for the card width.
         DsCompactPopoverMotion(
             closing = exit != null,
+            trigger = trigger,
             onClosed = {
                 val action = exit
                 onDismiss()

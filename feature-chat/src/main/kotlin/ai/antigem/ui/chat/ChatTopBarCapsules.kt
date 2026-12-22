@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
@@ -118,6 +119,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
     val reducedMotion = AgclioDesign.reducedMotion
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val dropdownTrigger = rememberDsPopupTriggerState()
     val canSwipe = orderedAgents.size > 1
     val activeIdx = remember(orderedAgents, activeAgent) {
         orderedAgents.indexOf(activeAgent).coerceAtLeast(0)
@@ -257,7 +259,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
                 backdropBase = topControlBase,
                 modifier = Modifier
                     .dsReportButtonAnchor { bounds -> contextHudState?.pull?.anchor = bounds }
-                    .dsCollapseRebound(expanded = showAgentDropdown)
+                    .dsCollapseRebound(expanded = showAgentDropdown, trigger = dropdownTrigger)
                     .graphicsLayer {
                         translationX = displayOffsetPx * 0.42f + nudgeOffsetPx.value
                         scaleX = dragScale
@@ -408,6 +410,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
         }
         TopBarAgentDropdownPopover(
             expanded = showAgentDropdown,
+            trigger = dropdownTrigger,
             agents = orderedAgents,
             selectedAgent = activeAgent,
             onSelect = onPickAgent,

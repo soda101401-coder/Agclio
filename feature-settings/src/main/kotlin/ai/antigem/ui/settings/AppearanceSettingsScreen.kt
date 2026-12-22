@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.preferences.ChatDisplayPrefs
@@ -354,15 +355,17 @@ private fun AppearanceSubScreen(
                     horizontalArrangement = Arrangement.End
                 ) {
                     Box {
+                        val trigger = rememberDsPopupTriggerState()
                         DsButton(
                             text = stringResource(R.string.agclio_popup_motion_preview_button),
                             onClick = { motionPreviewOpen = !motionPreviewOpen },
                             kind = DsButtonKind.SECONDARY,
                             minHeight = 32.dp,
-                            modifier = Modifier.dsCollapseRebound(expanded = motionPreviewOpen)
+                            modifier = Modifier.dsCollapseRebound(expanded = motionPreviewOpen, trigger = trigger)
                         )
                         DsAnchoredPopup(
                             expanded = motionPreviewOpen,
+                            trigger = trigger,
                             onDismissRequest = { motionPreviewOpen = false },
                             fitContent = true
                         ) {

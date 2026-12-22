@@ -6,6 +6,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentChatOptionsBackend
@@ -54,6 +55,7 @@ internal fun ChatComposerQuickModelPopoverHost(
     quickAnchor: IntRect?,
     quickDrag: QuickModelDragState,
     onFinishQuickModel: (QuickModelEntry?) -> Unit,
+    modelMenuTrigger: DsPopupTriggerState,
 ) {
     if (!quickModelOpen || quickAnchor == null || composerWidthPx <= 0 || state.isPaseoChat || state.isReadOnlyChat) return
     val claudeBackend = viewModel.claudeBackend
@@ -111,7 +113,8 @@ internal fun ChatComposerQuickModelPopoverHost(
         anchor = quickAnchor,
         drag = quickDrag,
         onSelect = { onFinishQuickModel(it) },
-        onDismiss = { onFinishQuickModel(null) }
+        onDismiss = { onFinishQuickModel(null) },
+        trigger = modelMenuTrigger,
     )
 }
 
@@ -142,6 +145,7 @@ internal fun ChatComposerModelControls(
     callbacks: ChatComposerCallbacks,
     composerSpan: IntRange,
     activeModelAnchor: IntRect?,
+    modelMenuTrigger: DsPopupTriggerState,
     activeControls: AgentChatControls?,
     hasBackendControls: Boolean,
     isUploadingAttachment: Boolean,
@@ -307,6 +311,7 @@ internal fun ChatComposerModelControls(
             currentModel = currentModel,
             composerSpan = composerSpan,
             anchor = activeModelAnchor,
+            trigger = modelMenuTrigger,
             quotaWindows = sections.quotaWindows.takeIf { state.showModelQuota }.orEmpty(),
             quotaSections = sections.quotaSections.takeIf { state.showModelQuota }.orEmpty(),
             accountBalance = sections.accountBalance.takeIf { state.showModelQuota },

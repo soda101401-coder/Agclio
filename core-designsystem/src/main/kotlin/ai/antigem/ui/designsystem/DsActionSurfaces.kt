@@ -1,5 +1,6 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
@@ -64,6 +65,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.BorderStroke
+
+internal val LocalTopBarPopupTrigger = compositionLocalOf<DsPopupTriggerState?> { null }
 
 /** An exiting action surface remains visible, but no longer accepts new row actions. */
 private val LocalActionSurfaceInteractive = compositionLocalOf { true }
@@ -327,6 +330,7 @@ fun DsCompactPopoverMotion(
     onClosed: () -> Unit,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopStart,
+    trigger: DsPopupTriggerState? = null,
     content: @Composable () -> Unit
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -343,7 +347,16 @@ fun DsCompactPopoverMotion(
     val latestOnClosed by rememberUpdatedState(onClosed)
     var closeDelivered by remember { mutableStateOf(false) }
     val revealReady = LocalButtonRevealReady.current || reducedMotion || closing
-    LaunchedEffect(closing, reducedMotion, revealReady, motionStyle) {
+    val triggerReady = jellyContainer && revealReady && containerBounds?.value != null
+    if (trigger != null && triggerReady) {
+        DisposableEffect(trigger, scaleXAnim) {
+            onDispose { trigger.released(scaleXAnim) }
+        }
+        LaunchedEffect(trigger, closing) {
+            if (!closing) trigger.opened(scaleXAnim)
+        }
+    }
+    LaunchedEffect(closing, reducedMotion, revealReady, motionStyle, trigger) {
         if (!closing) {
             closeDelivered = false
             if (!revealReady) return@LaunchedEffect
@@ -379,6 +392,13 @@ fun DsCompactPopoverMotion(
                 coroutineScope {
                     launch { scaleXAnim.animateTo(startX, Ios27Motion.popupDropletCloseXSpring()) }
                     launch { scaleYAnim.animateTo(startY, Ios27Motion.popupDropletCloseYSpring()) }
+                    if (trigger != null) launch {
+                        trigger.awaitGlassLanding(
+                            scaleXAnim,
+                            { popupJellyProgress(scaleXAnim.value, startX) },
+                            { popupJellyProgress(scaleYAnim.value, startY) },
+                        )
+                    }
                 }
             } else {
                 coroutineScope {
@@ -397,19 +417,14 @@ fun DsCompactPopoverMotion(
                     }
                 }
             }
+            trigger?.landed(scaleXAnim)
             closeDelivered = true
             latestOnClosed()
         }
     }
     val shadowInset = LocalPopoverShadowInset.current
-    val jellyProgressX = {
-        val denom = (1f - startX).coerceAtLeast(0.01f)
-        ((scaleXAnim.value - startX) / denom).coerceAtLeast(0f)
-    }
-    val jellyProgressY = {
-        val denom = (1f - startY).coerceAtLeast(0.01f)
-        ((scaleYAnim.value - startY) / denom).coerceAtLeast(0f)
-    }
+    val jellyProgressX = { popupJellyProgress(scaleXAnim.value, startX) }
+    val jellyProgressY = { popupJellyProgress(scaleYAnim.value, startY) }
     Box(
         if (jellyContainer) {
             modifier
@@ -472,6 +487,7 @@ fun DsCompactPopoverMotion(
 @Composable
 fun DsAnchoredPopupMotion(
     visibleState: MutableTransitionState<Boolean>,
+    trigger: DsPopupTriggerState? = null,
     content: @Composable () -> Unit
 ) {
     val shadowInset = LocalPopoverShadowInset.current
@@ -503,13 +519,18 @@ fun DsAnchoredPopupMotion(
         },
         label = "popover_jelly_progress_y"
     ) { if (it || reduced) 1f else closedScale }
-    val progressXProvider = {
-        val denom = (1f - closedScale).coerceAtLeast(0.01f)
-        ((scaleXState.value - closedScale) / denom).coerceAtLeast(0f)
-    }
-    val progressProvider = {
-        val denom = (1f - closedScale).coerceAtLeast(0.01f)
-        ((scaleYState.value - closedScale) / denom).coerceAtLeast(0f)
+    val progressXProvider = { popupJellyProgress(scaleXState.value, closedScale) }
+    val progressProvider = { popupJellyProgress(scaleYState.value, closedScale) }
+    val opening = visibleState.targetState
+    val triggerReady = revealReady && containerBounds?.value != null
+    if (trigger != null && triggerReady) {
+        DisposableEffect(trigger, visibleState) {
+            onDispose { trigger.released(visibleState) }
+        }
+        LaunchedEffect(trigger, opening) {
+            if (opening) trigger.opened(visibleState)
+            else trigger.awaitGlassLanding(visibleState, progressXProvider, progressProvider)
+        }
     }
     Box(
         Modifier
@@ -588,12 +609,14 @@ fun DsAnchoredPopup(
     scrollContent: Boolean = true,
     belowAnchor: Boolean = false,
     carryState: DsPopupCarryState? = null,
+    trigger: DsPopupTriggerState? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val motionState = rememberDsPopupMotionState(
         expanded = expanded,
         trackMorphTarget = true,
         onClosed = onClosed,
+        trigger = trigger ?: LocalTopBarPopupTrigger.current,
     )
 
     val density = LocalDensity.current

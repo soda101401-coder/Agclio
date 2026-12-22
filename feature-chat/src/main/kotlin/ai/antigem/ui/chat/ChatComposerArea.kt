@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.theme.isJellyPopupMotionEnabled
 import ai.antigem.data.agent.paseo.PaseoChatUsage
@@ -100,6 +102,7 @@ internal data class ChatComposerUiState(
     val activeRunState: ai.antigem.domain.model.AgentRunSnapshot = ai.antigem.domain.model.AgentRunSnapshot.IDLE,
     val activeContextState: ai.antigem.domain.model.ContextWindowState = ai.antigem.domain.model.ContextWindowState.EMPTY,
     val isAttachmentMenuOpen: Boolean = false,
+    val attachmentMenuTrigger: DsPopupTriggerState? = null,
     val isModelPopoverOpen: Boolean = false,
     val showModelQuota: Boolean = true,
     val showContextUsage: Boolean = true,
@@ -173,6 +176,7 @@ internal fun ChatComposerArea(
     var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
     var quickModelOpen by remember { mutableStateOf(false) }
     val quickDrag = remember { QuickModelDragState() }
+    val modelMenuTrigger = rememberDsPopupTriggerState()
     val animateQuickDragClose = isJellyPopupMotionEnabled()
     val workspaceTransition = remember { MutableTransitionState(false) }
     LaunchedEffect(workspaceExpanded) { workspaceTransition.targetState = workspaceExpanded }
@@ -433,6 +437,8 @@ internal fun ChatComposerArea(
         },
         isAttachmentMenuOpen = state.isAttachmentMenuOpen,
         isModelMenuOpen = state.isModelPopoverOpen || quickModelOpen,
+        attachmentMenuTrigger = state.attachmentMenuTrigger,
+        modelMenuTrigger = modelMenuTrigger,
         contextState = if (state.showContextUsage) state.activeContextState else null,
         contextAtTop = state.contextAtComposerTop,
         onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
@@ -584,6 +590,7 @@ internal fun ChatComposerArea(
         callbacks = callbacks,
         composerSpan = composerSpan,
         activeModelAnchor = modelAnchor,
+        modelMenuTrigger = modelMenuTrigger,
         activeControls = activeControls,
         hasBackendControls = hasBackendControls,
         isUploadingAttachment = isUploadingAttachment,
@@ -601,5 +608,6 @@ internal fun ChatComposerArea(
         quickAnchor = modelAnchor,
         quickDrag = quickDrag,
         onFinishQuickModel = ::finishQuickModel,
+        modelMenuTrigger = modelMenuTrigger,
     )
 }

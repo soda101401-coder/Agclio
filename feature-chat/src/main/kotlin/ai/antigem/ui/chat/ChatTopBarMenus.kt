@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.domain.model.ChatMessage
@@ -152,6 +153,7 @@ private fun TopBarDropdownPopup(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onClosed: () -> Unit,
+    trigger: DsPopupTriggerState?,
     content: @Composable ColumnScope.(Boolean, (() -> Unit) -> Unit) -> Unit
 ) {
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -167,6 +169,7 @@ private fun TopBarDropdownPopup(
         maxMenuWidth = 320.dp,
         fitContent = true,
         belowAnchor = true,
+        trigger = trigger,
         onClosed = {
             val action = pendingAction
             pendingAction = null
@@ -183,6 +186,7 @@ private fun TopBarDropdownPopup(
 @Composable
 internal fun TopBarAgentDropdownPopover(
     expanded: Boolean,
+    trigger: DsPopupTriggerState,
     agents: List<ai.antigem.domain.model.AgentKind>,
     selectedAgent: ai.antigem.domain.model.AgentKind,
     onSelect: (ai.antigem.domain.model.AgentKind) -> Unit,
@@ -197,7 +201,7 @@ internal fun TopBarAgentDropdownPopover(
     val activeProvider = remember(customAcpProviders, selectedCustomAcpId) {
         customAcpProviders.firstOrNull { it.id == selectedCustomAcpId }
     }
-    TopBarDropdownPopup(expanded, onDismiss, onClosed = { acpSubmenuOpen = false }) { interactive, closeWithAction ->
+    TopBarDropdownPopup(expanded, onDismiss, onClosed = { acpSubmenuOpen = false }, trigger = trigger) { interactive, closeWithAction ->
         DsNestedPopupContent(
             targetState = useNestedAcpPage && acpSubmenuOpen,
             isForward = { from, to -> !from && to },

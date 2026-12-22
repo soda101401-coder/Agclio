@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.theme.AgclioDesign
@@ -596,17 +597,19 @@ private fun VideoOverlay(
                     .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 0.3f to Color.Transparent, 0.65f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f)))
             ) {
                 val menu: @Composable () -> Unit = {
+                    val trigger = rememberDsPopupTriggerState()
                     Box {
                         ControlIcon(
                             DsIconKind.More.vector,
                             "More",
-                            modifier = Modifier.dsCollapseRebound(expanded = menuOpen)
+                            modifier = Modifier.dsCollapseRebound(expanded = menuOpen, trigger = trigger)
                         ) {
                             menuOpen = true
                             poke()
                         }
                         DsAnchoredPopup(
                             expanded = menuOpen,
+                            trigger = trigger,
                             onDismissRequest = { menuOpen = false },
                             onClosed = { menuPage = VideoMenuPage.MAIN }
                         ) {

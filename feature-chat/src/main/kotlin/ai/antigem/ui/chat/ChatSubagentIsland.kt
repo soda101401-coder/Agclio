@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
@@ -470,6 +471,7 @@ internal fun ChatTopBarWorkspaceButton(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var expanded by remember { mutableStateOf(false) }
+    val workspaceTrigger = rememberDsPopupTriggerState()
     val showGitTab = showLocalRuntime && !activeLocalWorkspacePath.isNullOrBlank()
     var activeTab by remember(showLocalRuntime, showGitTab) { mutableStateOf(WorkspacePopoverTab.PROJECTS) }
     val reducedMotion = AgclioDesign.reducedMotion
@@ -492,7 +494,7 @@ internal fun ChatTopBarWorkspaceButton(
                 expanded = !expanded
             },
             modifier = Modifier
-                .dsCollapseRebound(expanded = expanded),
+                .dsCollapseRebound(expanded = expanded, trigger = workspaceTrigger),
             containerColor = topControlBase,
             border = topControlBorder,
             shadowElevation = topControlShadow,
@@ -518,6 +520,7 @@ internal fun ChatTopBarWorkspaceButton(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             belowAnchor = true,
+            trigger = workspaceTrigger,
             maxMenuWidth = panelWidth,
             scrollContent = false
         ) {

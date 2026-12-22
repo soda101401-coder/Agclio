@@ -1,5 +1,6 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.Ios27Motion
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -18,12 +20,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+internal fun popupJellyProgress(scale: Float, from: Float): Float =
+    ((scale - from) / (1f - from).coerceAtLeast(0.01f)).coerceAtLeast(0f)
+
+/** Uses the rendered shell's own disappearance threshold, not the spring's settling duration. */
+internal suspend fun DsPopupTriggerState.awaitGlassLanding(
+    source: Any,
+    progressX: () -> Float,
+    progressY: () -> Float,
+) {
+    snapshotFlow { jellyShellAlpha(minOf(progressX(), progressY())) <= 0f }.first { it }
+    landed(source)
+}
 
 /**
  * Shared popup open/close state machine and dual-axis droplet/spring container host used by
@@ -59,15 +76,9 @@ internal class DsPopupMotionState(
         }
     }
 
-    val jellyProgressX: () -> Float = {
-        val denom = (1f - closedScale).coerceAtLeast(0.01f)
-        ((scaleXAnim.value - closedScale) / denom).coerceAtLeast(0f)
-    }
+    val jellyProgressX: () -> Float = { popupJellyProgress(scaleXAnim.value, closedScale) }
 
-    val jellyProgress: () -> Float = {
-        val denom = (1f - closedScale).coerceAtLeast(0.01f)
-        ((scaleYAnim.value - closedScale) / denom).coerceAtLeast(0f)
-    }
+    val jellyProgress: () -> Float = { popupJellyProgress(scaleYAnim.value, closedScale) }
 
     fun containerModifier(
         expanded: Boolean,
@@ -119,6 +130,7 @@ internal fun rememberDsPopupMotionState(
     expanded: Boolean,
     trackMorphTarget: Boolean = false,
     onClosed: (() -> Unit)? = null,
+    trigger: DsPopupTriggerState? = null,
 ): DsPopupMotionState {
     val reduced = AgclioDesign.reducedMotion
     val isDark = isAppInDarkTheme()
@@ -134,6 +146,9 @@ internal fun rememberDsPopupMotionState(
     val scaleYAnim = remember { Animatable(closedScale) }
     val alphaAnim = remember { Animatable(0f) }
     val currentOnClosed by rememberUpdatedState(onClosed)
+    if (trigger != null && jelly) DisposableEffect(trigger, scaleXAnim) {
+        onDispose { trigger.released(scaleXAnim) }
+    }
 
     LaunchedEffect(expanded) {
         if (expanded && !mounted) {
@@ -149,9 +164,10 @@ internal fun rememberDsPopupMotionState(
         }
     }
 
-    LaunchedEffect(expanded, positionReady, reduced, motionStyle) {
+    LaunchedEffect(expanded, positionReady, reduced, motionStyle, trigger) {
         if (expanded) {
             if (!positionReady) return@LaunchedEffect
+            if (jelly) trigger?.opened(scaleXAnim)
             if (reduced) {
                 scaleXAnim.snapTo(1f)
                 scaleYAnim.snapTo(1f)
@@ -178,6 +194,13 @@ internal fun rememberDsPopupMotionState(
                 coroutineScope {
                     launch { scaleXAnim.animateTo(closedScale, Ios27Motion.popupDropletCloseXSpring(reducedMotion = false)) }
                     launch { scaleYAnim.animateTo(closedScale, Ios27Motion.popupDropletCloseYSpring(reducedMotion = false)) }
+                    if (trigger != null) launch {
+                        trigger.awaitGlassLanding(
+                            scaleXAnim,
+                            { popupJellyProgress(scaleXAnim.value, closedScale) },
+                            { popupJellyProgress(scaleYAnim.value, closedScale) },
+                        )
+                    }
                 }
             } else {
                 coroutineScope {
@@ -186,6 +209,7 @@ internal fun rememberDsPopupMotionState(
                     launch { alphaAnim.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
                 }
             }
+            trigger?.landed(scaleXAnim)
             mounted = false
             positionReady = false
             currentOnClosed?.invoke()

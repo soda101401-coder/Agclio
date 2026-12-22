@@ -1,5 +1,6 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.ThemeManager
@@ -73,6 +74,7 @@ fun <T> DsAnchoredChoiceRow(
     var pendingSelection by remember { mutableStateOf<(() -> Unit)?>(null) }
     val currentOnSelect by rememberUpdatedState(onSelect)
     val carryState = rememberDsPopupCarryState()
+    val trigger = rememberDsPopupTriggerState()
     val canOpen = options.isNotEmpty() && pendingSelection == null
     Box(modifier.fillMaxWidth()) {
         Row(
@@ -94,13 +96,14 @@ fun <T> DsAnchoredChoiceRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             Icon(DsRoundedIcons.Down, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.dsCollapseRebound(expanded = expanded))
+                modifier = Modifier.dsCollapseRebound(expanded = expanded, trigger = trigger))
         }
         DsAnchoredPopup(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             fitContent = true,
             carryState = carryState,
+            trigger = trigger,
             onClosed = {
                 val action = pendingSelection
                 pendingSelection = null
