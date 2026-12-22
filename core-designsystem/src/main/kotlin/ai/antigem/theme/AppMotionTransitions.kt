@@ -70,9 +70,13 @@ object AppMotionTransitions {
     fun notificationExit(reducedMotion: Boolean): ExitTransition =
         if (reducedMotion) ExitTransition.None
         else slideOutVertically(
-            tween(Ios27Motion.BannerExitDurationMs, easing = AppMotion.Easings.BannerExitEaseIn)
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 620f,
+                visibilityThreshold = IntOffset.VisibilityThreshold,
+            )
         ) { -it } +
-            fadeOut(tween(Ios27Motion.BannerExitDurationMs, easing = AppMotion.Easings.BannerExitEaseIn))
+            fadeOut(AppMotion.standardTween(Ios27Motion.BannerExitDurationMs, reducedMotion = false))
 
     /** 小型角标 / 状态圆点统一弹入与退出（缩放 0.72f + 淡入淡出）。 */
     fun badgePopEnter(reduced: Boolean = false): EnterTransition =

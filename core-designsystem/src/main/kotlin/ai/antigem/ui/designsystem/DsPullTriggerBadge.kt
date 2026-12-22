@@ -4,9 +4,9 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -161,7 +161,11 @@ fun DsLiquidPullCapsule(
             haloProgress.snapTo(0f)
             haloProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 260f,
+                    visibilityThreshold = 0.005f,
+                ),
             )
         } else {
             haloProgress.snapTo(0f)

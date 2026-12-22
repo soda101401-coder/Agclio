@@ -15,7 +15,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -53,7 +52,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import kotlin.math.roundToInt
 
 /**
  * AntiGem CN 统一原生 Compose 动效规范：
@@ -110,17 +108,26 @@ object AppMotion {
     }
 
     internal object LiquidGlassControls {
-        private val EaseOutBack = CubicBezierEasing(0.175f, 0.885f, 0.32f, 1.275f)
-        private val EaseOutCubic = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
-        // FlClash prism_ui/lib/switch.dart: 150ms easeOutCubic lift, 300ms easeOutBack toggle.
-        val switchLift: FiniteAnimationSpec<Float> = tween(150, easing = EaseOutCubic)
+        val switchLift: FiniteAnimationSpec<Float> = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 700f,
+            visibilityThreshold = 0.001f,
+        )
         val sliderLift = spring<Float>(
             dampingRatio = Ios27Motion.ElasticPressInDampingRatio,
             stiffness = Ios27Motion.ElasticPressInStiffness,
             visibilityThreshold = 0.001f,
         )
-        val liftReturn: FiniteAnimationSpec<Float> = tween(150, easing = EaseOutCubic)
-        val switchSettle: FiniteAnimationSpec<Float> = tween(300, easing = EaseOutBack)
+        val liftReturn: FiniteAnimationSpec<Float> = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 700f,
+            visibilityThreshold = 0.001f,
+        )
+        val switchSettle: FiniteAnimationSpec<Float> = spring(
+            dampingRatio = 0.68f,
+            stiffness = 460f,
+            visibilityThreshold = 0.001f,
+        )
     }
 
     object Durations {
@@ -167,10 +174,6 @@ object AppMotion {
     }
 
     object Easings {
-        internal val BannerExitEaseIn: Easing = CubicBezierEasing(0.42f, 0f, 1f, 1f)
-        internal val PopupGather: Easing = CubicBezierEasing(0.34f, -0.28f, 0.68f, 1f)
-        internal val PopupFold: Easing = CubicBezierEasing(0.36f, 0.10f, 0.66f, 0.96f)
-        internal val PopupSettle: Easing = CubicBezierEasing(0.60f, 0f, 0.80f, 0.25f)
         val Standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
         val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
         val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
@@ -179,10 +182,6 @@ object AppMotion {
         // Android / Material 3 predictive back decelerate curve (BackProgressInterpolator).
         val PredictiveBackScale: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
         val PagePush: Easing = Ios27Motion.PagePushEasing
-        /** Unified bottom-sheet entrance: effortless fast lift with velvety zero-bounce landing. */
-        val SheetEnter: Easing = CubicBezierEasing(0.18f, 0.96f, 0.28f, 1f)
-        /** Unified bottom-sheet dismissal: crisp accelerated exit. */
-        val SheetExit: Easing = CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
         /** Continuous progress-coupled scrim curve: soft initial dim, calm plateau, clean release. */
         val SheetScrim: Easing = CubicBezierEasing(0.22f, 0.88f, 0.32f, 1f)
     }
@@ -216,12 +215,9 @@ object AppMotion {
             if (reducedMotion) snap()
             else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = SPRING_STIFFNESS)
 
-        fun <T> exitSpec(remainingFraction: Float = 1f, reducedMotion: Boolean = false): FiniteAnimationSpec<T> {
-            if (reducedMotion) return snap()
-            val clamped = remainingFraction.coerceIn(0.15f, 1f)
-            val duration = (EXIT_MIN_DURATION_MS + (EXIT_DURATION_MS - EXIT_MIN_DURATION_MS) * clamped).roundToInt()
-            return tween(durationMillis = duration, easing = Easings.SheetExit)
-        }
+        fun <T> exitSpec(@Suppress("UNUSED_PARAMETER") remainingFraction: Float = 1f, reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 560f)
 
         /** Normalized UIKit UISheetPresentationController spring (`mass = 3, stiffness = 1000`). */
         const val SPRING_STIFFNESS = 1000f / 3f
