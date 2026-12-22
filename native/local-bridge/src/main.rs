@@ -642,7 +642,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 paseo,
                 dsh,
                 acp,
-                team_control: team_control_plane,
+                team_control: team_control_plane.clone(),
             };
             protected = protected.merge(
                 Router::new()
@@ -651,6 +651,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             );
         }
         let session_rt = session_builder.build();
+        if let Some(ref tc_plane) = team_control_plane {
+            tc_plane.attach_session_runtime(session_rt.clone());
+        }
         protected = protected.merge(session_rt.routes());
         capabilities.push(session_runtime::CAPABILITY);
         app = app

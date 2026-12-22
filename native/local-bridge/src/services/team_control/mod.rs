@@ -9,6 +9,7 @@ pub mod events;
 pub mod graph;
 pub mod mailbox;
 pub mod model;
+mod dispatch;
 mod nodes;
 mod rooms;
 pub mod store;
@@ -76,6 +77,7 @@ pub struct TeamControlPlane {
     ws_hub: WsHub,
     inner: Arc<Mutex<ControlInner>>,
     save_lock: Arc<Mutex<()>>,
+    session_runtime: Arc<std::sync::RwLock<Option<crate::session_runtime::SessionRuntime>>>,
 }
 
 pub struct TeamControlHandle {
@@ -115,7 +117,16 @@ impl TeamControlPlane {
                 ready: false,
             })),
             save_lock: Arc::new(Mutex::new(())),
+            session_runtime: Arc::new(std::sync::RwLock::new(None)),
         }
+    }
+
+    pub(crate) fn attach_session_runtime(&self, runtime: crate::session_runtime::SessionRuntime) {
+        *self.session_runtime.write().unwrap_or_else(|e| e.into_inner()) = Some(runtime);
+    }
+
+    pub(crate) fn session_runtime(&self) -> Option<crate::session_runtime::SessionRuntime> {
+        self.session_runtime.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Synchronously load durable state from disk and reconcile any interrupted
@@ -323,6 +334,7 @@ impl TeamControlPlane {
             .route("/api/local/team/control/snapshot", get(handle_snapshot))
             .route("/api/local/team/control/events", get(handle_events))
             .route("/api/local/team/control/nodes", post(nodes::handle_nodes))
+            .route("/api/local/team/control/dispatch", post(dispatch::handle_dispatch))
             .route("/api/local/team/control/mailbox", post(handle_mailbox))
             .route(
                 "/api/local/team/control/subscriptions",
