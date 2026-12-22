@@ -6,6 +6,7 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -131,6 +132,8 @@ object DshLocalRuntime {
         val runtimeId: String,
         val stage: InstallStage? = null,
         val packageVersion: String? = null,
+        val finished: Boolean = false,
+        val error: String? = null,
     )
 
     private val _installProgress = MutableStateFlow<InstallProgress?>(null)
@@ -346,12 +349,32 @@ object DshLocalRuntime {
     /** Alias for [probe] to keep callers using `refreshInstalled` compatible. */
     suspend fun refreshInstalled(context: Context): Status = probe(context)
 
-    /** Installs or updates `@deepseek-ai/dsh` via the shared component store and imports it into the active environment. */
+    /** Starts an app-owned DSH install; disposing a caller only stops waiting for the result. */
     suspend fun install(
         context: Context,
         forceUpdate: Boolean = false,
         onProgressLine: suspend (String) -> Unit = {}
-    ): Result<String> = daemon.install(context, forceUpdate, onProgressLine)
+    ): Result<String> {
+        val app = context.applicationContext
+        val runtime = daemon.currentSupportedRuntime(app)
+            ?: return Result.failure(IOException(RustManagedDaemon.UNSUPPORTED_RUNTIME_MSG))
+        val completed = CompletableDeferred<Result<String>>()
+        var result: Result<String>? = null
+        val started = ComponentTasks.start(
+            id = "dsh-install",
+            onStart = {},
+            onComplete = { failure ->
+                val outcome = if (failure == null) checkNotNull(result) else Result.failure(failure)
+                val progress = _installProgress.value?.takeIf { it.runtimeId == runtime.id }
+                    ?: InstallProgress(runtime.id)
+                val error = outcome.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+                _installProgress.value = progress.copy(finished = true, error = error)
+                completed.complete(outcome)
+            },
+        ) { result = daemon.install(app, forceUpdate, onProgressLine, targetRuntime = runtime) }
+        if (!started) return Result.failure(IOException("DSH 已有安装任务正在进行"))
+        return completed.await()
+    }
 
     private const val DSH_LAUNCHER_SCRIPT =
         "#!/bin/sh\n" +

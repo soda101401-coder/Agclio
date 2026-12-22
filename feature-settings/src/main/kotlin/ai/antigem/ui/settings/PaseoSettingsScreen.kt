@@ -206,17 +206,6 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                 icon = DsRoundedIcons.Download,
                                 enabled = localService.prerequisitesReady && !localService.installing,
                                 showChevron = !localService.installing,
-                                trailing = if (localService.installing) {
-                                    {
-                                        DsButton(
-                                            text = stringResource(R.string.accounts_ui_cancel),
-                                            kind = DsButtonKind.SECONDARY,
-                                            size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                                            minHeight = 34.dp,
-                                            onClick = { ai.antigem.data.local.ComponentTasks.cancel("paseo:${localService.runtimeId}") },
-                                        )
-                                    }
-                                } else null,
                                 onClick = { showVersions = true }
                             )
                             PaseoVersionMenu(

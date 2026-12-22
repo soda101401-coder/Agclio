@@ -1,6 +1,7 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,19 @@ object ComponentTasks {
         }
         job.start()
         true
+    }
+
+    /** The caller only awaits the result; canceling its observation does not cancel the operation. */
+    suspend fun <T> awaitOwned(id: String, busyMessage: String, operation: suspend () -> T): T {
+        val result = CompletableDeferred<T>()
+        var completed: Result<T>? = null
+        check(start(id, onStart = {}, onComplete = { failure ->
+            if (failure != null) result.completeExceptionally(failure)
+            else result.complete(checkNotNull(completed).getOrThrow())
+        }) {
+            completed = Result.success(operation())
+        }) { busyMessage }
+        return result.await()
     }
 
     fun cancel(id: String): Boolean = synchronized(lock) {

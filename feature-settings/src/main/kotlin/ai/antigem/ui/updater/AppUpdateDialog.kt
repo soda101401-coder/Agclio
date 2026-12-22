@@ -48,7 +48,6 @@ import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.data.updater.AppUpdateManager
 import ai.antigem.data.updater.DownloadState
 import ai.antigem.theme.AppColors
-import kotlinx.coroutines.launch
 import java.io.File
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
@@ -62,14 +61,14 @@ fun AppUpdateDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    val updateManager = remember { AppUpdateManager(context) }
-
-    var downloadState by remember { mutableStateOf<DownloadState>(DownloadState.Idle) }
-    var installRequest by remember { mutableStateOf<AppUpdateManager.ApkInstallRequest?>(null) }
+    val updateManager = remember(context) { AppUpdateManager(context) }
+    val transfer by AppUpdateManager.apkDownload.collectAsState()
+    val downloadState = transfer?.takeIf { it.matches(updateInfo) }?.state ?: DownloadState.Idle
+    var installRequest by remember(updateInfo.versionCode, updateInfo.downloadUrl) {
+        mutableStateOf<AppUpdateManager.ApkInstallRequest?>(null)
+    }
 
     var githubOpenFailed by remember { mutableStateOf(false) }
-    val unknownDownloadError = stringResource(R.string.main_ui_unknown_error)
 
     val primaryColor = DsRoundedIcons.foreground()
     val sheetColor = dsSheetContainerColor()
@@ -85,33 +84,20 @@ fun AppUpdateDialog(
     }
     val downloading = downloadState is DownloadState.Downloading
     val runUpdate: () -> Unit = {
-        if (downloadState is DownloadState.Completed) {
-            val file = (downloadState as DownloadState.Completed).file
-            installRequest = updateManager.requestApkInstall(file)
-        } else if (downloadState !is DownloadState.Downloading) {
-            coroutineScope.launch {
-                downloadState = DownloadState.Downloading(0f, 0L, 0L)
-                val result = updateManager.downloadApk(updateInfo.downloadUrl) { progress, down, total ->
-                    downloadState = DownloadState.Downloading(progress, down, total)
-                }
-                result.onSuccess { apkFile ->
-                    downloadState = DownloadState.Completed(apkFile)
-                    installRequest = updateManager.requestApkInstall(apkFile)
-                }.onFailure { err ->
-                    downloadState = DownloadState.Error(err.localizedMessage?.takeIf(String::isNotBlank) ?: unknownDownloadError)
-                }
-            }
+        val latest = AppUpdateManager.apkDownload.value
+        val completed = latest?.takeIf { it.matches(updateInfo) }?.state as? DownloadState.Completed
+        if (completed?.file?.isFile == true) {
+            installRequest = updateManager.requestApkInstall(completed.file)
+        } else if (latest?.state !is DownloadState.Downloading) {
+            installRequest = null
+            updateManager.startApkDownload(updateInfo)
         }
     }
 
     DsBottomSheet(
-        onDismiss = {
-            if (!updateInfo.isCritical && downloadState !is DownloadState.Downloading) {
-                onDismiss()
-            }
-        },
+        onDismiss = { if (!updateInfo.isCritical) onDismiss() },
         skipPartiallyExpanded = true,
-        dismissible = !(updateInfo.isCritical || downloadState is DownloadState.Downloading),
+        dismissible = !updateInfo.isCritical,
         containerColor = sheetColor
     ) {
             Column(
@@ -358,7 +344,7 @@ fun AppUpdateDialog(
                     text = updateLabel,
                     onClick = runUpdate,
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !downloading,
+                    enabled = transfer?.state !is DownloadState.Downloading,
                     loading = downloading
                 )
             }

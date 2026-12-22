@@ -551,10 +551,8 @@ private fun IndependentLinuxDetail(
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
         val maintenance = mutableListOf<Pair<String, LinuxMaintenanceOperation>>()
         run {
-            if (busy) {
-                if (selectedStatus?.phase?.cancellable == true)
-                    actions.add(Triple(stringResource(R.string.linux_maintenance_cancel), DsRoundedIcons.Stop) { LinuxEnvironmentManager.cancel(selected) })
-            } else if (idle && interrupted || !busy && inspected?.admission == "UNCONFIRMED") {
+            if (busy) return@run
+            if (idle && interrupted || inspected?.admission == "UNCONFIRMED") {
                 actions.add(Triple(stringResource(R.string.linux_maintenance_recover), DsRoundedIcons.Refresh) { confirmation = Triple(selected, LinuxMaintenanceOperation.RECOVER, null) })
             } else if (canRequestInstall) {
                 val label = if (installFailed) R.string.shared_tools_retry else R.string.linux_independent_install

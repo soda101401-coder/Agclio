@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshAccountNotification
@@ -63,17 +64,46 @@ internal suspend fun DshBackendService.installPluginBundleImpl(
     spec: String,
     enabled: Boolean = true,
     registry: String? = null
-): Result<DshPluginOperationResult> {
+): Result<DshPluginOperationResult> = withOwnedPluginDownload { client ->
     val requestId = java.util.UUID.randomUUID().toString()
     _pluginInstallRequestId.value = requestId
-    return try {
-        withPluginMutation { client ->
-            val result = client.installPluginBundle(spec = spec, enabled = enabled, registry = registry, requestId = requestId)
-            refreshSlashCommandsAndSkills()
-            result
-        }
+    try {
+        client.installPluginBundle(spec = spec, enabled = enabled, registry = registry, requestId = requestId)
     } finally {
         _pluginInstallRequestId.compareAndSet(requestId, null)
+    }
+}
+
+private suspend fun <T> DshBackendService.withOwnedPluginDownload(
+    block: suspend (DshRpcClient) -> T
+): Result<T> {
+    val target = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
+    val origin = currentCacheOrigin()
+    val generation = connectionTransitions.generation
+    val host = preferences.remoteHostHeader.value
+    val account = accountState.value.let { it.phase to it.profile?.id }
+    fun sameTarget() = rpc === target && connected.value && connectionTransitions.isCurrent(generation) &&
+        currentCacheOrigin() == origin && preferences.remoteHostHeader.value == host &&
+        accountState.value.let { (it.phase to it.profile?.id) == account }
+    return try {
+        ComponentTasks.awaitOwned("dsh:plugin-install", context.getString(R.string.shared_tools_working)) {
+            check(sameTarget()) { context.getString(R.string.agclio_dsh_plugins_write_unconfirmed) }
+            _pluginDownloadActive.value = true
+            try {
+                withPluginMutation { client ->
+                    check(client === target && sameTarget()) { context.getString(R.string.agclio_dsh_plugins_write_unconfirmed) }
+                    val result = block(client)
+                    if (sameTarget()) refreshSlashCommandsAndSkills()
+                    result
+                }
+            } finally {
+                _pluginDownloadActive.value = false
+            }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
     }
 }
 
@@ -96,10 +126,8 @@ internal suspend fun DshBackendService.removePluginBundleImpl(name: String): Res
     res
 }
 
-internal suspend fun DshBackendService.updatePluginBundleImpl(name: String, version: String): Result<DshPluginOperationResult> = withPluginMutation { client ->
-    val res = client.updatePluginBundle(name, version)
-    refreshSlashCommandsAndSkills()
-    res
+internal suspend fun DshBackendService.updatePluginBundleImpl(name: String, version: String): Result<DshPluginOperationResult> = withOwnedPluginDownload { client ->
+    client.updatePluginBundle(name, version)
 }
 
 // The host may have already changed the profile when the response is lost.

@@ -107,26 +107,43 @@ object LocalVoiceServerManager {
     private data class OwnedServer(val runtimeId: String, val instanceId: String, val execution: RuntimeExecutionHandle)
 
     private val lifecycle = Mutex()
+    @Volatile private var installPending = false
     private var owned: OwnedServer? = null
 
     suspend fun check(context: Context): LocalVoiceServerState = withContext(Dispatchers.IO) {
+        if (installPending) return@withContext _state.value
         val app = context.applicationContext
         lifecycle.withLock {
-            val runtime = activeLinuxRuntime(app) ?: return@withLock update(
-                LocalVoiceServerState(phase = LocalVoiceServerPhase.ERROR, detail = "Install or enable a Linux runtime first.")
-            )
-            checkRuntime(app, runtime)
+            if (installPending) return@withLock _state.value
+            val observed = _state.value
+            val runtime = activeLinuxRuntime(app)
+            if (runtime == null) {
+                _state.compareAndSet(observed,
+                    LocalVoiceServerState(phase = LocalVoiceServerPhase.ERROR, detail = "Install or enable a Linux runtime first."))
+                return@withLock _state.value
+            }
+            checkRuntime(app, runtime, observed)
         }
     }
 
-    private suspend fun checkRuntime(app: Context, runtime: RuntimeEnvironment): LocalVoiceServerState {
+    private suspend fun checkRuntime(
+        app: Context, runtime: RuntimeEnvironment, observed: LocalVoiceServerState? = null
+    ): LocalVoiceServerState {
+        fun publish(next: LocalVoiceServerState): LocalVoiceServerState {
+            if (observed == null) return update(next)
+            val refreshed = if (observed.runtimeId == next.runtimeId && observed.phase == LocalVoiceServerPhase.ERROR)
+                next.copy(phase = LocalVoiceServerPhase.ERROR, detail = observed.detail)
+            else next
+            _state.compareAndSet(observed, refreshed)
+            return _state.value
+        }
         val health = liveServer()?.takeIf { it.runtimeId == runtime.id }?.let(::ownedHealth)
-        if (health != null) return running(runtime.id, health)
+        if (health != null) return publish(runningState(runtime.id, health))
         val probe = inspectGuest(app, runtime)
         val hasEngine = probe?.optBoolean("hasEngine", false) == true
         val hasModel = probe?.optBoolean("hasModel", false) == true
         val hasTtsModel = probe?.optBoolean("hasTtsModel", false) == true
-        return update(
+        return publish(
             LocalVoiceServerState(
                 runtimeId = runtime.id,
                 phase = if (hasEngine && (hasModel || hasTtsModel)) LocalVoiceServerPhase.STOPPED else LocalVoiceServerPhase.NOT_INSTALLED,
@@ -138,26 +155,69 @@ object LocalVoiceServerManager {
         )
     }
 
-    suspend fun installAndStart(context: Context, useMirror: Boolean = false, expectedRuntimeId: String? = null): Result<Unit> {
+    fun requestInstall(
+        context: Context, useMirror: Boolean, expectedRuntimeId: String, target: LocalVoiceInstallTarget,
+        onReady: (Context) -> Unit
+    ): Boolean {
         val app = context.applicationContext
-        val runtime = activeLinuxRuntime(app)
-            ?: return Result.failure(IllegalStateException("Install or enable a Linux runtime first."))
-        return withContext(Dispatchers.IO) {
-            lifecycle.withLock {
-                if ((expectedRuntimeId != null && expectedRuntimeId != runtime.id) || activeLinuxRuntime(app)?.id != runtime.id) return@withLock selectionChanged(app)
-                forSelectedRuntime(app, runtime, installAndStartLocked(app, runtime, useMirror))
+        val runtime = activeLinuxRuntime(app)?.takeIf { it.id == expectedRuntimeId } ?: return false
+        // Both models share just one engine, service port and progress projection.
+        return ComponentTasks.start(
+            id = "voice:install",
+            onStart = {
+                installPending = true
+                val before = _state.value.takeIf { it.runtimeId == runtime.id }
+                    ?: LocalVoiceServerState(runtimeId = runtime.id)
+                update(before.copy(phase = LocalVoiceServerPhase.INSTALLING, detail = "", progress = null,
+                    downloadedBytes = null, totalBytes = null, activeTarget = target))
+            },
+            onComplete = { failure ->
+                try {
+                    val current = _state.value
+                    if (failure != null && current.runtimeId == runtime.id && current.activeTarget == target) {
+                        if (isSelected(app, runtime.id)) {
+                            update(current.copy(phase = LocalVoiceServerPhase.ERROR,
+                                detail = failure.message ?: "Installation interrupted.", progress = null,
+                                downloadedBytes = null, totalBytes = null, activeTarget = null))
+                        } else {
+                            update(LocalVoiceServerState())
+                        }
+                    }
+                } finally {
+                    installPending = false
+                }
             }
-        }
-    }
-
-    suspend fun installAndStartTts(context: Context, useMirror: Boolean = false, expectedRuntimeId: String? = null): Result<Unit> {
-        val app = context.applicationContext
-        val runtime = activeLinuxRuntime(app)
-            ?: return Result.failure(IllegalStateException("Install or enable a Linux runtime first."))
-        return withContext(Dispatchers.IO) {
+        ) {
             lifecycle.withLock {
-                if ((expectedRuntimeId != null && expectedRuntimeId != runtime.id) || activeLinuxRuntime(app)?.id != runtime.id) return@withLock selectionChanged(app)
-                forSelectedRuntime(app, runtime, installAndStartTtsLocked(app, runtime, useMirror))
+                try {
+                    RuntimeEnvironments.withUse<Unit>(runtime) {
+                        when (target) {
+                            LocalVoiceInstallTarget.STT -> installSttModel(app, runtime, useMirror)
+                            LocalVoiceInstallTarget.TTS -> installTtsModel(app, runtime, useMirror)
+                        }
+                        // Files stay in the original environment, but activation
+                        // only applies if that environment is still selected.
+                        if (!isSelected(app, runtime.id)) {
+                            selectionChanged(app)
+                            return@withUse
+                        }
+                        val health = restartOrStartLocked(app, runtime)
+                        if (forSelectedRuntime(app, runtime, Result.success(health)).isSuccess &&
+                            isSelected(app, runtime.id)) {
+                            onReady(app)
+                        }
+                    }
+                } catch (failure: Throwable) {
+                    if (failure is CancellationException) throw failure
+                    if (isSelected(app, runtime.id)) {
+                        update(_state.value.copy(runtimeId = runtime.id, phase = LocalVoiceServerPhase.ERROR,
+                            detail = failure.message ?: "Installation failed.", progress = null,
+                            downloadedBytes = null, totalBytes = null, activeTarget = null))
+                    } else {
+                        selectionChanged(app)
+                    }
+                    throw failure
+                }
             }
         }
     }
@@ -186,119 +246,91 @@ object LocalVoiceServerManager {
         }
     }
 
-    private suspend fun installAndStartLocked(app: Context, runtime: RuntimeEnvironment, useMirror: Boolean): Result<JSONObject> =
-        runCatching {
-            requireAvailable(runtime)
-            val probe = inspectGuest(app, runtime)
-            val hasEngine = probe?.optBoolean("hasEngine", false) == true
-            val hasModel = probe?.optBoolean("hasModel", false) == true
-            val reusedDsh = probe?.optBoolean("reusedDsh", false) == true
+    private suspend fun installSttModel(app: Context, runtime: RuntimeEnvironment, useMirror: Boolean) {
+        requireAvailable(runtime)
+        val probe = inspectGuest(app, runtime)
+        val hasEngine = probe?.optBoolean("hasEngine", false) == true
+        val hasModel = probe?.optBoolean("hasModel", false) == true
+        val reusedDsh = probe?.optBoolean("reusedDsh", false) == true
 
-            ensureEngineInstalled(runtime, hasEngine, LocalVoiceInstallTarget.STT)
+        ensureEngineInstalled(runtime, hasEngine, LocalVoiceInstallTarget.STT)
 
-            if (!hasModel) {
-                val hostBase = if (useMirror) "https://hf-mirror.com" else "https://huggingface.co"
-                val modelHostFile = RuntimeEnvironments.guestHostFile(app, runtime, "$GUEST_MODEL_DIR/model.int8.onnx")
-                    ?: error("Unable to resolve model directory.")
-                val tokensHostFile = RuntimeEnvironments.guestHostFile(app, runtime, "$GUEST_MODEL_DIR/tokens.txt")
-                    ?: error("Unable to resolve tokens directory.")
-                downloadFile(
-                    url = "$hostBase$HF_REPO_PATH/tokens.txt",
-                    target = tokensHostFile,
-                    expectedSha256 = TOKENS_SHA256,
-                    label = "tokens.txt",
-                    reusedDsh = reusedDsh,
-                    installTarget = LocalVoiceInstallTarget.STT
-                )
-                downloadFile(
-                    url = "$hostBase$HF_REPO_PATH/model.int8.onnx",
-                    target = modelHostFile,
-                    expectedSha256 = MODEL_SHA256,
-                    label = "SenseVoice int8 (239 MB)",
-                    reusedDsh = reusedDsh,
-                    installTarget = LocalVoiceInstallTarget.STT,
-                    fallbackTotalBytes = MODEL_BYTES
-                )
-            }
-            restartOrStartLocked(app, runtime)
-        }.onFailure { err ->
-            if (err is CancellationException) throw err
+        if (!hasModel) {
+            val hostBase = if (useMirror) "https://hf-mirror.com" else "https://huggingface.co"
+            val modelHostFile = RuntimeEnvironments.guestHostFile(app, runtime, "$GUEST_MODEL_DIR/model.int8.onnx")
+                ?: error("Unable to resolve model directory.")
+            val tokensHostFile = RuntimeEnvironments.guestHostFile(app, runtime, "$GUEST_MODEL_DIR/tokens.txt")
+                ?: error("Unable to resolve tokens directory.")
+            downloadFile(
+                url = "$hostBase$HF_REPO_PATH/tokens.txt",
+                target = tokensHostFile,
+                expectedSha256 = TOKENS_SHA256,
+                label = "tokens.txt",
+                reusedDsh = reusedDsh,
+                installTarget = LocalVoiceInstallTarget.STT
+            )
+            downloadFile(
+                url = "$hostBase$HF_REPO_PATH/model.int8.onnx",
+                target = modelHostFile,
+                expectedSha256 = MODEL_SHA256,
+                label = "SenseVoice int8 (239 MB)",
+                reusedDsh = reusedDsh,
+                installTarget = LocalVoiceInstallTarget.STT,
+                fallbackTotalBytes = MODEL_BYTES
+            )
+        }
+    }
+
+    private suspend fun installTtsModel(app: Context, runtime: RuntimeEnvironment, useMirror: Boolean) {
+        requireAvailable(runtime)
+        val probe = inspectGuest(app, runtime)
+        val hasEngine = probe?.optBoolean("hasEngine", false) == true
+        val hasTtsModel = probe?.optBoolean("hasTtsModel", false) == true
+        val reusedDsh = probe?.optBoolean("reusedDsh", false) == true
+
+        ensureEngineInstalled(runtime, hasEngine, LocalVoiceInstallTarget.TTS)
+
+        if (!hasTtsModel) {
+            val archiveHostFile = RuntimeEnvironments.guestHostFile(app, runtime, GUEST_TTS_ARCHIVE)
+                ?: error("Unable to resolve TTS model directory.")
+            val downloadUrl = if (useMirror) KOKORO_MIRROR_URL else KOKORO_RELEASE_URL
+            downloadFile(
+                url = downloadUrl,
+                target = archiveHostFile,
+                expectedSha256 = null,
+                minBytes = KOKORO_MIN_ARCHIVE_BYTES,
+                label = "Kokoro v1.1 int8 (147 MB)",
+                reusedDsh = reusedDsh,
+                installTarget = LocalVoiceInstallTarget.TTS,
+                fallbackTotalBytes = KOKORO_ARCHIVE_BYTES
+            )
             update(
                 _state.value.copy(
-                    phase = LocalVoiceServerPhase.ERROR,
-                    detail = err.message ?: "Installation failed.",
+                    phase = LocalVoiceServerPhase.INSTALLING,
+                    detail = "Extracting Kokoro v1.1...",
                     progress = null,
                     downloadedBytes = null,
                     totalBytes = null,
-                    activeTarget = null
+                    activeTarget = LocalVoiceInstallTarget.TTS,
+                    reusedDshEngine = reusedDsh
                 )
             )
-        }
-
-    private suspend fun installAndStartTtsLocked(app: Context, runtime: RuntimeEnvironment, useMirror: Boolean): Result<JSONObject> =
-        runCatching {
-            requireAvailable(runtime)
-            val probe = inspectGuest(app, runtime)
-            val hasEngine = probe?.optBoolean("hasEngine", false) == true
-            val hasTtsModel = probe?.optBoolean("hasTtsModel", false) == true
-            val reusedDsh = probe?.optBoolean("reusedDsh", false) == true
-
-            ensureEngineInstalled(runtime, hasEngine, LocalVoiceInstallTarget.TTS)
-
-            if (!hasTtsModel) {
-                val archiveHostFile = RuntimeEnvironments.guestHostFile(app, runtime, GUEST_TTS_ARCHIVE)
-                    ?: error("Unable to resolve TTS model directory.")
-                val downloadUrl = if (useMirror) KOKORO_MIRROR_URL else KOKORO_RELEASE_URL
-                downloadFile(
-                    url = downloadUrl,
-                    target = archiveHostFile,
-                    expectedSha256 = null,
-                    minBytes = KOKORO_MIN_ARCHIVE_BYTES,
-                    label = "Kokoro v1.1 int8 (147 MB)",
-                    reusedDsh = reusedDsh,
-                    installTarget = LocalVoiceInstallTarget.TTS,
-                    fallbackTotalBytes = KOKORO_ARCHIVE_BYTES
-                )
-                update(
-                    _state.value.copy(
-                        phase = LocalVoiceServerPhase.INSTALLING,
-                        detail = "Extracting Kokoro v1.1...",
-                        progress = null,
-                        downloadedBytes = null,
-                        totalBytes = null,
-                        activeTarget = LocalVoiceInstallTarget.TTS,
-                        reusedDshEngine = reusedDsh
-                    )
-                )
-                val extractCmd = "mkdir -p '$GUEST_MODELS_DIR' && " +
-                    "rm -rf '$GUEST_TTS_MODEL_DIR' && " +
-                    "(tar -xjf '$GUEST_TTS_ARCHIVE' -C '$GUEST_MODELS_DIR' 2>/dev/null || " +
-                    "python3 -c \"import tarfile; tarfile.open('$GUEST_TTS_ARCHIVE', 'r:bz2').extractall('$GUEST_MODELS_DIR')\") && " +
-                    "rm -f '$GUEST_TTS_ARCHIVE' && " +
-                    "test -s '$GUEST_TTS_MODEL_DIR/model.int8.onnx' && " +
-                    "test -s '$GUEST_TTS_MODEL_DIR/voices.bin' && " +
-                    "test -s '$GUEST_TTS_MODEL_DIR/tokens.txt' && " +
-                    "test -d '$GUEST_TTS_MODEL_DIR/espeak-ng-data'"
-                val extractRes = runtime.executeCommand(extractCmd, timeoutSeconds = 180)
-                if (extractRes.exitCode != 0) {
-                    runCatching { runtime.executeCommand("rm -f '$GUEST_TTS_ARCHIVE'", timeoutSeconds = 15) }
-                    error("Failed to extract Kokoro TTS model (exit ${extractRes.exitCode}).")
-                }
+            val extractCmd = "mkdir -p '$GUEST_MODELS_DIR' && " +
+                "rm -rf '$GUEST_TTS_MODEL_DIR' && " +
+                "(tar -xjf '$GUEST_TTS_ARCHIVE' -C '$GUEST_MODELS_DIR' 2>/dev/null || " +
+                "python3 -c \"import tarfile; tarfile.open('$GUEST_TTS_ARCHIVE', 'r:bz2').extractall('$GUEST_MODELS_DIR')\") && " +
+                "rm -f '$GUEST_TTS_ARCHIVE' && " +
+                "test -s '$GUEST_TTS_MODEL_DIR/model.int8.onnx' && " +
+                "test -s '$GUEST_TTS_MODEL_DIR/voices.bin' && " +
+                "test -s '$GUEST_TTS_MODEL_DIR/tokens.txt' && " +
+                "test -d '$GUEST_TTS_MODEL_DIR/espeak-ng-data'"
+            val extractRes = runtime.executeCommand(extractCmd, timeoutSeconds = 180)
+            if (extractRes.exitCode != 0) {
+                runCatching { runtime.executeCommand("rm -f '$GUEST_TTS_ARCHIVE'", timeoutSeconds = 15) }
+                error("Failed to extract Kokoro TTS model (exit ${extractRes.exitCode}).")
             }
-            restartOrStartLocked(app, runtime)
-        }.onFailure { err ->
-            if (err is CancellationException) throw err
-            update(
-                _state.value.copy(
-                    phase = LocalVoiceServerPhase.ERROR,
-                    detail = err.message ?: "TTS installation failed.",
-                    progress = null,
-                    downloadedBytes = null,
-                    totalBytes = null,
-                    activeTarget = null
-                )
-            )
         }
+    }
 
     suspend fun start(context: Context, expectedRuntimeId: String? = null): Result<Unit> {
         val app = context.applicationContext
@@ -401,16 +433,16 @@ object LocalVoiceServerManager {
         server.execution.process.isAlive && it.optString("instance") == server.instanceId
     }
 
-    private fun running(runtimeId: String, health: JSONObject) = update(
-        LocalVoiceServerState(
-            runtimeId = runtimeId,
-            phase = LocalVoiceServerPhase.RUNNING,
-            hasEngine = true,
-            hasModel = health.optBoolean("hasSttModel", health.optBoolean("hasModel", false)),
-            hasTtsModel = health.optBoolean("hasTtsModel", false),
-            reusedDshEngine = health.optBoolean("reusedDsh", false)
-        )
+    private fun runningState(runtimeId: String, health: JSONObject) = LocalVoiceServerState(
+        runtimeId = runtimeId,
+        phase = LocalVoiceServerPhase.RUNNING,
+        hasEngine = true,
+        hasModel = health.optBoolean("hasSttModel", health.optBoolean("hasModel", false)),
+        hasTtsModel = health.optBoolean("hasTtsModel", false),
+        reusedDshEngine = health.optBoolean("reusedDsh", false)
     )
+
+    private fun running(runtimeId: String, health: JSONObject) = update(runningState(runtimeId, health))
 
     suspend fun stop(context: Context, expectedRuntimeId: String? = null) {
         val app = context.applicationContext

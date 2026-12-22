@@ -177,8 +177,10 @@ class DshBackendService(
     val runtimeSkills: StateFlow<List<DshSkillInfo>> = _runtimeSkills.asStateFlow()
 
     internal val _pluginInstallRequestId = MutableStateFlow<String?>(null)
-    /** In-flight plugin install request ID, used by the UI to offer cancellation. */
+    /** In-flight native plugin installation for progress, independent of the settings screen. */
     val pluginInstallRequestId: StateFlow<String?> = _pluginInstallRequestId.asStateFlow()
+    internal val _pluginDownloadActive = MutableStateFlow(false)
+    val pluginDownloadActive: StateFlow<Boolean> = _pluginDownloadActive.asStateFlow()
 
     internal val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()

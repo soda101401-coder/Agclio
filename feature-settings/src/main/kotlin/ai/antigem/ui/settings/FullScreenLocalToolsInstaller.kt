@@ -103,7 +103,6 @@ fun FullScreenLocalToolsInstaller(
         LinuxEnvironmentManager.installed(context, targetDistro)
     }
     val linuxInstalling = busyLinuxDistro != null
-    val linuxCancellable = busyLinuxDistro?.let { linuxStates[it]?.phase?.cancellable == true } == true
     var imageSourcePref by remember(context) {
         mutableStateOf(LinuxEnvironmentManager.imageSourcePreference(context))
     }
@@ -132,11 +131,7 @@ fun FullScreenLocalToolsInstaller(
     var showHardware by remember { mutableStateOf(false) }
 
     fun installSelected() {
-        if (linuxInstalling) {
-            val running = busyLinuxDistro
-            if (linuxCancellable && running != null) LinuxEnvironmentManager.cancel(running)
-            return
-        }
+        if (linuxInstalling) return
         if (!linuxAvailable) {
             linuxError = unsupportedArchMessage
             return
@@ -208,7 +203,6 @@ fun FullScreenLocalToolsInstaller(
                     text = stringResource(
                         when {
                             checkingLinux -> R.string.bridge_ui_checking
-                            linuxCancellable -> R.string.accounts_ui_cancel
                             linuxInstalling -> R.string.linux_maintenance_working
                             targetInstalled -> R.string.settings_start_using
                             targetStatus?.phase in setOf(LinuxInstallPhase.FAILED, LinuxInstallPhase.CANCELLED) ->
@@ -216,8 +210,8 @@ fun FullScreenLocalToolsInstaller(
                             else -> R.string.linux_independent_install
                         }
                     ),
-                    icon = if (linuxCancellable) DsRoundedIcons.Stop else DsRoundedIcons.Download,
-                    enabled = linuxAvailable && !checkingLinux && (!linuxInstalling || linuxCancellable),
+                    icon = DsRoundedIcons.Download,
+                    enabled = linuxAvailable && !checkingLinux && !linuxInstalling,
                     onClick = { installSelected() }
                 )
                 if (!checkingLinux) SecondaryButton(

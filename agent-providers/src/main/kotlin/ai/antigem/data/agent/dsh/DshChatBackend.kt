@@ -58,6 +58,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -117,6 +118,7 @@ class DshChatBackend(
     val mcpServers: StateFlow<List<DshMcpServerView>> get() = service.mcpServers
     val runtimeSkills: StateFlow<List<DshSkillInfo>> get() = service.runtimeSkills
     val pluginInstallRequestId: StateFlow<String?> get() = service.pluginInstallRequestId
+    val pluginDownloadActive: StateFlow<Boolean> get() = service.pluginDownloadActive
     val slashCommands: StateFlow<List<SlashCommandItem>> get() = service.slashCommands
     val queuedMessages: StateFlow<List<QueuedMessage>> get() = service.queuedMessages
     val permissionPresets: StateFlow<List<DshPermissionPreset>> get() = service.permissionPresets
@@ -218,7 +220,7 @@ class DshChatBackend(
     }
 
     fun installLocalEngine() {
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             service.installLocalEngine()
         }
     }

@@ -248,7 +248,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
             if (hasJobFeedback) {
                 ai.antigem.ui.settings.AgentCliJobFeedback(
                     job?.kind, running, job?.exit_code, job?.log.orEmpty(),
-                    agent = "claude", local = nativeJob,
+                    local = nativeJob,
                     inlineProgressHandled = installed,
                     applyHorizontalPadding = true,
                 )

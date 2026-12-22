@@ -250,9 +250,6 @@ internal fun AgentCliUpdateAction(
                 edge == ai.antigem.data.preferences.AuthPreferences.edgeHeader()
         } else ai.antigem.data.local.RuntimeEnvironments.current(context).identity == identity
     }
-    val onCancel: (() -> Unit)? = local?.takeIf { it.running }?.runtimeId?.let { rid ->
-        { LocalCliJobs.cancel(rid, agent) }
-    }
     val actionTitle = stringResource(if (local?.kind == "install") R.string.agclio_cli_install else R.string.agclio_cli_update)
     ComponentUpdateActions(
         owner = owner,
@@ -261,7 +258,6 @@ internal fun AgentCliUpdateAction(
         busy = busy,
         revision = revision,
         isCurrent = ::isCurrent,
-        onCancel = onCancel,
         progressLabel = stringResource(R.string.agclio_cli_running, actionTitle),
         downloadedBytes = local?.downloadedBytes,
         totalBytes = local?.totalBytes,
@@ -307,7 +303,6 @@ internal fun AgentCliJobFeedback(
     running: Boolean,
     exitCode: Int?,
     log: String,
-    agent: String? = null,
     local: LocalCliJobs.JobState? = null,
     inlineProgressHandled: Boolean = false,
     applyHorizontalPadding: Boolean = false,
@@ -341,10 +336,6 @@ internal fun AgentCliJobFeedback(
                         downloaded = local?.downloadedBytes,
                         total = local?.totalBytes,
                         processingLabel = if (local?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
-                        onCancel = if (local != null && agent != null) {
-                            { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } }
-                        } else null,
-                        cancelLabel = stringResource(R.string.accounts_ui_cancel),
                     )
                 } else {
                     val status = when (result) {

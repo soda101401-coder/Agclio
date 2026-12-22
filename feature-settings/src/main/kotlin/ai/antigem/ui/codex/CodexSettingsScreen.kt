@@ -374,7 +374,7 @@ fun CodexSettingsScreen(
                     }
                 }
             }
-            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
+            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), local = nativeJob)
         }
         if (page == CodexSettingsPage.ACCOUNT && state == CodexState.READY && account != null) {
             var confirmSignOut by remember { mutableStateOf(false) }
@@ -522,7 +522,7 @@ fun CodexSettingsScreen(
                         if (hasJobFeedback) {
                             ai.antigem.ui.settings.AgentCliJobFeedback(
                                 job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(),
-                                agent = "codex", local = nativeJob,
+                                local = nativeJob,
                                 inlineProgressHandled = showCodexActions && installed,
                                 applyHorizontalPadding = true,
                             )

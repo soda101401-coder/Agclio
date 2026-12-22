@@ -362,7 +362,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                             val showPrimaryAction = busy || retry || nativeGit || !installedAny || needsEnvImport || (version == null && hasReleases) || activeInstalled
                             if (showPrimaryAction) {
                                 val actionText = when {
-                                    busy -> stringResource(R.string.shared_tools_cancel)
+                                    busy -> stringResource(R.string.shared_tools_working)
                                     retry -> stringResource(R.string.shared_tools_retry)
                                     nativeGit || !installedAny -> stringResource(
                                         if (nativeGit && readyInEnv) R.string.agclio_shared_tool_ui_git_check_and_update
@@ -383,7 +383,8 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                                 }
                                 val actionLoading = !busy && !retry && !(nativeGit || !installedAny) && !needsEnvImport && !(version == null && hasReleases) && activeInstalled && isChecking
                                 val actionEnabled = when {
-                                    busy || needsEnvImport || (version == null && hasReleases) -> true
+                                    busy -> false
+                                    needsEnvImport || (version == null && hasReleases) -> true
                                     retry || nativeGit || !installedAny -> SharedTools.supported(context)
                                     else -> SharedTools.supported(context) && !isChecking
                                 }
@@ -396,7 +397,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                                     enabled = actionEnabled,
                                     onClick = {
                                         when {
-                                            busy -> SharedTools.cancel(tool)
+                                            busy -> Unit
                                             retry -> {
                                                 check.clear()
                                                 installTool()

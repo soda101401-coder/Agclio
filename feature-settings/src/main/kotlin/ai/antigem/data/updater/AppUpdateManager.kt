@@ -1,5 +1,7 @@
 package ai.antigem.data.updater
 
+import ai.antigem.core.resources.R
+import ai.antigem.data.local.ComponentTasks
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -7,7 +9,10 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -178,6 +183,14 @@ class AppUpdateManager(private val context: Context) {
     }.getOrDefault("")
 
     companion object {
+        internal data class ApkDownload(val update: AppUpdateInfo, val state: DownloadState) {
+            fun matches(info: AppUpdateInfo): Boolean =
+                update.versionCode == info.versionCode && update.downloadUrl == info.downloadUrl
+        }
+
+        private val _apkDownload = MutableStateFlow<ApkDownload?>(null)
+        internal val apkDownload = _apkDownload.asStateFlow()
+
         private val VERSION_CODE_PATTERN = Regex("""versionCode\s*[:=]?\s*(\d+)""", RegexOption.IGNORE_CASE)
 
         internal data class ApkReleaseCandidate(
@@ -291,10 +304,34 @@ class AppUpdateManager(private val context: Context) {
         )
 
 
+    /** The release download owns only transfer state; the visible UI owns the installer. */
+    internal fun startApkDownload(update: AppUpdateInfo): Boolean {
+        val app = context.applicationContext
+        lateinit var file: File
+        return ComponentTasks.start(
+            id = "apk-update",
+            onStart = {
+                _apkDownload.value = ApkDownload(update, DownloadState.Downloading(0f, 0L, 0L))
+            },
+            onComplete = { failure ->
+                val state = if (failure == null) DownloadState.Completed(file)
+                else DownloadState.Error(
+                    failure.localizedMessage?.takeIf(String::isNotBlank)
+                        ?: app.getString(R.string.main_ui_unknown_error)
+                )
+                _apkDownload.value = ApkDownload(update, state)
+            },
+        ) {
+            file = AppUpdateManager(app).downloadApk(update.downloadUrl) { fraction, down, total ->
+                _apkDownload.value = ApkDownload(update, DownloadState.Downloading(fraction, down, total))
+            }.getOrThrow()
+        }
+    }
+
     /**
      * Downloads the APK file to cache directory with live progress updates.
      */
-    suspend fun downloadApk(
+    private suspend fun downloadApk(
         downloadUrl: String,
         onProgress: (Float, Long, Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
@@ -313,12 +350,12 @@ class AppUpdateManager(private val context: Context) {
                     val progress = if (totalBytes > 0L) {
                         (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
                     } else 0f
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        onProgress(progress, downloadedBytes, totalBytes)
-                    }
+                    onProgress(progress, downloadedBytes, totalBytes)
                 }
             }
             Result.success(targetFile)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Download APK error: ${e.message}", e)
             Result.failure(e)

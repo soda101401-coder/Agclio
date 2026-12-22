@@ -379,8 +379,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 AcpRowAction(
                     title = nodeLabel,
                     subtitle = nodeDetail.takeUnless { nodeBusy },
-                    icon = if (nodeBusy) DsRoundedIcons.Stop else DsRoundedIcons.Download,
-                    destructive = nodeBusy,
+                    icon = DsRoundedIcons.Download,
+                    enabled = !nodeBusy,
                     showChevron = !nodeBusy,
                     progress = if (nodeBusy) {
                         {
@@ -392,10 +392,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                             )
                         }
                     } else null,
-                    onClick = {
-                        if (nodeBusy) SharedTools.cancel(SharedTool.NODE)
-                        else SharedTools.install(context, SharedTool.NODE)
-                    },
+                    onClick = { SharedTools.install(context, SharedTool.NODE) },
                 )
             )
         }
@@ -405,8 +402,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 AcpRowAction(
                     title = uvLabel,
                     subtitle = uvDetail.takeUnless { uvBusy },
-                    icon = if (uvBusy) DsRoundedIcons.Stop else DsRoundedIcons.Download,
-                    destructive = uvBusy,
+                    icon = DsRoundedIcons.Download,
+                    enabled = !uvBusy,
                     showChevron = !uvBusy,
                     progress = if (uvBusy) {
                         {
@@ -418,10 +415,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                             )
                         }
                     } else null,
-                    onClick = {
-                        if (uvBusy) SharedTools.cancel(SharedTool.UV)
-                        else SharedTools.install(context, SharedTool.UV)
-                    },
+                    onClick = { SharedTools.install(context, SharedTool.UV) },
                 )
             )
         }

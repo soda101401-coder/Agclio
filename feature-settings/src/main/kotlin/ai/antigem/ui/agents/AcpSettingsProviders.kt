@@ -346,22 +346,7 @@ internal fun AcpInstalledProvidersSection(
                         }
                     }
                     if (busy) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                        ) {
-                            Box(Modifier.weight(1f)) {
-                                AcpInstallProgressBar(installState)
-                            }
-                            ai.antigem.ui.designsystem.DsButton(
-                                text = stringResource(R.string.accounts_ui_cancel),
-                                kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
-                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                                minHeight = 34.dp,
-                                onClick = { AcpAgentInstaller.cancel(installKey) },
-                            )
-                        }
+                        AcpInstallProgressBar(installState)
                     } else {
                         val cachedProbe = providerProbes["${currentRuntime.id}:${provider.id}"]
                         val auth = when {

@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,29 +58,9 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
     val isActiveTtsEndpoint = settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE &&
         settings.ttsBaseUrl.trimEnd('/') == LocalVoiceServerManager.DEFAULT_ENDPOINT.trimEnd('/')
 
-    fun applyAsDictation() {
+    fun applyCurrentTarget(target: LocalVoiceInstallTarget) {
         if (runtimeId == null || !LocalVoiceServerManager.isSelected(context, runtimeId)) return
-        VoicePreferences.update(context) {
-            it.copy(
-                dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
-                dictationBaseUrl = LocalVoiceServerManager.DEFAULT_ENDPOINT,
-                dictationModel = LocalVoiceServerManager.MODEL_ID,
-                voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE,
-                voiceModeSttBaseUrl = LocalVoiceServerManager.DEFAULT_ENDPOINT,
-                voiceModeSttModel = LocalVoiceServerManager.MODEL_ID
-            )
-        }
-    }
-
-    fun applyAsTts() {
-        if (runtimeId == null || !LocalVoiceServerManager.isSelected(context, runtimeId)) return
-        VoicePreferences.update(context) {
-            it.copy(
-                ttsProvider = TtsProviderKind.OPENAI_COMPATIBLE,
-                ttsBaseUrl = LocalVoiceServerManager.DEFAULT_ENDPOINT,
-                ttsModel = LocalVoiceServerManager.TTS_MODEL_ID
-            )
-        }
+        applyLocalVoicePreferences(context, target)
     }
 
     val isBusy = state.phase == LocalVoiceServerPhase.INSTALLING || state.phase == LocalVoiceServerPhase.STARTING
@@ -145,9 +126,9 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 DsButton(
                                     text = stringResource(R.string.voice_local_srv_install),
                                     onClick = {
-                                        scope.launch {
-                                            if (runtimeId != null && LocalVoiceServerManager.installAndStart(context, useMirror, runtimeId).isSuccess) {
-                                                applyAsDictation()
+                                        if (runtimeId != null) {
+                                            LocalVoiceServerManager.requestInstall(context, useMirror, runtimeId, LocalVoiceInstallTarget.STT) { app ->
+                                                applyLocalVoicePreferences(app, LocalVoiceInstallTarget.STT, settings)
                                             }
                                         }
                                     },
@@ -166,7 +147,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                             state.phase == LocalVoiceServerPhase.RUNNING && !isActiveSttEndpoint -> {
                                 DsButton(
                                     text = stringResource(R.string.voice_local_srv_use),
-                                    onClick = ::applyAsDictation,
+                                    onClick = { applyCurrentTarget(LocalVoiceInstallTarget.STT) },
                                     kind = DsButtonKind.PRIMARY,
                                     size = DsButtonSize.COMPACT
                                 )
@@ -202,9 +183,9 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 DsButton(
                                     text = stringResource(R.string.voice_local_tts_install),
                                     onClick = {
-                                        scope.launch {
-                                            if (runtimeId != null && LocalVoiceServerManager.installAndStartTts(context, useMirror, runtimeId).isSuccess) {
-                                                applyAsTts()
+                                        if (runtimeId != null) {
+                                            LocalVoiceServerManager.requestInstall(context, useMirror, runtimeId, LocalVoiceInstallTarget.TTS) { app ->
+                                                applyLocalVoicePreferences(app, LocalVoiceInstallTarget.TTS, settings)
                                             }
                                         }
                                     },
@@ -218,7 +199,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                     onClick = {
                                         scope.launch {
                                             if (runtimeId != null && LocalVoiceServerManager.start(context, runtimeId).isSuccess) {
-                                                applyAsTts()
+                                                applyCurrentTarget(LocalVoiceInstallTarget.TTS)
                                             }
                                         }
                                     },
@@ -229,7 +210,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                             state.phase == LocalVoiceServerPhase.RUNNING && !isActiveTtsEndpoint -> {
                                 DsButton(
                                     text = stringResource(R.string.voice_local_tts_use),
-                                    onClick = ::applyAsTts,
+                                    onClick = { applyCurrentTarget(LocalVoiceInstallTarget.TTS) },
                                     kind = DsButtonKind.PRIMARY,
                                     size = DsButtonSize.COMPACT
                                 )
@@ -327,5 +308,39 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
             },
             onDismiss = { deleteTtsRuntimeId = null }
         )
+    }
+}
+
+
+private fun applyLocalVoicePreferences(context: Context, target: LocalVoiceInstallTarget, expected: VoiceSettings? = null) {
+    VoicePreferences.update(context) { current ->
+        when (target) {
+            LocalVoiceInstallTarget.STT -> {
+                if (expected != null && (current.dictationProvider != expected.dictationProvider ||
+                            current.dictationBaseUrl != expected.dictationBaseUrl ||
+                            current.dictationModel != expected.dictationModel ||
+                            current.voiceModeSttProvider != expected.voiceModeSttProvider ||
+                            current.voiceModeSttBaseUrl != expected.voiceModeSttBaseUrl ||
+                            current.voiceModeSttModel != expected.voiceModeSttModel)) return@update current
+                current.copy(
+                    dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
+                    dictationBaseUrl = LocalVoiceServerManager.DEFAULT_ENDPOINT,
+                    dictationModel = LocalVoiceServerManager.MODEL_ID,
+                    voiceModeSttProvider = SttProviderKind.OPENAI_COMPATIBLE,
+                    voiceModeSttBaseUrl = LocalVoiceServerManager.DEFAULT_ENDPOINT,
+                    voiceModeSttModel = LocalVoiceServerManager.MODEL_ID
+                )
+            }
+            LocalVoiceInstallTarget.TTS -> {
+                if (expected != null && (current.ttsProvider != expected.ttsProvider ||
+                            current.ttsBaseUrl != expected.ttsBaseUrl ||
+                            current.ttsModel != expected.ttsModel)) return@update current
+                current.copy(
+                    ttsProvider = TtsProviderKind.OPENAI_COMPATIBLE,
+                    ttsBaseUrl = LocalVoiceServerManager.DEFAULT_ENDPOINT,
+                    ttsModel = LocalVoiceServerManager.TTS_MODEL_ID
+                )
+            }
+        }
     }
 }

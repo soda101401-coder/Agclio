@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSpacedColumn
@@ -67,7 +68,7 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
 internal fun DshPluginsPageContent(backend: DshChatBackend) {
     val resources = LocalResources.current
     val connected by backend.connected.collectAsState()
-    val installRequestId by backend.pluginInstallRequestId.collectAsState()
+    val pluginDownloadActive by backend.pluginDownloadActive.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -273,8 +274,8 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
 
     var overflowOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(connected) {
-        if (connected) reloadInstalled()
+    LaunchedEffect(connected, pluginDownloadActive) {
+        if (connected && !pluginDownloadActive) reloadInstalled()
     }
 
     LaunchedEffect(connected) {
@@ -345,20 +346,8 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
             )
         }
 
-        if (installRequestId != null) {
-            DsHintBanner(
-                text = resources.getString(R.string.agclio_dsh_plugins_installing_can_cancel),
-                icon = DsRoundedIcons.Warning,
-                tone = DsStatusTone.WARNING,
-                actionLabel = resources.getString(R.string.agclio_dsh_plugins_cancel_install),
-                onAction = {
-                    scope.launch {
-                        backend.cancelPluginInstall()
-                            .onSuccess { feedback = resources.getString(R.string.agclio_dsh_plugins_cancelled_install) to true }
-                            .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_cancel_install_failed)) to false }
-                    }
-                }
-            )
+        if (pluginDownloadActive) {
+            DsLoadingRow(resources.getString(R.string.shared_tools_working))
         }
 
         DsSegmentedContent(
@@ -450,7 +439,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             onRemove = if (bundle.removable) { { confirmRemove = bundle } } else null,
                             latestVersion = marketVersions[bundle.name]?.takeIf { it.isNotBlank() && it != bundle.version },
                             onUpdate = { version ->
-                                scope.launch {
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     busyName = bundle.name
                                     backend.updatePluginBundle(bundle.name, version)
                                         .onSuccess { res ->
@@ -500,7 +489,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             onRemove = null,
                             latestVersion = marketVersions[bundle.name]?.takeIf { it.isNotBlank() && it != bundle.version },
                             onUpdate = { version ->
-                                scope.launch {
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     busyName = bundle.name
                                     backend.updatePluginBundle(bundle.name, version)
                                         .onSuccess { res ->
@@ -628,7 +617,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 busyName = busyName,
                 onSearch = { reloadMarket(query = marketQuery) },
                 onInstallPlugin = { plugin ->
-                    scope.launch {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         busyName = plugin.name
                         backend.installPluginBundle(
                             spec = plugin.installSpec,
@@ -641,14 +630,13 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             } else {
                                 (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_install_not_applied)) to false
                             }
-                            reloadInstalled()
                             reloadMarket()
                         }.onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_install_failed)) to false }
                         busyName = null
                     }
                 },
                 onUpdatePlugin = { plugin, updateTarget ->
-                    scope.launch {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         busyName = plugin.name
                         backend.updatePluginBundle(plugin.name, updateTarget)
                             .onSuccess { res ->
@@ -677,7 +665,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
             onDismiss = { showInstallDialog = false },
             onInstall = { spec, registry ->
                 showInstallDialog = false
-                scope.launch {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     busyName = spec
                     feedback = resources.getString(R.string.agclio_dsh_plugins_installing_named, spec) to true
                     backend.installPluginBundle(spec = spec, enabled = true, registry = registry)
@@ -688,7 +676,6 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             } else {
                                 (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_install_failed)) to false
                             }
-                            reloadInstalled()
                         }
                         .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_install_failed)) to false }
                     busyName = null

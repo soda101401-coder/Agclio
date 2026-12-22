@@ -350,16 +350,14 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 add(
                     AgyAccountRowItem(
                         title = stringResource(when {
-                            installing -> R.string.agclio_agy_account_cancel_download
+                            installing -> R.string.shared_tools_working
                             cliAvailable == true -> R.string.agclio_agy_account_update_cli
                             else -> R.string.agclio_agy_account_install_cli
                         }),
-                        icon = if (installing) DsRoundedIcons.Stop else DsRoundedIcons.Download,
-                        enabled = !busy && terminal == null && (installing || cliAvailable != null),
-                        destructive = installing,
+                        icon = DsRoundedIcons.Download,
+                        enabled = !busy && terminal == null && !installing && cliAvailable != null,
                         onClick = {
-                            if (installing) LocalCliJobs.cancel(runtime.id, "agy")
-                            else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", runtime.identity) == null)
+                            if (!installing && LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", runtime.identity) == null)
                                 failure = context.getString(R.string.agclio_agy_account_job_busy)
                         }
                     )

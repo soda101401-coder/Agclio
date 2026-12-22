@@ -54,6 +54,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.data.skills.RepoSkillsInspectResponse
@@ -290,7 +291,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                             val paths = res.skills.filter { picked[it.path] == true }.map { it.path }
                             if (installing || source.trim() != inspectedSource || paths.isEmpty()) return@submit
                             installing = true
-                            scope.launch {
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 AgentSkillsClient.install(agent, inspectedSource, paths, replace = true, target = skillsTarget)
                                     .onSuccess { r ->
                                         val installed = r.installed.size
@@ -420,7 +421,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                         onClick = {
                                             expandedSkills = expandedSkills - s.id
                                             busy[s.id] = "update"
-                                            scope.launch {
+                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                                 AgentSkillsClient.update(agent, s.id, skillsTarget)
                                                     .onSuccess { toast(context.getString(R.string.agent_skills_panel_updated, s.name)); reload(); onChanged() }
                                                     .onFailure { toast(it.message ?: context.getString(R.string.agent_skills_panel_update_failed, s.name), ok = false) }
@@ -553,8 +554,8 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
         if (source.isBlank() || installing) return
         installing = true
         output = null
-        scope.launch {
-            val input = source.trim()
+        val input = source.trim()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val result = if (AuthPreferences.isRemoteEndpoint()) {
                 // Remote Go backend remains compatible.
                 // Never retry a native request through another backend after dispatch.

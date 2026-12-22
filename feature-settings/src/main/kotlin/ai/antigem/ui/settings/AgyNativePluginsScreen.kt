@@ -31,6 +31,7 @@ import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 @Composable
@@ -70,9 +71,9 @@ internal fun AgyNativePluginsScreen() {
     var confirmMarketplacePlugin by remember(runtime.id) { mutableStateOf<AgyMarketplacePlugin?>(null) }
     var installingPluginName by remember(runtime.id) { mutableStateOf<String?>(null) }
 
-    fun perform(operation: suspend () -> AgyNativePluginSnapshot) {
+    fun perform(install: Boolean = false, operation: suspend () -> AgyNativePluginSnapshot) {
         val expected = runtime.id
-        scope.launch {
+        scope.launch(start = if (install) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
             pageOperation.run {
                 error = null
                 try {
@@ -403,7 +404,7 @@ internal fun AgyNativePluginsScreen() {
                 val targetRuntimeId = snapshot?.runtimeId ?: runtime.id
                 confirmMarketplacePlugin = null
                 installingPluginName = item.name
-                perform { manager.installOfficial(targetRuntimeId, item.name, item.marketplace) }
+                perform(install = true) { manager.installOfficial(targetRuntimeId, item.name, item.marketplace) }
             }
         )
     }
@@ -426,7 +427,7 @@ internal fun AgyNativePluginsScreen() {
         onConfirm = {
             val before = snapshot
             installFeedback = false
-            if (before != null) perform { manager.installFeedback(before) }
+            if (before != null) perform(install = true) { manager.installFeedback(before) }
         }
     )
 
@@ -443,7 +444,7 @@ internal fun AgyNativePluginsScreen() {
             val source = marketplace
             install = false
             installingPluginName = target
-            perform { manager.installOfficial(targetRuntimeId, target, source) }
+            perform(install = true) { manager.installOfficial(targetRuntimeId, target, source) }
         },
         content = {
             DsTextField(

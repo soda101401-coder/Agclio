@@ -5,6 +5,8 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.AgyNativeFeedbackLease
+import ai.antigem.data.local.ComponentTasks
+import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalSkillsService
 import java.io.File
 import java.nio.file.Files
@@ -190,7 +192,7 @@ class AgyNativePluginManager(context: Context) {
             plugin.components.filterKeys { it != "hooks" }.values.all { it.isEmpty() }
 
     suspend fun installFeedback(snapshot: AgyNativePluginSnapshot): AgyNativePluginSnapshot =
-        withContext(Dispatchers.IO) {
+        withOwnedInstall(snapshot.runtimeId) {
             gate.withLock {
                 val runtime = runtime()
                 check(runtime.id == snapshot.runtimeId && runtime.identity.type == RuntimeEnvironmentType.TERMUX) {
@@ -297,7 +299,7 @@ class AgyNativePluginManager(context: Context) {
 
     suspend fun installOfficial(runtimeId: String, name: String,
         marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
-        withContext(Dispatchers.IO) {
+        withOwnedInstall(runtimeId) {
             gate.withLock {
                 val parsed = parseQualifiedIdentifier(name)
                 require(parsed != null) { "无效的官方插件名称。" }
@@ -327,14 +329,25 @@ class AgyNativePluginManager(context: Context) {
 
     /** Google documents direct repository installs. Do not download or synthesize
      * a plugin in the app, and never replay a failed native install through Go. */
-    suspend fun installRepository(source: String): String = withContext(Dispatchers.IO) {
-        gate.withLock {
-            val url = repositoryUrl(source)
-            val runtimeId = runtime().id
-            suspend fun install(input: String): String =
-                run(listOf("plugin", "install", input), runtimeId, timeoutSeconds = 180).second
-            if (url != null) install(url)
-            else LocalSkillsService.withAgyPluginStage(app, runtimeId, source, ::install)
+    suspend fun installRepository(source: String): String {
+        val runtimeId = runtime().id
+        return withOwnedInstall(runtimeId) {
+            gate.withLock {
+                val url = repositoryUrl(source)
+                suspend fun install(input: String): String =
+                    run(listOf("plugin", "install", input), runtimeId, timeoutSeconds = 180).second
+                if (url != null) install(url)
+                else LocalSkillsService.withAgyPluginStage(app, runtimeId, source, ::install)
+            }
+        }
+    }
+
+    private suspend fun <T> withOwnedInstall(runtimeId: String, operation: suspend () -> T): T {
+        val target = runtime()
+        check(target.id == runtimeId) { "运行环境已变化，请刷新后重试。" }
+        return ComponentTasks.awaitOwned("agy:plugin-install:$runtimeId", app.getString(R.string.shared_tools_working)) {
+            check(runtime().identity == target.identity) { "运行环境已变化，请刷新后重试。" }
+            operation()
         }
     }
 

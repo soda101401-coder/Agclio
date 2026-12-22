@@ -2,6 +2,7 @@ package ai.antigem.data.skills
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalSkillsService
+import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.domain.model.AgentKind
 import java.util.concurrent.TimeUnit
@@ -163,23 +164,35 @@ object AgentSkillsClient {
         res
     }
 
+    private suspend fun <T> runLocalSkillWrite(agent: AgentKind?, target: Target?, operation: suspend () -> T): T {
+        val runtimeId = target?.runtimeId
+        return if (runtimeId == null || target?.remoteUrl != null) operation() else
+            ComponentTasks.awaitOwned("skills:write:$runtimeId:${agentId(agent)}", "A skill download is already running.", operation)
+    }
+
     /** [paths]: repository folders of the skills to add (empty = all); [replace]: also replace different skills of the same name. */
     suspend fun install(agent: AgentKind?, source: String, paths: List<String>, replace: Boolean, target: Target? = null): Result<AgentSkillsInstallResponse> = runCatching {
-        val res: AgentSkillsInstallResponse = post("/install", buildJsonObject {
+        // Copy the UI selection before handing the task to the application owner.
+        val body = buildJsonObject {
             put("agent", agentId(agent))
             put("source", source)
             put("paths", JsonArray(paths.map { JsonPrimitive(it) }))
             put("replace", replace)
-        }, target = target)
-        if (!res.success) error(res.error ?: "Could not add the skills")
-        if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
-        res
+        }
+        runLocalSkillWrite(agent, target) {
+            val res: AgentSkillsInstallResponse = post("/install", body, target = target)
+            if (!res.success) error(res.error ?: "Could not add the skills")
+            if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
+            res
+        }
     }
 
     suspend fun update(agent: AgentKind?, id: String, target: Target? = null): Result<Unit> = runCatching {
-        val res: SimpleReply = post("/update", buildJsonObject { put("agent", agentId(agent)); put("id", id) }, target = target)
-        if (!res.success) error(res.error ?: "Could not update $id")
-        if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
+        runLocalSkillWrite(agent, target) {
+            val res: SimpleReply = post("/update", buildJsonObject { put("agent", agentId(agent)); put("id", id) }, target = target)
+            if (!res.success) error(res.error ?: "Could not update $id")
+            if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
+        }
     }
 
     suspend fun remove(agent: AgentKind?, id: String, target: Target? = null): Result<Unit> = runCatching {

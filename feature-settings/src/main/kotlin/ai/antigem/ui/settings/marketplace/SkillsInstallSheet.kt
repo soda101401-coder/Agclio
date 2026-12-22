@@ -53,6 +53,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 internal data class SkillsInstallSheetRequest(
@@ -223,7 +224,7 @@ internal fun SkillsRepoInstallBottomSheet(
                 onPrimary = submit@{
                     if (pickedPaths.isEmpty() || installing) return@submit
                     installing = true
-                    scope.launch {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         AgentSkillsClient.install(
                             agent = null,
                             source = request.sourceRepo,

@@ -248,7 +248,7 @@ fun OpenCodeSettingsScreen(
                     if (hasJobFeedback) {
                         ai.antigem.ui.settings.AgentCliJobFeedback(
                             job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(),
-                            agent = "opencode", local = nativeJob,
+                            local = nativeJob,
                             inlineProgressHandled = installed,
                             applyHorizontalPadding = true,
                         )

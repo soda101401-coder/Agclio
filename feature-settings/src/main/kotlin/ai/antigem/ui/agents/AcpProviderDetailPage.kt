@@ -168,25 +168,7 @@ internal fun AcpProviderDetailPage(
             )
         }
         if (busy && installState != null) {
-            val installKey = provider.registryId ?: provider.id
-            SettingsContentCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        AcpInstallProgressBar(installState)
-                    }
-                    ai.antigem.ui.designsystem.DsButton(
-                        text = stringResource(R.string.accounts_ui_cancel),
-                        kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
-                        size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                        minHeight = 34.dp,
-                        onClick = { AcpAgentInstaller.cancel(installKey) },
-                    )
-                }
-            }
+            SettingsContentCard { AcpInstallProgressBar(installState) }
         }
         installState?.error?.let { err ->
             DsHintBanner(text = err, tone = DsStatusTone.DANGER)

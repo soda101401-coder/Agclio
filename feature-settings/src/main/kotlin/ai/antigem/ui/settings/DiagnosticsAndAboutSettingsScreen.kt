@@ -89,6 +89,11 @@ internal fun AboutSubScreen(
                             else updateStatus?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         },
                         onClick = {
+                            val transfer = AppUpdateManager.apkDownload.value
+                            if (transfer?.state is ai.antigem.data.updater.DownloadState.Downloading) {
+                                updateInfo = transfer.update
+                                return@DsSettingsRow
+                            }
                             checking = true
                             updateStatus = null
                             updateError = null
@@ -99,7 +104,8 @@ internal fun AboutSubScreen(
                                         else updateStatus = context.getString(R.string.settings_up_to_date)
                                     }.onFailure { error ->
                                         android.util.Log.w("AboutSubScreen", "Update check failed", error)
-                                        updateError = context.getString(R.string.cli_panel_check_failed)
+                                        if (transfer != null) updateInfo = transfer.update
+                                        else updateError = context.getString(R.string.cli_panel_check_failed)
                                     }
                                 } finally { checking = false }
                             }

@@ -225,7 +225,7 @@ internal fun AcpOfficialCatalogSection(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 val actionLabel = when {
-                                    busy -> stringResource(R.string.shared_tools_cancel)
+                                    busy -> stringResource(R.string.shared_tools_working)
                                     !entry.supportedOnArm64 || needsGlibcOnly -> stringResource(R.string.agclio_acp_catalog_unavailable)
                                     retry -> stringResource(R.string.shared_tools_retry)
                                     installedProvider == null -> stringResource(R.string.shared_tools_install)
@@ -238,9 +238,9 @@ internal fun AcpOfficialCatalogSection(
                                     retry || installedProvider == null || hasUpdate -> DsButtonKind.PRIMARY
                                     else -> DsButtonKind.TEXT
                                 }
-                                val actionEnabled = busy || (entry.supportedOnArm64 && !needsGlibcOnly)
+                                val actionEnabled = !busy && entry.supportedOnArm64 && !needsGlibcOnly
                                 val actionClick: () -> Unit = when {
-                                    busy -> { { AcpAgentInstaller.cancel(entry.id) } }
+                                    busy -> { {} }
                                     !entry.supportedOnArm64 || needsGlibcOnly -> { {} }
                                     retry || installedProvider == null || hasUpdate -> { { AcpAgentInstaller.install(context, entry) } }
                                     else -> { { onOpenAccount(installedProvider) } }

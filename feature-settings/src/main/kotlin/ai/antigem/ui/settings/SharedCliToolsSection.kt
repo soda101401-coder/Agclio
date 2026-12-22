@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -72,7 +73,10 @@ internal fun CliRepositoryImportSection(
     val scope = rememberCoroutineScope()
     val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
     val dshStatus by DshLocalRuntime.status.collectAsState()
-    var dshInstallError by remember { mutableStateOf<String?>(null) }
+    val dshProgress by DshLocalRuntime.installProgress.collectAsState()
+    val dshCompletion = dshProgress?.takeIf { it.finished && it.runtimeId == runtime.id }
+    var dshRequestError by remember(runtime.id, dshCompletion) { mutableStateOf<String?>(null) }
+    val dshInstallError = dshRequestError ?: dshCompletion?.error
     var refreshTick by remember { mutableStateOf(0) }
     val revisions = cliJobs.mapValues { it.value.inventoryRevision }
     val environments by produceState<List<SharedTools.EnvironmentTarget>>(emptyList(), refreshTick, refreshRevision, runtime) {
@@ -80,7 +84,7 @@ internal fun CliRepositoryImportSection(
             SharedTools.installedEnvironments(context)
         }
     }
-    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(null, environments, runtime, refreshTick, refreshRevision, revisions) {
+    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(null, environments, runtime, refreshTick, refreshRevision, revisions, dshCompletion) {
         val inspected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             environments.associate { env -> env.id to SharedTools.cliTools.map { tool ->
                 SharedTools.inspectEnvironmentCli(context, env, tool.id)
@@ -109,7 +113,7 @@ internal fun CliRepositoryImportSection(
             value = inspected + (runtime.id to resolved)
         }
     }
-    val cliInventoryResult by produceState<Result<Map<String, SharedToolInventory>>?>(null, refreshTick, refreshRevision, revisions) {
+    val cliInventoryResult by produceState<Result<Map<String, SharedToolInventory>>?>(null, refreshTick, refreshRevision, revisions, dshCompletion) {
         value = null
         try {
             value = Result.success(SharedTools.cliInventories(context))
@@ -135,7 +139,7 @@ internal fun CliRepositoryImportSection(
             (tool.id == "dsh" && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING)
         tool.id to rememberComponentUpdateCheck(
             runtime.identity to tool.id, currentStatuses[tool.id]?.version,
-            Triple(job?.inventoryRevision, refreshTick, refreshRevision), running,
+            Triple(job?.inventoryRevision, refreshTick, refreshRevision) to dshCompletion.takeIf { tool.id == "dsh" }, running,
         )
     }
     val availableUpdates = SharedTools.cliTools.mapNotNull { tool ->
@@ -235,36 +239,30 @@ internal fun CliRepositoryImportSection(
                         modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
                 trailing = {
-                    val canCancel = running && !isDsh
                     DsButton(
-                        text = if (canCancel) stringResource(R.string.accounts_ui_cancel) else actionLabel,
+                        text = actionLabel,
                         kind = when {
-                            canCancel || running -> DsButtonKind.SECONDARY
+                            running -> DsButtonKind.SECONDARY
                             hasUpdate || installed?.installed == false -> DsButtonKind.PRIMARY
                             else -> DsButtonKind.TEXT
                         },
                         size = DsButtonSize.COMPACT,
                         minHeight = 34.dp,
                         loading = isChecking,
-                        enabled = if (canCancel) true else installed != null && runtime.isInstalled &&
+                        enabled = installed != null && runtime.isInstalled &&
                             (isDsh || LocalCliJobs.available(context)) &&
                             !jobBusy && !dshInstalling && !isChecking,
                         onClick = {
-                            if (canCancel) {
-                                LocalCliJobs.cancel(runtime.id, tool.id)
-                                return@DsButton
-                            }
                             if (installed == null || RuntimeEnvironments.current(context).identity != runtime.identity)
                                 return@DsButton
                             if (!installed.installed || !installed.compatible || hasUpdate) {
                                 if (isDsh) {
-                                    dshInstallError = null
+                                    dshRequestError = null
                                     check.clear()
                                     val forceUpdate = installed.installed
-                                    scope.launch {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         DshLocalRuntime.install(context, forceUpdate = forceUpdate)
-                                            .onSuccess { refreshTick++ }
-                                            .onFailure { err -> dshInstallError = err.message ?: resources.getString(R.string.agclio_shared_tool_ui_install_failed) }
+                                            .onFailure { err -> dshRequestError = err.message ?: resources.getString(R.string.agclio_shared_tool_ui_install_failed) }
                                     }
                                 } else if (LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity) != null) {
                                     check.clear()

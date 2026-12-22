@@ -242,9 +242,10 @@ internal class RustManagedDaemon(
         context: Context,
         forceUpdate: Boolean = false,
         onProgressLine: suspend (String) -> Unit = {},
+        targetRuntime: RuntimeEnvironment? = null,
     ): Result<String> = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
-            val runtime = currentSupportedRuntime(context)
+            val runtime = targetRuntime ?: currentSupportedRuntime(context)
                 ?: return@withContext Result.failure(IOException(UNSUPPORTED_RUNTIME_MSG))
 
             clearLogs()
@@ -870,7 +871,7 @@ internal class RustManagedDaemon(
     private fun snapshotLogs(): List<String> = synchronized(logLock) { logRing.toList() }
 
     companion object {
-        private const val UNSUPPORTED_RUNTIME_MSG = "本地 Linux / Termux 运行环境未安装或不支持 stdio"
+        const val UNSUPPORTED_RUNTIME_MSG = "本地 Linux / Termux 运行环境未安装或不支持 stdio"
         private val TOKEN_QUERY_REGEX = Regex("""(\?token=)[^\s&]+""")
         private val BEARER_REGEX = Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*""")
         private val SECRET_KV_REGEX = Regex("""(?i)((?:token|secret|password|credential|api[_-]?key)\s*[:=]\s*)\S+""")
