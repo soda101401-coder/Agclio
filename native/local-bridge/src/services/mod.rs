@@ -4,6 +4,7 @@ mod unified_history;
 mod model_catalog;
 mod usage_ledger;
 mod conversation_catalog;
+mod protocol_adapter;
 mod fs_stream;
 mod fs_actions;
 pub(crate) use fs_actions::rename_entry;
@@ -19,7 +20,7 @@ pub mod team_control;
 mod shared_mcp;
 mod skills_catalog;
 pub mod projects;
-pub mod ws_hub;
+pub(crate) mod ws_hub;
 
 use axum::{
     routing::{any, get, post},
@@ -172,6 +173,9 @@ impl PublicServices {
             usage_ledger::routes(self.home_dir.clone(), self.ws_hub.clone());
         let conversation_catalog_router =
             conversation_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
+        let protocol_adapter_router = protocol_adapter::routes();
+        let trajectory_router =
+            crate::trajectory::TrajectoryStore::new(self.ws_hub.clone()).routes();
 
         let ws_router = Router::new()
             .route("/ws", get(ws_hub::serve_ws))
@@ -188,6 +192,8 @@ impl PublicServices {
             .merge(model_catalog_router)
             .merge(usage_ledger_router)
             .merge(conversation_catalog_router)
+            .merge(protocol_adapter_router)
+            .merge(trajectory_router)
             .merge(checkpoint_router)
             .merge(checkpoint_binding_router)
             .merge(shared_mcp::routes())

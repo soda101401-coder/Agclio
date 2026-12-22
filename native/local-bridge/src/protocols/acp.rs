@@ -525,7 +525,7 @@ pub fn encode_session_setup(
         params.insert("_meta".into(), meta);
     }
     if !config_values.is_empty() {
-        params.insert("configValues".into(), Value::Array(config_values));
+        params.insert("configOptions".into(), Value::Array(config_values));
     }
     Ok(encode_request(id, method, Value::Object(params)))
 }
