@@ -570,7 +570,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             };
             match started {
                 Ok(codex) => {
-                    capabilities.extend(["codex-stdio", codex_stdio::session_routes::CAPABILITY]);
+                    capabilities.push("codex-stdio");
                     direct_codex_cleanup = Some(codex.clone());
                     let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
                         session_runtime::drivers::codex::CodexSource::Direct(codex.clone()),
@@ -606,7 +606,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
-            capabilities.push(codex_stdio::session_routes::CAPABILITY);
             let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
                 session_runtime::drivers::codex::CodexSource::Hosted(codex_host.clone()),
                 session_builder.store(),

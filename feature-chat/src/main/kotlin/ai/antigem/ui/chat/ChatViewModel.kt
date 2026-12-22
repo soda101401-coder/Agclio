@@ -45,6 +45,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
 
     internal val store = ai.antigem.data.agent.ChatSessionStore()
+    val rustSessionHub = ai.antigem.data.agent.RustSessionHub(store, viewModelScope)
     internal val agentUiHooks = object : ai.antigem.data.agent.AgentUiHooks {
         override fun onChatFocusChanged(conversationId: String) {
             ai.antigem.ui.components.ToolCallExpansionCache.setChat(conversationId)

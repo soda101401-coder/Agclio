@@ -322,19 +322,14 @@ class CodexBridgeClient(
             if (it is kotlinx.coroutines.CancellationException) throw it
             return Result.failure(it)
         } ?: return null
-        val useV2 = ai.antigem.data.session.AgclioSessionClient.CAPABILITY in binding.session.capabilities
-        if (!useV2 && "codex-session-v1" !in binding.session.capabilities) return null
+        if (ai.antigem.data.session.AgclioSessionClient.CAPABILITY !in binding.session.capabilities) return null
         return runCatching {
-            val (path, body) = if (useV2) {
-                "/api/v2/sessions/command" to buildJsonObject {
-                    put("command", "cancel")
-                    put("provider", "codex")
-                    put("conversationId", threadId)
-                }
-            } else {
-                "/api/v1/codex/turns/cancel" to buildJsonObject { put("threadId", threadId) }
+            val body = buildJsonObject {
+                put("command", "cancel")
+                put("provider", "codex")
+                put("conversationId", threadId)
             }
-            val request = post("/rpc", body, binding.session.baseUrl + path)
+            val request = post("/rpc", body, binding.session.baseUrl + "/api/v2/sessions/command")
             val reply = execute(request, binding = binding)
             withContext(Dispatchers.Default) { decodeRpcEnvelope(reply) }
             Unit
@@ -360,9 +355,6 @@ class CodexBridgeClient(
         }
         val useV2 = route != null && method == "turn/start" && threadId != null &&
             ai.antigem.data.session.AgclioSessionClient.CAPABILITY in route.session.capabilities
-        val sessionUrl = route?.takeIf {
-            !useV2 && method == "turn/start" && threadId != null && "codex-session-v1" in it.session.capabilities
-        }?.session?.baseUrl
         val body = if (useV2) {
             buildJsonObject {
                 put("command", "send")
@@ -373,14 +365,13 @@ class CodexBridgeClient(
             }
         } else {
             buildJsonObject {
-                if (sessionUrl == null) put("method", method)
+                put("method", method)
                 put("params", params ?: JsonObject(emptyMap()))
                 timeoutMs?.let { put("timeout_ms", it) }
             }
         }
         val request = when {
             useV2 -> post("/rpc", body, route!!.session.baseUrl + "/api/v2/sessions/command")
-            sessionUrl != null -> post("/rpc", body, sessionUrl + "/api/v1/codex/turns/start")
             expectedRemote != null -> post("/rpc", body, expectedRemote.trimEnd('/') + "/api/codex/rpc")
             else -> post("/rpc", body)
         }

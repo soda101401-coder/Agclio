@@ -43,6 +43,7 @@ impl SessionRuntime {
         }
     }
 
+    #[allow(dead_code)]
     pub fn store(&self) -> &SessionStore {
         &self.store
     }
