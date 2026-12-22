@@ -21,7 +21,8 @@ class AgentBackendRegistry(
     private val codex: AgentChatBackend,
     private val paseo: PaseoChatBackend,
     val acp: AcpChatBackend,
-    private val dsh: AgentChatBackend? = null
+    private val dsh: AgentChatBackend? = null,
+    val rustHub: RustSessionHub? = null,
 ) {
     internal val fallbackFailures = RuntimeFailureJournal()
 
@@ -111,6 +112,7 @@ class AgentBackendRegistry(
             if (backend.kind != keep) backend.detach()
         }
         if (keep != null) paseo.detach()
+        rustHub?.detachAll()
     }
 
     fun renameConversation(conversation: Conversation, title: String) {

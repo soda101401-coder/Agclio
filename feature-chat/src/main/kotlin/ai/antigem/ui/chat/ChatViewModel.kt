@@ -128,7 +128,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         codex = codexBackend,
         paseo = paseoBackend,
         acp = acpBackend,
-        dsh = dshBackend
+        dsh = dshBackend,
+        rustHub = rustSessionHub,
     )
 
     internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =

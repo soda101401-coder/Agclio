@@ -374,9 +374,7 @@ internal fun RustPublicServices.sharedTrajectoryRoute(
     if (!LocalServerManager.rustHostAvailable(context))
         throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
     val path = request.url.encodedPath
-    val confirmed = path == "/api/trajectory/confirmed" || path == "/api/trajectory/confirmed/ws"
-    val allowed = (confirmed && (request.method == "GET" || request.method == "POST" && path.endsWith("/confirmed"))) ||
-        (request.method == "GET" && (path == "/api/trajectory/get" || path == "/api/trajectory/metrics")) ||
+    val allowed = (request.method == "GET" && (path == "/api/trajectory/get" || path == "/api/trajectory/metrics")) ||
         (request.method == "POST" && (path == "/api/trajectory/ingest" || path == "/api/trajectory/project" || path == "/api/trajectory/reset"))
     if (!allowed) throw IOException("不支持此轨迹引擎操作。")
     val profile = AgentPersistentStorage.activeProfile(context)
@@ -385,8 +383,7 @@ internal fun RustPublicServices.sharedTrajectoryRoute(
     } else {
         LocalServerManager.activeRustHost() ?: throw IOException("Rust 轨迹引擎服务尚未运行。")
     }
-    val capability = if (confirmed) "confirmed-projection-v1" else "trajectory-engine-v1"
-    if (capability !in session.capabilities)
+    if ("trajectory-engine-v1" !in session.capabilities)
         throw IOException("Rust 宿主缺少轨迹引擎服务能力。")
     if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("轨迹引擎存储配置已切换，请重试。")
     val address = session.baseUrl.toHttpUrl()

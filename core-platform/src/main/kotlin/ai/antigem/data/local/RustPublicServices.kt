@@ -349,6 +349,26 @@ object RustPublicServices {
         val protocolAdapter = request.tag(ProtocolAdapterRequest::class.java)
         val trajectory = request.tag(TrajectoryRequest::class.java)
         val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
+        val sessionV2 = request.url.encodedPath.startsWith("/api/v2/sessions") ||
+            request.url.encodedPath.startsWith("/api/local/team/control/")
+        if (sessionV2) {
+            if (AuthPreferences.isRemoteEndpoint()) return null
+            val context = app ?: throw IOException("本地服务尚未初始化。")
+            val session = LocalServerManager.activeRustHost() ?: host(context)
+            val profile = AgentPersistentStorage.activeProfile(context)
+            val address = session.baseUrl.toHttpUrl()
+            val target = request.url.newBuilder()
+                .scheme(address.scheme)
+                .host(address.host)
+                .port(address.port)
+                .build()
+            return request.newBuilder().url(target)
+                .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+                .removeHeader("Authorization").removeHeader("Cookie")
+                .header(session.authHeaderName, "1")
+                .header("X-Agclio-Persistence-Environment", "shared:$profile")
+                .build()
+        }
         if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile &&
             memory == null && conversation == null && modelCatalog == null && usageLedger == null &&
             conversationCatalog == null && protocolAdapter == null && trajectory == null) return null

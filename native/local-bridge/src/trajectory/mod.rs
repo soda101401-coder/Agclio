@@ -1,4 +1,3 @@
-pub(crate) mod confirmed;
 pub mod diff;
 pub mod ingestion;
 pub mod metrics;
@@ -243,14 +242,14 @@ impl TrajectoryStore {
     }
 
     pub fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
-        confirmed::routes().merge(Router::new()
+        Router::new()
             .route("/api/trajectory/ingest", post(handle_ingest))
             .route("/api/trajectory/project", post(handle_project))
             .route("/api/trajectory/get", get(handle_get))
             .route("/api/trajectory/metrics", get(handle_metrics))
             .route("/api/trajectory/reset", post(handle_reset))
             .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-            .with_state(self))
+            .with_state(self)
     }
 }
 

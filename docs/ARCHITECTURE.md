@@ -67,10 +67,6 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 - 声明 `session-runtime-v2` 的 Rust Bridge 提供统一会话运行时契约：`GET /api/v2/sessions`（列表）、`GET /api/v2/sessions/snapshot`（单会话快照）、`POST /api/v2/sessions/command`（create/resume/send/cancel/approve/setConfig）、`POST /api/v2/sessions/ingest`（统一原生事件投影）及 `GET /api/v2/sessions/ws`（单连接热切换实时投影流）。所有内存状态、查询与 WS 投递严格按 `(profile, provider, conversationId)` 隔离，单调递增 `revision` 支持断线重连精确补帧与迟到帧丢弃。全部 7 个 Provider（Codex、Claude、OpenCode、ACP、AGY、DSH、Paseo）均已以极简原生 Driver 直连接入 `SessionRuntime`（Codex/Claude/OpenCode 均已挂接后台原生事件泵，实时投影至 `SessionStore`），保留原生能力扩展（如 DSH 推荐操作与计划模式、ACP 配置选项），无额外中间代理层。Android 侧在 `core-bridge` 提供单一薄壳网关 `AgclioSessionClient` 与统一 `RustAgentChatBackend` 实现 `AgentChatBackend` 接口，直接将 `SessionSnapshot` 映射为 `ChatSessionStore` 展示态。
 
-- `confirmed-projection-v1` 接收 AGY 真实进程更新产生的已确认消息和遥测。Android 在后台合并提交，发送、取消和审批继续沿用原生回执。跨平台客户端可读取 `GET /api/trajectory/confirmed?provider=agy&conversationId=…`，或通过同一路径加 `/ws` 订阅最新完整快照。服务按请求头确定存储 profile，每条连接固定到一个 provider 与会话，重连直接读取当前快照。
-
-- 声明 `codex-session-v1` 的本机或远端 Codex 宿主提供 `POST /api/v1/codex/turns/start` 和 `POST /api/v1/codex/turns/cancel`。开始请求的 `params` 使用原生 Codex 输入和控制项。取消请求按 `threadId` 由 Rust 查询并中断实际活动回合，真实回执及审批事件复用现有 Codex 通道。Android 在已绑定且声明该能力的宿主上使用这两个入口，旧 Bridge 继续使用既有 RPC。
-
 - Rust 目录和用量服务使用有界的解码缓存，磁盘文件替换或删除后重读。同一 profile 的写入锁由磁盘任务持有。轨迹按 profile 和会话保存，增量更新复投影受影响的尾部，保留附件、工具输出和子代理结果。发送、取消和审批继续由现有 Agent 驱动执行。
 
 - 本机 AGY 和 OpenCode 在模型目录为空时异步回填 Rust 缓存，按发起时的运行环境和存储范围校验结果。AGY 在回合结束且历史前缀齐全时镜像用量至 Rust 账本。同一存储范围及会话的写入按提交顺序执行，账本保留较新的带时间戳快照。AGY 切换会话只重置 Kotlin 展示状态。
