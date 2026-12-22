@@ -84,20 +84,7 @@ fun DsPageFrame(
                             footer()
                         }.map { it.measure(looseConstraints) }
                     } else {
-                        subcompose(DsPageFrameSlot.BottomScrim) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .dsEdgeMaterial(
-                                        base = containerColor,
-                                        edge = DsEdge.Bottom,
-                                        backdrop = false,
-                                        solidFraction = 0.35f
-                                    )
-                                    .windowInsetsPadding(WindowInsets.navigationBars)
-                                    .height(16.dp)
-                            )
-                        }.map { it.measure(looseConstraints) }
+                        emptyList()
                     }
 
                     val footerHeightDp = (footerPlaceables.maxOfOrNull { it.height } ?: 0).toDp()
@@ -204,7 +191,7 @@ fun DsMetricBar(
     }
 }
 
-private enum class DsPageFrameSlot { Header, Footer, BottomScrim, Content }
+private enum class DsPageFrameSlot { Header, Footer, Content }
 
 /**
  * 全应用统一的二级子页面骨架（对标 FlClash 统一 Scaffold 架构，兼顾未来多主题扩展）：
