@@ -48,8 +48,9 @@ object UnifiedHistorySync {
     }
 
     private suspend fun mirrorConversation(source: AgentRuntimeObservation, conversation: Conversation): Boolean {
-        val foreground = source.messages.value.filter { it.conversationId == conversation.id }
-        val rawMessages = if (source.currentConversation.value?.id == conversation.id && foreground.isNotEmpty()) {
+        val foreground = source.messages.value
+        val rawMessages = if (source.currentConversation.value?.id == conversation.id &&
+            foreground.any { it.conversationId == conversation.id }) {
             foreground
         } else {
             source.loadMemoryMessages(conversation)
@@ -84,24 +85,23 @@ object UnifiedHistorySync {
     ): List<UnifiedConversationStore.UnifiedMessage> {
         val agentName = conversation.acpProvider?.takeIf { it.isNotBlank() }
             ?: conversation.agent.name.lowercase()
-        return messages
-            .filter { it.conversationId == conversation.id && !it.isStreaming }
-            .mapNotNull { msg ->
-                val role = when (msg.role) {
-                    MessageRole.USER -> "user"
-                    MessageRole.ASSISTANT -> "assistant"
-                    else -> return@mapNotNull null
-                }
-                val clean = if (role == "user") PromptExpansion.collapse(msg.content).trim() else msg.content.trim()
-                if (clean.isBlank()) return@mapNotNull null
-                UnifiedConversationStore.UnifiedMessage(
-                    id = msg.id,
-                    role = role,
-                    content = clean,
-                    agent = agentName,
-                    model = msg.modelId?.takeIf { it.isNotBlank() } ?: conversation.modelId,
-                    createdAt = msg.createdAt,
-                )
+        return messages.mapNotNull { msg ->
+            if (msg.conversationId != conversation.id || msg.isStreaming) return@mapNotNull null
+            val role = when (msg.role) {
+                MessageRole.USER -> "user"
+                MessageRole.ASSISTANT -> "assistant"
+                else -> return@mapNotNull null
             }
+            val clean = if (role == "user") PromptExpansion.collapse(msg.content).trim() else msg.content.trim()
+            if (clean.isBlank()) return@mapNotNull null
+            UnifiedConversationStore.UnifiedMessage(
+                id = msg.id,
+                role = role,
+                content = clean,
+                agent = agentName,
+                model = msg.modelId?.takeIf { it.isNotBlank() } ?: conversation.modelId,
+                createdAt = msg.createdAt,
+            )
+        }
     }
 }

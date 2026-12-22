@@ -20,7 +20,7 @@ import kotlinx.serialization.json.encodeToStream
 internal class AcpTranscriptStore(
     context: Context,
     scope: CoroutineScope,
-    onLoad: (List<AcpChatBackend.Transcript>) -> Unit,
+    onLoad: suspend (List<AcpChatBackend.Transcript>) -> Unit,
 ) {
     private val directory = File(context.filesDir, "acp-transcripts")
     private val legacy = context.getSharedPreferences("acp_transcripts", Context.MODE_PRIVATE)
@@ -33,8 +33,7 @@ internal class AcpTranscriptStore(
 
     init {
         scope.launch(Dispatchers.IO) {
-            val restored = load()
-            kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { onLoad(restored) }
+            onLoad(load())
             try {
                 for (ignored in wake) {
                     flushNow.tryReceive()

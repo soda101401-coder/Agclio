@@ -412,7 +412,10 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
                 messages = record.restoredMessages().replaceLast { it.copy(isStreaming = false) },
             ), error = if (interrupted) "上次 ACP 回复已中断，已保留本地内容" else null)
         }
-        mutableSessions.value = restored + mutableSessions.value
+        withContext(Dispatchers.Main.immediate) {
+            val current = mutableSessions.value
+            mutableSessions.value = if (current.isEmpty()) restored else restored + current
+        }
     }
 
     init {

@@ -768,9 +768,16 @@ object AttachedFiles {
         val prefs = index(context)
         val folders = prefs.getStringSet(chatId, null) ?: return emptyList()
         prefs.edit().remove(chatId).commit()
-        val stillUsed = prefs.all.filterKeys { it != chatId }.values.flatMap { (it as? Set<*>).orEmpty() }.toSet()
+        // Subtract shared keys from this chat rather than materializing everyone else's attachments.
+        val unshared = LinkedHashSet<Any?>(folders)
+        if (unshared.isEmpty()) return emptyList()
+        for ((id, value) in prefs.all) {
+            if (id == chatId || value !is Set<*>) continue
+            unshared.removeAll(value)
+            if (unshared.isEmpty()) return emptyList()
+        }
         return folders.filter {
-            it !in stillUsed && (
+            it in unshared && (
                 isUploadCopy("$it/") ||
                     it.startsWith(BLOB_PREFIX) ||
                     it.startsWith(LOCAL_PREFIX) ||
