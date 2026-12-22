@@ -55,11 +55,7 @@ private fun sharedMcpAssignmentLabel(agent: AgentKind, state: SharedMcpState): S
 }
 
 private fun pairs(text: String, delimiter: Char): Map<String, String> =
-    text.lineSequence().filter { it.isNotBlank() }.associate { line ->
-        val split = line.indexOf(delimiter)
-        require(split > 0) { "Invalid configuration field" }
-        line.substring(0, split).trim() to line.substring(split + 1).trim()
-    }
+    requireNotNull(parseMcpFieldLines(text, delimiter)) { "Invalid configuration field" }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

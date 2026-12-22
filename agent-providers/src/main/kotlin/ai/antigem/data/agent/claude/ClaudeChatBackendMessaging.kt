@@ -381,12 +381,18 @@ internal fun ClaudeChatBackend.deleteQueuedImpl(id: String) {
                 reply.error?.takeIf { it.isNotBlank() } ?: "当前 Claude Code CLI 版本暂不支持取消排队消息"
             )
             else -> {
-                val cancelled = reply.response?.get("cancelled")?.jsonPrimitive?.booleanOrNull
-                if (cancelled == false) {
-                    _controlMessages.tryEmit("该排队消息已进入执行，无法取消")
-                } else {
-                    contextReceipts.remove(id)
-                    dequeue(chatId, id)
+                val cancelled = (reply.response?.get("cancelled") as? JsonPrimitive)
+                    ?.takeUnless { it.isString }?.booleanOrNull
+                val returnedId = reply.response?.get("message_uuid")
+                when {
+                    reply.subtype != "success" || cancelled == null ||
+                        (returnedId != null && returnedId != JsonPrimitive(id)) ->
+                        _controlMessages.tryEmit("未收到排队消息的取消确认")
+                    !cancelled -> _controlMessages.tryEmit("该排队消息已进入执行，无法取消")
+                    else -> {
+                        contextReceipts.remove(id)
+                        dequeue(chatId, id)
+                    }
                 }
             }
         }

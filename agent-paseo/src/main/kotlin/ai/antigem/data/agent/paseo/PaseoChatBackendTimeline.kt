@@ -222,9 +222,15 @@ internal fun PaseoChatBackend.selectPaseoModelImpl(model: String) {
     val provider = _providers.value.firstOrNull { it.id == conv.paseoProvider } ?: return
     if (provider.models.none { it.id == model && it.isSelectable }) return
     if (conv.id.startsWith("paseo-draft:")) {
+        val previous = selection
+        val sameProvider = previous.provider == provider.id
         store.currentConversation.value = conv.copy(modelId = model)
-        persistSelection(selection.copy(model = model, profileId = null,
-            thinkingOptionId = selection.thinkingOptionId.takeIf { selection.model == model }))
+        persistSelection(previous.copy(
+            provider = provider.id, model = model, profileId = null,
+            modeId = previous.modeId.takeIf { sameProvider },
+            thinkingOptionId = previous.thinkingOptionId.takeIf { sameProvider && previous.model == model },
+            featuresJson = previous.featuresJson.takeIf { sameProvider } ?: "{}",
+        ))
     } else {
         applySessionControls(conv, PaseoAgentSettings(provider.id, model = model))
     }
@@ -238,7 +244,13 @@ internal fun PaseoChatBackend.selectPaseoModeImpl(modeId: String?) {
         else _sessionControls.value[conv.id]?.availableModes.orEmpty()
     if (modeId == null || modeId !in availableModes) return
     if (draft) {
-        persistSelection(selection.copy(modeId = modeId, profileId = null))
+        val previous = selection
+        val settings = selectedSettings(providerId, conv.modelId)
+        persistSelection(previous.copy(
+            provider = providerId, model = settings.model, profileId = null, modeId = modeId,
+            thinkingOptionId = settings.thinkingOptionId,
+            featuresJson = previous.featuresJson.takeIf { previous.provider == providerId } ?: "{}",
+        ))
     } else applySessionControls(conv, PaseoAgentSettings(providerId, modeId = modeId))
 }
 
