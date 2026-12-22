@@ -141,7 +141,39 @@ class PopupOriginTest {
         assertEquals(1f, popupContainerOvershootScale(0.95f), 0.0001f)
         assertEquals(1f, popupContainerOvershootScale(1.0f), 0.0001f)
         val over = popupContainerOvershootScale(1.06f)
-        org.junit.Assert.assertTrue(over > 1.02f && over <= 1.06f)
+        org.junit.Assert.assertTrue(over > 1.02f && over <= 1.07f)
+    }
+
+    @Test fun dropletMomentumArcsMidFlightAndLandsAtZeroOnEndpoints() {
+        val topBounds = popupContainerBounds(
+            anchor = IntRect(70, 10, 150, 50),
+            offset = IntOffset(0, 0),
+            size = IntSize(220, 260),
+            inset = 10,
+        )!!
+        assertEquals(0f, popupDropletMomentumY(topBounds, progressY = 0f, maxDipPx = 48f), 0.0001f)
+        assertEquals(0f, popupDropletMomentumY(topBounds, progressY = 1f, maxDipPx = 48f), 0.0001f)
+        val topMid = popupDropletMomentumY(topBounds, progressY = 0.5f, maxDipPx = 48f)
+        val topOvershoot = popupDropletMomentumY(topBounds, progressY = 1.05f, maxDipPx = 48f)
+        org.junit.Assert.assertTrue("Top-anchored popup should surge downward mid-flight", topMid > 0f)
+        org.junit.Assert.assertTrue("Top-anchored popup should continue downward on spring overshoot", topOvershoot > 0f)
+
+        val bottomBounds = popupContainerBounds(
+            anchor = IntRect(70, 210, 150, 250),
+            offset = IntOffset(0, 0),
+            size = IntSize(220, 260),
+            inset = 10,
+        )!!
+        val bottomMid = popupDropletMomentumY(bottomBounds, progressY = 0.5f, maxDipPx = 48f)
+        org.junit.Assert.assertTrue("Bottom-anchored popup should surge upward mid-flight", bottomMid < 0f)
+
+        val centerBounds = popupContainerBounds(
+            anchor = IntRect(70, 110, 150, 150),
+            offset = IntOffset(0, 0),
+            size = IntSize(220, 260),
+            inset = 10,
+        )!!
+        assertEquals(0f, popupDropletMomentumY(centerBounds, progressY = 0.5f, maxDipPx = 48f), 0.0001f)
     }
 
     @Test fun riseAndFallPeaksAtOneAtPeakTime() {

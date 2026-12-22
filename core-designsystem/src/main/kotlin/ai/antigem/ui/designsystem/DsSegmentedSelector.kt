@@ -15,8 +15,6 @@ import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import kotlin.math.sqrt
-import kotlinx.coroutines.Job
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.async
@@ -220,16 +218,7 @@ fun <T> DsSlidingSelector(
     val pillScaleX = remember { Animatable(1f, 0.001f) }
     val pillScaleY = remember { Animatable(1f, 0.001f) }
     val dragVelocityAnim = remember { Animatable(0f, 0.01f) }
-    // FlClash prism_ui/lib/segmented_control.dart: _followK=500, _followC=39.
-    val followSpring = remember {
-        spring<Float>(
-            dampingRatio = 39f / (2f * sqrt(500f)),
-            stiffness = 500f,
-            visibilityThreshold = 0.5f,
-        )
-    }
-    val dragFollowX = remember { Animatable(0f, 0.5f) }
-    val dragFollowJob = remember { arrayOfNulls<Job>(1) }
+    // Direct 1:1 finger tracking during drag avoids per-sample spring coroutine churn.
 
     var isPressed by remember { mutableStateOf(false) }
     var pressedSegment by remember { mutableStateOf<T?>(null) }
@@ -263,9 +252,7 @@ fun <T> DsSlidingSelector(
             return@LaunchedEffect
         }
         if (!dragX.isNaN()) {
-            // Continue from the rendered pill, not the pointer's unrendered destination.
-            val displayX = if (reducedMotion) dragX else dragFollowX.value
-            val startPos = segmentIndicatorAt(displayX, measuredBounds, maxOverdragPx = reachPx)
+            val startPos = segmentIndicatorAt(dragX, measuredBounds, maxOverdragPx = reachPx)
             if (startPos.y > 0f) {
                 indicatorLeft.snapTo(startPos.x)
                 indicatorRight.snapTo(startPos.x + startPos.y)
@@ -378,7 +365,7 @@ fun <T> DsSlidingSelector(
             val left = minOf(l, r)
             Offset(left, (maxOf(l, r) - left).coerceAtLeast(0f))
         } else {
-            segmentIndicatorAt(if (reducedMotion) x else dragFollowX.value, measuredBounds, maxOverdragPx = reachPx)
+            segmentIndicatorAt(x, measuredBounds, maxOverdragPx = reachPx)
         }
         slidingIndicatorRect(width, height, position, startInset.toPx(), endInset.toPx(),
             topInset.toPx(), bottomInset.toPx(), 0f, 0f, overhangMarginX = reachPx)
@@ -390,7 +377,7 @@ fun <T> DsSlidingSelector(
         return maxOf(((pillScaleY.value - 1f) / ref.coerceAtLeast(0.08f)).coerceIn(0f, 1f), morphProgressState.value)
     }
     val lensFlex = if (reducedMotion) null else rememberLiquidLensFlex(
-        isMoving = { dragFollowX.isRunning || indicatorLeft.isRunning || indicatorRight.isRunning },
+        isMoving = { dragging || indicatorLeft.isRunning || indicatorRight.isRunning },
         isLifted = { lensLift() > 0f },
         sample = {
             val host = lensHostSize.value
@@ -558,7 +545,8 @@ fun <T> DsSlidingSelector(
                                         startInsetPx = startInsetPx,
                                         grabOffsetX = grabOffsetX,
                                     )
-                                    nearestEnabledSegment(dragX, currentOptions, bounds) ?: previewValue
+                                    val projectedX = dsSegmentedFlingProjectedX(dragX, rawVelX)
+                                    nearestEnabledSegment(projectedX, currentOptions, bounds) ?: previewValue
                                 } else {
                                     releaseVelocityX = 0f
                                     // A tap still respects child gesture consumption in Main.
@@ -581,7 +569,7 @@ fun <T> DsSlidingSelector(
                             }
                             if (!dragging) {
                                 val delta = change.position - down.position
-                                if (!dragToSelect) {
+                                if (!dragToSelect && !pressedIndicator) {
                                     if (delta.getDistance() > touchSlop) {
                                         tapAllowed = false
                                         break
@@ -611,15 +599,6 @@ fun <T> DsSlidingSelector(
                                     dragging = true
                                     pressedSegment = null
                                     triggerPressLift()
-                                    val startX = dsSegmentedGrabDragX(
-                                        pointerX = change.position.x,
-                                        startInsetPx = startInsetPx,
-                                        grabOffsetX = grabOffsetX,
-                                    )
-                                    dragFollowJob[0]?.cancel()
-                                    jellyScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                        dragFollowX.snapTo(startX)
-                                    }
                                 } else {
                                     if (delta.getDistance() > touchSlop) tapAllowed = false
                                     val observed = awaitPointerEvent(PointerEventPass.Final).changes
@@ -641,13 +620,6 @@ fun <T> DsSlidingSelector(
                                 startInsetPx = startInsetPx,
                                 grabOffsetX = grabOffsetX,
                             )
-                            if (!reducedMotion) {
-                                dragFollowJob[0]?.cancel()
-                                val targetDragX = dragX
-                                dragFollowJob[0] = jellyScope.launch {
-                                    dragFollowX.animateTo(targetDragX, followSpring)
-                                }
-                            }
                             val nextPreview = nearestEnabledSegment(dragX, currentOptions, bounds)
                             previewValue = nextPreview
                             if (nextPreview != null && nextPreview != lastPreview) {
@@ -660,9 +632,11 @@ fun <T> DsSlidingSelector(
                         pressedSegment = null
                         dragging = false
                         previewValue = null
-                        if (!committed) releaseVelocityX = 0f
+                        if (!committed) {
+                            dragX = Float.NaN
+                            releaseVelocityX = 0f
+                        }
                         if (!reducedMotion) {
-                            dragFollowJob[0]?.cancel()
                             jellyScope.launch {
                                 launch { dragVelocityAnim.animateTo(0f, velocitySpring) }
                                 if (!committed) {
@@ -681,12 +655,25 @@ fun <T> DsSlidingSelector(
                     val liftProgress = lensLift()
                     val flex = lensFlex?.value ?: LiquidLensFlexTarget.Identity
                     // One stretch source; both the painted pill and optical overlay share its geometry.
-                    val drawWidth = (rect.width + liftWidthDp.dp.toPx() * liftProgress) * flex.scaleX
-                    val drawHeight = (rect.height + liftHeightDp.dp.toPx() * liftProgress) * flex.scaleY
-                    val rawLeft = rect.center.x - drawWidth / 2f + flex.driftX.dp.toPx() * flex.scaleX
+                    val liftWidthPx = (liftWidthDp.dp.toPx() * liftProgress).coerceAtMost(24.dp.toPx())
+                    val liftHeightPx = liftHeightDp.dp.toPx() * liftProgress
+                    val drawWidth = (rect.width + liftWidthPx) * flex.scaleX
+                    val drawHeight = (rect.height + liftHeightPx) * flex.scaleY
+                    val driftPx = flex.driftX.dp.toPx() * flex.scaleX
+                    val rawLeft = rect.center.x - drawWidth / 2f + driftPx
                     val drawTop = rect.center.y - drawHeight / 2f
                     val radiusPx = indicatorCornerRadius.toPx().coerceAtMost(drawHeight / 2f)
-                    pillGeometry?.update(rawLeft, drawTop, drawWidth, drawHeight, radiusPx, liftProgress)
+                    val baseRadiusPx = indicatorCornerRadius.toPx().coerceAtMost(rect.height / 2f)
+                    pillGeometry?.update(
+                        left = rect.left + driftPx,
+                        top = rect.top,
+                        width = rect.width,
+                        height = rect.height,
+                        scaleX = if (rect.width > 0f) drawWidth / rect.width else 1f,
+                        scaleY = if (rect.height > 0f) drawHeight / rect.height else 1f,
+                        cornerRadiusPx = baseRadiusPx,
+                        liftProgress = liftProgress,
+                    )
                     drawSlidingPillSurface(
                         left = rawLeft,
                         top = drawTop,
@@ -922,6 +909,12 @@ internal fun dsSegmentedGrabDragX(
     startInsetPx: Float,
     grabOffsetX: Float,
 ): Float = pointerX - startInsetPx - grabOffsetX
+
+/** Projects release position forward by 85ms of horizontal velocity so quick flicks land naturally. */
+internal fun dsSegmentedFlingProjectedX(
+    dragX: Float,
+    velocityX: Float,
+): Float = dragX + velocityX.coerceIn(-2400f, 2400f) * 0.085f
 
 /** Resolves a tap at [x]: prefers an enabled option directly hit, falling back to nearest enabled. */
 internal fun <T> segmentAtPoint(

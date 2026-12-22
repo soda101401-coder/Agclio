@@ -72,4 +72,12 @@ class DsSurfaceRimAndSegmentedTest {
             0.0001f,
         )
     }
+
+    @Test
+    fun flingProjectionProjectsAndClampsVelocity() {
+        assertEquals(100f, dsSegmentedFlingProjectedX(100f, 0f), 0.0001f)
+        assertEquals(185f, dsSegmentedFlingProjectedX(100f, 1000f), 0.0001f)
+        assertEquals(100f + 2400f * 0.085f, dsSegmentedFlingProjectedX(100f, 9999f), 0.0001f)
+        assertEquals(100f - 2400f * 0.085f, dsSegmentedFlingProjectedX(100f, -9999f), 0.0001f)
+    }
 }

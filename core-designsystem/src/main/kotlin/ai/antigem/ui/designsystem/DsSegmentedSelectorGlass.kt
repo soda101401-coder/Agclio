@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -53,16 +54,32 @@ import kotlin.math.roundToInt
 internal class SlidingPillGeometry {
     var left by mutableFloatStateOf(0f)
     var top by mutableFloatStateOf(0f)
-    // Keep translated position and optics fractional, while measuring only on pixel-size changes.
+    // Keep base layout size stable across press/lift so drawBackdrop never reallocates per frame.
     var measuredSize by mutableStateOf(IntSize.Zero)
         private set
+    var scaleX by mutableFloatStateOf(1f)
+    var scaleY by mutableFloatStateOf(1f)
     var cornerRadiusPx by mutableFloatStateOf(0f)
     var liftProgress by mutableFloatStateOf(0f)
 
-    fun update(left: Float, top: Float, width: Float, height: Float, cornerRadiusPx: Float, liftProgress: Float) {
+    fun update(
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        scaleX: Float = 1f,
+        scaleY: Float = 1f,
+        cornerRadiusPx: Float,
+        liftProgress: Float,
+    ) {
         this.left = left
         this.top = top
-        measuredSize = IntSize(width.roundToInt().coerceAtLeast(0), height.roundToInt().coerceAtLeast(0))
+        val nextSize = IntSize(width.roundToInt().coerceAtLeast(0), height.roundToInt().coerceAtLeast(0))
+        if (nextSize.width > 0 && nextSize.height > 0) {
+            measuredSize = nextSize
+        }
+        this.scaleX = scaleX
+        this.scaleY = scaleY
         this.cornerRadiusPx = cornerRadiusPx
         this.liftProgress = liftProgress
     }
@@ -347,6 +364,9 @@ internal fun DsSlidingPillGlassOverlay(
             .graphicsLayer {
                 translationX = geometry.left
                 translationY = geometry.top
+                scaleX = geometry.scaleX
+                scaleY = geometry.scaleY
+                transformOrigin = TransformOrigin.Center
                 alpha = geometry.liftProgress.coerceIn(0f, 1f)
                 clip = false
             }

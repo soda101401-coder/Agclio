@@ -70,16 +70,16 @@ object Ios27Motion {
     const val PopupDropletReturnDampingRatio = 0.80f
 
     // iOS fluid droplet dual-axis morph:
-    // Opening: Y leads (340 / 0.72) while X follows smoothly (280 / 0.76).
-    // Closing: X collapses first (250 / 0.80) into a vertical droplet capsule while Y trails (155 / 0.80).
-    const val PopupDropletOpenXStiffness = 280f
-    const val PopupDropletOpenXDampingRatio = 0.76f
-    const val PopupDropletOpenYStiffness = 340f
+    // Opening: crisp Y lead (430 / 0.72) while X follows with lively elasticity (380 / 0.74).
+    // Closing: X collapses first (260 / 0.78) into a vertical droplet capsule while Y retracts (175 / 0.78).
+    const val PopupDropletOpenXStiffness = 380f
+    const val PopupDropletOpenXDampingRatio = 0.74f
+    const val PopupDropletOpenYStiffness = 430f
     const val PopupDropletOpenYDampingRatio = 0.72f
-    const val PopupDropletCloseXStiffness = 250f
-    const val PopupDropletCloseXDampingRatio = 0.80f
-    const val PopupDropletCloseYStiffness = 155f
-    const val PopupDropletCloseYDampingRatio = 0.80f
+    const val PopupDropletCloseXStiffness = 260f
+    const val PopupDropletCloseXDampingRatio = 0.78f
+    const val PopupDropletCloseYStiffness = 175f
+    const val PopupDropletCloseYDampingRatio = 0.78f
 
     // TelegramMessenger/Telegram-iOS TouchEffect.swift (2d3694841e804, GPL-2.0-or-later).
     // Independent Compose mapping of the spring parameters and fixed radial highlight.

@@ -175,7 +175,27 @@ internal fun popupContainerFrame(
  */
 internal fun popupContainerOvershootScale(progress: Float): Float {
     val overshoot = (progress - 1f).coerceAtLeast(0f)
-    return (1f + overshoot * 0.45f).coerceAtMost(1.06f)
+    return (1f + overshoot * 0.55f).coerceAtMost(1.07f)
+}
+
+/**
+ * Reversal-safe elastic vertical momentum offset for iOS droplet expansion and retraction:
+ * peaks smoothly mid-flight and continues through underdamped spring overshoot, landing at exact 0
+ * at both `progressY == 0` (docked on trigger) and `progressY == 1` (settled card).
+ */
+internal fun popupDropletMomentumY(
+    bounds: PopupContainerBounds,
+    progressY: Float,
+    maxDipPx: Float,
+): Float {
+    val direction = (0.5f - bounds.alignY) * 2f
+    if (direction == 0f || maxDipPx <= 0f) return 0f
+    val spanY = (bounds.cardHeight - bounds.anchorHeight).coerceAtLeast(0f)
+    val amplitude = (spanY * 0.055f).coerceAtMost(maxDipPx)
+    val p = progressY.coerceIn(0f, 1f)
+    val arc = 4f * p * (1f - p)
+    val overshoot = (progressY - 1f).coerceAtLeast(0f)
+    return amplitude * direction * (arc * 0.65f + overshoot * 1.6f)
 }
 
 internal fun jellyShellAlpha(progress: Float): Float {
@@ -244,10 +264,11 @@ internal fun Modifier.dsJellyContainerClip(
         val shellDriver = maxOf(progressX, progressY)
         alpha = jellyShellAlpha(shellDriver)
 
-        // Preserve underdamped spring overshoot past 1.0 around the anchor pivot.
+        // Preserve underdamped spring overshoot and vertical liquid momentum around the anchor pivot.
         transformOrigin = TransformOrigin(bounds.alignX, bounds.alignY)
         scaleX = popupContainerOvershootScale(progressX)
         scaleY = popupContainerOvershootScale(progressY)
+        translationY = popupDropletMomentumY(bounds, progressY, maxDipPx = 18.dp.toPx())
 
         // Release clip only when both axes are settled at rest so overshoot never flaps clip on/off.
         if (progressX >= 0.999f && progressY >= 0.999f && settledProvider()) return@graphicsLayer
@@ -312,7 +333,7 @@ internal fun Modifier.dsJellyContentFadeThrough(
     val progress = progressProvider()
     val closing = closingProvider()
     val contentAlpha = jellyFadeThroughContentAlpha(progress, closing)
-    val scale = 0.95f + 0.05f * contentAlpha
+    val scale = 0.88f + 0.12f * contentAlpha
     transformOrigin = TransformOrigin(bounds.alignX, bounds.alignY)
     scaleX = scale
     scaleY = scale

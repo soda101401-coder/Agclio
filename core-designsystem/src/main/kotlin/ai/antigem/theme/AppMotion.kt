@@ -422,13 +422,13 @@ object AppMotion {
             }
 
         fun capsuleStretchX(): SpringSpec<Float> =
-            spring(dampingRatio = 0.48f, stiffness = 260f, visibilityThreshold = 0.001f)
+            spring(dampingRatio = 0.60f, stiffness = 250f, visibilityThreshold = 0.001f)
 
         fun capsuleStretchY(): SpringSpec<Float> =
-            spring(dampingRatio = 0.50f, stiffness = 260f, visibilityThreshold = 0.001f)
+            spring(dampingRatio = 0.70f, stiffness = 250f, visibilityThreshold = 0.001f)
 
         fun capsuleVelocity(): SpringSpec<Float> =
-            spring(dampingRatio = 0.45f, stiffness = 300f, visibilityThreshold = 0.01f)
+            spring(dampingRatio = 0.50f, stiffness = 300f, visibilityThreshold = 0.01f)
 
         fun jellyLead(): SpringSpec<Float> =
             spring(dampingRatio = 0.68f, stiffness = 980f, visibilityThreshold = 0.5f)
