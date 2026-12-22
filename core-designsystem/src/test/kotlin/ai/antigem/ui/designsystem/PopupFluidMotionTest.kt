@@ -88,14 +88,24 @@ class PopupFluidMotionTest {
     }
 
     @Test fun attachedDropReturnsExactAnchorAtEndpointsAndDeformsMidFlight() {
-        val duration = POPUP_FLUID_OPEN_MS / 1000f
-        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, true, 0f, duration, 3f))
-        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, true, duration, duration, 3f))
-        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, false, 0f, duration, 3f))
-        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, false, duration, duration, 3f))
-        val openPull = popupFluidAttachedDrop(workspace, workspaceCard, true, 0.055f, duration, 3f)
+        val openDuration = POPUP_FLUID_OPEN_MS / 1000f
+        val closeDuration = POPUP_FLUID_CLOSE_MS / 1000f
+        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, true, 0f, openDuration, 3f))
+        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, true, openDuration, openDuration, 3f))
+        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, false, 0f, closeDuration, 3f))
+        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, false, closeDuration, closeDuration, 3f))
+        val openPull = popupFluidAttachedDrop(workspace, workspaceCard, true, 0.055f, openDuration, 3f)
         assertTrue("Opening pull should tug upward toward the card", openPull.center.y < workspace.center.y)
-        val closeRecoil = popupFluidAttachedDrop(workspace, workspaceCard, false, 0.16f, duration, 3f)
+        val closeRecoil = popupFluidAttachedDrop(workspace, workspaceCard, false, closeDuration * 0.45f, closeDuration, 3f)
         assertTrue("Closing recoil should compress downward away from the card", closeRecoil.center.y > workspace.center.y)
+    }
+
+    @Test fun closingDropletRetainsFullBlurAndNaturalReturnDuration() {
+        assertEquals(450, POPUP_FLUID_OPEN_MS)
+        assertEquals(500, POPUP_FLUID_CLOSE_MS)
+        val open = popupFluidOpen(history, historyCard, 66f, 3f, POPUP_FLUID_OPEN_MS / 1000f)
+        val closingBlur = popupFluidReturn(history, open, 3f, 0.12f)
+        assertEquals(0f, closingBlur.bodyAlpha, 0f)
+        assertEquals(8f, closingBlur.bodyBlurDp, 0.01f)
     }
 }

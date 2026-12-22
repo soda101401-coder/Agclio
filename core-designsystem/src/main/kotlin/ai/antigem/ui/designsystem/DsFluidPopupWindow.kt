@@ -214,6 +214,8 @@ internal fun DsFluidPopupWindowBody(
     var interrupted by remember { mutableStateOf(false) }
     var initial by remember { mutableStateOf<PopupFluidSample?>(null) }
     val lastDrawn = remember { arrayOfNulls<PopupFluidSample>(1) }
+    val capturedBodySize = remember { arrayOfNulls<IntSize>(1) }
+    val shadowSpec = dsSoftPopoverShadowSpec(isDark)
     var popupScreen by remember { mutableStateOf<Offset?>(null) }
     var popupHeight by remember { mutableStateOf(0) }
     val ready = placement != null && trigger.recorded
@@ -253,6 +255,7 @@ internal fun DsFluidPopupWindowBody(
         val from = lastDrawn[0] ?: PopupFluidSample(if (trigger.represented) {
             popupFluidOpen(p.control, p.body, radiusPx, densityValue, POPUP_FLUID_OPEN_MS / 1000f)
         } else popupFluidClosed(p.control), p.origin)
+        capturedBodySize[0] = null
         trigger.remapTouches = true
         Snapshot.withMutableSnapshot {
             seconds = 0f
@@ -263,11 +266,14 @@ internal fun DsFluidPopupWindowBody(
             trigger.represented = true
         }
         val duration = (if (expanded) POPUP_FLUID_OPEN_MS else POPUP_FLUID_CLOSE_MS) / 1000f
-        val start = withFrameNanos { it }
-        // Hide the host-window trigger only after the popup window has committed its first frame.
-        if (!trigger.takenOver) {
+        // Hide the host-window trigger only after the popup window has committed its first frame,
+        // then anchor the animation clock on that handoff vsync so frame 1 never jumps ahead.
+        val start = if (!trigger.takenOver) {
             withFrameNanos { it }
             trigger.takenOver = true
+            withFrameNanos { it }
+        } else {
+            withFrameNanos { it }
         }
         while (seconds < duration) {
             seconds = withFrameNanos { ((it - start) / 1_000_000_000f).coerceAtMost(duration) }
@@ -319,17 +325,32 @@ internal fun DsFluidPopupWindowBody(
             trigger.hitMap = popupScreen?.takeIf { pose.bodyAlpha > .015f }?.let {
                 PopupFluidHitMap(pose.platter, p.body, it)
             }
-            if (pose.bodyAlpha > .002f || frostedLayer != null) bodyLayer.record { this@drawWithContent.drawContent() }
+            val currentSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+            if (currentSize.width > 0 && currentSize.height > 0 && capturedBodySize[0] != currentSize) {
+                bodyLayer.record { this@drawWithContent.drawContent() }
+                capturedBodySize[0] = currentSize
+            }
             shader.setFloatUniform("plate", pose.platter.left, pose.platter.top, pose.platter.right, pose.platter.bottom)
             shader.setFloatUniform("drop", renderDrop.left, renderDrop.top, renderDrop.right, renderDrop.bottom)
             shader.setFloatUniform("rim", pose.platterRadius, pose.blend, densityValue)
             shader.setFloatUniform("tint", base.red, base.green, base.blue, if (frostedLayer == null) base.alpha else 0f)
             shader.setFloatUniform("outerRim", hairline.side, hairline.corner, hairline.flat, if (isDark) 1f else 0f)
             shader.setFloatUniform("innerRim", DS_PRISM_HAIRLINE_WIDTH.toPx(), .55.dp.toPx(), bevelAlpha)
-            val fluidAlpha = if (opening) fluidSmoothStep(0f, .025f, seconds) else 1f
+            val fluidAlpha = if (opening) fluidSmoothStep(0f, .035f, seconds) else 1f
             val shadowStrength = (pose.platter.width / p.body.width).coerceIn(0f, 1f)
-            shader.setFloatUniform("shadow", 20f * densityValue, 3.5f * densityValue * shadowStrength,
-                (if (isDark) .18f else .065f) * shadowStrength * base.alpha)
+            val shadowAlpha = shadowStrength * base.alpha
+            shader.setFloatUniform(
+                "shadow",
+                shadowSpec.ambientBlur.toPx(),
+                shadowSpec.ambientOffsetY.toPx() * shadowStrength,
+                shadowSpec.ambientAlpha * shadowAlpha,
+            )
+            shader.setFloatUniform(
+                "contactShadow",
+                shadowSpec.contactBlur.toPx(),
+                shadowSpec.contactOffsetY.toPx() * shadowStrength,
+                shadowSpec.contactAlpha * shadowAlpha,
+            )
             shader.setFloatUniform("masterAlpha", fluidAlpha)
             val feather = 42f * densityValue
             val left = (min(pose.platter.left, renderDrop.left) - feather).coerceAtLeast(0f)
@@ -360,11 +381,13 @@ internal fun DsFluidPopupWindowBody(
                     val old = p.body.topLeft
                     val target = pose.platter.topLeft
                     bodyLayer.alpha = pose.bodyAlpha
-                    val blur = (pose.bodyBlurDp * densityValue).roundToInt()
-                    bodyLayer.renderEffect = if (blur > 0) blurs.getOrPut(blur) {
+                    val rawBlur = pose.bodyBlurDp * densityValue
+                    val blur = if (rawBlur < .5f) 0 else ((rawBlur / 2f).roundToInt() * 2).coerceAtLeast(1)
+                    val nextEffect = if (blur > 0) blurs.getOrPut(blur) {
                         AndroidRenderEffect.createBlurEffect(blur.toFloat(), blur.toFloat(), Shader.TileMode.DECAL)
                             .asComposeRenderEffect()
                     } else null
+                    if (bodyLayer.renderEffect != nextEffect) bodyLayer.renderEffect = nextEffect
                     withTransform({
                         translate(target.x - old.x * factor, target.y - old.y * factor)
                         scale(factor, factor, Offset.Zero)
@@ -454,6 +477,7 @@ uniform float4 tint;
 uniform float4 outerRim;
 uniform float3 innerRim;
 uniform float3 shadow;
+uniform float3 contactShadow;
 uniform float masterAlpha;
 uniform float maskOnly;
 
@@ -493,8 +517,11 @@ half4 main(float2 p) {
     alpha += line * (1.0 - alpha);
     rgb = mix(rgb, float3(1.0), bevel);
     alpha += bevel * (1.0 - alpha);
-    float shadeDist = max(fluidDistance(p - float2(0.0, shadow.y)), 0.0) / max(1.0, shadow.x);
-    float shade = exp(-3.0 * shadeDist * shadeDist) * shadow.z * (1.0 - mask);
+    float ambientDist = max(fluidDistance(p - float2(0.0, shadow.y)), 0.0) / max(1.0, shadow.x);
+    float ambientShade = exp(-3.0 * ambientDist * ambientDist) * shadow.z;
+    float contactDist = max(fluidDistance(p - float2(0.0, contactShadow.y)), 0.0) / max(1.0, contactShadow.x);
+    float contactShade = exp(-3.0 * contactDist * contactDist) * contactShadow.z;
+    float shade = clamp(ambientShade + contactShade * (1.0 - ambientShade), 0.0, 1.0) * (1.0 - mask);
     return half4(half3(rgb), half(alpha + shade * (1.0 - alpha))) * half(masterAlpha);
 }
 """
