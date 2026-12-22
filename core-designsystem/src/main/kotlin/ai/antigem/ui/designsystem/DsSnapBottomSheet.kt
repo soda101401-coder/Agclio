@@ -62,7 +62,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import kotlinx.coroutines.Job
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LookaheadScope
@@ -149,6 +152,12 @@ fun DsSnapBottomSheet(
 
     val presentation = remember { Animatable(0f) }
     val heightAnim = remember { Animatable(0f) }
+    var livePresentation by remember { mutableFloatStateOf(0f) }
+    var liveHeight by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var fingerScale by remember { mutableFloatStateOf(1f) }
+    var currentFloatScale by remember { mutableFloatStateOf(1f) }
+    val settleJobHolder = remember { arrayOfNulls<Job>(1) }
     var initializedHeight by remember { mutableStateOf(false) }
     var isClosing by remember { mutableStateOf(false) }
     var measuredContentPx by remember { mutableFloatStateOf(0f) }
@@ -168,12 +177,26 @@ fun DsSnapBottomSheet(
     val stackedPeekPx = with(density) { DsSnapSheetMath.STACKED_PEEK_DP.dp.toPx() }
     val rubberBandExtentPx = with(density) { DsSnapSheetMath.RUBBER_BAND_EXTENT_DP.dp.toPx() }
 
+    val shownPresentation = { if (isDragging) livePresentation else presentation.value }
+    val shownHeight = { if (isDragging) liveHeight else heightAnim.value }
+
+    fun beginDrag() {
+        if (!isDragging) {
+            settleJobHolder[0]?.cancel()
+            settleJobHolder[0] = null
+            livePresentation = presentation.value
+            liveHeight = heightAnim.value
+            fingerScale = currentFloatScale.coerceAtLeast(0.8f)
+            isDragging = true
+        }
+    }
+
     val stackEntry = remember {
         DsSheetStackEntry(
-            presentation = { presentation.value },
+            presentation = shownPresentation,
             reach = {
                 if (currentTallestPx <= 0f) 0f
-                else DsSnapSheetMath.reach(heightAnim.value, currentMediumPx, currentTallestPx)
+                else DsSnapSheetMath.reach(shownHeight(), currentMediumPx, currentTallestPx)
             },
         )
     }
@@ -209,20 +232,34 @@ fun DsSnapBottomSheet(
 
     fun settleAfterDrag(velocityUpPxPerSec: Float) {
         val stops = currentStopsPx
-        if (stops.isEmpty()) return
+        if (stops.isEmpty()) {
+            isDragging = false
+            return
+        }
         val minH = stops.first()
-        val p = presentation.value
+        val p = shownPresentation()
+        val h = shownHeight()
+        val scaledVel = velocityUpPxPerSec * fingerScale
+        settleJobHolder[0]?.cancel()
 
         if (p < 1f) {
             val sheetSpan = max(minH + currentImePx, 1f)
-            val vNorm = velocityUpPxPerSec / sheetSpan
+            val vNorm = scaledVel / sheetSpan
             val projectedP = p + vNorm * DsSnapSheetMath.PROJECTION_TIME_SEC
-            if (currentDismissible && (projectedP < 0.5f || velocityUpPxPerSec < -1500f)) {
-                requestAnimatedDismiss(velocityNorm = vNorm)
+            if (currentDismissible && projectedP < 0.5f) {
+                settleJobHolder[0] = scope.launch {
+                    presentation.snapTo(p)
+                    heightAnim.snapTo(h)
+                    isDragging = false
+                    requestAnimatedDismiss(velocityNorm = vNorm)
+                }
             } else {
-                scope.launch {
+                settleJobHolder[0] = scope.launch {
+                    presentation.snapTo(p)
+                    heightAnim.snapTo(h)
+                    isDragging = false
                     val launch = DsSnapSheetMath.computeLaunch(
-                        distance = 1f - presentation.value,
+                        distance = 1f - p,
                         velocity = vNorm,
                         overshoots = false,
                     )
@@ -237,21 +274,29 @@ fun DsSnapBottomSheet(
         }
 
         val targetIdx = DsSnapSheetMath.projectedTargetIndex(
-            currentHeightPx = heightAnim.value + currentImePx,
-            velocityUpPxPerSec = velocityUpPxPerSec,
+            currentHeightPx = h + currentImePx,
+            velocityUpPxPerSec = scaledVel,
             stopsPx = stops,
             imePx = currentImePx,
             dismissible = currentDismissible,
         )
         if (targetIdx < 0) {
-            val vNorm = velocityUpPxPerSec / max(minH + currentImePx, 1f)
-            requestAnimatedDismiss(velocityNorm = vNorm)
+            val vNorm = scaledVel / max(minH + currentImePx, 1f)
+            settleJobHolder[0] = scope.launch {
+                presentation.snapTo(p)
+                heightAnim.snapTo(h)
+                isDragging = false
+                requestAnimatedDismiss(velocityNorm = vNorm)
+            }
         } else {
             val targetH = stops[targetIdx]
-            scope.launch {
+            settleJobHolder[0] = scope.launch {
+                presentation.snapTo(p)
+                heightAnim.snapTo(h)
+                isDragging = false
                 val launch = DsSnapSheetMath.computeLaunch(
-                    distance = targetH - heightAnim.value,
-                    velocity = velocityUpPxPerSec,
+                    distance = targetH - h,
+                    velocity = scaledVel,
                     overshoots = true,
                 )
                 heightAnim.animateTo(
@@ -263,66 +308,66 @@ fun DsSnapBottomSheet(
         }
     }
 
-    fun applyDragDelta(growPx: Float, stretches: Boolean): Float {
+    fun applyDragDelta(rawGrowPx: Float, stretches: Boolean): Float {
         val stops = currentStopsPx
         if (stops.isEmpty() || isClosing) return 0f
+        beginDrag()
+        val scale = currentFloatScale.coerceAtLeast(0.8f)
+        val growPx = rawGrowPx * fingerScale
         val minH = stops.first()
         val maxH = stops.last()
         val sheetSpan = max(minH + currentImePx, 1f)
-        val p = presentation.value
+        val p = livePresentation
 
         var presentationConsumed = 0f
         var heightDelta = growPx
         if (p < 1f) {
             val nextP = p + growPx / sheetSpan
             if (nextP >= 1f) {
-                // Hand off the remainder without waiting for the queued presentation snap.
                 heightDelta = (nextP - 1f) * sheetSpan
                 presentationConsumed = growPx - heightDelta
-                scope.launch { presentation.snapTo(1f) }
+                livePresentation = 1f
             } else {
-                val clamped = if (currentDismissible) nextP.coerceIn(0f, 1f) else 1f
-                scope.launch { presentation.snapTo(clamped) }
-                return growPx
+                livePresentation = if (currentDismissible) nextP.coerceIn(0f, 1f) else 1f
+                return rawGrowPx
             }
         }
 
-        val curH = heightAnim.value
+        val curH = liveHeight
         val nextRaw = curH + heightDelta
         if (nextRaw >= minH) {
             if (nextRaw <= maxH) {
-                scope.launch { heightAnim.snapTo(nextRaw) }
-                return presentationConsumed + heightDelta
+                liveHeight = nextRaw
+                return (presentationConsumed + heightDelta) / scale
             }
             if (!stretches) {
                 val consumed = max(maxH - curH, 0f)
-                if (consumed > 0f) scope.launch { heightAnim.snapTo(maxH) }
-                return presentationConsumed + consumed
+                if (consumed > 0f) liveHeight = maxH
+                return (presentationConsumed + consumed) / scale
             }
             val extent = (currentAvailablePx - stackedPeekPx - currentImePx - maxH)
                 .coerceIn(0f, rubberBandExtentPx)
             val prevOver = DsSnapSheetMath.overshootOf(max(curH - maxH, 0f), extent)
             val newStretch = DsSnapSheetMath.rubberBand(prevOver + heightDelta, extent)
-            scope.launch { heightAnim.snapTo(maxH + newStretch) }
-            return presentationConsumed + heightDelta
+            liveHeight = maxH + newStretch
+            return (presentationConsumed + heightDelta) / scale
         } else {
             if (!currentDismissible) {
                 val consumed = curH - minH
-                if (curH > minH) scope.launch { heightAnim.snapTo(minH) }
-                return presentationConsumed - consumed
+                if (curH > minH) liveHeight = minH
+                return (presentationConsumed - consumed) / scale
             }
             val drop = minH - nextRaw
-            scope.launch {
-                heightAnim.snapTo(minH)
-                presentation.snapTo((1f - drop / sheetSpan).coerceIn(0f, 1f))
-            }
-            return presentationConsumed + heightDelta
+            liveHeight = minH
+            livePresentation = (1f - drop / sheetSpan).coerceIn(0f, 1f)
+            return (presentationConsumed + heightDelta) / scale
         }
     }
 
     val nestedScrollConnection = remember {
         object : NestedScrollConnection {
             private var sheetHeld = false
+            private var startedAtEdge = true
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
@@ -332,7 +377,7 @@ fun DsSnapBottomSheet(
                 val maxH = stops.last()
 
                 // Dragging UP: grow the floating card into full-width first before scrolling inner content.
-                if (grow > 0f && (presentation.value < 1f || heightAnim.value < maxH - 0.5f)) {
+                if (grow > 0f && (shownPresentation() < 1f || shownHeight() < maxH - 0.5f)) {
                     sheetHeld = true
                     val consumed = applyDragDelta(grow, stretches = false)
                     return Offset(0f, -consumed)
@@ -351,8 +396,11 @@ fun DsSnapBottomSheet(
                 source: NestedScrollSource,
             ): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
-                // Dragging DOWN past scroll top: only shrink/dismiss if content did not consume upward scroll.
-                if (available.y > 0f && consumed.y == 0f) {
+                // FlClash startedAtEdge gate: never pull the sheet down mid-gesture after scrolling a list to top.
+                if (consumed.y > 0f && !sheetHeld) {
+                    startedAtEdge = false
+                }
+                if (available.y > 0f && consumed.y == 0f && (sheetHeld || startedAtEdge)) {
                     sheetHeld = true
                     val c = applyDragDelta(-available.y, stretches = false)
                     return Offset(0f, -c)
@@ -361,6 +409,7 @@ fun DsSnapBottomSheet(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                startedAtEdge = true
                 if (sheetHeld) {
                     sheetHeld = false
                     settleAfterDrag(-available.y)
@@ -371,6 +420,7 @@ fun DsSnapBottomSheet(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 sheetHeld = false
+                startedAtEdge = true
                 return Velocity.Zero
             }
         }
@@ -466,17 +516,19 @@ fun DsSnapBottomSheet(
 
                 LaunchedEffect(stopsPx) {
                     if (stopsPx.isNotEmpty()) {
-                        val imeChanged = imePx != lastImePx
+                        val prevImePx = lastImePx
+                        val imeChanged = imePx != prevImePx
                         lastImePx = imePx
                         if (!initializedHeight) {
                             initializedHeight = true
                             heightAnim.snapTo(stopsPx.first())
-                        } else if (!isClosing) {
+                        } else if (!isClosing && !isDragging) {
                             val clamped = heightAnim.value.coerceIn(stopsPx.first(), stopsPx.last())
                             if (clamped != heightAnim.value) {
-                                if (imeChanged) {
+                                if (imeChanged && (imePx >= prevImePx || reducedMotion)) {
                                     heightAnim.snapTo(clamped)
                                 } else {
+                                    // Critically damped DepartureGlide (k = 1000/3) when IME recedes.
                                     heightAnim.animateTo(
                                         targetValue = clamped,
                                         animationSpec = AppMotion.Sheet.detentSpec(1f, reducedMotion),
@@ -492,7 +544,7 @@ fun DsSnapBottomSheet(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawBehind {
-                            val p = presentation.value.coerceIn(0f, 1f)
+                            val p = shownPresentation().coerceIn(0f, 1f)
                             if (p > 0f) {
                                 val baseAlpha = AppMotion.Sheet.scrimAlpha(p, isDark)
                                 val alpha = if (hasBelow) {
@@ -513,10 +565,11 @@ fun DsSnapBottomSheet(
                 // 2. Unified floating-card-to-full-width SnapSheet container
                 val minH = stopsPx.firstOrNull() ?: mediumPx
                 val maxH = stopsPx.lastOrNull() ?: tallestPx
-                val currentH = if (initializedHeight) heightAnim.value else minH
+                val currentH = if (initializedHeight) shownHeight() else minH
                 val reach = DsSnapSheetMath.reach(currentH, mediumPx, tallestPx)
                 val floatFactor = DsSnapSheetMath.floatFactor(reach, imePx, keyboardUnfloatPx)
                 val floatScale = DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
+                currentFloatScale = floatScale
                 val coverPresentation = nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
                 val coverReach = nextAbove?.reach?.invoke()?.coerceIn(0f, 1f) ?: 0f
                 val cover = coverPresentation * coverReach * reach
@@ -561,7 +614,7 @@ fun DsSnapBottomSheet(
                         .widthIn(max = sheetMaxWidth)
                         .fillMaxWidth()
                         .graphicsLayer {
-                            val p = presentation.value
+                            val p = shownPresentation()
                             val topY = (viewportH - sheetPx) + belowPx +
                                 (1f - p) * (sheetPx + floatInsetPx) - stackedPeekPx * cover
                             translationY = topY
@@ -570,6 +623,12 @@ fun DsSnapBottomSheet(
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             shape = dynamicShape
                             clip = false
+                        }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                fingerScale = currentFloatScale.coerceAtLeast(0.8f)
+                            }
                         }
                         .nestedScroll(nestedScrollConnection)
                         .draggable(

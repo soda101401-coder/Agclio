@@ -12,7 +12,11 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import kotlin.math.sqrt
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.async
@@ -214,8 +218,29 @@ fun <T> DsSlidingSelector(
     val pillScaleX = remember { Animatable(1f, 0.001f) }
     val pillScaleY = remember { Animatable(1f, 0.001f) }
     val dragVelocityAnim = remember { Animatable(0f, 0.01f) }
+    // FlClash prism_ui/lib/segmented_control.dart:
+    // _followK=500, _followC=39; _stretchK=162, _stretchC=7.6 (allows squash < 1.0).
+    val followSpring = remember {
+        spring<Float>(
+            dampingRatio = 39f / (2f * sqrt(500f)),
+            stiffness = 500f,
+            visibilityThreshold = 0.5f,
+        )
+    }
+    val stretchSpring = remember {
+        spring<Float>(
+            dampingRatio = 7.6f / (2f * sqrt(162f)),
+            stiffness = 162f,
+            visibilityThreshold = 0.001f,
+        )
+    }
+    val dragFollowX = remember { Animatable(0f, 0.5f) }
+    val stretchAnim = remember { Animatable(1f, 0.001f) }
+    val dragFollowJob = remember { arrayOfNulls<Job>(1) }
+    val stretchJob = remember { arrayOfNulls<Job>(1) }
 
     var isPressed by remember { mutableStateOf(false) }
+    var pressedSegment by remember { mutableStateOf<T?>(null) }
     var dragging by remember { mutableStateOf(false) }
     var dragX by remember { mutableFloatStateOf(Float.NaN) }
     var previewValue by remember { mutableStateOf<T?>(null) }
@@ -444,9 +469,15 @@ fun <T> DsSlidingSelector(
                             }
                         }
                     }
-                    // Align with prism_ui segmented_control: only grabbing the selected pill lifts it on down.
+                    // Align with prism_ui segmented_control: only grabbing the selected pill lifts it on down,
+                    // while pressing an unselected segment dims its label to 0.2 opacity.
                     if (pressedIndicator) {
                         triggerPressLift()
+                    } else {
+                        val hit = segmentAtPoint(downX, currentOptions, bounds)
+                        if (hit != null && hit != currentSelected) {
+                            pressedSegment = hit
+                        }
                     }
                     val touchSlop = viewConfiguration.touchSlop
                     // Grabbing the pill should feel immediate; other areas keep normal tap slop.
@@ -548,7 +579,17 @@ fun <T> DsSlidingSelector(
                                 }
                                 if (claimHorizontal) {
                                     dragging = true
+                                    pressedSegment = null
                                     triggerPressLift()
+                                    val startX = dsSegmentedGrabDragX(
+                                        pointerX = change.position.x,
+                                        startInsetPx = startInsetPx,
+                                        grabOffsetX = grabOffsetX,
+                                    )
+                                    dragFollowJob[0]?.cancel()
+                                    jellyScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                        dragFollowX.snapTo(startX)
+                                    }
                                 } else {
                                     if (delta.getDistance() > touchSlop) tapAllowed = false
                                     val observed = awaitPointerEvent(PointerEventPass.Final).changes
@@ -565,19 +606,28 @@ fun <T> DsSlidingSelector(
                             }
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            if (!reducedMotion && this@pointerInput.size.width > 0) {
-                                val rawVelX = velocityTracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
-                                val normVelocity = (rawVelX / this@pointerInput.size.width.toFloat())
-                                    .coerceIn(-4f, 4f)
-                                jellyScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                    dragVelocityAnim.snapTo(normVelocity)
-                                }
-                            }
                             dragX = dsSegmentedGrabDragX(
                                 pointerX = change.position.x,
                                 startInsetPx = startInsetPx,
                                 grabOffsetX = grabOffsetX,
                             )
+                            if (!reducedMotion) {
+                                dragFollowJob[0]?.cancel()
+                                val targetDragX = dragX
+                                dragFollowJob[0] = jellyScope.launch {
+                                    dragFollowX.animateTo(targetDragX, followSpring)
+                                }
+                                if (this@pointerInput.size.width > 0) {
+                                    val rawVelX = velocityTracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
+                                    val ratio = (minItemHeight.value / 28f).coerceAtLeast(0.5f)
+                                    val targetStretch = (1f + 1.2e-4f * abs(rawVelX) / (density * ratio))
+                                        .coerceIn(0.7f, 1.6f)
+                                    stretchJob[0]?.cancel()
+                                    stretchJob[0] = jellyScope.launch {
+                                        stretchAnim.animateTo(targetStretch, stretchSpring)
+                                    }
+                                }
+                            }
                             val nextPreview = nearestEnabledSegment(dragX, currentOptions, bounds)
                             previewValue = nextPreview
                             if (nextPreview != null && nextPreview != lastPreview) {
@@ -587,10 +637,16 @@ fun <T> DsSlidingSelector(
                         }
                     } finally {
                         isPressed = false
+                        pressedSegment = null
                         dragging = false
                         previewValue = null
                         if (!committed) dragX = Float.NaN
                         if (!reducedMotion) {
+                            dragFollowJob[0]?.cancel()
+                            stretchJob[0]?.cancel()
+                            stretchJob[0] = jellyScope.launch {
+                                stretchAnim.animateTo(1f, stretchSpring)
+                            }
                             jellyScope.launch {
                                 launch { dragVelocityAnim.animateTo(0f, velocitySpring) }
                                 if (!committed) {
@@ -614,7 +670,8 @@ fun <T> DsSlidingSelector(
                     val clampedWidth = (maxOf(l, r) - clampedLeft).coerceAtLeast(0f)
                     Offset(clampedLeft, clampedWidth)
                 } else {
-                    segmentIndicatorAt(x, measuredBounds, maxOverdragPx = reachPx)
+                    val followX = if (reducedMotion) x else dragFollowX.value
+                    segmentIndicatorAt(followX, measuredBounds, maxOverdragPx = reachPx)
                 }
                 val morphProgress = morphProgressState.value
                 val rect = slidingIndicatorRect(
@@ -624,9 +681,7 @@ fun <T> DsSlidingSelector(
                 )
                 if (rect != null) {
                     val pressJelly = DsLiquidGlassPressSpec.JELLY
-                    val jellyGain = if (useGlassLift) (0.55f + 0.75f * pressJelly) else (0.50f + 0.55f * pressJelly)
-                    val velFactor = if (reducedMotion) 0f else (dragVelocityAnim.value / 10f)
-                    val velStretch = (1f + abs(velFactor) * 0.72f * jellyGain).coerceIn(1f, 1.32f)
+                    val velStretch = if (reducedMotion) 1f else stretchAnim.value.coerceIn(0.7f, 1.6f)
                     val liftRef = if (useGlassLift) (0.14f + 0.12f * pressJelly) else (0.12f + 0.08f * pressJelly)
                     val liftProgress = if (reducedMotion) 0f else {
                         maxOf(
@@ -740,10 +795,22 @@ fun <T> DsSlidingSelector(
                         .padding(itemContentPadding),
                     contentAlignment = Alignment.Center
                 ) {
+                    val labelAlpha by animateFloatAsState(
+                        targetValue = if (!isSelected && pressedSegment == option.value && !reducedMotion) 0.2f else 1f,
+                        animationSpec = if (reducedMotion) snap() else spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = 169f,
+                            visibilityThreshold = 0.001f,
+                        ),
+                        label = "segment_press_dim",
+                    )
                     if (itemContent != null) {
-                        itemContent(option, isHighlighted, resolvedColor)
+                        itemContent(option, isHighlighted, resolvedColor.copy(alpha = resolvedColor.alpha * labelAlpha))
                     } else {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.graphicsLayer { alpha = labelAlpha },
+                            contentAlignment = Alignment.Center,
+                        ) {
                             // Reserve SemiBold width so fontWeight transitions never shift bounds mid-spring.
                             Text(
                                 text = option.label,
