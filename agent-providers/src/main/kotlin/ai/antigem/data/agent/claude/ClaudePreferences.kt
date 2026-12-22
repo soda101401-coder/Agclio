@@ -16,12 +16,13 @@ class ClaudePreferences(context: Context) {
     )
     val newChatAgent: StateFlow<AgentKind> = _newChatAgent.asStateFlow()
 
-    /** The CLI's last `initialize` info (models, commands), so the model list shows at once on the next launch. */
+    /** The last `initialize` info used by the model list before the CLI is ready. */
     fun cachedInfo(): ClaudeInitializeInfo? =
         prefs.getString(KEY_INFO_CACHE, null)?.let { runCatching { ClaudeJson.decodeFromString<ClaudeInitializeInfo>(it) }.getOrNull() }
 
     fun saveInfo(info: ClaudeInitializeInfo) {
-        prefs.edit().putString(KEY_INFO_CACHE, ClaudeJson.encodeToString(info)).apply()
+        // Slash commands are shown only from a current native catalogue.
+        prefs.edit().putString(KEY_INFO_CACHE, ClaudeJson.encodeToString(info.copy(commands = emptyList()))).apply()
     }
 
     /** Permission mode new chats start in, as the bridge last reported it (Auto unless set in settings.json). */
