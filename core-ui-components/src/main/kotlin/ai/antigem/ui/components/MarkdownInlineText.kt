@@ -479,8 +479,9 @@ internal fun buildRichAnnotatedString(
         builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)))
     }
 
-    // Pre-process <br> tags to newlines
-    val cleanText = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
+    // Pre-process <br> tags and unwrap redundant outer brackets around inline reference pills
+    val normalizedText = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
+    val cleanText = if (depth == 0) unwrapParenthesizedReferencePills(normalizedText) else normalizedText
 
     val matcher = INLINE_MARKDOWN_PATTERN.matcher(cleanText)
     var directoryHint: String? = null

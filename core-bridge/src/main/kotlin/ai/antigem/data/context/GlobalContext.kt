@@ -213,6 +213,7 @@ object GlobalContext {
     fun defaultBuiltInTemplate(): String = """
         $RUNTIME_TOKEN
         - Share one absolute path per line (space-free): `![image](/path/pic.png)`, `![video](/path/clip.mp4)`, `[file](/path/file.ext)`.
+        - Keep replies concise and avoid unnecessary parentheses; file and commit links render as pills, so place them inline without wrapping them or brief notes in parentheses.
         - For ambiguous requests, use the question tool once with all questions and options.
         - Use pnpm for new Node projects and npm for existing package-lock.json projects.
     """.trimIndent()
