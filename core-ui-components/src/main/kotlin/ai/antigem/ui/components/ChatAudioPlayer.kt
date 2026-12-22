@@ -8,7 +8,10 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsCardElevationShadow
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.net.Uri
@@ -20,7 +23,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -438,17 +440,16 @@ private fun ChatAudioPlayerCore(
     val seekLabel = stringResource(R.string.video_player_ui_seek_position)
 
     val cardShape = RoundedCornerShape(20.dp)
-    val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp)
+            .dsCardElevationShadow(shape = cardShape, isDark = isDark)
+            .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
         shape = cardShape,
         color = dsGroupedCardColor(),
         contentColor = scheme.onSurface,
-        border = BorderStroke(0.5.dp, borderColor),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        shadowElevation = 0.dp,
     ) {
         Row(
             modifier = Modifier

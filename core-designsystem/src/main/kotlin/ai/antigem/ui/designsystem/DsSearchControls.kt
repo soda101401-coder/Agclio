@@ -205,7 +205,6 @@ fun DsCompactSearchField(
                 shape = shape,
                 base = fill,
                 canvasBackground = canvasBackground,
-                focused = focused,
             )
             .border(2.dp, focusBorder, shape)
             .clickable(

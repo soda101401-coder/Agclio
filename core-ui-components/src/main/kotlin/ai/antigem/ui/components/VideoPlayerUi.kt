@@ -7,7 +7,10 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsCardElevationShadow
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.theme.dsCollapseRebound
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -37,7 +40,6 @@ import android.view.TextureView
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -255,17 +257,16 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
     val savedDownload = receipts[downloadKey]?.saved
 
     val cardShape = RoundedCornerShape(20.dp)
-    val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 6.dp)
+            .dsCardElevationShadow(shape = cardShape, isDark = isDark)
+            .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
         shape = cardShape,
         color = dsGroupedCardColor(),
         contentColor = scheme.onSurface,
-        border = BorderStroke(0.5.dp, borderColor),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        shadowElevation = 0.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -750,108 +751,3 @@ private fun PlayDisc(icon: ImageVector, size: Dp, modifier: Modifier = Modifier,
     }
 }
 
-@Composable
-private fun ControlIcon(
-    icon: ImageVector,
-    description: String,
-    size: Dp = 24.dp,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    DsIconButton(
-        icon = icon,
-        label = description,
-        onClick = onClick,
-        tint = Color.White,
-        iconSize = size,
-        modifier = modifier.size(size + 16.dp)
-    )
-}
-
-/**
- * Drag anywhere on it (or tap) to jump. The time follows the finger, and the jump happens on release, to the exact
- * frame. The bar takes the touch from the start, so the chat list does not scroll instead.
- */
-@Composable
-private fun SeekBar(c: VideoPlayerController, onScrub: (Float?) -> Unit, modifier: Modifier) {
-    var drag by remember { mutableStateOf<Float?>(null) }
-    val duration = c.durationMs
-    val position = if (duration > 0) (c.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val played = drag ?: position
-    val accent = MaterialTheme.colorScheme.primary
-    val seekLabel = stringResource(R.string.video_player_ui_seek_position)
-    Box(
-        modifier
-            .height(28.dp)
-            .semantics {
-                if (duration > 0 && c.phase == VideoPlayerController.Phase.READY) {
-                    contentDescription = seekLabel
-                    progressBarRangeInfo = ProgressBarRangeInfo(position, 0f..1f)
-                    if (c.currentItemSeekable) {
-                        setProgress { fraction ->
-                            val currentDuration = c.durationMs
-                            if (currentDuration <= 0 || !fraction.isFinite() ||
-                                c.phase != VideoPlayerController.Phase.READY || !c.canSeekCurrentItem()
-                            ) return@setProgress false
-                            val target = (fraction.coerceIn(0f, 1f) * currentDuration).toInt()
-                            if (target == c.positionMs) return@setProgress false
-                            c.seekTo(target)
-                            onScrub(null)
-                            true
-                        }
-                    }
-                }
-            }
-            .pointerInput(duration) {
-                if (duration <= 0) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    fun fraction(x: Float) = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    try {
-                        drag = fraction(down.position.x)
-                        onScrub(drag)
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                                ?: return@awaitEachGesture
-                            if (!change.pressed) {
-                                // Compose delivers system cancellation as a consumed release.
-                                if (change.isConsumed) return@awaitEachGesture
-                                change.consume()
-                                break
-                            }
-                            drag = fraction(change.position.x)
-                            onScrub(drag)
-                            change.consume()
-                        }
-                        drag?.let { c.seekTo((it * duration).toInt()) }
-                    } finally {
-                        drag = null
-                        onScrub(null)
-                    }
-                }
-            }
-    ) {
-        val active = drag != null
-        Canvas(Modifier.fillMaxSize()) {
-            val trackH = (if (active) 5.dp else 3.dp).toPx()
-            val y = size.height / 2f
-            val r = CornerRadius(trackH / 2f)
-            drawRoundRect(Color.White.copy(alpha = 0.28f), Offset(0f, y - trackH / 2f), Size(size.width, trackH), r)
-            drawRoundRect(Color.White.copy(alpha = 0.45f), Offset(0f, y - trackH / 2f), Size(size.width * c.bufferedFraction, trackH), r)
-            drawRoundRect(accent, Offset(0f, y - trackH / 2f), Size(size.width * played, trackH), r)
-            drawCircle(accent, radius = (if (active) 8.dp else 6.dp).toPx(), center = Offset(size.width * played, y))
-        }
-    }
-}
-
-private fun speedLabel(s: Float): String = if (s == s.toInt().toFloat()) "${s.toInt()}×" else "${s}×"
-
-private fun formatTime(ms: Int): String {
-    val total = (ms / 1000).coerceAtLeast(0)
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}

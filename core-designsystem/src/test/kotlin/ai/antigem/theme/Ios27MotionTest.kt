@@ -1,6 +1,6 @@
 package ai.antigem.theme
 
-import ai.antigem.ui.designsystem.DsElasticPressPhysics
+import ai.antigem.ui.designsystem.DsTactilePhysics
 import ai.antigem.ui.designsystem.DsPopupSlideController
 import ai.antigem.ui.designsystem.DsPopupCarryState
 import ai.antigem.ui.designsystem.DsPopupSlideItem
@@ -129,15 +129,18 @@ class Ios27MotionTest {
 
     @Test
     fun elasticPressPhysicsStaysBoundedAndMonotonic() {
-        val scale = DsElasticPressPhysics.growthScale(sizePx = 400f, maxGrowthPx = 8f, progress = 1f)
-        assertEquals(1.02f, scale, 0.0001f)
-        assertEquals(1f, DsElasticPressPhysics.growthScale(sizePx = 0f, maxGrowthPx = 8f, progress = 1f), 0.0001f)
+        val growth = DsTactilePhysics.elasticGrowthOf(longestSidePx = 400f, maxGrowthPx = 8f)
+        assertEquals(0.02f, growth, 0.0001f)
+        assertEquals(0f, DsTactilePhysics.elasticGrowthOf(longestSidePx = 0f, maxGrowthPx = 8f), 0.0001f)
 
-        val (x1, y1) = DsElasticPressPhysics.rubberBandPull(deltaX = 20f, deltaY = 0f, maxPullPx = 6f, resistancePx = 48f)
-        val (x2, y2) = DsElasticPressPhysics.rubberBandPull(deltaX = 500f, deltaY = 500f, maxPullPx = 6f, resistancePx = 48f)
+        val x1 = DsTactilePhysics.elasticRubberBandAxis(overshoot = 20f, limit = 6f)
+        val y1 = DsTactilePhysics.elasticRubberBandAxis(overshoot = 0f, limit = 6f)
+        val x2 = DsTactilePhysics.elasticRubberBandAxis(overshoot = 500f, limit = 6f)
         assertTrue(x1 > 0f && y1 == 0f)
-        val dist2 = hypot(x2.toDouble(), y2.toDouble()).toFloat()
-        assertTrue("Rubber band pull must never exceed maxPullPx (got $dist2)", dist2 <= 6.0001f)
+        assertTrue("Rubber band pull must stay strictly below limit (got $x2)", x2 < 6f)
+
+        val pullLimit = DsTactilePhysics.elasticPullLimit(widthPx = 200f, heightPx = 80f, maxPullPx = 16f)
+        assertEquals(16f, pullLimit, 0.0001f)
     }
 
     @Test

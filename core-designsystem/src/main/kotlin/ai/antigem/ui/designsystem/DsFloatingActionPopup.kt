@@ -146,67 +146,7 @@ fun DsFloatingActionPopup(
     maxPillActions: Int = 3
 ) {
     if (actions.isEmpty()) return
-    val reduced = AgclioDesign.reducedMotion
-    val motionStyle = ThemeManager.popupMotionStyle
-    val jelly = !reduced && motionStyle == PopupMotionStyle.JELLY
-    val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
-    var mounted by remember { mutableStateOf(false) }
-    var positionReady by remember { mutableStateOf(false) }
-    val origin = remember { mutableStateOf<TransformOrigin?>(null) }
-    val containerBounds = remember { mutableStateOf<PopupContainerBounds?>(null) }
-    val scaleXAnim = remember { Animatable(closedScale) }
-    val scaleYAnim = remember { Animatable(closedScale) }
-    val alphaAnim = remember { Animatable(0f) }
-
-    LaunchedEffect(expanded) {
-        if (expanded && !mounted) {
-            positionReady = false
-            origin.value = null
-            containerBounds.value = null
-            val startScale = if (reduced) 1f else AppMotion.Transitions.popoverClosedScale(ThemeManager.popupMotionStyle)
-            scaleXAnim.snapTo(startScale)
-            scaleYAnim.snapTo(startScale)
-            alphaAnim.snapTo(0f)
-            mounted = true
-        }
-    }
-
-    LaunchedEffect(expanded, positionReady, reduced, motionStyle) {
-        if (expanded) {
-            if (!positionReady) return@LaunchedEffect
-            if (reduced) {
-                scaleXAnim.snapTo(1f)
-                scaleYAnim.snapTo(1f)
-                alphaAnim.snapTo(1f)
-            } else if (jelly && containerBounds.value != null) {
-                scaleXAnim.snapTo(1f)
-                alphaAnim.snapTo(1f)
-                scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle))
-            } else {
-                coroutineScope {
-                    launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.popoverScaleX(true, motionStyle)) }
-                    launch { scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle)) }
-                    launch { alphaAnim.animateTo(1f, AppMotion.Transitions.popoverAlpha(true, motionStyle)) }
-                }
-            }
-        } else if (mounted) {
-            if (!positionReady || reduced) {
-                scaleXAnim.snapTo(closedScale)
-                scaleYAnim.snapTo(closedScale)
-                alphaAnim.snapTo(0f)
-            } else if (jelly && containerBounds.value != null) {
-                scaleYAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleY(false, motionStyle))
-            } else {
-                coroutineScope {
-                    launch { scaleXAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleX(false, motionStyle)) }
-                    launch { scaleYAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleY(false, motionStyle)) }
-                    launch { alphaAnim.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
-                }
-            }
-            mounted = false
-            positionReady = false
-        }
-    }
+    val motionState = rememberDsPopupMotionState(expanded = expanded)
 
     val density = LocalDensity.current
     val shadowInset = DS_POPOVER_SHADOW_INSET
@@ -221,7 +161,7 @@ fun DsFloatingActionPopup(
     val currentStatusBars by rememberUpdatedState(statusBarsInsets)
     val currentBottomSafe by rememberUpdatedState(bottomSafeInsets)
 
-    val provider = remember {
+    val provider = remember(motionState.containerBounds) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -254,15 +194,19 @@ fun DsFloatingActionPopup(
                 val offset = IntOffset(x, y)
                 val pivotX = if (currentAlignment == Alignment.Start) 0.12f else 0.88f
                 val pivotY = if (fitsBelow) 0f else 1f
-                origin.value = TransformOrigin(pivotX, pivotY)
-                containerBounds.value = popupContainerBounds(anchorBounds, offset, popupContentSize, activeEdge)
-                if (!positionReady) positionReady = true
+                val bounds = if (motionState.containerBounds != null) {
+                    popupContainerBounds(anchorBounds, offset, popupContentSize, activeEdge)
+                } else null
+                motionState.reportPosition(
+                    pivot = TransformOrigin(pivotX, pivotY),
+                    bounds = bounds,
+                )
                 return offset
             }
         }
     }
 
-    if (mounted) {
+    if (motionState.mounted) {
         Popup(
             popupPositionProvider = provider,
             onDismissRequest = { if (expanded) onDismissRequest() },
@@ -270,44 +214,19 @@ fun DsFloatingActionPopup(
         ) {
             DsClearMaterialBackdrop {
                 val usePill = actions.size <= maxPillActions
-                val openRadius = if (usePill) 24.dp else AgclioDesign.radii.cardGroup
-                val jellyProgress = {
-                    val denom = (1f - closedScale).coerceAtLeast(0.01f)
-                    ((scaleYAnim.value - closedScale) / denom).coerceAtLeast(0f)
-                }
-                Box(
-                    modifier = if (jelly && containerBounds.value != null) {
-                        Modifier
-                            .padding(shadowInset)
-                            .dsJellyContainerClip(
-                                boundsProvider = { containerBounds.value },
-                                progressProvider = jellyProgress,
-                                openRadius = openRadius,
-                                visible = { origin.value != null },
-                                settledProvider = { expanded && !scaleYAnim.isRunning },
-                            )
-                    } else {
-                        Modifier
-                            .graphicsLayer {
-                                val pivot = origin.value
-                                if (pivot != null) transformOrigin = pivot
-                                scaleX = scaleXAnim.value
-                                scaleY = scaleYAnim.value
-                                alpha = if (pivot == null) 0f else alphaAnim.value
-                            }
-                            .padding(shadowInset)
-                    }
+                val openRadius = if (usePill) AgclioDesign.radii.popover else AgclioDesign.radii.cardGroup
+                DsPopupMotionBox(
+                    state = motionState,
+                    expanded = expanded,
+                    shadowInset = shadowInset,
+                    openRadius = openRadius,
                 ) {
                     val surfaceShape = if (usePill) CircleShape else RoundedCornerShape(AgclioDesign.radii.cardGroup)
                     DsSolidFloatingSurface(
                         shape = surfaceShape,
-                        modifier = if (jelly && containerBounds.value != null) {
-                            Modifier.dsJellyContentFadeThrough(
-                                boundsProvider = { containerBounds.value },
-                                progressProvider = jellyProgress,
-                                closingProvider = { !expanded },
-                            )
-                        } else Modifier,
+                        modifier = Modifier
+                            .dsElasticPress(enabled = expanded)
+                            .then(motionState.contentFadeModifier(expanded)),
                     ) {
                         if (usePill) {
                             Row(

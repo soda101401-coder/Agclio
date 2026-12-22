@@ -22,44 +22,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Job
-import kotlin.math.hypot
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-
-/**
- * Pure math helpers for `dsElasticPress`, unified onto FlClash `ElasticPress` formulas
- * (`DsTactilePhysics.elasticGrowthOf` + `DsTactilePhysics.elasticRubberBandAxis`).
- */
-internal object DsElasticPressPhysics {
-    private const val EPSILON = 1e-4f
-
-    fun growthScale(sizePx: Float, maxGrowthPx: Float, progress: Float): Float {
-        if (!sizePx.isFinite() || sizePx <= EPSILON || !maxGrowthPx.isFinite() || maxGrowthPx <= 0f) {
-            return 1f
-        }
-        val clamped = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1.35f) ?: 0f
-        return 1f + (maxGrowthPx / sizePx) * clamped
-    }
-
-    fun rubberBandPull(
-        deltaX: Float,
-        deltaY: Float,
-        maxPullPx: Float,
-        resistancePx: Float = 48f,
-    ): Pair<Float, Float> {
-        if (!deltaX.isFinite() || !deltaY.isFinite() ||
-            !maxPullPx.isFinite() || maxPullPx <= 0f ||
-            !resistancePx.isFinite() || resistancePx <= EPSILON
-        ) {
-            return 0f to 0f
-        }
-        val dist = hypot(deltaX.toDouble(), deltaY.toDouble()).toFloat()
-        if (dist <= EPSILON) return 0f to 0f
-        val pulled = DsTactilePhysics.elasticRubberBandAxis(dist, maxPullPx)
-        val scale = pulled / dist
-        return (deltaX * scale) to (deltaY * scale)
-    }
-}
 
 /**
  * Observe-only FlClash `ElasticPress` modifier (`prism_ui/lib/navigation_dock.dart`).
@@ -146,12 +110,11 @@ fun Modifier.dsElasticPress(
                                 release(canceled = true)
                             } else {
                                 val delta = tracked.position - downPos
-                                val shortest = minOf(size.width, size.height).toFloat()
-                                val limit = if (shortest > 1f) {
-                                    shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION
-                                } else {
-                                    maxPullFallbackPx
-                                }
+                                val limit = DsTactilePhysics.elasticPullLimit(
+                                    widthPx = size.width.toFloat(),
+                                    heightPx = size.height.toFloat(),
+                                    maxPullPx = maxPullFallbackPx,
+                                )
                                 val tx = DsTactilePhysics.elasticRubberBandAxis(delta.x, limit)
                                 val ty = DsTactilePhysics.elasticRubberBandAxis(delta.y, limit)
                                 pullXJob?.cancel()

@@ -3,8 +3,10 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsCardElevationShadow
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.compose.foundation.BorderStroke
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -153,13 +155,15 @@ fun AttachmentCardFrame(
     } else {
         modifier
     }
+    val cardShape = RoundedCornerShape(cornerRadius)
     Surface(
-        modifier = sizedModifier,
-        shape = RoundedCornerShape(cornerRadius),
+        modifier = sizedModifier
+            .dsCardElevationShadow(shape = cardShape, isDark = isDark, enabled = elevated)
+            .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
+        shape = cardShape,
         color = dsGroupedCardColor(),
         contentColor = scheme.onSurface,
-        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)),
-        shadowElevation = if (elevated && !isDark) 1.dp else 0.dp,
+        shadowElevation = 0.dp,
         content = content,
     )
 }

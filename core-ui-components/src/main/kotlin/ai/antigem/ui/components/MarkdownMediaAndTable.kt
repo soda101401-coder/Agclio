@@ -2,7 +2,11 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsCardElevationShadow
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsIconKind
@@ -15,7 +19,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -111,17 +114,16 @@ fun MarkdownImageView(
 
     val hasError = sourceResult != null && (imageRequest == null || isImageError)
     val cardShape = RoundedCornerShape(20.dp)
-    val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 6.dp)
+            .dsCardElevationShadow(shape = cardShape, isDark = isDark)
+            .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
         shape = cardShape,
         color = dsGroupedCardColor(),
         contentColor = scheme.onSurface,
-        border = BorderStroke(0.5.dp, borderColor),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        shadowElevation = 0.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -518,12 +520,15 @@ fun YouTubeVideoView(
                     )
 
                     // Big Centered Play Button
+                    val playShape = RoundedCornerShape(18.dp)
                     Surface(
                         onClick = onStartPlay,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = playShape,
                         color = Color(0xFFFF0000).copy(alpha = 0.92f),
-                        shadowElevation = AgclioDesign.elevation.floating,
-                        modifier = Modifier.size(width = 62.dp, height = 42.dp)
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .size(width = 62.dp, height = 42.dp)
+                            .dsFloatingControlElevation(shape = playShape, isDark = true)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(

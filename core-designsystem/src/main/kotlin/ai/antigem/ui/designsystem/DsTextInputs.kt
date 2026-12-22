@@ -536,7 +536,6 @@ fun DsSearchField(
             shape = CircleShape,
             base = animatedFill,
             canvasBackground = canvasBackground,
-            focused = focused && enabled,
         )
     }
 

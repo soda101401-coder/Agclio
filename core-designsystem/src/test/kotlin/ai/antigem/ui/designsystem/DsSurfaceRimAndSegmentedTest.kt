@@ -17,22 +17,16 @@ class DsSurfaceRimAndSegmentedTest {
 
     @Test
     fun prismHairlineAlphasAreUnifiedAcrossMaterialModes() {
-        val lightFloating = dsPrismHairlineAlphas(isDark = false, isSolid = false, tier = DsSurfaceRimTier.FLOATING)
-        val lightFloatingSolid = dsPrismHairlineAlphas(isDark = false, isSolid = true, tier = DsSurfaceRimTier.FLOATING)
-        assertEquals(lightFloating, lightFloatingSolid)
+        val lightFloating = dsPrismHairlineAlphas(isDark = false, tier = DsSurfaceRimTier.FLOATING)
         assertEquals(0.28f, lightFloating.side, 0.0001f)
         assertEquals(0.18f, lightFloating.corner, 0.0001f)
         assertEquals(0.11f, lightFloating.flat, 0.0001f)
 
-        val lightTactile = dsPrismHairlineAlphas(isDark = false, isSolid = true, tier = DsSurfaceRimTier.TACTILE)
-        val lightTactileGlass = dsPrismHairlineAlphas(isDark = false, isSolid = false, tier = DsSurfaceRimTier.TACTILE)
-        assertEquals(lightTactile, lightTactileGlass)
+        val lightTactile = dsPrismHairlineAlphas(isDark = false, tier = DsSurfaceRimTier.TACTILE)
         assertTrue("Light tactile flat hairline should remain crisp on white (> 0.07)", lightTactile.flat > 0.07f)
         assertTrue("Light tactile side should stay lighter than floating", lightTactile.side < lightFloating.side)
 
-        val darkFloating = dsPrismHairlineAlphas(isDark = true, isSolid = false, tier = DsSurfaceRimTier.FLOATING)
-        val darkFloatingSolid = dsPrismHairlineAlphas(isDark = true, isSolid = true, tier = DsSurfaceRimTier.FLOATING)
-        assertEquals(darkFloating, darkFloatingSolid)
+        val darkFloating = dsPrismHairlineAlphas(isDark = true, tier = DsSurfaceRimTier.FLOATING)
         assertTrue("Dark floating corners should catch specular light", darkFloating.corner > darkFloating.side)
         assertTrue("Dark floating flat edge should remain visible", darkFloating.flat >= 0.09f)
     }

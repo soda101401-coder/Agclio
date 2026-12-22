@@ -76,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 
 internal class TopBarContextHudState {
     val pull = HudPull()
@@ -118,7 +120,7 @@ internal fun TopBarMorphingContextHudOverlay(
     val reduced = AgclioDesign.reducedMotion
     val dark = isAppInDarkTheme()
     val duoShader = rememberDuoFoldShader()
-    val motionStyle = ai.antigem.theme.ThemeManager.popupMotionStyle
+    val motionStyle = ai.antigem.theme.rememberPopupMotionStyle()
     val dismiss = remember(pull, reduced, scope, motionStyle) {
         { pull.finish(scope, open = false, reduced = reduced, motionStyle = motionStyle) }
     }
@@ -126,22 +128,13 @@ internal fun TopBarMorphingContextHudOverlay(
 
     val spacing = AgclioDesign.spacing
     val corner = AgclioDesign.radii.popover
-    val elevation = AgclioDesign.elevation.modal
     val base = dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
     val surfaceColor = if (fixedDark) {
         base.copy(alpha = 1f)
     } else {
-        dsExpandedSurfaceColor(
-            base = base,
-            isDark = dark,
-            minDarkAlpha = 0.93f,
-            minLightAlpha = 0.97f,
-        )
+        dsExpandedSurfaceColor(base = base, isDark = dark)
     }
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(
-        alpha = if (dark) 0.28f else 0.36f
-    )
 
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(
@@ -170,17 +163,18 @@ internal fun TopBarMorphingContextHudOverlay(
                     .topBarPullDownContextHud(enabled = true, hudState = state, fromPanel = true)
             ) {
                 // 1. Anchored Top Header Half: morphs from top-bar capsule -> full HUD header
+                val headerShape = RoundedCornerShape(topStart = corner, topEnd = corner)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
                             pull.applyHeaderMorph(this, corner.toPx(), reduced)
-                            shadowElevation = elevation.toPx() * 0.45f * pull.progress
-                        },
-                    shape = RoundedCornerShape(topStart = corner, topEnd = corner),
+                        }
+                        .dsSurfaceInnerRim(shape = headerShape, tier = DsSurfaceRimTier.FLOATING),
+                    shape = headerShape,
                     color = surfaceColor,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(0.5.dp, borderColor),
+                    shadowElevation = 0.dp,
                 ) {
                     Box(Modifier.padding(horizontal = spacing.lg)) {
                         HudHeader(state)
@@ -190,6 +184,7 @@ internal fun TopBarMorphingContextHudOverlay(
                 // 2. Lower 3D Hinged Half: iPhone Duo fold (3D rotationX + single-pass AGSL progressive blur & glass shadow)
                 val scroll = rememberScrollState()
                 val input = if (pull.interactive) Modifier else Modifier.clearAndSetSemantics {}
+                val lowerShape = RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -202,12 +197,12 @@ internal fun TopBarMorphingContextHudOverlay(
                                 isDark = dark,
                                 shader = duoShader,
                             )
-                            shadowElevation = elevation.toPx() * pull.progress
-                        },
-                    shape = RoundedCornerShape(bottomStart = corner, bottomEnd = corner),
+                        }
+                        .dsSurfaceInnerRim(shape = lowerShape, tier = DsSurfaceRimTier.FLOATING),
+                    shape = lowerShape,
                     color = surfaceColor,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(0.5.dp, borderColor),
+                    shadowElevation = 0.dp,
                 ) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = spacing.lg)) {
                         DsHairlineDivider(

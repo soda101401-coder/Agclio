@@ -9,6 +9,9 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager.SourceLocation
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import androidx.compose.ui.graphics.RectangleShape
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.LocalTerminalContent
@@ -213,8 +216,10 @@ internal fun IdeFindInFileBar(
     }
     Surface(
         color = ai.antigem.theme.AppColors.current.editorPanel,
-        shadowElevation = AgclioDesign.elevation.raised,
-        modifier = Modifier.fillMaxWidth()
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .dsFloatingControlElevation(shape = RectangleShape, isDark = isAppInDarkTheme())
     ) {
         Row(
             modifier = Modifier

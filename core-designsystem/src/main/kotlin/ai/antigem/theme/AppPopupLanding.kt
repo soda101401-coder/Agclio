@@ -11,6 +11,13 @@ import androidx.compose.runtime.Composable
 internal fun usesJellyPopupMotion(style: PopupMotionStyle, reduced: Boolean): Boolean =
     !reduced && style == PopupMotionStyle.JELLY
 
+/** Single design-system accessor for the active popup motion style (hides ThemeManager from feature modules). */
+fun currentPopupMotionStyle(): PopupMotionStyle = ThemeManager.popupMotionStyle
+
+/** Composable accessor for the active popup motion style. */
+@Composable
+fun rememberPopupMotionStyle(): PopupMotionStyle = ThemeManager.popupMotionStyle
+
 /** Composer gesture menus use the same switch as the shared popup motion. */
 @Composable
 fun isJellyPopupMotionEnabled(): Boolean =
@@ -28,14 +35,14 @@ internal object AppPopupLanding {
         if (style == PopupMotionStyle.JELLY) {
             Ios27Motion.popupDropletReturnSpring()
         } else {
-            spring(dampingRatio = 0.84f, stiffness = 210f, visibilityThreshold = 0.001f)
+            Ios27Motion.popupBouncyCloseSpring()
         }
 
     fun scaleY(style: PopupMotionStyle): FiniteAnimationSpec<Float> =
         if (style == PopupMotionStyle.JELLY) {
             Ios27Motion.popupDropletReturnSpring()
         } else {
-            spring(dampingRatio = 0.84f, stiffness = 210f, visibilityThreshold = 0.001f)
+            Ios27Motion.popupBouncyCloseSpring()
         }
 
     fun <T> finish(style: PopupMotionStyle): FiniteAnimationSpec<T> =

@@ -148,3 +148,103 @@ fun Modifier.dsSoftPopoverShadow(
         }
     }
 }
+
+/**
+ * Exterior-only subtle card elevation calibrated to FlClash `DashboardShadows.e1`:
+ * contact micro-shadow + soft downward ambient shadow punched out with [ClipOp.Difference]
+ * so white cards lift subtly off pale canvases without heavy Material drop shadows.
+ */
+fun Modifier.dsCardElevationShadow(
+    shape: Shape,
+    isDark: Boolean,
+    enabled: Boolean = true,
+): Modifier = if (!enabled) this else drawWithCache {
+    if (size.width <= 0f || size.height <= 0f) {
+        onDrawBehind {}
+    } else {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val clipOutlinePath = Path().apply { addOutline(outline) }
+        val androidPath = clipOutlinePath.asAndroidPath()
+        val shadowBase = Color(0xFF0F172A)
+
+        val contactBlur = 1.2.dp.toPx().coerceAtLeast(1f)
+        val contactOffsetY = 0.5.dp.toPx()
+        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = shadowBase.copy(alpha = if (isDark) 0.20f else 0.042f).toArgb()
+            maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+
+        val ambientBlur = 14.dp.toPx().coerceAtLeast(1f)
+        val ambientOffsetY = 4.dp.toPx()
+        val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = shadowBase.copy(alpha = if (isDark) 0.24f else 0.068f).toArgb()
+            maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+
+        onDrawBehind {
+            clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.save()
+                    native.translate(0f, ambientOffsetY)
+                    native.drawPath(androidPath, ambientPaint)
+                    native.restore()
+
+                    native.save()
+                    native.translate(0f, contactOffsetY)
+                    native.drawPath(androidPath, contactPaint)
+                    native.restore()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shared floating surface modifier chain:
+ * exterior shadow (floating control or soft popover) + optional live backdrop/glass + inner rim.
+ */
+@Composable
+internal fun Modifier.dsFloatingSurfaceChrome(
+    shape: Shape,
+    isDark: Boolean,
+    backdropBase: Color? = null,
+    pressedScale: Float = 1.06f,
+    usePopoverShadow: Boolean = false,
+    popoverCornerRadius: Dp = 0.dp,
+    popoverElevation: Dp = DsMaterialPreset.popoverShadowElevation.resolve(isDark),
+    shadowAlphaScale: Float = 1f,
+    rimTier: DsSurfaceRimTier = DsSurfaceRimTier.FLOATING,
+    rimEnabled: Boolean = true,
+    elevationEnabled: Boolean = true,
+): Modifier {
+    val shadowMod = when {
+        !elevationEnabled || shadowAlphaScale <= 0.001f -> Modifier
+        usePopoverShadow && popoverElevation > 0.dp -> Modifier.dsSoftPopoverShadow(
+            elevation = popoverElevation,
+            cornerRadius = popoverCornerRadius,
+            isDark = isDark,
+            alphaScale = shadowAlphaScale,
+        )
+        else -> Modifier.dsFloatingControlElevation(
+            shape = shape,
+            isDark = isDark,
+            enabled = true,
+        )
+    }
+    val hasGlass = backdropBase != null && backdropBase.alpha > 0f && dsMaterialHasBackdrop()
+    val materialMod = when {
+        hasGlass && backdropBase != null -> Modifier.dsMaterialBackdrop(
+            shape = shape,
+            base = backdropBase,
+            pressedScale = pressedScale,
+        )
+        rimEnabled -> Modifier.dsSurfaceInnerRim(
+            shape = shape,
+            tier = rimTier,
+            enabled = true,
+        )
+        else -> Modifier
+    }
+    return this.then(shadowMod).then(materialMod)
+}

@@ -355,7 +355,6 @@ fun AgentsApplyingDialog() {
     DsTopStatusPopup(
         topOffsetDp = 12.dp,
         shape = RoundedCornerShape(AgclioDesign.radii.lg),
-        shadowElevation = 6.dp,
         modifier = Modifier
             .padding(horizontal = AgclioDesign.spacing.lg)
             .widthIn(max = 420.dp),

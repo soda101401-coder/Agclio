@@ -318,7 +318,7 @@ internal fun DsLiquidSwitchImpl(
                     liftProgress = lift * (if (useFrostedLift) 0.88f else 0.65f),
                     isDark = isDark,
                     highlightGain = if (useFrostedLift) 0.90f else 0.70f,
-                    strokeWidthPx = 1.dp.toPx(),
+                    strokeWidthPx = DS_PRISM_HAIRLINE_WIDTH.toPx(),
                 )
             }
         }
@@ -574,7 +574,7 @@ internal fun DsLiquidSliderImpl(
                     topLeft = Offset(left, top),
                     size = Size(thumbW, thumbH),
                     cornerRadius = CornerRadius(thumbRadius, thumbRadius),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.75.dp.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = DS_PRISM_HAIRLINE_WIDTH.toPx()),
                 )
             }
             if (!useGlassLift && lift > 0.01f) {
@@ -587,7 +587,7 @@ internal fun DsLiquidSliderImpl(
                     liftProgress = lift * (if (useFrostedLift) 0.88f else 0.65f),
                     isDark = isDark,
                     highlightGain = if (useFrostedLift) 0.90f else 0.70f,
-                    strokeWidthPx = 1.dp.toPx(),
+                    strokeWidthPx = DS_PRISM_HAIRLINE_WIDTH.toPx(),
                 )
             }
         }

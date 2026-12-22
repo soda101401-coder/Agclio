@@ -47,55 +47,35 @@ import kotlin.math.tanh
  * so long lists never feel floaty or jittery.
  */
 enum class DsTactilePreset(
-    val pressedScale: Float,
     val maxTranslationDp: Float,
-    val dragResistanceDp: Float,
-    val maxStretch: Float,
-    val pivotInfluence: Float,
     val contentParallax: Float,
     val glowAlphaDark: Float,
     val glowAlphaLight: Float,
     val glowRadiusScale: Float,
 ) {
     BUTTON(
-        pressedScale = 1.045f,
         maxTranslationDp = 24f,
-        dragResistanceDp = 38f,
-        maxStretch = 0.095f,
-        pivotInfluence = 0.30f,
         contentParallax = 1f,
         glowAlphaDark = 0.18f,
         glowAlphaLight = 0.34f,
         glowRadiusScale = 1.25f,
     ),
     CAPSULE(
-        pressedScale = 1.055f,
         maxTranslationDp = 32f,
-        dragResistanceDp = 42f,
-        maxStretch = 0.115f,
-        pivotInfluence = 0.32f,
         contentParallax = 1f,
         glowAlphaDark = 0.20f,
         glowAlphaLight = 0.38f,
         glowRadiusScale = 1.30f,
     ),
     CARD(
-        pressedScale = 1.012f,
         maxTranslationDp = 14f,
-        dragResistanceDp = 30f,
-        maxStretch = 0.045f,
-        pivotInfluence = 0.22f,
         contentParallax = 1f,
         glowAlphaDark = 0.12f,
         glowAlphaLight = 0.22f,
         glowRadiusScale = 1.15f,
     ),
     JELLY_CARD(
-        pressedScale = 1.012f,
         maxTranslationDp = 44f,
-        dragResistanceDp = 52f,
-        maxStretch = 0.110f,
-        pivotInfluence = 0.34f,
         contentParallax = 1f,
         glowAlphaDark = 0.14f,
         glowAlphaLight = 0.24f,
@@ -130,130 +110,16 @@ internal data class DsTactileTransform(
 internal object DsTactilePhysics {
     private const val EPSILON = 1e-4f
 
-    /**
-     * Maps raw pointer displacement into isotropic radial rubber-band translation using `tanh`,
-     * preventing diagonal pulls from travelling further than cardinal pulls.
-     */
-    fun rubberBand(
-        rawDeltaX: Float,
-        rawDeltaY: Float,
-        resistancePx: Float,
-        maxTravelPx: Float,
-    ): Pair<Float, Float> {
-        if (!rawDeltaX.isFinite() || !rawDeltaY.isFinite() ||
-            resistancePx <= EPSILON || maxTravelPx <= 0f
-        ) {
-            return 0f to 0f
-        }
-        val distance = hypot(rawDeltaX.toDouble(), rawDeltaY.toDouble()).toFloat()
-        if (distance <= EPSILON) return 0f to 0f
-        // UIKit-style hyperbolic rubber band: responsive initial travel, asymptotic ceiling.
-        val denom = distance / resistancePx + 1f
-        val magnitude = maxTravelPx * (1f - 1f / denom)
-        val factor = magnitude / distance
-        return (rawDeltaX * factor) to (rawDeltaY * factor)
-    }
-
-    /**
-     * Computes exact area-preserving shell deformation (`shellScaleX * shellScaleY == baseScale^2`)
-     * paired with a strictly isotropic content layer (`contentScale` on both axes) moving at
-     * [DsTactilePreset.contentParallax] of the shell displacement.
-     */
-    fun compute(
-        preset: DsTactilePreset,
-        pressProgress: Float,
-        offsetX: Float,
-        offsetY: Float,
-        maxTravelPx: Float,
-        touchX: Float,
-        touchY: Float,
-        widthPx: Float,
-        heightPx: Float,
-    ): DsTactileTransform {
-        val press = pressProgress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-        val tx = offsetX.takeIf { it.isFinite() } ?: 0f
-        val ty = offsetY.takeIf { it.isFinite() } ?: 0f
-        val baseScale = lerp(1f, preset.pressedScale, press)
-
-        val travelDist = hypot(tx.toDouble(), ty.toDouble()).toFloat()
-        val (nx, ny) = if (travelDist > EPSILON && maxTravelPx > EPSILON) {
-            (tx / maxTravelPx).coerceIn(-1f, 1f) to (ty / maxTravelPx).coerceIn(-1f, 1f)
+    /** Unified FlClash pull-limit calculation capped by [maxPullPx]. */
+    fun elasticPullLimit(widthPx: Float, heightPx: Float, maxPullPx: Float): Float {
+        val safeMax = maxPullPx.takeIf { it.isFinite() && it > 0f } ?: 0f
+        if (safeMax <= 0f) return 0f
+        val shortest = minOf(widthPx, heightPx)
+        return if (shortest.isFinite() && shortest > 1f) {
+            shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION
         } else {
-            0f to 0f
+            safeMax
         }
-        // Independent dual-axis stretch with gentle cross-axis squash so 45-degree diagonal pulls deform smoothly.
-        val ax = abs(nx) * preset.maxStretch
-        val ay = abs(ny) * preset.maxStretch * 1.15f
-        val shellScaleX = baseScale * (1f + ax - ay * 0.24f)
-        val shellScaleY = baseScale * (1f + ay - ax * 0.20f)
-
-        // Anchor shifts opposite the drag direction so the pulled side visibly elongates toward the finger.
-        val pivotX = if (abs(nx) > EPSILON) {
-            (0.5f - nx * preset.pivotInfluence).coerceIn(0.15f, 0.85f)
-        } else if (widthPx > EPSILON && touchX.isFinite()) {
-            val normX = (touchX / widthPx).coerceIn(0f, 1f)
-            0.5f + (normX - 0.5f) * (preset.pivotInfluence * 0.45f) * press
-        } else {
-            0.5f
-        }
-        val pivotY = if (abs(ny) > EPSILON) {
-            (0.5f - ny * preset.pivotInfluence).coerceIn(0.15f, 0.85f)
-        } else if (heightPx > EPSILON && touchY.isFinite()) {
-            val normY = (touchY / heightPx).coerceIn(0f, 1f)
-            0.5f + (normY - 0.5f) * (preset.pivotInfluence * 0.45f) * press
-        } else {
-            0.5f
-        }
-
-        return DsTactileTransform(
-            shellTranslationX = tx,
-            shellTranslationY = ty,
-            shellScaleX = shellScaleX,
-            shellScaleY = shellScaleY,
-            contentTranslationX = tx * preset.contentParallax,
-            contentTranslationY = ty * preset.contentParallax,
-            contentScale = baseScale,
-            pivotX = pivotX,
-            pivotY = pivotY,
-        )
-    }
-
-    /** Scales raw pointer release velocity down through the rubber-band derivative at rest. */
-    fun dampedReleaseVelocity(
-        rawVelocityPxPerSec: Float,
-        resistancePx: Float,
-        maxTravelPx: Float,
-    ): Float {
-        if (!rawVelocityPxPerSec.isFinite() || resistancePx <= EPSILON || maxTravelPx <= 0f) return 0f
-        val gain = (maxTravelPx / resistancePx).coerceIn(0.05f, 0.35f)
-        val cap = maxTravelPx * 18f
-        return (rawVelocityPxPerSec * gain).coerceIn(-cap, cap)
-    }
-    /**
-     * Carry velocity through the radial rubber band at the current displacement, not its
-     * slope at the origin. At large pulls, outward velocity must not kick the card again.
-     */
-    fun cardReleaseVelocity(
-        displacement: Offset,
-        velocity: Offset,
-        resistancePx: Float,
-        maxTravelPx: Float,
-    ): Offset {
-        val distance = displacement.getDistance()
-        val baseGain = maxTravelPx / resistancePx
-        val cap = maxTravelPx * 18f
-        val damped = if (distance <= EPSILON) {
-            velocity * baseGain
-        } else {
-            val direction = displacement / distance
-            val denom = distance / resistancePx + 1f
-            val ratio = 1f - 1f / denom
-            val parallel = direction * (velocity.x * direction.x + velocity.y * direction.y)
-            val perpendicular = velocity - parallel
-            parallel * (baseGain / (denom * denom)) +
-                perpendicular * (maxTravelPx * ratio / distance)
-        }
-        return Offset(damped.x.coerceIn(-cap, cap), damped.y.coerceIn(-cap, cap))
     }
 
     /** FlClash per-axis hyperbolic rubber band (`_rubberBand`, gain = 0.55). */
@@ -403,12 +269,11 @@ class DsTactileState internal constructor(
                 ) { change, _ ->
                     touchPosition = change.position
                     val delta = change.position - origin
-                    val shortest = minOf(size.width, size.height).toFloat()
-                    val pullLimit = if (shortest > 1f) {
-                        shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION
-                    } else {
-                        maxTravelPx
-                    }
+                    val pullLimit = DsTactilePhysics.elasticPullLimit(
+                        widthPx = size.width.toFloat(),
+                        heightPx = size.height.toFloat(),
+                        maxPullPx = maxTravelPx,
+                    )
                     val rx = DsTactilePhysics.elasticRubberBandAxis(delta.x, pullLimit)
                     val ry = DsTactilePhysics.elasticRubberBandAxis(delta.y, pullLimit)
                     offsetXJob?.cancel()

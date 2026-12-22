@@ -59,10 +59,11 @@ object Ios27Motion {
     const val PopupSlidePillDampingRatio = 0.82f
     const val SubmenuDwellMillis = 400L
 
-    // Anchored Menu Corners & Droplet Return (prism_ui/lib/popup.dart)
-    const val PopupCornersStiffness = 324f
-    const val PopupCornersDampingRatio = 0.75f
-    const val PopupCornersDelayMs = 70
+    // Anchored Menu Bouncy & Droplet Return (prism_ui/lib/popup.dart)
+    const val PopupBouncyOpenStiffness = 460f
+    const val PopupBouncyOpenDampingRatio = 0.80f
+    const val PopupBouncyCloseStiffness = 210f
+    const val PopupBouncyCloseDampingRatio = 0.84f
     const val PopupDropletReturnStiffness = 165f
     const val PopupDropletReturnDampingRatio = 0.80f
 
@@ -71,6 +72,14 @@ object Ios27Motion {
     const val UnfoldDampingRatio = Spring.DampingRatioNoBouncy
 
     // ElasticPress (prism_ui/lib/navigation_dock.dart)
+    const val ElasticPressPressGrowth = 0.125f
+    const val ElasticPressMaxGrowthDp = 16f
+    const val ElasticPressLiftSnap = 0.975f
+    const val ElasticPressHoverSwell = 0.4f
+    const val ElasticPressPullLimitFraction = 7f / 32f
+    const val ElasticPressPullStretch = 0.5f
+    const val ElasticPressRubberBandGain = 0.55f
+    const val ElasticPressRestEpsilon = 0.001f
     val ElasticPressMaxGrowth = 16.dp
     val ElasticPressMaxPull = 16.dp
     const val ElasticPressInStiffness = 311f
@@ -215,11 +224,19 @@ object Ios27Motion {
             visibilityThreshold = 0.001f,
         )
 
-    fun popupCornersSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+    fun popupBouncyOpenSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = PopupCornersDampingRatio,
-            stiffness = PopupCornersStiffness,
+            dampingRatio = PopupBouncyOpenDampingRatio,
+            stiffness = PopupBouncyOpenStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun popupBouncyCloseSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PopupBouncyCloseDampingRatio,
+            stiffness = PopupBouncyCloseStiffness,
             visibilityThreshold = 0.001f,
         )
 

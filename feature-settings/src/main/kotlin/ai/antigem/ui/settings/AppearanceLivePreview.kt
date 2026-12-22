@@ -7,6 +7,7 @@ import ai.antigem.theme.LocalSettingsGlyphPalette
 import ai.antigem.theme.SettingsGlyphTone
 import ai.antigem.theme.ThemeManager
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsMaterialPreset
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsReadableForeground
@@ -119,20 +120,17 @@ private fun MiniPhoneMockup(
 ) {
     val isGlass = material != GlassMaterialStyle.SOLID
     val phoneShape = RoundedCornerShape(24.dp)
-    val miniCardBg = when (material) {
-        GlassMaterialStyle.SOLID -> scheme.surfaceContainerLow
-        GlassMaterialStyle.FROSTED ->
-            scheme.surfaceContainerHigh.copy(alpha = (1f - frostedTransparency * 0.35f).coerceIn(0.92f, 1f))
-        GlassMaterialStyle.LIQUID_GLASS ->
-            scheme.surfaceContainerHigh.copy(alpha = 0.92f)
-    }
-    val miniChromeBg = when (material) {
-        GlassMaterialStyle.SOLID -> scheme.surfaceContainerHigh
-        GlassMaterialStyle.FROSTED ->
-            scheme.surfaceContainerHigh.copy(alpha = (1f - frostedTransparency).coerceIn(0.64f, 0.96f))
-        GlassMaterialStyle.LIQUID_GLASS ->
-            scheme.surfaceContainerHigh.copy(alpha = 0.72f)
-    }
+    val miniCardBg = DsMaterialPreset.resolvePreviewCardColor(
+        solidBase = scheme.surfaceContainerLow,
+        translucentBase = scheme.surfaceContainerHigh,
+        material = material,
+        frostedTransparency = frostedTransparency,
+    )
+    val miniChromeBg = DsMaterialPreset.resolvePreviewChromeColor(
+        base = scheme.surfaceContainerHigh,
+        material = material,
+        frostedTransparency = frostedTransparency,
+    )
     val tabTitle = when (selectedTab) {
         AppearancePreviewTab.CHAT -> stringResource(R.string.prism_preview_tab_chat)
         AppearancePreviewTab.WORKSPACE -> stringResource(R.string.prism_preview_tab_workspace)

@@ -3,7 +3,8 @@ package ai.antigem.ui.chat
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.PopupMotionStyle
-import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.currentPopupMotionStyle
+import ai.antigem.theme.rememberPopupMotionStyle
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
 import androidx.compose.animation.core.animate
@@ -154,7 +155,7 @@ internal class HudPull {
         scope: CoroutineScope,
         open: Boolean,
         reduced: Boolean,
-        motionStyle: PopupMotionStyle = ThemeManager.popupMotionStyle,
+        motionStyle: PopupMotionStyle = currentPopupMotionStyle(),
         initialVelocityPxPerSec: Float = 0f,
         onSettledOpen: (() -> Unit)? = null,
     ) {
@@ -344,7 +345,7 @@ internal fun Modifier.topBarPullDownContextHud(
     val pull = hudState.pull
     val haptic = LocalHapticFeedback.current
     val reduced = AgclioDesign.reducedMotion
-    val motionStyle = ThemeManager.popupMotionStyle
+    val motionStyle = rememberPopupMotionStyle()
     val scope = rememberCoroutineScope()
     val latestOnStart by rememberUpdatedState(onDragStarted)
     return pointerInput(pull, reduced, motionStyle, fromPanel) {

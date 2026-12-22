@@ -51,15 +51,6 @@ val LocalMaterialPageActive = compositionLocalOf<Boolean?> { null }
 /** Internal flag set by [DsPageFrame] when it already provides the full-bleed top edge scrim. */
 internal val LocalDsTopBarEdgeMaterialProvided = compositionLocalOf { false }
 
-/** Translucent glass tint bounds that still honor user cardTransparency (0%..60%). */
-private const val MIN_FROSTED_TINT_ALPHA_DARK = 0.40f
-private const val MIN_FROSTED_TINT_ALPHA_LIGHT = 0.64f
-private const val MAX_FROSTED_TINT_ALPHA_DARK = 0.94f
-private const val MAX_FROSTED_TINT_ALPHA_LIGHT = 0.96f
-private const val MIN_SURFACE_ALPHA = 0.40f
-/** Fixed optical fallback/inset tint alphas for LIQUID_GLASS (independent of hidden FROSTED sliders). */
-private const val LIQUID_GLASS_FLOATING_TINT_ALPHA_DARK = 0.56f
-private const val LIQUID_GLASS_FLOATING_TINT_ALPHA_LIGHT = 0.72f
 
 private fun frostedBackdropRadius(): Dp = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
 
@@ -194,8 +185,8 @@ fun dsMaterialSurfaceColor(
     base: Color,
     tier: DsMaterialTier = DsMaterialTier.STATIC,
     isDark: Boolean = isAppInDarkTheme(),
-    minDarkAlpha: Float = 0.92f,
-    minLightAlpha: Float = 0.96f,
+    minDarkAlpha: Float = DsMaterialPreset.expandedFloor.dark,
+    minLightAlpha: Float = DsMaterialPreset.expandedFloor.light,
 ): Color {
     val style = ThemeManager.glassMaterialStyle
     if (style == GlassMaterialStyle.SOLID || tier == DsMaterialTier.STATIC) return base
@@ -211,8 +202,8 @@ fun dsMaterialSurfaceColor(
         }
         GlassMaterialStyle.LIQUID_GLASS -> when (tier) {
             DsMaterialTier.FLOATING -> {
-                val preset = if (isDark) LIQUID_GLASS_FLOATING_TINT_ALPHA_DARK else LIQUID_GLASS_FLOATING_TINT_ALPHA_LIGHT
-                base.copy(alpha = (base.alpha * preset).coerceIn(MIN_SURFACE_ALPHA, 1f))
+                val preset = DsMaterialPreset.liquidGlassFloatingTint.resolve(isDark)
+                base.copy(alpha = (base.alpha * preset).coerceIn(DsMaterialPreset.minSurfaceAlpha, 1f))
             }
             DsMaterialTier.EXPANDED -> base.copy(alpha = floor)
             DsMaterialTier.STATIC -> base
@@ -226,8 +217,8 @@ fun dsMaterialSurfaceColor(
 fun dsExpandedSurfaceColor(
     base: Color,
     isDark: Boolean = isAppInDarkTheme(),
-    minDarkAlpha: Float = 0.92f,
-    minLightAlpha: Float = 0.96f,
+    minDarkAlpha: Float = DsMaterialPreset.expandedFloor.dark,
+    minLightAlpha: Float = DsMaterialPreset.expandedFloor.light,
 ): Color = dsMaterialSurfaceColor(
     base = base,
     tier = DsMaterialTier.EXPANDED,
@@ -284,7 +275,6 @@ internal fun dsSpecularRimBrush(
 fun Modifier.dsSubtleSpecularHighlight(
     shape: Shape,
     enabled: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") includeSheen: Boolean = false,
 ): Modifier {
     if (!enabled) return this
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
@@ -330,7 +320,6 @@ internal data class DsPrismHairlineAlphas(
  */
 internal fun dsPrismHairlineAlphas(
     isDark: Boolean,
-    @Suppress("UNUSED_PARAMETER") isSolid: Boolean = false,
     tier: DsSurfaceRimTier,
 ): DsPrismHairlineAlphas {
     val scale = dsSurfaceRimAlphaScale(tier)
@@ -406,18 +395,14 @@ internal fun Modifier.dsButtonInnerBevel(
                     }
                 }
             } else {
-                val outerStroke = Stroke(width = (0.67.dp * 2f).toPx())
+                val outerStroke = Stroke(width = (DS_PRISM_HAIRLINE_WIDTH * 2f).toPx())
                 val outerBrush = dsPrismHairlineBrush(
                     width = size.width,
                     height = size.height,
                     tint = if (isDarkTheme) Color.White else Color.Black,
-                    alphas = if (isDarkTheme) {
-                        DsPrismHairlineAlphas(side = 0.10f, corner = 0.15f, flat = 0.10f)
-                    } else {
-                        DsPrismHairlineAlphas(side = 0.18f, corner = 0.11f, flat = 0.075f)
-                    },
+                    alphas = dsPrismHairlineAlphas(isDark = isDarkTheme, tier = DsSurfaceRimTier.TACTILE),
                 )
-                val insetPx = 0.67.dp.toPx()
+                val insetPx = DS_PRISM_HAIRLINE_WIDTH.toPx()
                 val innerSize = androidx.compose.ui.geometry.Size(
                     (size.width - insetPx * 2f).coerceAtLeast(0f),
                     (size.height - insetPx * 2f).coerceAtLeast(0f),
@@ -497,14 +482,14 @@ fun Modifier.dsSurfaceInnerRim(
         } else {
             val outline = shape.createOutline(size, layoutDirection, this)
             val clipOutlinePath = Path().apply { addOutline(outline) }
-            val outerStroke = Stroke(width = (0.67.dp * 2f).toPx())
+            val outerStroke = Stroke(width = (DS_PRISM_HAIRLINE_WIDTH * 2f).toPx())
             val outerBrush = dsPrismHairlineBrush(
                 width = size.width,
                 height = size.height,
                 tint = if (isDark) Color.White else Color.Black,
                 alphas = hairlineAlphas,
             )
-            val insetPx = 0.67.dp.toPx()
+            val insetPx = DS_PRISM_HAIRLINE_WIDTH.toPx()
             val innerSize = androidx.compose.ui.geometry.Size(
                 (size.width - insetPx * 2f).coerceAtLeast(0f),
                 (size.height - insetPx * 2f).coerceAtLeast(0f),
@@ -591,7 +576,7 @@ fun Modifier.dsMaterialBackdrop(
     val liquidBackdrop = LocalLiquidBackdrop.current
     val isDark = isAppInDarkTheme()
     val rawTintAlpha = dsMaterialCardColor(base).alpha
-    val surfaceAlpha = rawTintAlpha.coerceIn(MIN_SURFACE_ALPHA, 1f)
+    val surfaceAlpha = rawTintAlpha.coerceIn(DsMaterialPreset.minSurfaceAlpha, 1f)
     if (liquidBackdrop == null) {
         return clip(shape)
             .background(base.copy(alpha = surfaceAlpha))
@@ -619,9 +604,10 @@ fun Modifier.dsMaterialBackdrop(
         )
     }
     val radius = frostedBackdropRadius()
-    val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
-    val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
-    val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
+    val tintAlpha = rawTintAlpha.coerceIn(
+        DsMaterialPreset.frostedTintMin.resolve(isDark),
+        DsMaterialPreset.frostedTintMax.resolve(isDark),
+    )
     val frosted = dsDrawFrostedBackdrop(
         backdrop = liquidBackdrop,
         shape = shape,
@@ -643,16 +629,21 @@ internal fun dsInsetMaterialFillColor(
     isDark: Boolean,
 ): Color = when (ThemeManager.glassMaterialStyle) {
     GlassMaterialStyle.SOLID -> base
-    GlassMaterialStyle.FROSTED, GlassMaterialStyle.LIQUID_GLASS -> {
+    GlassMaterialStyle.FROSTED -> {
         val rawTintAlpha = dsMaterialCardColor(base).alpha
-        val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
-        val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
-        val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
+        val tintAlpha = rawTintAlpha.coerceIn(
+            DsMaterialPreset.frostedTintMin.resolve(isDark),
+            DsMaterialPreset.frostedTintMax.resolve(isDark),
+        )
         dsMiuixFrostedSurfaceColor(
             backdropColor = canvasBackground,
             veilTint = base.copy(alpha = tintAlpha),
             isDark = isDark,
         )
+    }
+    GlassMaterialStyle.LIQUID_GLASS -> {
+        val alpha = DsMaterialPreset.liquidGlassFloatingTint.resolve(isDark)
+        base.copy(alpha = (base.alpha * alpha).coerceIn(DsMaterialPreset.minSurfaceAlpha, 1f))
     }
 }
 
@@ -667,7 +658,6 @@ internal fun Modifier.dsInsetMaterialSurface(
     shape: Shape,
     base: Color,
     canvasBackground: Color,
-    @Suppress("UNUSED_PARAMETER") focused: Boolean = false,
 ): Modifier {
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val fill = dsInsetMaterialFillColor(base = base, canvasBackground = canvasBackground, isDark = isDark)
@@ -740,7 +730,7 @@ fun Modifier.dsEdgeMaterial(
         return dsDrawProgressiveEdgeBackdrop(
             backdrop = liquidBackdrop,
             edge = edge,
-            blurRadius = if (isLiquidGlass) 12.dp else frostedBackdropRadius(),
+            blurRadius = if (isLiquidGlass) DsMaterialPreset.liquidEdgeBlurRadius else frostedBackdropRadius(),
             fadeBrush = fade,
         )
     }

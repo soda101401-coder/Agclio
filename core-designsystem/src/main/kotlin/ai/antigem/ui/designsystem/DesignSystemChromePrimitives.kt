@@ -88,18 +88,14 @@ fun DsCircleIconButton(
     val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
     val surfaceColor = if (glass) Color.Transparent else fill
     val useLiquidCapsulePress = separatedSurface && containerColor.alpha > 0f
-    val elevationMod = Modifier.dsFloatingControlElevation(
+    val chromeMod = Modifier.dsFloatingSurfaceChrome(
         shape = CircleShape,
         isDark = isDark,
-        enabled = useLiquidCapsulePress,
+        backdropBase = if (useLiquidCapsulePress) containerColor else null,
+        pressedScale = if (animatePress) 1.10f else 1f,
+        elevationEnabled = useLiquidCapsulePress,
+        rimEnabled = useLiquidCapsulePress,
     )
-    val backdropMod = when {
-        glass -> Modifier
-            .dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
-        useLiquidCapsulePress -> Modifier
-            .dsFloatingInnerRim(CircleShape, enabled = true)
-        else -> Modifier
-    }
     val interaction = remember { MutableInteractionSource() }
     val reducedMotion = LocalReducedMotion.current
     val tactileCapsule = useLiquidCapsulePress && !(glass && dsMaterialHandlesOwnPress()) && animatePress && !reducedMotion
@@ -147,8 +143,7 @@ fun DsCircleIconButton(
                 modifier = Modifier
                     .matchParentSize()
                     .dsTactileShell(tactileState, CircleShape, enabled = true)
-                    .then(elevationMod)
-                    .then(backdropMod),
+                    .then(chromeMod),
                 content = {},
             )
             Box(
@@ -174,7 +169,7 @@ fun DsCircleIconButton(
         color = surfaceColor,
         shadowElevation = 0.dp,
         border = border,
-        modifier = modifier.size(size).then(opacityPressMod).then(elevationMod).then(backdropMod)
+        modifier = modifier.size(size).then(opacityPressMod).then(chromeMod)
     ) {
         Box(
             modifier = Modifier
@@ -225,20 +220,16 @@ fun DsTopBarCapsuleSurface(
     val isDark = isAppInDarkTheme()
     val hasFloatingSurface = backdropBase != null && backdropBase.alpha > 0f
     val glass = hasFloatingSurface && dsMaterialHasBackdrop()
-    val elevationMod = Modifier.dsFloatingControlElevation(
+    val chromeMod = Modifier.dsFloatingSurfaceChrome(
         shape = CircleShape,
         isDark = isDark,
-        enabled = hasFloatingSurface,
+        backdropBase = backdropBase,
+        pressedScale = 1.06f,
+        elevationEnabled = hasFloatingSurface,
+        rimEnabled = hasFloatingSurface,
     )
-    val backdropMod = when {
-        glass && backdropBase != null -> Modifier
-            .dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
-        hasFloatingSurface -> Modifier
-            .dsFloatingInnerRim(CircleShape, enabled = true)
-        else -> Modifier
-    }
     Surface(
-        modifier = modifier.then(elevationMod).then(backdropMod),
+        modifier = modifier.then(chromeMod),
         shape = CircleShape,
         color = if (glass) Color.Transparent else color,
         border = border,
@@ -602,9 +593,11 @@ fun DsSolidFloatingSurface(
     val isDark = isAppInDarkTheme()
     val resolvedBorder = border ?: dsFloatingControlBorder()
     Surface(
-        modifier = modifier
-            .dsFloatingControlElevation(shape = shape, isDark = isDark)
-            .dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.FLOATING),
+        modifier = modifier.dsFloatingSurfaceChrome(
+            shape = shape,
+            isDark = isDark,
+            backdropBase = null,
+        ),
         shape = shape,
         color = dsElevatedFloatingSurfaceColor().copy(alpha = 1f),
         contentColor = contentColor,
@@ -641,30 +634,18 @@ fun DsFloatingPopover(
     val materialColor = if (fixedDark || opaque) {
         base.copy(alpha = 1f)
     } else {
-        dsExpandedSurfaceColor(
-            base = base,
-            isDark = isDark,
-            minDarkAlpha = 0.92f,
-            minLightAlpha = 0.96f,
-        )
+        dsExpandedSurfaceColor(base = base, isDark = isDark)
     }
-    val resolvedShadow = shadowElevation ?: if (isDark) 14.dp else 16.dp
-    val shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f)
-    val shadowMod = if (resolvedShadow > 0.dp && shadowAlphaScale > 0.001f) {
-        Modifier.dsSoftPopoverShadow(
-            elevation = resolvedShadow,
-            cornerRadius = cornerRadius,
-            isDark = isDark,
-            alphaScale = shadowAlphaScale
-        )
-    } else Modifier
-    val surfaceModifier = modifier
-        .then(shadowMod)
-        .dsSurfaceInnerRim(
-            shape = shape,
-            tier = DsSurfaceRimTier.FLOATING,
-            enabled = base.alpha > 0.01f,
-        )
+    val resolvedShadow = shadowElevation ?: DsMaterialPreset.popoverShadowElevation.resolve(isDark)
+    val surfaceModifier = modifier.dsFloatingSurfaceChrome(
+        shape = shape,
+        isDark = isDark,
+        usePopoverShadow = true,
+        popoverCornerRadius = cornerRadius,
+        popoverElevation = resolvedShadow,
+        shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f),
+        rimEnabled = base.alpha > 0.01f,
+    )
     Surface(
         modifier = surfaceModifier,
         shape = shape,
