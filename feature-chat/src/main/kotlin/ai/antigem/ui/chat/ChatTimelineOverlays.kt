@@ -276,8 +276,27 @@ internal fun BoxScope.TimelineMentionSuggestions(
     }
 
     val hasAny = dshCandidates.isNotEmpty() || threadSuggestions.isNotEmpty() || fileSuggestions.isNotEmpty()
-    DsExpandableContent(
-        expanded = isAtMentioning && hasAny,
+    val mentionMotionStyle = ai.antigem.theme.ThemeManager.popupMotionStyle
+    val mentionReduced = AgclioDesign.reducedMotion
+    val mentionOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+    androidx.compose.animation.AnimatedVisibility(
+        visible = isAtMentioning && hasAny,
+        enter = if (mentionReduced) androidx.compose.animation.EnterTransition.None else {
+            androidx.compose.animation.fadeIn(AppMotion.Transitions.popoverAlpha(true, mentionMotionStyle, false)) +
+                androidx.compose.animation.scaleIn(
+                    animationSpec = AppMotion.Transitions.compactPopoverScaleX(true, mentionMotionStyle, false),
+                    initialScale = AppMotion.Transitions.compactPopoverClosedScaleX(mentionMotionStyle),
+                    transformOrigin = mentionOrigin,
+                )
+        },
+        exit = if (mentionReduced) androidx.compose.animation.ExitTransition.None else {
+            androidx.compose.animation.fadeOut(AppMotion.Transitions.popoverAlpha(false, mentionMotionStyle, false)) +
+                androidx.compose.animation.scaleOut(
+                    animationSpec = AppMotion.Transitions.compactPopoverScaleX(false, mentionMotionStyle, false),
+                    targetScale = AppMotion.Transitions.compactPopoverClosedScaleX(mentionMotionStyle),
+                    transformOrigin = mentionOrigin,
+                )
+        },
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(start = 14.dp, end = 14.dp, top = topOverlayPadding + 8.dp, bottom = bottomOverlayPadding + 6.dp)

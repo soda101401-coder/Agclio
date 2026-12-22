@@ -118,8 +118,9 @@ internal fun TopBarMorphingContextHudOverlay(
     val reduced = AgclioDesign.reducedMotion
     val dark = isAppInDarkTheme()
     val duoShader = rememberDuoFoldShader()
-    val dismiss = remember(pull, reduced, scope) {
-        { pull.finish(scope, open = false, reduced = reduced) }
+    val motionStyle = ai.antigem.theme.ThemeManager.popupMotionStyle
+    val dismiss = remember(pull, reduced, scope, motionStyle) {
+        { pull.finish(scope, open = false, reduced = reduced, motionStyle = motionStyle) }
     }
     BackHandler(onBack = dismiss)
 

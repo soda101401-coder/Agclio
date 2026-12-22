@@ -405,8 +405,7 @@ class DsTactileState internal constructor(
                     val delta = change.position - origin
                     val shortest = minOf(size.width, size.height).toFloat()
                     val pullLimit = if (shortest > 1f) {
-                        val flLimit = shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION
-                        if (preset == DsTactilePreset.CARD) flLimit.coerceAtMost(maxTravelPx) else flLimit
+                        shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION
                     } else {
                         maxTravelPx
                     }
@@ -432,9 +431,17 @@ class DsTactileState internal constructor(
         val snapThreshold = AppMotion.ElasticPress.LIFT_SNAP
         val pJob = animationScope.launch {
             if (!canceled && pressAnim.value < snapThreshold) {
-                pressAnim.animateTo(1f, pressInSpec)
+                try {
+                    pressAnim.animateTo(1f, pressInSpec) {
+                        if (value >= snapThreshold) {
+                            throw LiftSnapReachedException
+                        }
+                    }
+                } catch (_: LiftSnapReachedException) {
+                    // FlClash navigation_dock.dart:827-833: rebound immediately on reaching LIFT_SNAP.
+                }
             }
-            pressAnim.animateTo(0f, spec)
+            pressAnim.animateTo(0f, spec, initialVelocity = pressAnim.velocity)
         }
         val xSpec = if (canceled) scrollCancelSpec else releaseXSpec
         val xJob = animationScope.launch { offsetXAnim.animateTo(0f, xSpec, initialVelocity = initialVx) }
@@ -590,3 +597,5 @@ fun Modifier.dsTactileContent(
         scaleY = t.contentScale
     }
 }
+
+internal object LiftSnapReachedException : Exception()

@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Job
+import kotlin.math.hypot
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -52,8 +53,11 @@ internal object DsElasticPressPhysics {
         ) {
             return 0f to 0f
         }
-        return DsTactilePhysics.elasticRubberBandAxis(deltaX, maxPullPx) to
-            DsTactilePhysics.elasticRubberBandAxis(deltaY, maxPullPx)
+        val dist = hypot(deltaX.toDouble(), deltaY.toDouble()).toFloat()
+        if (dist <= EPSILON) return 0f to 0f
+        val pulled = DsTactilePhysics.elasticRubberBandAxis(dist, maxPullPx)
+        val scale = pulled / dist
+        return (deltaX * scale) to (deltaY * scale)
     }
 }
 
@@ -97,9 +101,17 @@ fun Modifier.dsElasticPress(
                     val spec = if (canceled) AppMotion.Springs.tactileScrollCancel() else Ios27Motion.elasticPressRelease()
                     pressJob = scope.launch {
                         if (!canceled && pressAnim.value < AppMotion.ElasticPress.LIFT_SNAP) {
-                            pressAnim.animateTo(1f, Ios27Motion.elasticPressIn())
+                            try {
+                                pressAnim.animateTo(1f, Ios27Motion.elasticPressIn()) {
+                                    if (value >= AppMotion.ElasticPress.LIFT_SNAP) {
+                                        throw LiftSnapReachedException
+                                    }
+                                }
+                            } catch (_: LiftSnapReachedException) {
+                                // FlClash navigation_dock.dart:827-833: rebound immediately on reaching LIFT_SNAP.
+                            }
                         }
-                        pressAnim.animateTo(0f, spec)
+                        pressAnim.animateTo(0f, spec, initialVelocity = pressAnim.velocity)
                     }
                     pullXJob = scope.launch { pullXAnim.animateTo(0f, spec) }
                     pullYJob = scope.launch { pullYAnim.animateTo(0f, spec) }
@@ -136,7 +148,7 @@ fun Modifier.dsElasticPress(
                                 val delta = tracked.position - downPos
                                 val shortest = minOf(size.width, size.height).toFloat()
                                 val limit = if (shortest > 1f) {
-                                    (shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION).coerceAtMost(maxPullFallbackPx)
+                                    shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION
                                 } else {
                                     maxPullFallbackPx
                                 }

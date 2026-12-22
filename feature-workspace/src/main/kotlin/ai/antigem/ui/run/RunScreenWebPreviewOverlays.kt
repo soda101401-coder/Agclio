@@ -178,7 +178,13 @@ internal fun AgentStatusPill(
     modifier: Modifier = Modifier,
 ) {
     val visible = paused || action != null
-    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
+    val reduced = AgclioDesign.reducedMotion
+    AnimatedVisibility(
+        visible = visible,
+        enter = ai.antigem.theme.AppMotion.Transitions.badgePopEnter(reduced),
+        exit = ai.antigem.theme.AppMotion.Transitions.badgePopExit(reduced),
+        modifier = modifier,
+    ) {
         val shape = RoundedCornerShape(AgclioDesign.radii.pill)
         val accent = if (paused) AppColors.current.warning else AppColors.current.info
         val text = when {
@@ -239,7 +245,13 @@ internal fun HmrPulseChip(
             visible = false
         }
     }
-    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
+    val reduced = AgclioDesign.reducedMotion
+    AnimatedVisibility(
+        visible = visible,
+        enter = ai.antigem.theme.AppMotion.Transitions.badgePopEnter(reduced),
+        exit = ai.antigem.theme.AppMotion.Transitions.badgePopExit(reduced),
+        modifier = modifier,
+    ) {
         val isErr = status == "error"
         val tint = if (isErr) AppColors.current.danger else AppColors.current.accentTeal
         val shape = RoundedCornerShape(AgclioDesign.radii.pill)

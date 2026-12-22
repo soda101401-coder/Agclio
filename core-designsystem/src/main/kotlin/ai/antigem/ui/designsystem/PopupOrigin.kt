@@ -135,8 +135,8 @@ internal fun popupContainerFrame(
 ): PopupContainerFrame {
     val p = progress.coerceAtLeast(0f)
     val clamped = p.coerceIn(0f, 1f)
-    val width = (bounds.anchorWidth + (bounds.cardWidth - bounds.anchorWidth) * p).coerceAtLeast(1f)
-    val height = (bounds.anchorHeight + (bounds.cardHeight - bounds.anchorHeight) * p).coerceAtLeast(1f)
+    val width = (bounds.anchorWidth + (bounds.cardWidth - bounds.anchorWidth) * clamped).coerceAtLeast(1f)
+    val height = (bounds.anchorHeight + (bounds.cardHeight - bounds.anchorHeight) * clamped).coerceAtLeast(1f)
     val left = bounds.anchorLeft * (1f - clamped)
     val top = bounds.anchorTop * (1f - clamped)
     val dockedRadius = minOf(bounds.anchorWidth, bounds.anchorHeight) * 0.5f

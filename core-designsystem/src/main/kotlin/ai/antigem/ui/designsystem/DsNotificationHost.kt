@@ -171,7 +171,8 @@ fun DsWindowNotificationOverlay(
         val density = LocalDensity.current
         val statusBarTop = if (useStatusBarsInset) WindowInsets.statusBars.getTop(density) else 0
         val shadowCompensationPx = with(density) { (DS_POPOVER_SHADOW_INSET - 4.dp).roundToPx() }
-        val top = (statusBarTop + with(density) { topOffsetDp.roundToPx() } - shadowCompensationPx).coerceAtLeast(0)
+        val minTopInsetPx = with(density) { 8.dp.toPx() }.toInt()
+        val top = (statusBarTop + with(density) { topOffsetDp.roundToPx() } - shadowCompensationPx).coerceAtLeast(minTopInsetPx)
         // Move the small window, not the card outside its own window's clipping bounds.
         Popup(
             alignment = Alignment.TopCenter,
@@ -366,9 +367,8 @@ private fun DsNotificationContent(
                         .graphicsLayer {
                             val offset = frame.dragPx
                             if (!windowMoves) translationY = offset
-                            val fraction = (-offset / (dismissThresholdPx * 2.5f)).coerceIn(0f, 0.12f)
-                            scaleX = if (reduced) 1f else 1f - fraction * 0.5f
-                            scaleY = scaleX
+                            scaleX = 1f
+                            scaleY = 1f
                         }
                         .then(
                             when {

@@ -110,18 +110,17 @@ object AppMotion {
     }
 
     internal object LiquidGlassControls {
-        val switchLift = spring<Float>(
-            dampingRatio = Ios27Motion.ElasticPressInDampingRatio,
-            stiffness = Ios27Motion.ElasticPressInStiffness,
-            visibilityThreshold = 0.001f,
-        )
+        private val EaseOutBack = CubicBezierEasing(0.175f, 0.885f, 0.32f, 1.275f)
+        private val EaseOutCubic = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
+        // FlClash prism_ui/lib/switch.dart: 150ms easeOutCubic lift, 300ms easeOutBack toggle.
+        val switchLift: FiniteAnimationSpec<Float> = tween(150, easing = EaseOutCubic)
         val sliderLift = spring<Float>(
             dampingRatio = Ios27Motion.ElasticPressInDampingRatio,
             stiffness = Ios27Motion.ElasticPressInStiffness,
             visibilityThreshold = 0.001f,
         )
-        val liftReturn = spring<Float>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
-        val switchSettle = spring<Float>(dampingRatio = 0.68f, stiffness = 420f)
+        val liftReturn: FiniteAnimationSpec<Float> = tween(150, easing = EaseOutCubic)
+        val switchSettle: FiniteAnimationSpec<Float> = tween(300, easing = EaseOutBack)
     }
 
     object Durations {
@@ -464,7 +463,7 @@ object AppMotion {
         fun switchLift(reduced: Boolean = false): FiniteAnimationSpec<Float> =
             if (reduced) snap() else spring(dampingRatio = 0.68f, stiffness = 420f)
 
-        /** 顶栏下拉上下文 HUD 松手归位弹簧（关闭时无回弹，打开时随弹窗动效档位切换阻尼）。 */
+        /** 顶栏下拉上下文 HUD 松手归位弹簧（打开与关闭均随弹窗动效档位切换）。 */
         fun topBarHudSettle(
             style: PopupMotionStyle,
             reduced: Boolean = false,
@@ -475,6 +474,10 @@ object AppMotion {
                 spring(dampingRatio = 0.72f, stiffness = 310f, visibilityThreshold = 0.001f)
             open ->
                 spring(dampingRatio = 0.88f, stiffness = 390f, visibilityThreshold = 0.001f)
+            style == PopupMotionStyle.JELLY ->
+                Ios27Motion.popupDropletReturnSpring(reducedMotion = false)
+            style == PopupMotionStyle.BOUNCY ->
+                spring(dampingRatio = 0.84f, stiffness = 340f, visibilityThreshold = 0.001f)
             else ->
                 spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 430f, visibilityThreshold = 0.001f)
         }
@@ -598,9 +601,9 @@ object AppMotion {
         fun notificationExit(reducedMotion: Boolean): ExitTransition =
             if (reducedMotion) ExitTransition.None
             else slideOutVertically(
-                tween(Ios27Motion.BannerExitDurationMs, easing = Easings.EmphasizedAccelerate)
+                tween(Ios27Motion.BannerExitDurationMs, easing = CubicBezierEasing(0.42f, 0f, 1f, 1f))
             ) { -it } +
-                fadeOut(tween(Ios27Motion.BannerExitDurationMs, easing = LinearEasing))
+                fadeOut(tween(Ios27Motion.BannerExitDurationMs, easing = CubicBezierEasing(0.42f, 0f, 1f, 1f)))
 
         /** 小型角标 / 状态圆点统一弹入与退出（缩放 0.72f + 淡入淡出）。 */
         fun badgePopEnter(reduced: Boolean = false): EnterTransition =
@@ -735,12 +738,12 @@ object AppMotion {
                 BackTransitionStyle.IOS_PARALLAX -> if (forward) {
                     ContentTransform(
                         targetContentEnter = slideInHorizontally(offsetSpec) { it },
-                        initialContentExit = slideOutHorizontally(offsetSpec) { -(it * 0.28f).roundToInt() },
+                        initialContentExit = slideOutHorizontally(offsetSpec) { -(it * 0.30f).roundToInt() },
                         targetContentZIndex = zIndex
                     )
                 } else {
                     ContentTransform(
-                        targetContentEnter = slideInHorizontally(offsetSpec) { -(it * 0.28f).roundToInt() },
+                        targetContentEnter = slideInHorizontally(offsetSpec) { -(it * 0.30f).roundToInt() },
                         initialContentExit = slideOutHorizontally(offsetSpec) { it },
                         targetContentZIndex = zIndex
                     )
@@ -784,12 +787,20 @@ object AppMotion {
             val backCurve = PageBackCurve
             val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.FAST, easing = backCurve)
             val floatSpec = tween<Float>(Durations.FAST, easing = backCurve)
-            return ContentTransform(
-                targetContentEnter = scaleIn(floatSpec, initialScale = PageBackMinScale),
-                initialContentExit = slideOutHorizontally(offsetSpec) { it * direction } +
-                    scaleOut(floatSpec, targetScale = PageBackMinScale, transformOrigin = TransformOrigin.Center),
-                targetContentZIndex = -1f
-            )
+            return if (style == BackTransitionStyle.IOS_PARALLAX) {
+                ContentTransform(
+                    targetContentEnter = slideInHorizontally(offsetSpec) { -(it * 0.30f).roundToInt() * direction },
+                    initialContentExit = slideOutHorizontally(offsetSpec) { it * direction },
+                    targetContentZIndex = -1f
+                )
+            } else {
+                ContentTransform(
+                    targetContentEnter = scaleIn(floatSpec, initialScale = PageBackMinScale),
+                    initialContentExit = slideOutHorizontally(offsetSpec) { it * direction } +
+                        scaleOut(floatSpec, targetScale = PageBackMinScale, transformOrigin = TransformOrigin.Center),
+                    targetContentZIndex = -1f
+                )
+            }
         }
 
         fun expand(reducedMotion: Boolean): EnterTransition =
@@ -824,7 +835,7 @@ object AppMotion {
                 initialScale = topBarExpandCardJellyStartX(style),
                 transformOrigin = transformOrigin,
                 animationSpec = topBarExpandCardJellyScaleX(true, style, reducedMotion = false)
-            )
+            ) + fadeIn(popoverAlpha(open = true, style = style))
         }
 
         /** 顶栏右上角锚点大卡片收起转场（对标 FlClash UnfoldMotion 与 dropletReturn）。 */

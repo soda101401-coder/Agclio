@@ -19,10 +19,10 @@ fun isJellyPopupMotionEnabled(): Boolean =
 /**
  * Shared popup return motion aligned to FlClash (`prism_ui/lib/popup.dart`):
  * - Geometry returns on `dropletSpring` (`stiffness = 165, dampingRatio = 0.80`).
- * - Content fades cleanly over `100ms` so labels disappear crisply during return.
+ * - Content fades cleanly over `50ms` (`_dropletContentOut = 0.1 * 500ms`).
  */
 internal object AppPopupLanding {
-    const val CONTENT_EXIT_DURATION_MS = 100
+    const val CONTENT_EXIT_DURATION_MS = 50
 
     fun scaleX(style: PopupMotionStyle): FiniteAnimationSpec<Float> =
         if (style == PopupMotionStyle.JELLY) {

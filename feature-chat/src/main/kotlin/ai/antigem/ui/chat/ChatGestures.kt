@@ -571,8 +571,9 @@ internal fun MessageAnchorScrubber(
             }
             val viewportHeight = maxHeight
             val pivot = TransformOrigin(if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else 0f, 0f)
-            val enterSpec = AppMotion.popoverReveal(open = true)
-            val exitSpec = AppMotion.popoverReveal(open = false)
+            val motionStyle = ThemeManager.popupMotionStyle
+            val enterSpec = AppMotion.Transitions.popoverAlpha(open = true, style = motionStyle, reducedMotion = reduced)
+            val exitSpec = AppMotion.Transitions.popoverAlpha(open = false, style = motionStyle, reducedMotion = reduced)
             AnimatedVisibility(
                 visibleState = preview,
                 modifier = Modifier.align(Alignment.TopEnd)

@@ -56,26 +56,8 @@ internal fun FileExplorerBottomBar(
     if (state.selecting && state.selected.isNotEmpty()) {
         lastSelection = state.selected.values.toList()
     }
-    val swapEnter = remember(reducedMotion) {
-        if (reducedMotion) EnterTransition.None
-        else fadeIn(tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)) +
-            slideInVertically(tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)) { it / 4 } +
-            scaleIn(
-                initialScale = 0.96f,
-                transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)
-            )
-    }
-    val swapExit = remember(reducedMotion) {
-        if (reducedMotion) ExitTransition.None
-        else fadeOut(tween(AppMotion.Durations.MICRO, easing = AppMotion.Easings.Standard)) +
-            slideOutVertically(tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.Standard)) { it / 4 } +
-            scaleOut(
-                targetScale = 0.96f,
-                transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.Standard)
-            )
-    }
+    val swapEnter = remember(reducedMotion) { AppMotion.Transitions.selectionBarEnter(reducedMotion) }
+    val swapExit = remember(reducedMotion) { AppMotion.Transitions.selectionBarExit(reducedMotion) }
     val collapseFraction = if (state.showFloatingBottomDock) dockCollapseProgress().coerceIn(0f, 1f) else 0f
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         DsExpandableContent(expanded = state.busy != null) {

@@ -115,6 +115,9 @@ internal fun DsLiquidSwitchImpl(
         if (reducedMotion) {
             toggleAnim.snapTo(target)
         } else {
+            if (interactive && kotlin.math.abs(toggleAnim.value - target) > 0.5f) {
+                triggerTapLift()
+            }
             toggleAnim.animateTo(
                 targetValue = target,
                 animationSpec = AppMotion.LiquidGlassControls.switchSettle

@@ -23,6 +23,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -200,13 +204,18 @@ fun DsPredictiveBackOverlay(
                     commitInFlight[0] = true
                     animJob[0] = scope.launch {
                         try {
-                            animate(
-                                initialValue = commitProgress,
-                                targetValue = 1f,
-                                animationSpec = tween(
+                            val commitSpec = if (preset == DsPredictiveBackPreset.IOS_PARALLAX) {
+                                Ios27Motion.dragBackReleaseSpring(reducedMotion)
+                            } else {
+                                tween(
                                     durationMillis = AppMotion.Durations.FAST,
                                     easing = AppMotion.Easings.EmphasizedAccelerate
                                 )
+                            }
+                            animate(
+                                initialValue = commitProgress,
+                                targetValue = 1f,
+                                animationSpec = commitSpec
                             ) { value, _ ->
                                 if (gestureToken[0] != token || !latestEnabled) {
                                     throw CancellationException("Back commit ended")
@@ -323,6 +332,32 @@ fun DsPredictiveBackOverlay(
                     }
 
                     clip = false
+                }
+                .drawWithContent {
+                    if (preset == DsPredictiveBackPreset.IOS_PARALLAX && !heldOffscreen) {
+                        val p = visualProgress.coerceIn(0f, 1f)
+                        val c = commitProgress.coerceIn(0f, 1f)
+                        if (p > 0f || c > 0f) {
+                            val shadowW = 36.dp.toPx()
+                            val edgeX = if (swipeDirection >= 0f) 0f else size.width
+                            val endX = if (swipeDirection >= 0f) -shadowW else size.width + shadowW
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    0.000f to Color.Black.copy(alpha = 0.04f * 0.5000f),
+                                    0.167f to Color.Black.copy(alpha = 0.04f * 0.3085f),
+                                    0.333f to Color.Black.copy(alpha = 0.04f * 0.1587f),
+                                    0.500f to Color.Black.copy(alpha = 0.04f * 0.0668f),
+                                    0.667f to Color.Black.copy(alpha = 0.04f * 0.0228f),
+                                    1.000f to Color.Transparent,
+                                    startX = edgeX,
+                                    endX = endX,
+                                ),
+                                topLeft = Offset(minOf(edgeX, endX), 0f),
+                                size = Size(shadowW, size.height),
+                            )
+                        }
+                    }
+                    drawContent()
                 }
         ) {
             content()
