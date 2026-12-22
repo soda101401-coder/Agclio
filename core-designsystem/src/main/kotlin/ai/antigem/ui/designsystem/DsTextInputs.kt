@@ -626,7 +626,6 @@ fun DsSearchField(
         return
     }
     val closeAlpha = ((adjacentProgress - 0.5f) / 0.4f).coerceIn(0f, 1f)
-    val closeTactile = rememberDsTactileState(DsTactilePreset.CAPSULE)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -672,14 +671,12 @@ fun DsSearchField(
                         alpha = closeAlpha
                         transformOrigin = TransformOrigin(0f, 0.5f)
                     }
-                    .then(if (!adjacentActive) Modifier.clearAndSetSemantics {} else Modifier)
-                    .dsTactilePointer(closeTactile, enabled = adjacentActive && enabled),
+                    .then(if (!adjacentActive) Modifier.clearAndSetSemantics {} else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .dsTactileShell(closeTactile, CircleShape, enabled = adjacentActive && enabled)
                         .then(pillSurfaceModifier)
                 )
                 DsIconButton(

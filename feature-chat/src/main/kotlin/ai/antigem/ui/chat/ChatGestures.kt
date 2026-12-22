@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.ThemeManager
 import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -587,9 +588,9 @@ internal fun MessageAnchorScrubber(
                     }
                     .padding(end = railWidth + 4.dp),
                 enter = if (reduced) EnterTransition.None else fadeIn(enterSpec) +
-                    scaleIn(enterSpec, initialScale = AppMotion.Transitions.PopoverClosedScale, transformOrigin = pivot),
+                    scaleIn(enterSpec, initialScale = AppMotion.Transitions.popoverClosedScale(ThemeManager.popupMotionStyle), transformOrigin = pivot),
                 exit = if (reduced) ExitTransition.None else fadeOut(exitSpec) +
-                    scaleOut(exitSpec, targetScale = AppMotion.Transitions.PopoverClosedScale, transformOrigin = pivot),
+                    scaleOut(exitSpec, targetScale = AppMotion.Transitions.popoverClosedScale(ThemeManager.popupMotionStyle), transformOrigin = pivot),
             ) {
                 DsFloatingPopover(
                     modifier = Modifier.width(previewWidth).onSizeChanged { previewHeightPx = it.height },

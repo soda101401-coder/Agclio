@@ -405,16 +405,16 @@ object AppMotion {
 
         internal fun collapseReboundX(style: PopupMotionStyle): SpringSpec<Float> =
             if (style == PopupMotionStyle.JELLY) {
-                spring(dampingRatio = 0.34f, stiffness = 330f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.75f, stiffness = 360f, visibilityThreshold = 0.001f)
             } else {
-                spring(dampingRatio = 0.44f, stiffness = 420f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.80f, stiffness = 440f, visibilityThreshold = 0.001f)
             }
 
         internal fun collapseReboundY(style: PopupMotionStyle): SpringSpec<Float> =
             if (style == PopupMotionStyle.JELLY) {
-                spring(dampingRatio = 0.30f, stiffness = 390f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.72f, stiffness = 380f, visibilityThreshold = 0.001f)
             } else {
-                spring(dampingRatio = 0.40f, stiffness = 490f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.78f, stiffness = 460f, visibilityThreshold = 0.001f)
             }
 
         fun capsuleStretchX(): SpringSpec<Float> =
@@ -432,29 +432,25 @@ object AppMotion {
         fun jellyTrail(): SpringSpec<Float> =
             spring(dampingRatio = 0.72f, stiffness = 480f, visibilityThreshold = 0.5f)
 
-        /** M03: critically damped disclosure spring — smooth, interruptible, zero list-jitter overshoot. */
+        /** FlClash UnfoldMotion spring (`k = 631.65, dampingRatio = 1.0`, ~250ms, zero overshoot). */
         fun disclosureSize(reducedMotion: Boolean = false): FiniteAnimationSpec<IntSize> =
-            if (reducedMotion) snap()
-            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f, visibilityThreshold = IntSize.VisibilityThreshold)
+            Ios27Motion.unfoldSpring(reducedMotion = reducedMotion, visibilityThreshold = IntSize.VisibilityThreshold)
 
         fun disclosureFloat(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
-            if (reducedMotion) snap()
-            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
+            Ios27Motion.unfoldSpring(reducedMotion = reducedMotion)
 
         /** 顶栏玻璃「+」展开按钮旋转弹簧（45° 轻微回弹）。 */
         fun topBarExpandRotate(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
             if (reducedMotion) snap()
             else spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)
 
-        /** 顶栏右上角锚点展开大卡片入场弹簧。 */
+        /** FlClash UnfoldMotion card enter spring (`k = 631.65, dampingRatio = 1.0`). */
         fun <T> topBarExpandCardEnter(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
-            if (reducedMotion) snap()
-            else spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
+            Ios27Motion.unfoldSpring(reducedMotion = reducedMotion)
 
-        /** 顶栏右上角锚点展开大卡片退场弹簧（无回弹干脆收起）。 */
+        /** FlClash UnfoldMotion card exit spring (`k = 631.65, dampingRatio = 1.0`). */
         fun <T> topBarExpandCardExit(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
-            if (reducedMotion) snap()
-            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+            Ios27Motion.unfoldSpring(reducedMotion = reducedMotion)
 
         /** 滚动折叠浮层 / 输入栏收起与恢复弹簧（轻微阻尼无明显回弹）。 */
         fun <T> scrollCollapse(reduced: Boolean = false): FiniteAnimationSpec<T> =
@@ -810,7 +806,7 @@ object AppMotion {
                 shrinkTowards = Alignment.Top
             ) + fadeOut(tween(Durations.NORMAL, easing = Easings.Standard))
 
-        /** 顶栏右上角锚点大卡片弹簧展开转场（配合 Modifier.dsCollapsibleGap 推开下方列表）。 */
+        /** 顶栏右上角锚点大卡片弹簧展开转场（对标 FlClash UnfoldMotion，无冲突双重缩放）。 */
         fun topBarExpandCardEnter(
             reducedMotion: Boolean,
             transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
@@ -820,18 +816,18 @@ object AppMotion {
             style == PopupMotionStyle.CRISP -> expandVertically(
                 animationSpec = Springs.topBarExpandCardEnter(),
                 expandFrom = Alignment.Top
-            ) + fadeIn(standardTween(Durations.NORMAL)) + scaleIn(
-                initialScale = 0.96f,
-                transformOrigin = transformOrigin,
-                animationSpec = Springs.topBarExpandCardEnter()
             )
             else -> expandVertically(
                 animationSpec = Springs.topBarExpandCardEnter(),
                 expandFrom = Alignment.Top
-            ) + fadeIn(standardTween(Durations.NORMAL))
+            ) + scaleIn(
+                initialScale = topBarExpandCardJellyStartX(style),
+                transformOrigin = transformOrigin,
+                animationSpec = topBarExpandCardJellyScaleX(true, style, reducedMotion = false)
+            )
         }
 
-        /** 顶栏右上角锚点大卡片收起转场（CRISP 干脆收起；果冻档位由卡片独立双轴图层接管缩放）。 */
+        /** 顶栏右上角锚点大卡片收起转场（对标 FlClash UnfoldMotion 与 dropletReturn）。 */
         fun topBarExpandCardExit(
             reducedMotion: Boolean,
             transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
@@ -841,27 +837,27 @@ object AppMotion {
             style == PopupMotionStyle.CRISP -> shrinkVertically(
                 animationSpec = Springs.topBarExpandCardExit(),
                 shrinkTowards = Alignment.Top
-            ) + fadeOut(standardTween(Durations.FAST)) + scaleOut(
-                targetScale = 0.96f,
-                transformOrigin = transformOrigin,
-                animationSpec = Springs.topBarExpandCardExit()
             )
             else -> shrinkVertically(
-                animationSpec = AppPopupLanding.finish(style),
+                animationSpec = Springs.topBarExpandCardExit(),
                 shrinkTowards = Alignment.Top
+            ) + scaleOut(
+                targetScale = topBarExpandCardJellyStartX(style),
+                transformOrigin = transformOrigin,
+                animationSpec = topBarExpandCardJellyScaleX(false, style, reducedMotion = false)
             ) + fadeOut(AppPopupLanding.finish(style))
         }
 
         fun topBarExpandCardJellyStartX(style: PopupMotionStyle): Float = when (style) {
             PopupMotionStyle.CRISP -> 1f
-            PopupMotionStyle.BOUNCY -> 0.90f
-            PopupMotionStyle.JELLY -> 0.84f
+            PopupMotionStyle.BOUNCY -> 0.95f
+            PopupMotionStyle.JELLY -> 0.92f
         }
 
         fun topBarExpandCardJellyStartY(style: PopupMotionStyle): Float = when (style) {
             PopupMotionStyle.CRISP -> 1f
-            PopupMotionStyle.BOUNCY -> 0.85f
-            PopupMotionStyle.JELLY -> 0.78f
+            PopupMotionStyle.BOUNCY -> 0.95f
+            PopupMotionStyle.JELLY -> 0.92f
         }
 
         fun topBarExpandCardJellyScaleX(
@@ -871,9 +867,8 @@ object AppMotion {
         ): FiniteAnimationSpec<Float> = when {
             reducedMotion || style == PopupMotionStyle.CRISP -> snap()
             open && style == PopupMotionStyle.BOUNCY ->
-                spring(dampingRatio = 0.56f, stiffness = 360f, visibilityThreshold = 0.001f)
-            open ->
-                spring(dampingRatio = 0.44f, stiffness = 285f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.80f, stiffness = 460f, visibilityThreshold = 0.001f)
+            open -> Ios27Motion.popupOpenSpring(reducedMotion = false)
             else -> AppPopupLanding.scaleX(style)
         }
 
@@ -884,9 +879,8 @@ object AppMotion {
         ): FiniteAnimationSpec<Float> = when {
             reducedMotion || style == PopupMotionStyle.CRISP -> snap()
             open && style == PopupMotionStyle.BOUNCY ->
-                spring(dampingRatio = 0.52f, stiffness = 430f, visibilityThreshold = 0.001f)
-            open ->
-                spring(dampingRatio = 0.40f, stiffness = 350f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.80f, stiffness = 460f, visibilityThreshold = 0.001f)
+            open -> Ios27Motion.popupOpenSpring(reducedMotion = false)
             else -> AppPopupLanding.scaleY(style)
         }
 
@@ -942,9 +936,8 @@ object AppMotion {
             reducedMotion -> snap()
             style == PopupMotionStyle.CRISP -> popoverScale(open, reducedMotion = false)
             open && style == PopupMotionStyle.BOUNCY ->
-                spring(dampingRatio = 0.56f, stiffness = 360f, visibilityThreshold = 0.001f)
-            open ->
-                spring(dampingRatio = 0.44f, stiffness = 285f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.80f, stiffness = 460f, visibilityThreshold = 0.001f)
+            open -> Ios27Motion.popupOpenSpring(reducedMotion = false)
             else -> AppPopupLanding.scaleX(style)
         }
 
@@ -956,9 +949,8 @@ object AppMotion {
             reducedMotion -> snap()
             style == PopupMotionStyle.CRISP -> popoverScale(open, reducedMotion = false)
             open && style == PopupMotionStyle.BOUNCY ->
-                spring(dampingRatio = 0.52f, stiffness = 430f, visibilityThreshold = 0.001f)
-            open ->
-                spring(dampingRatio = 0.40f, stiffness = 350f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.80f, stiffness = 460f, visibilityThreshold = 0.001f)
+            open -> Ios27Motion.popupOpenSpring(reducedMotion = false)
             else -> AppPopupLanding.scaleY(style)
         }
 
@@ -978,14 +970,14 @@ object AppMotion {
 
         fun compactPopoverClosedScaleX(style: PopupMotionStyle): Float = when (style) {
             PopupMotionStyle.CRISP -> 1f
-            PopupMotionStyle.BOUNCY -> 0.90f
-            PopupMotionStyle.JELLY -> 0.84f
+            PopupMotionStyle.BOUNCY -> 0.94f
+            PopupMotionStyle.JELLY -> 0.90f
         }
 
         fun compactPopoverClosedScaleY(style: PopupMotionStyle): Float = when (style) {
             PopupMotionStyle.CRISP -> 1f
-            PopupMotionStyle.BOUNCY -> 0.86f
-            PopupMotionStyle.JELLY -> 0.78f
+            PopupMotionStyle.BOUNCY -> 0.94f
+            PopupMotionStyle.JELLY -> 0.90f
         }
 
         fun compactPopoverScaleX(
@@ -995,9 +987,8 @@ object AppMotion {
         ): FiniteAnimationSpec<Float> = when {
             reducedMotion || style == PopupMotionStyle.CRISP -> snap()
             open && style == PopupMotionStyle.BOUNCY ->
-                spring(dampingRatio = 0.56f, stiffness = 380f, visibilityThreshold = 0.001f)
-            open ->
-                spring(dampingRatio = 0.44f, stiffness = 300f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.80f, stiffness = 460f, visibilityThreshold = 0.001f)
+            open -> Ios27Motion.popupOpenSpring(reducedMotion = false)
             else -> AppPopupLanding.scaleX(style)
         }
 
@@ -1008,9 +999,8 @@ object AppMotion {
         ): FiniteAnimationSpec<Float> = when {
             reducedMotion || style == PopupMotionStyle.CRISP -> snap()
             open && style == PopupMotionStyle.BOUNCY ->
-                spring(dampingRatio = 0.52f, stiffness = 450f, visibilityThreshold = 0.001f)
-            open ->
-                spring(dampingRatio = 0.40f, stiffness = 365f, visibilityThreshold = 0.001f)
+                spring(dampingRatio = 0.80f, stiffness = 460f, visibilityThreshold = 0.001f)
+            open -> Ios27Motion.popupOpenSpring(reducedMotion = false)
             else -> AppPopupLanding.scaleY(style)
         }
 

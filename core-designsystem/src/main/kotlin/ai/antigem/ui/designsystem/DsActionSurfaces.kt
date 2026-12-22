@@ -606,11 +606,10 @@ fun DsAnchoredPopup(
                 alphaAnim.snapTo(1f)
                 scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle))
             } else {
-                val openSpring = Ios27Motion.popupOpenSpring(reducedMotion = false)
                 coroutineScope {
-                    launch { scaleXAnim.animateTo(1f, openSpring) }
-                    launch { scaleYAnim.animateTo(1f, openSpring) }
-                    launch { alphaAnim.animateTo(1f, Ios27Motion.popupAlphaSpring(open = true)) }
+                    launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.popoverScaleX(true, motionStyle)) }
+                    launch { scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle)) }
+                    launch { alphaAnim.animateTo(1f, AppMotion.Transitions.popoverAlpha(true, motionStyle)) }
                 }
             }
         } else if (mounted) {
@@ -624,11 +623,10 @@ fun DsAnchoredPopup(
                     AppMotion.Transitions.popoverScaleY(false, motionStyle)
                 )
             } else {
-                val closeSpring = Ios27Motion.popupCloseSpring(reducedMotion = false)
                 coroutineScope {
-                    launch { scaleXAnim.animateTo(closedScale, closeSpring) }
-                    launch { scaleYAnim.animateTo(closedScale, closeSpring) }
-                    launch { alphaAnim.animateTo(0f, Ios27Motion.popupAlphaSpring(open = false)) }
+                    launch { scaleXAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleX(false, motionStyle)) }
+                    launch { scaleYAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleY(false, motionStyle)) }
+                    launch { alphaAnim.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
                 }
             }
             mounted = false
@@ -700,7 +698,7 @@ fun DsAnchoredPopup(
             DsClearMaterialBackdrop {
             val jellyProgress = {
                 val denom = (1f - closedScale).coerceAtLeast(0.01f)
-                ((scaleYAnim.value - closedScale) / denom).coerceIn(0f, 1.04f)
+                ((scaleYAnim.value - closedScale) / denom).coerceAtLeast(0f)
             }
             Box(
                 if (jelly && containerBounds != null) {

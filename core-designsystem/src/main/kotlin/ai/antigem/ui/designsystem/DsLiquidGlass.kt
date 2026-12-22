@@ -513,7 +513,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
 internal suspend fun PointerInputScope.dsInspectDragGestures(
     ignoreConsumed: Boolean = false,
     // Cards observe after descendants and parents settle ownership; a clickable can consume up.
-    observeConsumedClickRelease: Boolean = false,
+    observeConsumedClickRelease: Boolean = true,
     onDragStart: (down: PointerInputChange) -> Unit = {},
     onDragEnd: (change: PointerInputChange) -> Unit = {},
     onDragCancel: () -> Unit = {},
@@ -541,7 +541,7 @@ internal suspend fun PointerInputScope.dsInspectDragGestures(
 private suspend inline fun AwaitPointerEventScope.dsTrackDrag(
     pointerId: PointerId,
     ignoreConsumed: Boolean = false,
-    observeConsumedClickRelease: Boolean = false,
+    observeConsumedClickRelease: Boolean = true,
     onDrag: (PointerInputChange) -> Unit,
 ): PointerInputChange? {
     val isPointerUp = currentEvent.changes.fastFirstOrNull { it.id == pointerId }?.pressed != true

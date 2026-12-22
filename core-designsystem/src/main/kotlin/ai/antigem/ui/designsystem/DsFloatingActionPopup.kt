@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -147,10 +148,12 @@ fun DsFloatingActionPopup(
     if (actions.isEmpty()) return
     val reduced = AgclioDesign.reducedMotion
     val motionStyle = ThemeManager.popupMotionStyle
+    val jelly = !reduced && motionStyle == PopupMotionStyle.JELLY
     val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
     var mounted by remember { mutableStateOf(false) }
     var positionReady by remember { mutableStateOf(false) }
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
+    val containerBounds = remember { mutableStateOf<PopupContainerBounds?>(null) }
     val scaleXAnim = remember { Animatable(closedScale) }
     val scaleYAnim = remember { Animatable(closedScale) }
     val alphaAnim = remember { Animatable(0f) }
@@ -159,6 +162,7 @@ fun DsFloatingActionPopup(
         if (expanded && !mounted) {
             positionReady = false
             origin.value = null
+            containerBounds.value = null
             val startScale = if (reduced) 1f else AppMotion.Transitions.popoverClosedScale(ThemeManager.popupMotionStyle)
             scaleXAnim.snapTo(startScale)
             scaleYAnim.snapTo(startScale)
@@ -174,6 +178,10 @@ fun DsFloatingActionPopup(
                 scaleXAnim.snapTo(1f)
                 scaleYAnim.snapTo(1f)
                 alphaAnim.snapTo(1f)
+            } else if (jelly && containerBounds.value != null) {
+                scaleXAnim.snapTo(1f)
+                alphaAnim.snapTo(1f)
+                scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle))
             } else {
                 coroutineScope {
                     launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.popoverScaleX(true, motionStyle)) }
@@ -186,6 +194,8 @@ fun DsFloatingActionPopup(
                 scaleXAnim.snapTo(closedScale)
                 scaleYAnim.snapTo(closedScale)
                 alphaAnim.snapTo(0f)
+            } else if (jelly && containerBounds.value != null) {
+                scaleYAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleY(false, motionStyle))
             } else {
                 coroutineScope {
                     launch { scaleXAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleX(false, motionStyle)) }
@@ -245,6 +255,7 @@ fun DsFloatingActionPopup(
                 val pivotX = if (currentAlignment == Alignment.Start) 0.12f else 0.88f
                 val pivotY = if (fitsBelow) 0f else 1f
                 origin.value = TransformOrigin(pivotX, pivotY)
+                containerBounds.value = popupContainerBounds(anchorBounds, offset, popupContentSize, activeEdge)
                 if (!positionReady) positionReady = true
                 return offset
             }
@@ -258,20 +269,46 @@ fun DsFloatingActionPopup(
             properties = PopupProperties(focusable = true)
         ) {
             DsClearMaterialBackdrop {
+                val usePill = actions.size <= maxPillActions
+                val openRadius = if (usePill) 24.dp else AgclioDesign.radii.cardGroup
+                val jellyProgress = {
+                    val denom = (1f - closedScale).coerceAtLeast(0.01f)
+                    ((scaleYAnim.value - closedScale) / denom).coerceAtLeast(0f)
+                }
                 Box(
-                    modifier = Modifier
-                        .graphicsLayer {
-                            val pivot = origin.value
-                            if (pivot != null) transformOrigin = pivot
-                            scaleX = scaleXAnim.value
-                            scaleY = scaleYAnim.value
-                            alpha = if (pivot == null) 0f else alphaAnim.value
-                        }
-                        .padding(shadowInset)
+                    modifier = if (jelly && containerBounds.value != null) {
+                        Modifier
+                            .padding(shadowInset)
+                            .dsJellyContainerClip(
+                                boundsProvider = { containerBounds.value },
+                                progressProvider = jellyProgress,
+                                openRadius = openRadius,
+                                visible = { origin.value != null },
+                                settledProvider = { expanded && !scaleYAnim.isRunning },
+                            )
+                    } else {
+                        Modifier
+                            .graphicsLayer {
+                                val pivot = origin.value
+                                if (pivot != null) transformOrigin = pivot
+                                scaleX = scaleXAnim.value
+                                scaleY = scaleYAnim.value
+                                alpha = if (pivot == null) 0f else alphaAnim.value
+                            }
+                            .padding(shadowInset)
+                    }
                 ) {
-                    val usePill = actions.size <= maxPillActions
                     val surfaceShape = if (usePill) CircleShape else RoundedCornerShape(AgclioDesign.radii.cardGroup)
-                    DsSolidFloatingSurface(shape = surfaceShape) {
+                    DsSolidFloatingSurface(
+                        shape = surfaceShape,
+                        modifier = if (jelly && containerBounds.value != null) {
+                            Modifier.dsJellyContentFadeThrough(
+                                boundsProvider = { containerBounds.value },
+                                progressProvider = jellyProgress,
+                                closingProvider = { !expanded },
+                            )
+                        } else Modifier,
+                    ) {
                         if (usePill) {
                             Row(
                                 modifier = Modifier.padding(5.dp),

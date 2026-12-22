@@ -8,8 +8,6 @@ import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -143,33 +141,8 @@ fun DsTopBarExpandCard(
         exit = AppMotion.Transitions.topBarExpandCardExit(reduced, cardOrigin, motionStyle),
         label = label
     ) {
-        // Let AnimatedVisibility own both axes: no snap on reversal or disposal before landing.
-        val jellyScaleX = transition.animateFloat(
-            transitionSpec = {
-                AppMotion.Transitions.topBarExpandCardJellyScaleX(
-                    targetState == EnterExitState.Visible, motionStyle, reduced
-                )
-            },
-            label = "expand_card_x"
-        ) { if (it == EnterExitState.Visible || reduced) 1f else AppMotion.Transitions.topBarExpandCardJellyStartX(motionStyle) }
-        val jellyScaleY = transition.animateFloat(
-            transitionSpec = {
-                AppMotion.Transitions.topBarExpandCardJellyScaleY(
-                    targetState == EnterExitState.Visible, motionStyle, reduced
-                )
-            },
-            label = "expand_card_y"
-        ) { if (it == EnterExitState.Visible || reduced) 1f else AppMotion.Transitions.topBarExpandCardJellyStartY(motionStyle) }
         DsGroupedCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    if (!reduced && motionStyle != PopupMotionStyle.CRISP) {
-                        this.transformOrigin = cardOrigin
-                        scaleX = jellyScaleX.value
-                        scaleY = jellyScaleY.value
-                    }
-                }
+            modifier = Modifier.fillMaxWidth()
         ) {
             DsSpacedColumn(
                 modifier = Modifier

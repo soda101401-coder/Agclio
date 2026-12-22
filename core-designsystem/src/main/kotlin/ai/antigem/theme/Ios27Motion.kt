@@ -59,13 +59,26 @@ object Ios27Motion {
     const val PopupSlidePillDampingRatio = 0.82f
     const val SubmenuDwellMillis = 400L
 
+    // Anchored Menu Corners & Droplet Return (prism_ui/lib/popup.dart)
+    const val PopupCornersStiffness = 324f
+    const val PopupCornersDampingRatio = 0.75f
+    const val PopupCornersDelayMs = 70
+    const val PopupDropletReturnStiffness = 165f
+    const val PopupDropletReturnDampingRatio = 0.80f
+
+    // Inline Disclosure Unfold (prism_ui/lib/collapsible_section.dart)
+    const val UnfoldStiffness = 631.65f
+    const val UnfoldDampingRatio = Spring.DampingRatioNoBouncy
+
     // ElasticPress (prism_ui/lib/navigation_dock.dart)
-    val ElasticPressMaxGrowth = 4.dp
-    val ElasticPressMaxPull = 3.dp
-    const val ElasticPressInStiffness = 560f
-    const val ElasticPressInDampingRatio = 0.82f
-    const val ElasticPressReleaseStiffness = 420f
-    const val ElasticPressReleaseDampingRatio = 0.72f
+    val ElasticPressMaxGrowth = 16.dp
+    val ElasticPressMaxPull = 16.dp
+    const val ElasticPressInStiffness = 311f
+    const val ElasticPressInDampingRatio = 0.593f
+    const val ElasticPressTrackStiffness = 2741.5568f
+    const val ElasticPressTrackDampingRatio = 1.0f
+    const val ElasticPressReleaseStiffness = 311f
+    const val ElasticPressReleaseDampingRatio = 0.593f
 
     // Interactive DragBack (prism_ui/lib/drag_back.dart)
     // _followSpring: 80ms, bounce 0.15 => k = (2*PI/0.08)^2 = 6168.5028, zeta = 0.85
@@ -199,6 +212,40 @@ object Ios27Motion {
         spring(
             dampingRatio = ElasticPressInDampingRatio,
             stiffness = ElasticPressInStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun popupCornersSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PopupCornersDampingRatio,
+            stiffness = PopupCornersStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun popupDropletReturnSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PopupDropletReturnDampingRatio,
+            stiffness = PopupDropletReturnStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun <T> unfoldSpring(
+        reducedMotion: Boolean = false,
+        visibilityThreshold: T? = null,
+    ): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = UnfoldDampingRatio,
+            stiffness = UnfoldStiffness,
+            visibilityThreshold = visibilityThreshold,
+        )
+
+    fun elasticPressTrack(): SpringSpec<Float> =
+        spring(
+            dampingRatio = ElasticPressTrackDampingRatio,
+            stiffness = ElasticPressTrackStiffness,
             visibilityThreshold = 0.001f,
         )
 

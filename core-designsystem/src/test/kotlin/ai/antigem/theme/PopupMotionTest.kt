@@ -20,36 +20,35 @@ class PopupMotionTest {
         TargetBasedAnimation(this, Float.VectorConverter, start, end)
 
     @Test
-    fun elasticCloseStaysVisibleThroughTheGatherAndLandsWithBothAxes() {
+    fun jellyUsesFlClashOpenAndDropletReturnSprings() {
         with(AppMotion.Transitions) {
-            for (style in listOf(PopupMotionStyle.BOUNCY, PopupMotionStyle.JELLY)) {
-                val end = popoverClosedScale(style)
-                val alpha = popoverAlpha(false, style).motion(1f, 0f)
-                val half = alpha.durationNanos / 2
-                val impact = AppPopupLanding.impact(style).motion(1f, 0.85f)
-                assertEquals(alpha.durationNanos, impact.durationNanos)
-                assertEquals(1f, impact.getValueFromNanos(half), 0.0001f)
-                assertEquals(0.85f, impact.getValueFromNanos(alpha.durationNanos), 0.0001f)
-                val x = popoverScaleX(false, style).motion(1f, end)
-                val y = popoverScaleY(false, style).motion(1f, end)
-                assertTrue(x.getValueFromNanos(half / 3) > 1f)
-                assertTrue(y.getValueFromNanos(half) < x.getValueFromNanos(half))
-                assertTrue(x.getValueFromNanos(half) < 0.95f)
-                assertTrue(alpha.getValueFromNanos(half) > 0.7f)
-                for (spec in listOf(
-                    popoverScaleX(false, style), popoverScaleY(false, style),
-                    compactPopoverScaleX(false, style), compactPopoverScaleY(false, style),
-                    topBarExpandCardJellyScaleX(false, style), topBarExpandCardJellyScaleY(false, style)
-                )) {
-                    assertEquals(alpha.durationNanos, spec.motion(1f, end).durationNanos)
-                }
-            }
+            val style = PopupMotionStyle.JELLY
+            val end = popoverClosedScale(style)
+            val openX = popoverScaleX(true, style).motion(end, 1f)
+            val openY = popoverScaleY(true, style).motion(end, 1f)
+            assertEquals(openX.durationNanos, openY.durationNanos)
+
+            val closeX = popoverScaleX(false, style).motion(1f, end)
+            val closeY = popoverScaleY(false, style).motion(1f, end)
+            assertEquals(closeX.durationNanos, closeY.durationNanos)
+            assertTrue(closeX.durationNanos > 250_000_000L)
+
+            val alpha = popoverAlpha(false, style).motion(1f, 0f)
+            assertEquals(AppPopupLanding.CONTENT_EXIT_DURATION_MS * 1_000_000L, alpha.durationNanos)
+
+            val impact = AppPopupLanding.impact(style).motion(1f, 1.03f)
+            assertEquals(1f, impact.getValueFromNanos(0L), 0.0001f)
+            assertEquals(1.03f, impact.getValueFromNanos(impact.durationNanos), 0.0001f)
         }
     }
 
     @Test
-    fun reversalUsesActualFrameAndReducedMotionIsImmediate() {
+    fun bouncyAndJellyRemainDistinctAndReducedMotionIsImmediate() {
         with(AppMotion.Transitions) {
+            val jellyOpen = popoverScaleX(true, PopupMotionStyle.JELLY).motion(0.64f, 1f)
+            val bouncyOpen = popoverScaleX(true, PopupMotionStyle.BOUNCY).motion(0.72f, 1f)
+            assertTrue(jellyOpen.durationNanos != bouncyOpen.durationNanos)
+
             val style = PopupMotionStyle.JELLY
             val end = popoverClosedScale(style)
             val enter = popoverScaleX(true, style).motion(end, 1f)

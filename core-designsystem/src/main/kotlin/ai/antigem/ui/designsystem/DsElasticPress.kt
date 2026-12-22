@@ -1,6 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.Ios27Motion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -19,14 +21,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.hypot
-import kotlin.math.tanh
+import kotlin.math.abs
 
 /**
- * Pure math for iOS 27 `ElasticPress` (`maxGrowth = 4dp`, `maxPull = 3dp`).
- * Keeps surface deformation subtle and strictly bounded regardless of drag distance.
+ * Pure math helpers for `dsElasticPress`, unified onto FlClash `ElasticPress` formulas
+ * (`DsTactilePhysics.elasticGrowthOf` + `DsTactilePhysics.elasticRubberBandAxis`).
  */
 internal object DsElasticPressPhysics {
     private const val EPSILON = 1e-4f
@@ -35,7 +36,7 @@ internal object DsElasticPressPhysics {
         if (!sizePx.isFinite() || sizePx <= EPSILON || !maxGrowthPx.isFinite() || maxGrowthPx <= 0f) {
             return 1f
         }
-        val clamped = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1.25f) ?: 0f
+        val clamped = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1.35f) ?: 0f
         return 1f + (maxGrowthPx / sizePx) * clamped
     }
 
@@ -51,21 +52,17 @@ internal object DsElasticPressPhysics {
         ) {
             return 0f to 0f
         }
-        val dist = hypot(deltaX.toDouble(), deltaY.toDouble()).toFloat()
-        if (dist <= EPSILON) return 0f to 0f
-        val magnitude = maxPullPx * tanh((dist / resistancePx).toDouble()).toFloat()
-        val factor = magnitude / dist
-        return (deltaX * factor) to (deltaY * factor)
+        return DsTactilePhysics.elasticRubberBandAxis(deltaX, maxPullPx) to
+            DsTactilePhysics.elasticRubberBandAxis(deltaY, maxPullPx)
     }
 }
 
 /**
- * Observe-only iOS 27 whole-surface elastic press (`prism_ui` `ElasticPress`).
+ * Observe-only FlClash `ElasticPress` modifier (`prism_ui/lib/navigation_dock.dart`).
  *
- * Watches pointer events on [PointerEventPass.Initial] without consuming them so child buttons,
- * menu items, and scroll containers retain full native input priority. While pressed, the surface
- * swells gently by up to [maxGrowth] and tracks drag displacement up to [maxPull] via hyperbolic
- * rubber-banding, then springs back cleanly on release.
+ * Tracks press and drag without consuming pointer events, cancelling gracefully whenever a parent
+ * scrollable or inner scroll container consumes move events. Uses isotropic swell capped at
+ * [maxGrowth] (`growthOf = min(0.25, maxGrowth / longestSide)`) plus per-axis pull stretch.
  */
 @Composable
 fun Modifier.dsElasticPress(
@@ -78,30 +75,51 @@ fun Modifier.dsElasticPress(
     return composed {
         val density = LocalDensity.current
         val maxGrowthPx = with(density) { maxGrowth.toPx() }
-        val maxPullPx = with(density) { maxPull.toPx() }
-        val resistancePx = with(density) { 48.dp.toPx() }
+        val maxPullFallbackPx = with(density) { maxPull.toPx() }
         val scope = rememberCoroutineScope()
 
         var size by remember { mutableStateOf(IntSize.Zero) }
-        val pressAnim = remember { Animatable(0f) }
-        val pullXAnim = remember { Animatable(0f) }
-        val pullYAnim = remember { Animatable(0f) }
+        val pressAnim = remember { Animatable(0f, 0.001f) }
+        val pullXAnim = remember { Animatable(0f, 0.05f) }
+        val pullYAnim = remember { Animatable(0f, 0.05f) }
 
         this
             .onSizeChanged { size = it }
-            .pointerInput(enabled, maxPullPx, resistancePx) {
+            .pointerInput(enabled, maxPullFallbackPx) {
+                var pressJob: Job? = null
+                var pullXJob: Job? = null
+                var pullYJob: Job? = null
+
+                fun release(canceled: Boolean) {
+                    pressJob?.cancel()
+                    pullXJob?.cancel()
+                    pullYJob?.cancel()
+                    val spec = if (canceled) AppMotion.Springs.tactileScrollCancel() else Ios27Motion.elasticPressRelease()
+                    pressJob = scope.launch {
+                        if (!canceled && pressAnim.value < AppMotion.ElasticPress.LIFT_SNAP) {
+                            pressAnim.animateTo(1f, Ios27Motion.elasticPressIn())
+                        }
+                        pressAnim.animateTo(0f, spec)
+                    }
+                    pullXJob = scope.launch { pullXAnim.animateTo(0f, spec) }
+                    pullYJob = scope.launch { pullYAnim.animateTo(0f, spec) }
+                }
+
                 awaitPointerEventScope {
                     var activePointerId: Long? = null
                     var downPos = Offset.Zero
                     while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val event = awaitPointerEvent(PointerEventPass.Final)
                         val changes = event.changes
                         if (activePointerId == null) {
                             val down = changes.firstOrNull { it.pressed }
                             if (down != null) {
                                 activePointerId = down.id.value
                                 downPos = down.position
-                                scope.launch {
+                                pressJob?.cancel()
+                                pullXJob?.cancel()
+                                pullYJob?.cancel()
+                                pressJob = scope.launch {
                                     pressAnim.animateTo(1f, Ios27Motion.elasticPressIn())
                                 }
                             }
@@ -109,38 +127,44 @@ fun Modifier.dsElasticPress(
                             val tracked = changes.firstOrNull { it.id.value == activePointerId }
                             if (tracked == null || !tracked.pressed) {
                                 activePointerId = null
-                                scope.launch {
-                                    pressAnim.animateTo(0f, Ios27Motion.elasticPressRelease())
-                                }
-                                scope.launch {
-                                    pullXAnim.animateTo(0f, Ios27Motion.elasticPressRelease())
-                                }
-                                scope.launch {
-                                    pullYAnim.animateTo(0f, Ios27Motion.elasticPressRelease())
-                                }
+                                release(canceled = false)
+                            } else if (tracked.isConsumed && tracked.previousPosition != tracked.position) {
+                                // Scroll container claimed the drag: settle silently without pulling the card.
+                                activePointerId = null
+                                release(canceled = true)
                             } else {
                                 val delta = tracked.position - downPos
-                                val (tx, ty) = DsElasticPressPhysics.rubberBandPull(
-                                    deltaX = delta.x,
-                                    deltaY = delta.y,
-                                    maxPullPx = maxPullPx,
-                                    resistancePx = resistancePx,
-                                )
-                                scope.launch { pullXAnim.snapTo(tx) }
-                                scope.launch { pullYAnim.snapTo(ty) }
+                                val shortest = minOf(size.width, size.height).toFloat()
+                                val limit = if (shortest > 1f) {
+                                    (shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION).coerceAtMost(maxPullFallbackPx)
+                                } else {
+                                    maxPullFallbackPx
+                                }
+                                val tx = DsTactilePhysics.elasticRubberBandAxis(delta.x, limit)
+                                val ty = DsTactilePhysics.elasticRubberBandAxis(delta.y, limit)
+                                pullXJob?.cancel()
+                                pullYJob?.cancel()
+                                val trackSpec = Ios27Motion.elasticPressTrack()
+                                pullXJob = scope.launch { pullXAnim.animateTo(tx, trackSpec) }
+                                pullYJob = scope.launch { pullYAnim.animateTo(ty, trackSpec) }
                             }
                         }
                     }
                 }
             }
             .graphicsLayer {
-                val progress = pressAnim.value
+                val lift = pressAnim.value.coerceAtLeast(0f)
+                val pullX = pullXAnim.value
+                val pullY = pullYAnim.value
                 val w = size.width.toFloat()
                 val h = size.height.toFloat()
-                scaleX = DsElasticPressPhysics.growthScale(w, maxGrowthPx, progress)
-                scaleY = DsElasticPressPhysics.growthScale(h, maxGrowthPx, progress)
-                translationX = pullXAnim.value
-                translationY = pullYAnim.value
+                val longest = maxOf(w, h)
+                val swell = 1f + lift * DsTactilePhysics.elasticGrowthOf(longest, maxGrowthPx)
+                transformOrigin = TransformOrigin.Center
+                scaleX = if (w > 1e-4f) swell * (1f + abs(pullX) / w * AppMotion.ElasticPress.PULL_STRETCH) else swell
+                scaleY = if (h > 1e-4f) swell * (1f + abs(pullY) / h * AppMotion.ElasticPress.PULL_STRETCH) else swell
+                translationX = pullX
+                translationY = pullY
             }
     }
 }

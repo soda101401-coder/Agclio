@@ -284,33 +284,29 @@ private class CollapseReboundNode(
         val impact = AppPopupLanding.impact(style)
         reboundJob = coroutineScope.launch {
             if (newExpanded) {
-                // An opening impulse starts from the current scale, even if closing was interrupted.
-                if (soft) {
-                    launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = 1.6f) }
-                    launch { scaleYAnim.animateTo(1f, reboundX, initialVelocity = 1.6f) }
-                } else {
-                    launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = -1f) }
-                    launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = 1.3f) }
-                }
+                val kick = if (soft) 0.6f else 0.4f
+                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = kick) }
+                launch { scaleYAnim.animateTo(1f, reboundX, initialVelocity = kick) }
             } else if (soft) {
-                // JELLY: concentric absorption swell on landing without oval squashing.
+                // JELLY: subtle isotropic absorption swell (1.03x) without harsh squashing.
                 if (!closeAlreadyLanded) {
                     coroutineScope {
-                        launch { scaleXAnim.animateTo(1.08f, impact) }
-                        launch { scaleYAnim.animateTo(1.08f, impact) }
+                        launch { scaleXAnim.animateTo(1.03f, impact) }
+                        launch { scaleYAnim.animateTo(1.03f, impact) }
                     }
                 }
-                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = if (closeAlreadyLanded) 2.6f else -0.8f) }
-                launch { scaleYAnim.animateTo(1f, reboundX, initialVelocity = if (closeAlreadyLanded) 2.6f else -0.8f) }
+                val kick = if (closeAlreadyLanded) 0.8f else -0.4f
+                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = kick) }
+                launch { scaleYAnim.animateTo(1f, reboundX, initialVelocity = kick) }
             } else {
                 if (!closeAlreadyLanded) {
                     coroutineScope {
-                        launch { scaleXAnim.animateTo(0.92f, impact) }
-                        launch { scaleYAnim.animateTo(0.89f, impact) }
+                        launch { scaleXAnim.animateTo(0.97f, impact) }
+                        launch { scaleYAnim.animateTo(0.97f, impact) }
                     }
                 }
-                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = 2.4f) }
-                launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = 2.9f) }
+                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = 0.6f) }
+                launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = 0.6f) }
             }
         }
     }

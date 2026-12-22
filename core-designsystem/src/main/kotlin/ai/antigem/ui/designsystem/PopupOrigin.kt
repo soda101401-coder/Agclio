@@ -133,14 +133,16 @@ internal fun popupContainerFrame(
     progress: Float,
     openRadiusPx: Float,
 ): PopupContainerFrame {
-    val p = progress.coerceIn(0f, 1.04f)
+    val p = progress.coerceAtLeast(0f)
     val clamped = p.coerceIn(0f, 1f)
     val width = (bounds.anchorWidth + (bounds.cardWidth - bounds.anchorWidth) * p).coerceAtLeast(1f)
     val height = (bounds.anchorHeight + (bounds.cardHeight - bounds.anchorHeight) * p).coerceAtLeast(1f)
     val left = bounds.anchorLeft * (1f - clamped)
     val top = bounds.anchorTop * (1f - clamped)
     val dockedRadius = minOf(bounds.anchorWidth, bounds.anchorHeight) * 0.5f
-    val radius = dockedRadius + (openRadiusPx - dockedRadius) * clamped.pow(0.7f)
+    // Slight lag mirrors FlClash's delayed corner spring (k=324, zeta=0.75, 70ms delay).
+    val cornerProgress = ((clamped - 0.14f) / 0.86f).coerceIn(0f, 1f)
+    val radius = dockedRadius + (openRadiusPx - dockedRadius) * cornerProgress
     return PopupContainerFrame(left = left, top = top, width = width, height = height, radius = radius)
 }
 

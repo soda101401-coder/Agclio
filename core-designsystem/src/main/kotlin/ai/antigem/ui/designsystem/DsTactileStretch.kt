@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -64,7 +63,7 @@ enum class DsTactilePreset(
         dragResistanceDp = 38f,
         maxStretch = 0.095f,
         pivotInfluence = 0.30f,
-        contentParallax = 0.65f,
+        contentParallax = 1f,
         glowAlphaDark = 0.18f,
         glowAlphaLight = 0.34f,
         glowRadiusScale = 1.25f,
@@ -75,7 +74,7 @@ enum class DsTactilePreset(
         dragResistanceDp = 42f,
         maxStretch = 0.115f,
         pivotInfluence = 0.32f,
-        contentParallax = 0.68f,
+        contentParallax = 1f,
         glowAlphaDark = 0.20f,
         glowAlphaLight = 0.38f,
         glowRadiusScale = 1.30f,
@@ -86,7 +85,7 @@ enum class DsTactilePreset(
         dragResistanceDp = 30f,
         maxStretch = 0.045f,
         pivotInfluence = 0.22f,
-        contentParallax = 0.65f,
+        contentParallax = 1f,
         glowAlphaDark = 0.12f,
         glowAlphaLight = 0.22f,
         glowRadiusScale = 1.15f,
@@ -97,7 +96,7 @@ enum class DsTactilePreset(
         dragResistanceDp = 52f,
         maxStretch = 0.110f,
         pivotInfluence = 0.34f,
-        contentParallax = 0.65f,
+        contentParallax = 1f,
         glowAlphaDark = 0.14f,
         glowAlphaLight = 0.24f,
         glowRadiusScale = 1.18f,
@@ -325,10 +324,9 @@ class DsTactileState internal constructor(
     val preset: DsTactilePreset,
     private val animationScope: CoroutineScope,
 ) {
-    private val isElasticJelly = preset == DsTactilePreset.JELLY_CARD
-    private val pressInSpec = if (isElasticJelly) AppMotion.Springs.elasticPressIn() else AppMotion.Springs.tactilePressIn()
-    private val dragTrackSpec = if (isElasticJelly) AppMotion.Springs.elasticPressTrack() else AppMotion.Springs.tactileDragTrack()
-    private val releaseSpec = if (isElasticJelly) AppMotion.Springs.elasticPressRelease() else AppMotion.Springs.tactileRelease()
+    private val pressInSpec = AppMotion.Springs.elasticPressIn()
+    private val dragTrackSpec = AppMotion.Springs.elasticPressTrack()
+    private val releaseSpec = AppMotion.Springs.elasticPressRelease()
     private val releaseXSpec = releaseSpec
     private val releaseYSpec = releaseSpec
     private val scrollCancelSpec = AppMotion.Springs.tactileScrollCancel()
@@ -341,7 +339,8 @@ class DsTactileState internal constructor(
     private var offsetXJob: Job? = null
     private var offsetYJob: Job? = null
 
-    val pressProgress: Float get() = pressAnim.value.coerceIn(0f, 1f)
+    // Preserve natural spring overshoot of FlClash ElasticPress (311 / 0.593 ~10% crest).
+    val pressProgress: Float get() = pressAnim.value.coerceAtLeast(0f)
     val offsetX: Float get() = offsetXAnim.value
     val offsetY: Float get() = offsetYAnim.value
 
@@ -375,19 +374,15 @@ class DsTactileState internal constructor(
 
     internal suspend fun detect(pointer: PointerInputScope) {
         val density = pointer.density
-        val resistancePx = (preset.dragResistanceDp * density).coerceAtLeast(1f)
         val maxTravelPx = (preset.maxTranslationDp * density).coerceAtLeast(0f)
-        val velocityTracker = VelocityTracker()
         var origin = Offset.Zero
 
         try {
             with(pointer) {
                 dsInspectDragGestures(
                     ignoreConsumed = false,
-                    observeConsumedClickRelease = preset.isCard,
+                    observeConsumedClickRelease = true,
                     onDragStart = { down ->
-                        velocityTracker.resetTracking()
-                        velocityTracker.addPosition(down.uptimeMillis, down.position)
                         origin = down.position
                         touchPosition = down.position
                         settleJob?.cancel()
@@ -397,41 +392,26 @@ class DsTactileState internal constructor(
                         isActive = true
                         pressJob = animationScope.launch { pressAnim.animateTo(1f, pressInSpec) }
                     },
-                    onDragEnd = { up ->
-                        velocityTracker.addPosition(up.uptimeMillis, up.position)
-                        val v = velocityTracker.calculateVelocity()
-                        val velocity = if (preset.isCard) {
-                            DsTactilePhysics.cardReleaseVelocity(
-                                up.position - origin, Offset(v.x, v.y), resistancePx, maxTravelPx,
-                            )
-                        } else {
-                            Offset(
-                                DsTactilePhysics.dampedReleaseVelocity(v.x, resistancePx, maxTravelPx),
-                                DsTactilePhysics.dampedReleaseVelocity(v.y, resistancePx, maxTravelPx),
-                            )
-                        }
-                        animateRest(canceled = false, initialVx = velocity.x, initialVy = velocity.y)
+                    onDragEnd = { _ ->
+                        // FlClash ElasticPress settles purely on the press spring with zero artificial velocity kick.
+                        animateRest(canceled = false, initialVx = 0f, initialVy = 0f)
                     },
                     onDragCancel = {
                         // Parent scrollable or gesture arena claimed the pointer: settle silently.
                         animateRest(canceled = true, initialVx = 0f, initialVy = 0f)
                     },
                 ) { change, _ ->
-                    velocityTracker.addPosition(change.uptimeMillis, change.position)
                     touchPosition = change.position
                     val delta = change.position - origin
-                    val (rx, ry) = if (isElasticJelly) {
-                        val shortest = minOf(size.width, size.height).toFloat()
-                        val pullLimit = if (shortest > 1f) {
-                            (shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION).coerceAtMost(maxTravelPx)
-                        } else {
-                            maxTravelPx
-                        }
-                        DsTactilePhysics.elasticRubberBandAxis(delta.x, pullLimit) to
-                            DsTactilePhysics.elasticRubberBandAxis(delta.y, pullLimit)
+                    val shortest = minOf(size.width, size.height).toFloat()
+                    val pullLimit = if (shortest > 1f) {
+                        val flLimit = shortest * AppMotion.ElasticPress.PULL_LIMIT_FRACTION
+                        if (preset == DsTactilePreset.CARD) flLimit.coerceAtMost(maxTravelPx) else flLimit
                     } else {
-                        DsTactilePhysics.rubberBand(delta.x, delta.y, resistancePx, maxTravelPx)
+                        maxTravelPx
                     }
+                    val rx = DsTactilePhysics.elasticRubberBandAxis(delta.x, pullLimit)
+                    val ry = DsTactilePhysics.elasticRubberBandAxis(delta.y, pullLimit)
                     offsetXJob?.cancel()
                     offsetYJob?.cancel()
                     offsetXJob = animationScope.launch { offsetXAnim.animateTo(rx, dragTrackSpec) }
@@ -449,7 +429,7 @@ class DsTactileState internal constructor(
         pressJob?.cancel()
         offsetXJob?.cancel()
         offsetYJob?.cancel()
-        val snapThreshold = if (isElasticJelly) AppMotion.ElasticPress.LIFT_SNAP else 0.88f
+        val snapThreshold = AppMotion.ElasticPress.LIFT_SNAP
         val pJob = animationScope.launch {
             if (!canceled && pressAnim.value < snapThreshold) {
                 pressAnim.animateTo(1f, pressInSpec)
@@ -517,30 +497,15 @@ fun Modifier.dsTactileShell(
     val preset = state.preset
 
     val transformed = this.graphicsLayer {
-        val t = if (preset == DsTactilePreset.JELLY_CARD) {
-            DsTactilePhysics.computeElasticPress(
-                preset = preset,
-                lift = state.pressProgress,
-                pullX = state.offsetX,
-                pullY = state.offsetY,
-                widthPx = size.width,
-                heightPx = size.height,
-                maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
-            )
-        } else {
-            val maxTravelPx = preset.maxTranslationDp.dp.toPx()
-            DsTactilePhysics.compute(
-                preset = preset,
-                pressProgress = state.pressProgress,
-                offsetX = state.offsetX,
-                offsetY = state.offsetY,
-                maxTravelPx = maxTravelPx,
-                touchX = state.touchPosition.x,
-                touchY = state.touchPosition.y,
-                widthPx = size.width,
-                heightPx = size.height,
-            )
-        }
+        val t = DsTactilePhysics.computeElasticPress(
+            preset = preset,
+            lift = state.pressProgress,
+            pullX = state.offsetX,
+            pullY = state.offsetY,
+            widthPx = size.width,
+            heightPx = size.height,
+            maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
+        )
         transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
         translationX = t.shellTranslationX
         translationY = t.shellTranslationY
@@ -560,7 +525,7 @@ fun Modifier.dsTactileShell(
         val radius = (size.minDimension * preset.glowRadiusScale).coerceAtLeast(1f)
         onDrawWithContent {
             drawContent()
-            val press = state.pressProgress
+            val press = state.pressProgress.coerceIn(0f, 1f)
             if (press > 0.001f && clipOutlinePath != null) {
                 val center = state.touchPosition
                 clipPath(clipOutlinePath) {
@@ -609,30 +574,15 @@ fun Modifier.dsTactileContent(
     if (!enabled || reducedMotion) return this
     val preset = state.preset
     return this.graphicsLayer {
-        val t = if (preset == DsTactilePreset.JELLY_CARD) {
-            DsTactilePhysics.computeElasticPress(
-                preset = preset,
-                lift = state.pressProgress,
-                pullX = state.offsetX,
-                pullY = state.offsetY,
-                widthPx = size.width,
-                heightPx = size.height,
-                maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
-            )
-        } else {
-            val maxTravelPx = preset.maxTranslationDp.dp.toPx()
-            DsTactilePhysics.compute(
-                preset = preset,
-                pressProgress = state.pressProgress,
-                offsetX = state.offsetX,
-                offsetY = state.offsetY,
-                maxTravelPx = maxTravelPx,
-                touchX = state.touchPosition.x,
-                touchY = state.touchPosition.y,
-                widthPx = size.width,
-                heightPx = size.height,
-            )
-        }
+        val t = DsTactilePhysics.computeElasticPress(
+            preset = preset,
+            lift = state.pressProgress,
+            pullX = state.offsetX,
+            pullY = state.offsetY,
+            widthPx = size.width,
+            heightPx = size.height,
+            maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
+        )
         transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
         translationX = t.contentTranslationX
         translationY = t.contentTranslationY
