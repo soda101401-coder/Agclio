@@ -126,6 +126,76 @@ struct DeleteRequest {
     id: String,
 }
 
+pub(crate) fn sync_thread_snapshot(
+    home_dir: &Path,
+    profile: &str,
+    id: String,
+    title: String,
+    primary_agent: String,
+    workspace_uri: String,
+    updated_at: i64,
+    messages: Vec<UnifiedMessage>,
+) -> io::Result<UnifiedThreadSummary> {
+    let candidate = profile.strip_prefix("shared:").unwrap_or(profile);
+    if !shared_profile(candidate) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid shared conversations profile",
+        ));
+    }
+    let root = home_dir
+        .canonicalize()
+        .unwrap_or_else(|_| home_dir.to_path_buf())
+        .join("agent-data")
+        .join("profiles")
+        .join(candidate)
+        .join("conversations");
+    fs::create_dir_all(root.join("threads"))?;
+    let mut engine_bindings = BTreeMap::new();
+    engine_bindings.insert(primary_agent.clone(), id.clone());
+    upsert_thread_in_root(
+        &root,
+        UpsertRequest {
+            id,
+            title,
+            primary_agent,
+            workspace_uri,
+            created_at: 0,
+            updated_at,
+            engine_bindings,
+            messages,
+        },
+    )
+}
+
+pub(crate) fn delete_thread_by_id(home_dir: &Path, profile: &str, id: &str) -> io::Result<()> {
+    let candidate = profile.strip_prefix("shared:").unwrap_or(profile);
+    if !shared_profile(candidate) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid shared conversations profile",
+        ));
+    }
+    let root = home_dir
+        .canonicalize()
+        .unwrap_or_else(|_| home_dir.to_path_buf())
+        .join("agent-data")
+        .join("profiles")
+        .join(candidate)
+        .join("conversations");
+    let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let file_path = root.join("threads").join(thread_file_key(id)?);
+    let _ = fs::remove_file(file_path);
+    if let Ok(mut idx) = read_index(&root) {
+        let before = idx.threads.len();
+        idx.threads.retain(|t| t.id != id);
+        if idx.threads.len() != before {
+            let _ = write_json_atomic(&root.join("index.json"), &idx);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(state: SharedStoreState) -> Router<S> {
     Router::new()
         .route("/api/conversations/list", get(list_threads))

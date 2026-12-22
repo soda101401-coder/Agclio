@@ -143,6 +143,43 @@ pub struct MutateConversationRowRequest {
     pub updated_at_ms: Option<i64>,
 }
 
+pub(crate) fn sync_session_row(
+    home_dir: &Path,
+    profile: &str,
+    row: ConversationCatalogRow,
+) -> io::Result<ConversationCatalogSnapshot> {
+    let path = resolve_catalog_path(home_dir, profile)?;
+    upsert_in_path(
+        &path,
+        profile,
+        UpsertCatalogRowsRequest {
+            source: Some("native".to_owned()),
+            rows: vec![row],
+            acknowledge_ids: Vec::new(),
+            updated_at_ms: None,
+        },
+    )
+}
+
+pub(crate) fn sync_mutate_row(
+    home_dir: &Path,
+    profile: &str,
+    id: String,
+    mutation: ConversationMutation,
+) -> io::Result<()> {
+    let path = resolve_catalog_path(home_dir, profile)?;
+    let _ = mutate_in_path(
+        &path,
+        profile,
+        MutateConversationRowRequest {
+            id,
+            mutation,
+            updated_at_ms: None,
+        },
+    )?;
+    Ok(())
+}
+
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(
     home_dir: PathBuf,
     ws_hub: WsHub,

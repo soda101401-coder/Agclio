@@ -119,8 +119,22 @@ data class SessionSummary(
 )
 
 @Serializable
+data class SessionAttachment(
+    val id: String = "",
+    val name: String = "",
+    val path: String = "",
+    val mimeType: String? = null,
+    val base64: String? = null,
+    val url: String? = null,
+    val isImage: Boolean = false,
+    val isAudio: Boolean = false,
+    val reference: Boolean = false,
+)
+
+@Serializable
 data class SessionSnapshot(
     val key: SessionKey,
+    val bridgeEpoch: Long = 0L,
     val revision: Long = 0L,
     val messages: List<SessionMessage> = emptyList(),
     val runState: RunState = RunState(),
@@ -214,6 +228,7 @@ sealed class SessionDelta {
 @Serializable
 data class SessionEventEnvelope(
     val key: SessionKey,
+    val bridgeEpoch: Long = 0L,
     val revision: Long,
     val tsMs: Long,
     val delta: SessionDelta,
@@ -251,9 +266,12 @@ sealed class WsServerFrame {
  * Drops foreign-key or stale/duplicate revision envelopes deterministically.
  */
 fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapshot {
-    if (envelope.key != key || envelope.revision <= revision) return this
+    if (envelope.key != key) return this
+    val epochChanged = envelope.bridgeEpoch != 0L && bridgeEpoch != 0L && envelope.bridgeEpoch != bridgeEpoch
+    if (!epochChanged && envelope.revision <= revision) return this
+    val nextEpoch = if (envelope.bridgeEpoch != 0L) envelope.bridgeEpoch else bridgeEpoch
     val ts = envelope.tsMs
-    return when (val delta = envelope.delta) {
+    val updated = when (val delta = envelope.delta) {
         is SessionDelta.MessageUpsert -> {
             val next = messages.toMutableList()
             val idx = next.indexOfFirst { it.id == delta.message.id }
@@ -399,10 +417,12 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
         )
         is SessionDelta.SnapshotReplaced -> delta.snapshot.copy(
             key = key,
+            bridgeEpoch = nextEpoch,
             revision = envelope.revision,
             updatedAtMs = ts,
         )
     }
+    return updated.copy(bridgeEpoch = nextEpoch)
 }
 
 private fun mergeJson(target: JsonElement, patch: JsonElement): JsonElement {

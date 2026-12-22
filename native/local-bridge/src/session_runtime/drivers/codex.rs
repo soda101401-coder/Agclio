@@ -196,6 +196,7 @@ impl ProviderDriver for CodexDriver {
         ctx: &'a DriverContext,
         key: &'a SessionKey,
         input: Value,
+        _attachments: Vec<crate::session_runtime::types::SessionAttachment>,
         mut params: Value,
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {

@@ -209,11 +209,37 @@ pub struct SessionSummary {
     pub native_ext: Value,
 }
 
+/// Structured media or file attachment sent with a turn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionAttachment {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub is_image: bool,
+    #[serde(default)]
+    pub is_audio: bool,
+    #[serde(default)]
+    pub reference: bool,
+}
+
 /// Complete renderable state for a single conversation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSnapshot {
     pub key: SessionKey,
+    #[serde(default)]
+    pub bridge_epoch: u64,
     pub revision: u64,
     pub messages: Vec<SessionMessage>,
     pub run_state: RunState,
@@ -230,6 +256,7 @@ impl SessionSnapshot {
     pub fn empty(key: SessionKey) -> Self {
         Self {
             key,
+            bridge_epoch: 0,
             revision: 0,
             messages: Vec::new(),
             run_state: RunState::default(),
@@ -309,6 +336,8 @@ pub enum SessionDelta {
 #[serde(rename_all = "camelCase")]
 pub struct SessionEventEnvelope {
     pub key: SessionKey,
+    #[serde(default)]
+    pub bridge_epoch: u64,
     pub revision: u64,
     pub ts_ms: i64,
     pub delta: SessionDelta,
@@ -337,6 +366,8 @@ pub enum SessionCommand {
         #[serde(default)]
         input: Value,
         #[serde(default)]
+        attachments: Vec<SessionAttachment>,
+        #[serde(default)]
         params: Value,
         #[serde(rename = "timeoutMs", default)]
         timeout_ms: Option<u64>,
@@ -363,6 +394,52 @@ pub enum SessionCommand {
         conversation_id: String,
         #[serde(default)]
         patch: Value,
+    },
+    Delete {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+    },
+    Rename {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        title: String,
+    },
+    Archive {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        archived: bool,
+    },
+    Fork {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        #[serde(default)]
+        params: Value,
+    },
+    Compact {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        #[serde(default)]
+        params: Value,
+    },
+    Revert {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        #[serde(default)]
+        params: Value,
+    },
+    Action {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        action: String,
+        #[serde(default)]
+        params: Value,
     },
 }
 
@@ -401,6 +478,8 @@ pub enum WsClientFrame {
         conversation_id: String,
         #[serde(rename = "sinceRevision", default)]
         since_revision: Option<u64>,
+        #[serde(rename = "sinceEpoch", default)]
+        since_epoch: Option<u64>,
     },
     Ping,
 }

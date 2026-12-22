@@ -52,4 +52,49 @@ class SessionSnapshotMapperTest {
         assertEquals(1000L, usage.totalOutputTokens)
         assertEquals(500L, usage.totalCacheReadTokens)
     }
+
+    @Test
+    fun preservesAcpAndPaseoIdentityAndToolMetaInsteadOfCollapsingIntoAgy() {
+        val acpSummary = SessionSummary(
+            key = SessionKey("default", ProviderId.ACP, "acp-1"),
+            title = "ACP Task",
+            nativeExt = buildJsonObject {
+                put("acpProvider", JsonPrimitive("gemini-cli"))
+                put("acpProviderName", JsonPrimitive("Gemini CLI"))
+            },
+        )
+        val acpConv = acpSummary.toConversation()
+        assertEquals("gemini-cli", acpConv.acpProvider)
+        assertEquals("Gemini CLI", acpConv.acpProviderName)
+        assertEquals(ProviderId.ACP, acpConv.toProviderId())
+
+        val paseoSummary = SessionSummary(
+            key = SessionKey("default", ProviderId.PASEO, "paseo-1"),
+            title = "Paseo Agent",
+            nativeExt = buildJsonObject {
+                put("workspaceId", JsonPrimitive("ws-9"))
+                put("provider", JsonPrimitive("codex"))
+            },
+        )
+        val paseoConv = paseoSummary.toConversation()
+        assertTrue(paseoConv.paseo)
+        assertEquals("ws-9", paseoConv.paseoWorkspaceId)
+        assertEquals(ProviderId.PASEO, paseoConv.toProviderId())
+
+        val tool = ToolRecord(
+            id = "t1",
+            kind = "bash",
+            name = "bash",
+            status = "SUCCESS",
+            command = "ls",
+            meta = buildJsonObject {
+                put("actionTitle", JsonPrimitive("List files"))
+                put("durationMs", JsonPrimitive(42L))
+                put("path", JsonPrimitive("/tmp/a.txt"))
+            },
+        ).toToolCall()
+        assertEquals("List files", tool.actionTitle)
+        assertEquals(42L, tool.durationMs)
+        assertEquals(listOf("/tmp/a.txt"), tool.filePaths)
+    }
 }

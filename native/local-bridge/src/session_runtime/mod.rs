@@ -6,6 +6,7 @@ pub mod driver;
 pub mod drivers;
 pub mod store;
 pub mod stream;
+pub mod sync;
 pub mod types;
 
 #[cfg(test)]
@@ -41,6 +42,13 @@ impl SessionRuntime {
     pub fn builder() -> SessionRuntimeBuilder {
         SessionRuntimeBuilder {
             store: SessionStore::new(),
+            drivers: HashMap::new(),
+        }
+    }
+
+    pub fn builder_with_home(home_dir: std::path::PathBuf) -> SessionRuntimeBuilder {
+        SessionRuntimeBuilder {
+            store: SessionStore::with_home_dir(home_dir),
             drivers: HashMap::new(),
         }
     }
@@ -293,6 +301,7 @@ async fn dispatch_command(
             provider,
             conversation_id,
             input,
+            attachments,
             params,
             timeout_ms,
         } => {
@@ -304,7 +313,34 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
-            match driver.send_turn(&ctx, &key, input, params, timeout_ms).await {
+            // Optional Rust-owned lexical memory recall when requested or enabled on params.
+            let mut params = params;
+            if params
+                .get("injectMemory")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                if let (Some(sync), Some(text)) = (
+                    runtime.store.sync(),
+                    input
+                        .as_str()
+                        .or_else(|| input.get("text").and_then(|v| v.as_str())),
+                ) {
+                    let project = params
+                        .get("cwd")
+                        .or_else(|| params.get("project"))
+                        .and_then(|v| v.as_str());
+                    if let Some(recalled) = sync.recall_memory(project, text) {
+                        if let Some(obj) = params.as_object_mut() {
+                            obj.insert("recalledMemory".to_owned(), json!(recalled));
+                        }
+                    }
+                }
+            }
+            match driver
+                .send_turn(&ctx, &key, input, attachments, params, timeout_ms)
+                .await
+            {
                 Ok(result) => Json(json!({ "success": true, "result": result })).into_response(),
                 Err(e) => err_response(e),
             }
@@ -363,6 +399,159 @@ async fn dispatch_command(
                 Err(e) => return err_response(e),
             };
             match driver.set_config(&ctx, &key, patch).await {
+                Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Delete {
+            provider,
+            conversation_id,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.delete_session(&ctx, &key).await {
+                Ok(reply) => {
+                    runtime.store.remove_session(&key);
+                    Json(json!({ "success": true, "result": reply })).into_response()
+                }
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Rename {
+            provider,
+            conversation_id,
+            title,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.rename_session(&ctx, &key, title.clone()).await {
+                Ok(reply) => {
+                    runtime.store.apply_delta(
+                        &key,
+                        types::SessionDelta::NativeExtPatched {
+                            patch: json!({ "title": title }),
+                        },
+                    );
+                    if let Some(sync) = runtime.store.sync() {
+                        sync.sync_rename(&key, &title);
+                    }
+                    Json(json!({ "success": true, "result": reply })).into_response()
+                }
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Archive {
+            provider,
+            conversation_id,
+            archived,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.archive_session(&ctx, &key, archived).await {
+                Ok(reply) => {
+                    runtime.store.apply_delta(
+                        &key,
+                        types::SessionDelta::NativeExtPatched {
+                            patch: json!({ "archived": archived }),
+                        },
+                    );
+                    if let Some(sync) = runtime.store.sync() {
+                        sync.sync_archive(&key, archived);
+                    }
+                    Json(json!({ "success": true, "result": reply })).into_response()
+                }
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Fork {
+            provider,
+            conversation_id,
+            params,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.fork_session(&ctx, &key, params).await {
+                Ok(snapshot) => {
+                    Json(json!({ "success": true, "snapshot": snapshot })).into_response()
+                }
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Compact {
+            provider,
+            conversation_id,
+            params,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.compact_session(&ctx, &key, params).await {
+                Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Revert {
+            provider,
+            conversation_id,
+            params,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.revert_session(&ctx, &key, params).await {
+                Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Action {
+            provider,
+            conversation_id,
+            action,
+            params,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.native_action(&ctx, &key, &action, params).await {
                 Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
                 Err(e) => err_response(e),
             }

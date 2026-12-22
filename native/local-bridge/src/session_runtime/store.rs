@@ -1,19 +1,37 @@
-//! Per-(profile, provider, conversationId) state store with bounded replay and live fanout.
+//! Per-(profile, provider, conversationId) state store with bounded replay,
+//! monotonic bridge_epoch, disk persistence, and live fanout.
 
-use super::types::{
-    now_ms, RunPhase, SessionDelta, SessionEventEnvelope, SessionKey, SessionMessage,
-    SessionSnapshot,
+use super::{
+    sync::SessionSync,
+    types::{
+        now_ms, RunPhase, SessionDelta, SessionEventEnvelope, SessionKey, SessionMessage,
+        SessionSnapshot,
+    },
 };
+use crate::services::storage::write_json_atomic;
 use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
-    sync::{Arc, RwLock},
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, RwLock,
+    },
 };
 use tokio::sync::broadcast;
 
-const MAX_SESSIONS: usize = 128;
+const MAX_SESSIONS: usize = 256;
 const MAX_EVENTS_PER_SESSION: usize = 256;
 const BROADCAST_CAPACITY: usize = 512;
+
+static EPOCH_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+fn next_bridge_epoch() -> u64 {
+    let ts = (now_ms().max(1) as u64) << 12;
+    let seq = EPOCH_COUNTER.fetch_add(1, Ordering::Relaxed) & 0xfff;
+    ts ^ ((std::process::id() as u64) << 4) ^ seq
+}
 
 struct SessionSlot {
     snapshot: SessionSnapshot,
@@ -23,13 +41,27 @@ struct SessionSlot {
 }
 
 impl SessionSlot {
-    fn new(key: SessionKey) -> Self {
+    fn new(key: SessionKey, bridge_epoch: u64) -> Self {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        let mut snapshot = SessionSnapshot::empty(key);
+        snapshot.bridge_epoch = bridge_epoch;
         Self {
-            snapshot: SessionSnapshot::empty(key),
+            snapshot,
             events: VecDeque::new(),
             tx,
             last_touch_ms: now_ms(),
+        }
+    }
+
+    fn from_snapshot(mut snapshot: SessionSnapshot, bridge_epoch: u64) -> Self {
+        let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        snapshot.bridge_epoch = bridge_epoch;
+        let last_touch_ms = snapshot.updated_at_ms.max(now_ms());
+        Self {
+            snapshot,
+            events: VecDeque::new(),
+            tx,
+            last_touch_ms,
         }
     }
 
@@ -73,14 +105,62 @@ pub enum ReplayResult {
     FullSnapshot(SessionSnapshot),
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct SessionStore {
     inner: Arc<RwLock<HashMap<SessionKey, SessionSlot>>>,
+    bridge_epoch: u64,
+    persist_dir: Option<PathBuf>,
+    sync: Option<SessionSync>,
+}
+
+impl Default for SessionStore {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SessionStore {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            inner: Arc::new(RwLock::new(HashMap::new())),
+            bridge_epoch: next_bridge_epoch(),
+            persist_dir: None,
+            sync: None,
+        }
+    }
+
+    pub fn with_home_dir(home_dir: PathBuf) -> Self {
+        let persist_dir = home_dir.join(".agclio").join("session_runtime");
+        let bridge_epoch = next_bridge_epoch();
+        let mut map = HashMap::new();
+        if let Ok(entries) = fs::read_dir(&persist_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                    continue;
+                }
+                if let Ok(raw) = fs::read(&path) {
+                    if let Ok(snap) = serde_json::from_slice::<SessionSnapshot>(&raw) {
+                        let key = snap.key.clone();
+                        map.insert(key, SessionSlot::from_snapshot(snap, bridge_epoch));
+                    }
+                }
+            }
+        }
+        Self {
+            inner: Arc::new(RwLock::new(map)),
+            bridge_epoch,
+            persist_dir: Some(persist_dir),
+            sync: Some(SessionSync::new(home_dir)),
+        }
+    }
+
+    pub fn bridge_epoch(&self) -> u64 {
+        self.bridge_epoch
+    }
+
+    pub fn sync(&self) -> Option<&SessionSync> {
+        self.sync.as_ref()
     }
 
     pub fn snapshot(&self, key: &SessionKey) -> Option<SessionSnapshot> {
@@ -89,12 +169,15 @@ impl SessionStore {
     }
 
     pub fn snapshot_or_empty(&self, key: &SessionKey) -> SessionSnapshot {
-        self.snapshot(key)
-            .unwrap_or_else(|| SessionSnapshot::empty(key.clone()))
+        self.snapshot(key).unwrap_or_else(|| {
+            let mut snap = SessionSnapshot::empty(key.clone());
+            snap.bridge_epoch = self.bridge_epoch;
+            snap
+        })
     }
 
     /// Atomically subscribes to a session key and returns either incremental events
-    /// since `since_revision` or a full snapshot when replay is not possible.
+    /// since `since_revision` or a full snapshot when replay is not possible or `since_epoch` mismatches.
     pub fn subscribe(
         &self,
         key: &SessionKey,
@@ -103,16 +186,34 @@ impl SessionStore {
         broadcast::Receiver<Arc<SessionEventEnvelope>>,
         ReplayResult,
     ) {
+        self.subscribe_with_epoch(key, since_revision, None)
+    }
+
+    pub fn subscribe_with_epoch(
+        &self,
+        key: &SessionKey,
+        since_revision: Option<u64>,
+        since_epoch: Option<u64>,
+    ) -> (
+        broadcast::Receiver<Arc<SessionEventEnvelope>>,
+        ReplayResult,
+    ) {
         let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
         evict_if_needed(&mut guard, key);
+        let epoch = self.bridge_epoch;
         let slot = guard
             .entry(key.clone())
-            .or_insert_with(|| SessionSlot::new(key.clone()));
+            .or_insert_with(|| SessionSlot::new(key.clone(), epoch));
         slot.last_touch_ms = now_ms();
         let rx = slot.tx.subscribe();
-        let initial = match since_revision {
-            Some(rev) if rev > 0 => slot.replay_since(rev),
-            _ => ReplayResult::FullSnapshot(slot.snapshot.clone()),
+        let epoch_mismatch = since_epoch.is_some_and(|e| e != 0 && e != epoch);
+        let initial = if epoch_mismatch {
+            ReplayResult::FullSnapshot(slot.snapshot.clone())
+        } else {
+            match since_revision {
+                Some(rev) if rev > 0 => slot.replay_since(rev),
+                _ => ReplayResult::FullSnapshot(slot.snapshot.clone()),
+            }
         };
         (rx, initial)
     }
@@ -120,49 +221,87 @@ impl SessionStore {
     /// Replaces the full snapshot for `key` while monotonically advancing revision.
     pub fn replace_snapshot(&self, mut snapshot: SessionSnapshot) -> SessionSnapshot {
         let key = snapshot.key.clone();
-        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        evict_if_needed(&mut guard, &key);
-        let slot = guard
-            .entry(key.clone())
-            .or_insert_with(|| SessionSlot::new(key.clone()));
-        let next_rev = slot.snapshot.revision.max(snapshot.revision).saturating_add(1);
-        let ts = now_ms();
-        snapshot.revision = next_rev;
-        snapshot.updated_at_ms = ts;
-        slot.snapshot = snapshot.clone();
-        slot.last_touch_ms = ts;
-        let event = Arc::new(SessionEventEnvelope {
-            key,
-            revision: next_rev,
-            ts_ms: ts,
-            delta: SessionDelta::SnapshotReplaced {
-                snapshot: Box::new(snapshot.clone()),
-            },
-        });
-        slot.push_event(event);
-        snapshot
+        let epoch = self.bridge_epoch;
+        let stored = {
+            let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            evict_if_needed(&mut guard, &key);
+            let slot = guard
+                .entry(key.clone())
+                .or_insert_with(|| SessionSlot::new(key.clone(), epoch));
+            let next_rev = slot.snapshot.revision.max(snapshot.revision).saturating_add(1);
+            let ts = now_ms();
+            snapshot.bridge_epoch = epoch;
+            snapshot.revision = next_rev;
+            snapshot.updated_at_ms = ts;
+            slot.snapshot = snapshot.clone();
+            slot.last_touch_ms = ts;
+            let event = Arc::new(SessionEventEnvelope {
+                key,
+                bridge_epoch: epoch,
+                revision: next_rev,
+                ts_ms: ts,
+                delta: SessionDelta::SnapshotReplaced {
+                    snapshot: Box::new(snapshot.clone()),
+                },
+            });
+            slot.push_event(event);
+            snapshot
+        };
+        self.persist_snapshot(&stored);
+        if let Some(sync) = &self.sync {
+            sync.sync_snapshot(&stored);
+        }
+        stored
     }
 
     /// Applies an incremental delta to `key`, updates the authoritative snapshot,
     /// and fans out the versioned envelope to active subscribers.
     pub fn apply_delta(&self, key: &SessionKey, delta: SessionDelta) -> Arc<SessionEventEnvelope> {
-        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        evict_if_needed(&mut guard, key);
-        let slot = guard
-            .entry(key.clone())
-            .or_insert_with(|| SessionSlot::new(key.clone()));
-        let ts = now_ms();
-        let next_rev = slot.snapshot.revision.saturating_add(1);
-        apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
-        slot.last_touch_ms = ts;
-        let event = Arc::new(SessionEventEnvelope {
-            key: key.clone(),
-            revision: next_rev,
-            ts_ms: ts,
-            delta,
-        });
-        slot.push_event(event.clone());
+        let should_persist = should_persist_delta(&delta);
+        let epoch = self.bridge_epoch;
+        let (event, persisted_snap) = {
+            let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            evict_if_needed(&mut guard, key);
+            let slot = guard
+                .entry(key.clone())
+                .or_insert_with(|| SessionSlot::new(key.clone(), epoch));
+            let ts = now_ms();
+            let next_rev = slot.snapshot.revision.saturating_add(1);
+            slot.snapshot.bridge_epoch = epoch;
+            apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
+            slot.last_touch_ms = ts;
+            let event = Arc::new(SessionEventEnvelope {
+                key: key.clone(),
+                bridge_epoch: epoch,
+                revision: next_rev,
+                ts_ms: ts,
+                delta,
+            });
+            slot.push_event(event.clone());
+            let snap = should_persist.then(|| slot.snapshot.clone());
+            (event, snap)
+        };
+        if let Some(snap) = persisted_snap {
+            self.persist_snapshot(&snap);
+            if let Some(sync) = &self.sync {
+                sync.sync_snapshot(&snap);
+            }
+        }
         event
+    }
+
+    pub fn remove_session(&self, key: &SessionKey) -> bool {
+        let removed = {
+            let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            guard.remove(key).is_some()
+        };
+        if let Some(dir) = &self.persist_dir {
+            let _ = fs::remove_file(snapshot_file_path(dir, key));
+        }
+        if let Some(sync) = &self.sync {
+            sync.sync_delete(key);
+        }
+        removed
     }
 
     pub fn list_keys_for(&self, profile: &str, provider: Option<super::types::ProviderId>) -> Vec<SessionKey> {
@@ -173,6 +312,39 @@ impl SessionStore {
             .cloned()
             .collect()
     }
+
+    fn persist_snapshot(&self, snapshot: &SessionSnapshot) {
+        let Some(dir) = &self.persist_dir else {
+            return;
+        };
+        let path = snapshot_file_path(dir, &snapshot.key);
+        let _ = write_json_atomic(&path, snapshot);
+    }
+}
+
+fn should_persist_delta(delta: &SessionDelta) -> bool {
+    !matches!(
+        delta,
+        SessionDelta::MessageAppend { .. }
+            | SessionDelta::ThoughtAppend { .. }
+            | SessionDelta::ToolOutputAppend { .. }
+    )
+}
+
+fn snapshot_file_path(dir: &Path, key: &SessionKey) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.profile.hash(&mut hasher);
+    key.provider.as_str().hash(&mut hasher);
+    key.conversation_id.hash(&mut hasher);
+    let hash = hasher.finish();
+    let safe_profile: String = key
+        .profile
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .take(24)
+        .collect();
+    dir.join(format!("{}_{}_{:016x}.json", safe_profile, key.provider.as_str(), hash))
 }
 
 fn evict_if_needed(map: &mut HashMap<SessionKey, SessionSlot>, incoming: &SessionKey) {

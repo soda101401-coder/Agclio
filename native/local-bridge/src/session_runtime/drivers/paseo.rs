@@ -164,6 +164,7 @@ impl ProviderDriver for PaseoDriver {
         _ctx: &'a DriverContext,
         key: &'a SessionKey,
         input: Value,
+        _attachments: Vec<crate::session_runtime::types::SessionAttachment>,
         params: Value,
         _timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {

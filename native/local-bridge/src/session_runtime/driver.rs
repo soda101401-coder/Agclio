@@ -1,6 +1,6 @@
 //! ProviderDriver trait unifying all agent providers under SessionRuntime.
 
-use super::types::{ProviderId, SessionKey, SessionSnapshot, SessionSummary};
+use super::types::{ProviderId, SessionAttachment, SessionKey, SessionSnapshot, SessionSummary};
 use axum::http::StatusCode;
 use serde_json::Value;
 use std::{future::Future, pin::Pin};
@@ -46,6 +46,14 @@ impl DriverError {
             outcome: None,
         }
     }
+
+    pub fn not_implemented(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::NOT_IMPLEMENTED,
+            message: msg.into(),
+            outcome: Some("notSupported"),
+        }
+    }
 }
 
 /// Request-scoped routing metadata extracted from HTTP headers.
@@ -83,6 +91,7 @@ pub trait ProviderDriver: Send + Sync {
         ctx: &'a DriverContext,
         key: &'a SessionKey,
         input: Value,
+        attachments: Vec<SessionAttachment>,
         params: Value,
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>>;
@@ -108,4 +117,103 @@ pub trait ProviderDriver: Send + Sync {
         key: &'a SessionKey,
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>>;
+
+    fn delete_session<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: &'a SessionKey,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        let id = self.id();
+        Box::pin(async move {
+            Err(DriverError::not_implemented(format!(
+                "delete_session not implemented for provider '{id}'"
+            )))
+        })
+    }
+
+    fn rename_session<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: &'a SessionKey,
+        _title: String,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        let id = self.id();
+        Box::pin(async move {
+            Err(DriverError::not_implemented(format!(
+                "rename_session not implemented for provider '{id}'"
+            )))
+        })
+    }
+
+    fn archive_session<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: &'a SessionKey,
+        _archived: bool,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        let id = self.id();
+        Box::pin(async move {
+            Err(DriverError::not_implemented(format!(
+                "archive_session not implemented for provider '{id}'"
+            )))
+        })
+    }
+
+    fn fork_session<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: &'a SessionKey,
+        _params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        let id = self.id();
+        Box::pin(async move {
+            Err(DriverError::not_implemented(format!(
+                "fork_session not implemented for provider '{id}'"
+            )))
+        })
+    }
+
+    fn compact_session<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: &'a SessionKey,
+        _params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        let id = self.id();
+        Box::pin(async move {
+            Err(DriverError::not_implemented(format!(
+                "compact_session not implemented for provider '{id}'"
+            )))
+        })
+    }
+
+    fn revert_session<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: &'a SessionKey,
+        _params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        let id = self.id();
+        Box::pin(async move {
+            Err(DriverError::not_implemented(format!(
+                "revert_session not implemented for provider '{id}'"
+            )))
+        })
+    }
+
+    fn native_action<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: &'a SessionKey,
+        action: &'a str,
+        _params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        let id = self.id();
+        let action = action.to_owned();
+        Box::pin(async move {
+            Err(DriverError::not_implemented(format!(
+                "native action '{action}' not implemented for provider '{id}'"
+            )))
+        })
+    }
 }

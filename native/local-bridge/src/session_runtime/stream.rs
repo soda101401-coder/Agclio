@@ -31,6 +31,7 @@ pub(super) struct WsQuery {
     pub provider: String,
     pub conversation_id: String,
     pub since_revision: Option<u64>,
+    pub since_epoch: Option<u64>,
 }
 
 pub(super) async fn serve_ws(
@@ -68,9 +69,10 @@ pub(super) async fn serve_ws(
         }
     };
     let since_revision = query.since_revision;
+    let since_epoch = query.since_epoch;
     ws.max_message_size(WS_MAX_MESSAGE)
         .max_frame_size(WS_MAX_MESSAGE)
-        .on_upgrade(move |socket| handle_socket(store, socket, initial_key, since_revision))
+        .on_upgrade(move |socket| handle_socket(store, socket, initial_key, since_revision, since_epoch))
 }
 
 async fn send_frame(socket: &mut WebSocket, frame: &WsServerFrame) -> bool {
@@ -113,8 +115,9 @@ async fn handle_socket(
     mut socket: WebSocket,
     mut active_key: SessionKey,
     since_revision: Option<u64>,
+    since_epoch: Option<u64>,
 ) {
-    let (mut rx, initial) = store.subscribe(&active_key, since_revision);
+    let (mut rx, initial) = store.subscribe_with_epoch(&active_key, since_revision, since_epoch);
     let mut last_sent_revision = since_revision.unwrap_or(0);
     if !deliver_initial(&mut socket, initial, &mut last_sent_revision).await {
         return;
@@ -143,7 +146,7 @@ async fn handle_socket(
                                 return;
                             }
                         }
-                        WsClientFrame::Switch { profile, provider, conversation_id, since_revision } => {
+                        WsClientFrame::Switch { profile, provider, conversation_id, since_revision, since_epoch } => {
                             let target_profile = profile.unwrap_or_else(|| active_key.profile.clone());
                             let next_key = match SessionKey::validated(target_profile, provider, conversation_id) {
                                 Ok(k) => k,
@@ -155,7 +158,7 @@ async fn handle_socket(
                                 }
                             };
                             active_key = next_key;
-                            let (next_rx, next_initial) = store.subscribe(&active_key, since_revision);
+                            let (next_rx, next_initial) = store.subscribe_with_epoch(&active_key, since_revision, since_epoch);
                             rx = next_rx;
                             last_sent_revision = since_revision.unwrap_or(0);
                             if !deliver_initial(&mut socket, next_initial, &mut last_sent_revision).await {

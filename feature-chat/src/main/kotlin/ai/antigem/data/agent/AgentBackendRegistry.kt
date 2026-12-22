@@ -2,6 +2,9 @@ package ai.antigem.data.agent
 
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.paseo.PaseoChatBackend
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.toProviderId
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
@@ -13,6 +16,9 @@ import kotlinx.coroutines.flow.flowOf
  * Owns multi-backend lifecycle routing inside `data.agent` so [ai.antigem.ui.chat.ChatViewModel]
  * delegates backend selection, display-focus detach, and common conversation operations through
  * one registry rather than duplicating 4/5-way `when` branches.
+ *
+ * When [rustHub] is attached, every provider listed in [rustProviders] routes directly through
+ * Rust `session-runtime-v2` without dual-write compatibility shells.
  */
 class AgentBackendRegistry(
     private val agy: AgentChatBackend,
@@ -23,15 +29,39 @@ class AgentBackendRegistry(
     val acp: AcpChatBackend,
     private val dsh: AgentChatBackend? = null,
     val rustHub: RustSessionHub? = null,
+    private val rustProviders: Set<ProviderId> = ProviderId.entries.toSet(),
 ) {
     internal val fallbackFailures = RuntimeFailureJournal()
 
     private val legacyBackends: List<AgentChatBackend> = listOfNotNull(agy, claude, openCode, codex, dsh)
 
-    /** Combines run states across every registered native backend without hardcoding agent kinds. */
-    fun nativeRunStates(): Flow<List<AgentRunSnapshot>> =
-        if (legacyBackends.isEmpty()) flowOf(emptyList())
-        else combine(legacyBackends.map { it.runState }) { it.toList() }
+    private fun providerOf(agent: AgentKind?): ProviderId = when (agent) {
+        AgentKind.CLAUDE -> ProviderId.CLAUDE
+        AgentKind.OPENCODE -> ProviderId.OPENCODE
+        AgentKind.CODEX -> ProviderId.CODEX
+        AgentKind.DSH -> ProviderId.DSH
+        else -> ProviderId.AGY
+    }
+
+    private fun rustBackend(provider: ProviderId): RustAgentChatBackend? =
+        rustHub?.takeIf { provider in rustProviders }?.backend(provider)
+
+    /** Combines run states across every active backend without hardcoding agent kinds. */
+    fun nativeRunStates(): Flow<List<AgentRunSnapshot>> {
+        val flows = buildList {
+            for (agent in listOf(AgentKind.AGY, AgentKind.CLAUDE, AgentKind.OPENCODE, AgentKind.CODEX, AgentKind.DSH)) {
+                val rust = rustBackend(providerOf(agent))
+                if (rust != null) {
+                    add(rust.runState)
+                } else {
+                    legacyBackends.firstOrNull { it.kind == agent }?.let { add(it.runState) }
+                }
+            }
+            rustBackend(ProviderId.ACP)?.let { add(it.runState) }
+            rustBackend(ProviderId.PASEO)?.let { add(it.runState) }
+        }
+        return if (flows.isEmpty()) flowOf(emptyList()) else combine(flows) { it.toList() }
+    }
 
     enum class Owner { NATIVE, PASEO, ACP }
 
@@ -54,13 +84,15 @@ class AgentBackendRegistry(
     }
 
     fun ownsAcp(id: String?): Boolean = id != null && id in acp.sessions.value
-    fun controlBackend(conversation: Conversation): AgentChatControlBackend? = when (ownerOf(conversation)) {
-        Owner.ACP -> acp.takeIf { ownsAcp(conversation.id) }
-        else -> null
-    }
+
+    fun controlBackend(conversation: Conversation): AgentChatControlBackend? =
+        rustBackend(conversation.toProviderId()) ?: when (ownerOf(conversation)) {
+            Owner.ACP -> acp.takeIf { ownsAcp(conversation.id) }
+            else -> null
+        }
 
     fun messageDeliveryBackend(conversation: Conversation): AgentMessageDeliveryBackend? =
-        when (ownerOf(conversation)) {
+        rustBackend(conversation.toProviderId()) ?: when (ownerOf(conversation)) {
             Owner.NATIVE -> backendOf(conversation.agent) as? AgentMessageDeliveryBackend
             Owner.ACP -> controlBackend(conversation) as? AgentMessageDeliveryBackend
             Owner.PASEO -> null
@@ -69,6 +101,9 @@ class AgentBackendRegistry(
     /** Look up the live owner catalogs, not the filtered/asynchronous sidebar projection. */
     fun findConversation(id: String, focused: Conversation?): Conversation? {
         focused?.takeIf { it.id == id }?.let { return it }
+        rustHub?.allInitializedBackends()?.forEach { backend ->
+            backend.conversations.value.firstOrNull { it.id == id }?.let { return it }
+        }
         acp.sessions.value[id]?.transcript?.conversation?.let { return it }
         paseo.conversations.value.firstOrNull { it.id == id }?.let { return it }
         for (backend in legacyBackends) {
@@ -91,6 +126,12 @@ class AgentBackendRegistry(
     }
 
     fun selectModel(conversation: Conversation?, modelId: String) {
+        if (conversation != null) {
+            rustBackend(conversation.toProviderId())?.let {
+                it.selectModel(conversation.id, modelId)
+                return
+            }
+        }
         when (ownerOf(conversation)) {
             Owner.ACP -> conversation?.let { controlBackend(it)?.selectModel(it.id, modelId) }
             Owner.PASEO -> Unit
@@ -98,12 +139,16 @@ class AgentBackendRegistry(
         }
     }
 
-    fun backendOf(agent: AgentKind?): AgentChatBackend = when (agent) {
-        AgentKind.CLAUDE -> claude
-        AgentKind.OPENCODE -> openCode
-        AgentKind.CODEX -> codex
-        AgentKind.DSH -> dsh ?: agy
-        else -> agy
+    fun backendOf(agent: AgentKind?): AgentChatBackend {
+        val provider = providerOf(agent)
+        rustBackend(provider)?.let { return it }
+        return when (agent) {
+            AgentKind.CLAUDE -> claude
+            AgentKind.OPENCODE -> openCode
+            AgentKind.CODEX -> codex
+            AgentKind.DSH -> dsh ?: agy
+            else -> agy
+        }
     }
 
     /** Detaches UI display focus from every backend except [keep] (or keeps Paseo when [keep] is null). */
@@ -112,11 +157,15 @@ class AgentBackendRegistry(
             if (backend.kind != keep) backend.detach()
         }
         if (keep != null) paseo.detach()
-        rustHub?.detachAll()
+        rustHub?.detachAllExcept(keep?.let(::providerOf))
     }
 
     fun renameConversation(conversation: Conversation, title: String) {
         val id = conversation.id
+        rustBackend(conversation.toProviderId())?.let {
+            it.renameConversation(id, title)
+            return
+        }
         when (ownerOf(conversation)) {
             Owner.ACP -> acp.rename(id, title)
             Owner.PASEO -> paseo.rename(id, title)
@@ -126,6 +175,10 @@ class AgentBackendRegistry(
 
     fun setArchived(conversation: Conversation, archived: Boolean): Boolean {
         val id = conversation.id
+        rustBackend(conversation.toProviderId())?.let {
+            it.setArchived(id, archived)
+            return true
+        }
         when (ownerOf(conversation)) {
             Owner.ACP -> acp.archive(id, archived)
             Owner.PASEO -> if (archived) paseo.archive(id) else return false
@@ -136,6 +189,10 @@ class AgentBackendRegistry(
 
     fun stopStreaming(conversation: Conversation?) {
         if (conversation == null) return
+        rustBackend(conversation.toProviderId())?.let {
+            it.stopStreaming(conversation)
+            return
+        }
         when (ownerOf(conversation)) {
             Owner.ACP -> acp.cancel(conversation.id)
             Owner.PASEO -> paseo.stopAgent(conversation.id)

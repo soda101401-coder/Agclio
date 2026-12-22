@@ -181,6 +181,40 @@ struct RecordUsageRequest {
     model_records: Option<Vec<ModelUsageRecord>>,
 }
 
+pub(crate) fn sync_session_usage(
+    home_dir: &Path,
+    profile: &str,
+    conversation_id: String,
+    input_tokens: u64,
+    output_tokens: u64,
+    cache_read_tokens: u64,
+    updated_at_ms: i64,
+) -> io::Result<UsageSummary> {
+    let dir = resolve_ledger_dir(home_dir, profile)?;
+    record_usage_in_dir(
+        &dir,
+        RecordUsageRequest {
+            conversation_id,
+            mode: Some("prefer_larger_totals".to_owned()),
+            model_id: None,
+            fallback_model_id: None,
+            input_tokens,
+            output_tokens,
+            reasoning_tokens: 0,
+            cache_read_tokens,
+            cache_write_tokens: 0,
+            requests: 0,
+            duration_ms: 0,
+            cost_usd: None,
+            model_cost_usd: None,
+            updated_at_ms: Some(updated_at_ms),
+            cost_only_is_data: false,
+            compaction_records: None,
+            model_records: None,
+        },
+    )
+}
+
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(
     home_dir: PathBuf,
     ws_hub: WsHub,

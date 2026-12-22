@@ -103,4 +103,21 @@ class SessionRuntimeModelsTest {
         assertFalse(state.messages.single().streaming)
         assertEquals(6L, state.revision)
     }
+
+    @Test
+    fun acceptsLowerRevisionWhenBridgeEpochChangesAfterRestart() {
+        val beforeRestart = SessionSnapshot(key = keyA, bridgeEpoch = 100L, revision = 42L)
+        val afterRestart = beforeRestart.applyEnvelope(
+            SessionEventEnvelope(
+                key = keyA,
+                bridgeEpoch = 200L,
+                revision = 1L,
+                tsMs = 500L,
+                delta = SessionDelta.MessageAppend("m-new", "assistant", "t-new", "fresh"),
+            )
+        )
+        assertEquals(200L, afterRestart.bridgeEpoch)
+        assertEquals(1L, afterRestart.revision)
+        assertEquals("fresh", afterRestart.messages.single().text)
+    }
 }

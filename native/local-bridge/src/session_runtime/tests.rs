@@ -70,6 +70,7 @@ impl ProviderDriver for MockDriver {
         _ctx: &'a DriverContext,
         key: &'a SessionKey,
         input: Value,
+        _attachments: Vec<super::types::SessionAttachment>,
         _params: Value,
         _timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
@@ -358,7 +359,7 @@ async fn runtime_dispatches_driver_commands_with_profile_isolation() {
     assert_eq!(created.key.profile, "dev");
     assert_eq!(created.key.conversation_id, "s1");
 
-    drv.send_turn(&ctx, &created.key, json!("ping"), json!({}), None)
+    drv.send_turn(&ctx, &created.key, json!("ping"), Vec::new(), json!({}), None)
         .await
         .unwrap();
     let snap = runtime.store().snapshot(&created.key).unwrap();

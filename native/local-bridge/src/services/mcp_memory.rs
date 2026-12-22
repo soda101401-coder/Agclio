@@ -510,6 +510,30 @@ pub async fn checkpoints_dispatch(
 // Agent Skills (/api/agent-skills/*)
 // ============================================================================
 
+pub(crate) fn recall_memory_text(
+    home_dir: &Path,
+    project: Option<&str>,
+    message: &str,
+) -> Option<String> {
+    let state = SharedStoreState {
+        home_dir: home_dir.to_path_buf(),
+        memory_namespace: None,
+    };
+    let body = json!({
+        "recall_only": true,
+        "project": project.unwrap_or(""),
+        "message": message,
+        "limit": 3,
+    });
+    let value = legacy_persistence::memory_write(&state, "context", &body).ok()?;
+    let text = value.get("text").and_then(Value::as_str)?.trim();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_owned())
+    }
+}
+
 pub async fn skills_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,

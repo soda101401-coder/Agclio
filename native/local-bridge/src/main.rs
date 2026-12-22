@@ -538,13 +538,13 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, cleanup) = claude_stdio::remote_routes(
-                PathBuf::from(core), PathBuf::from(binary), home_dir, projects_dir.clone(), shutdown.clone(),
+                PathBuf::from(core), PathBuf::from(binary), home_dir.clone(), projects_dir.clone(), shutdown.clone(),
             )?;
             protected = protected.merge(routes);
             remote_claude_cleanup = Some(cleanup);
             capabilities.push("claude-remote-v1");
         }
-        let mut session_builder = session_runtime::SessionRuntime::builder();
+        let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone());
         if let Some(opencode_proxy) = opencode_for_runtime {
             let oc_driver = Arc::new(session_runtime::drivers::opencode::OpenCodeDriver::new(
                 opencode_proxy,

@@ -91,7 +91,7 @@ pub(super) async fn handle_dispatch(
                 profile: resolved_profile,
                 ..Default::default()
             };
-            match driver.send_turn(&ctx, &key, input, params, timeout_ms).await {
+            match driver.send_turn(&ctx, &key, input, Vec::new(), params, timeout_ms).await {
                 Ok(result) => {
                     let ts = now_ms();
                     let mut guard = plane.inner.lock().unwrap_or_else(|e| e.into_inner());

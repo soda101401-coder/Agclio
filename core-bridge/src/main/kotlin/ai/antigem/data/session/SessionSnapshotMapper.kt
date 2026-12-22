@@ -1,8 +1,12 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.agent.AgentApproval
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
@@ -12,14 +16,54 @@ import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
+/**
+ * Resolves the native [AgentKind] slot for a [ProviderId].
+ * Note: [ProviderId.ACP] and [ProviderId.PASEO] are distinguished on [Conversation]
+ * via `acpProvider` / `paseo` flags (matching [AgentBackendRegistry.classifyOwner]),
+ * never collapsed into plain AGY conversations.
+ */
 fun ProviderId.toAgentKind(): AgentKind = when (this) {
     ProviderId.CODEX -> AgentKind.CODEX
     ProviderId.CLAUDE -> AgentKind.CLAUDE
     ProviderId.OPENCODE -> AgentKind.OPENCODE
-    ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO -> AgentKind.AGY
     ProviderId.DSH -> AgentKind.DSH
+    ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO -> AgentKind.AGY
 }
+
+fun Conversation.toProviderId(): ProviderId = when {
+    paseo -> ProviderId.PASEO
+    acpProvider != null -> ProviderId.ACP
+    else -> when (agent) {
+        AgentKind.CODEX -> ProviderId.CODEX
+        AgentKind.CLAUDE -> ProviderId.CLAUDE
+        AgentKind.OPENCODE -> ProviderId.OPENCODE
+        AgentKind.DSH -> ProviderId.DSH
+        AgentKind.AGY -> ProviderId.AGY
+    }
+}
+
+fun ChatAttachment.toSessionAttachment(): SessionAttachment = SessionAttachment(
+    id = id,
+    name = name,
+    path = path,
+    mimeType = mimeType,
+    base64 = base64,
+    url = url,
+    isImage = isImage,
+    isAudio = isAudio,
+    reference = reference,
+)
 
 fun RunPhase.toAgentRunPhase(): AgentRunPhase = when (this) {
     RunPhase.IDLE -> AgentRunPhase.IDLE
@@ -30,6 +74,25 @@ fun RunPhase.toAgentRunPhase(): AgentRunPhase = when (this) {
     RunPhase.ERROR -> AgentRunPhase.FAILED
 }
 
+private fun JsonElement.objOrNull(): JsonObject? = this as? JsonObject
+
+private fun JsonObject.str(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+private fun JsonObject.long(key: String): Long? =
+    (this[key] as? JsonPrimitive)?.longOrNull
+
+private fun JsonObject.int(key: String): Int? =
+    (this[key] as? JsonPrimitive)?.intOrNull
+
+private fun JsonObject.bool(key: String): Boolean? =
+    (this[key] as? JsonPrimitive)?.booleanOrNull
+
+private fun JsonObject.stringList(key: String): List<String> =
+    (this[key] as? JsonArray)
+        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
+        .orEmpty()
+
 fun ToolRecord.toToolCall(): ToolCall {
     val mappedType = when (kind.lowercase()) {
         "bash" -> ToolType.BASH
@@ -39,6 +102,22 @@ fun ToolRecord.toToolCall(): ToolCall {
         "mcp", "hook" -> ToolType.MCP
         else -> ToolType.UNKNOWN
     }
+    val metaObj = meta.objOrNull()
+    val inputRaw = metaObj?.let { obj ->
+        obj.str("inputRaw")
+            ?: obj["input"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.toString()
+            ?: obj["arguments"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.toString()
+    }
+    val filePaths = metaObj?.let { obj ->
+        val list = obj.stringList("filePaths")
+        if (list.isNotEmpty()) list else listOfNotNull(obj.str("path") ?: obj.str("filePath"))
+    }.orEmpty()
+    val actionTitle = metaObj?.str("actionTitle") ?: metaObj?.str("title")
+    val interactionType = metaObj?.str("interactionType")
+    val durationMs = metaObj?.long("durationMs")
+    val stepIndex = metaObj?.int("stepIndex")
+    val endStepIndex = metaObj?.int("endStepIndex")
+    val trajectoryId = metaObj?.str("trajectoryId")
     return ToolCall(
         id = id,
         name = name,
@@ -47,6 +126,14 @@ fun ToolRecord.toToolCall(): ToolCall {
         status = status,
         output = output,
         exitCode = exitCode,
+        durationMs = durationMs,
+        stepIndex = stepIndex,
+        endStepIndex = endStepIndex,
+        trajectoryId = trajectoryId,
+        interactionType = interactionType,
+        inputRaw = inputRaw,
+        filePaths = filePaths,
+        actionTitle = actionTitle,
     )
 }
 
@@ -58,6 +145,7 @@ fun SessionMessage.toChatMessage(conversationId: String): ChatMessage {
         "summary" -> MessageRole.SUMMARY
         else -> MessageRole.ASSISTANT
     }
+    val metaObj = meta.objOrNull()
     return ChatMessage(
         id = id,
         conversationId = conversationId,
@@ -67,18 +155,104 @@ fun SessionMessage.toChatMessage(conversationId: String): ChatMessage {
         toolCalls = toolCalls.map { it.toToolCall() },
         isStreaming = streaming,
         createdAt = updatedAtMs,
+        voiceLine = metaObj?.str("voiceLine"),
+        checkpointKey = metaObj?.str("checkpointKey"),
+        sentContent = metaObj?.str("sentContent"),
         nativeTurnId = turnId,
+        nativeEventId = metaObj?.str("nativeEventId"),
     )
 }
 
-fun SessionSummary.toConversation(): Conversation = Conversation(
-    id = key.conversationId,
-    title = title.ifBlank { key.provider.wire },
-    sessionId = key.conversationId,
-    workingDirectory = cwd,
-    updatedAt = updatedAtMs,
-    agent = key.provider.toAgentKind(),
-)
+fun SessionSummary.toConversation(): Conversation {
+    val ext = nativeExt.objOrNull()
+    val runPhase = phase.toAgentRunPhase()
+    val isAcp = key.provider == ProviderId.ACP
+    val isPaseo = key.provider == ProviderId.PASEO
+    return Conversation(
+        id = key.conversationId,
+        title = title.ifBlank { key.provider.wire },
+        sessionId = key.conversationId,
+        workingDirectory = cwd,
+        updatedAt = updatedAtMs,
+        isRunning = runPhase.isActive,
+        agent = key.provider.toAgentKind(),
+        archived = ext?.bool("archived") == true,
+        paseo = isPaseo,
+        paseoParentAgentId = if (isPaseo) ext?.str("paseoParentAgentId") else null,
+        paseoWorkspaceId = if (isPaseo) ext?.str("paseoWorkspaceId") ?: ext?.str("workspaceId") else null,
+        paseoProvider = if (isPaseo) ext?.str("paseoProvider") ?: ext?.str("provider") else null,
+        runPhase = runPhase,
+        runSummary = ext?.str("runSummary"),
+        acpProvider = if (isAcp) ext?.str("acpProvider") ?: ext?.str("providerId") ?: "acp" else null,
+        acpProviderName = if (isAcp) ext?.str("acpProviderName") ?: ext?.str("providerName") else null,
+    )
+}
+
+fun ConfigOption.toAgentControl(): AgentControl {
+    val selected = (value as? JsonPrimitive)?.contentOrNull
+    val mappedChoices = choices.mapNotNull { elem ->
+        when (elem) {
+            is JsonPrimitive -> elem.contentOrNull?.let { AgentControlChoice(id = it, label = it) }
+            is JsonObject -> {
+                val cid = elem.str("id") ?: elem.str("value") ?: return@mapNotNull null
+                val clabel = elem.str("label") ?: elem.str("name") ?: cid
+                AgentControlChoice(
+                    id = cid,
+                    label = clabel,
+                    description = elem.str("description").orEmpty(),
+                    argumentHint = elem.str("argumentHint").orEmpty(),
+                    permissionKind = elem.str("permissionKind"),
+                    groupLabel = elem.str("groupLabel"),
+                    approvalKind = elem.str("approvalKind"),
+                )
+            }
+            else -> null
+        }
+    }
+    return AgentControl(
+        id = id,
+        label = label.ifBlank { id },
+        selectedId = selected,
+        choices = mappedChoices,
+        category = category.takeIf { it.isNotBlank() },
+    )
+}
+
+fun ApprovalItem.toAgentApproval(): AgentApproval {
+    val payloadObj = payload.objOrNull()
+    val preview = payloadObj?.str("command")
+        ?: payloadObj?.str("description")
+        ?: payloadObj?.str("preview")
+        ?: payloadObj?.str("reason")
+    val rawOptions = (payloadObj?.get("options") as? JsonArray).orEmpty()
+    val mappedChoices = rawOptions.mapNotNull { elem ->
+        val obj = elem.objOrNull() ?: return@mapNotNull null
+        val cid = obj.str("id") ?: obj.str("optionId") ?: return@mapNotNull null
+        val clabel = obj.str("label") ?: obj.str("name") ?: cid
+        AgentControlChoice(
+            id = cid,
+            label = clabel,
+            approvalKind = obj.str("kind"),
+        )
+    }.ifEmpty {
+        listOf(
+            AgentControlChoice(id = "allow", label = "Allow"),
+            AgentControlChoice(id = "deny", label = "Deny"),
+        )
+    }
+    val denyId = mappedChoices.firstOrNull {
+        it.id.equals("deny", ignoreCase = true) ||
+            it.id.equals("reject", ignoreCase = true) ||
+            it.approvalKind?.contains("reject", ignoreCase = true) == true
+    }?.id ?: "deny"
+    return AgentApproval(
+        id = requestId,
+        title = title.ifBlank { kind },
+        preview = preview,
+        choices = mappedChoices,
+        denyId = denyId,
+    )
+}
 
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     val phase = runState.phase.toAgentRunPhase()

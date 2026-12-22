@@ -1,10 +1,17 @@
 package ai.antigem.data.session
 
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.AgentChatControlBackend
+import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.agent.AgentContextUsage
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentMessageDeliveryBackend
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
@@ -14,33 +21,35 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.util.UUID
 
 /**
- * Unified thin Kotlin [AgentChatBackend] delegating all session execution, state projection,
- * and streaming to Rust `session-runtime-v2` via [AgclioSessionClient].
- *
- * Works identically for all 7 providers while preserving provider-specific extensions
- * (DSH suggestedActions/planMode, ACP configOptions, Codex hooks, etc.) via [nativeExt].
+ * Unified thin Kotlin [AgentChatBackend] + [AgentChatControlBackend] + [AgentMessageDeliveryBackend]
+ * delegating all session execution, state projection, controls, approvals, and streaming to Rust
+ * `session-runtime-v2` via [AgclioSessionClient].
  */
 class RustAgentChatBackend(
-    private val provider: ProviderId,
+    val provider: ProviderId,
     private val client: AgclioSessionClient,
     private val store: ChatSessionStore = ChatSessionStore(),
     private val profileProvider: () -> String = { "default" },
     private val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
     parentScope: CoroutineScope? = null,
-) : AgentChatBackend {
+) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
     private val scope: CoroutineScope = parentScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -86,6 +95,7 @@ class RustAgentChatBackend(
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
     private var activeKey: SessionKey? = null
+    private var lastSnapshot: SessionSnapshot? = null
 
     fun refreshSessions() {
         scope.launch {
@@ -109,6 +119,18 @@ class RustAgentChatBackend(
         }
     }
 
+    override fun selectModel(conversationId: String, modelId: String) {
+        _selectedModelId.value = modelId
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
+        scope.launch {
+            client.setConfig(
+                key = key,
+                patch = buildJsonObject { put("model", modelId) },
+                extraHeaders = extraHeadersProvider(),
+            )
+        }
+    }
+
     override fun startNewChat() {
         val draftId = "${provider.wire}-new-${UUID.randomUUID()}"
         val draft = Conversation(
@@ -117,8 +139,11 @@ class RustAgentChatBackend(
             modelId = _selectedModelId.value,
             sessionId = draftId,
             agent = kind,
+            paseo = provider == ProviderId.PASEO,
+            acpProvider = if (provider == ProviderId.ACP) "acp" else null,
         )
         activeKey = null
+        lastSnapshot = null
         store.currentConversation.value = draft
         store.messages.value = emptyList()
         store.conversationError.value = null
@@ -138,7 +163,14 @@ class RustAgentChatBackend(
         _isLoadingConversation.value = true
         store.conversationError.value = null
         store.currentConversation.value = store.conversations.value.firstOrNull { it.id == id }
-            ?: Conversation(id = id, title = provider.wire, sessionId = id, agent = kind)
+            ?: Conversation(
+                id = id,
+                title = provider.wire,
+                sessionId = id,
+                agent = kind,
+                paseo = provider == ProviderId.PASEO,
+                acpProvider = if (provider == ProviderId.ACP) "acp" else null,
+            )
 
         attachStream(key)
         scope.launch {
@@ -157,17 +189,35 @@ class RustAgentChatBackend(
         content: String,
         onNotSent: (String) -> Unit,
         onAccepted: (String) -> Unit,
+    ): Boolean = sendMessageWithAttachments(
+        content = content,
+        attachments = emptyList(),
+        onNotSent = onNotSent,
+        onAccepted = onAccepted,
+    )
+
+    fun sendMessageWithAttachments(
+        content: String,
+        attachments: List<ChatAttachment>,
+        conversationId: String? = null,
+        onNotSent: (String) -> Unit = {},
+        onAccepted: (String) -> Unit = {},
     ): Boolean {
         val text = content.trim()
-        if (text.isEmpty()) return false
+        if (text.isEmpty() && attachments.isEmpty()) return false
         scope.launch {
             val profile = profileProvider()
             val headers = extraHeadersProvider()
-            val key = activeKey ?: run {
+            val explicitKey = conversationId?.takeIf { it.isNotBlank() }?.let {
+                SessionKey(profile = profile, provider = provider, conversationId = it)
+            }
+            val key = explicitKey ?: activeKey ?: run {
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
-                    params = JsonObject(emptyMap()),
+                    params = buildJsonObject {
+                        if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
+                    },
                     extraHeaders = headers,
                 ).getOrElse { err ->
                     onNotSent(err.message ?: "Failed to create session")
@@ -176,10 +226,12 @@ class RustAgentChatBackend(
                 activeKey = created.key
                 store.currentConversation.value = Conversation(
                     id = created.key.conversationId,
-                    title = text.take(40),
+                    title = text.ifEmpty { attachments.firstOrNull()?.name ?: provider.wire }.take(40),
                     modelId = _selectedModelId.value,
                     sessionId = created.key.conversationId,
                     agent = kind,
+                    paseo = provider == ProviderId.PASEO,
+                    acpProvider = if (provider == ProviderId.ACP) "acp" else null,
                 )
                 attachStream(created.key)
                 applySnapshot(created)
@@ -189,6 +241,10 @@ class RustAgentChatBackend(
             client.sendTurn(
                 key = key,
                 input = JsonPrimitive(text),
+                attachments = attachments.map { it.toSessionAttachment() },
+                params = buildJsonObject {
+                    if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
+                },
                 extraHeaders = headers,
             ).onSuccess {
                 onAccepted(key.conversationId)
@@ -203,6 +259,17 @@ class RustAgentChatBackend(
 
     override fun stopStreaming() {
         val key = activeKey ?: return
+        scope.launch {
+            client.cancelTurn(key, extraHeaders = extraHeadersProvider())
+        }
+    }
+
+    override fun stopStreaming(conversation: Conversation) {
+        val key = SessionKey(
+            profile = profileProvider(),
+            provider = conversation.toProviderId(),
+            conversationId = conversation.id,
+        )
         scope.launch {
             client.cancelTurn(key, extraHeaders = extraHeadersProvider())
         }
@@ -236,19 +303,91 @@ class RustAgentChatBackend(
     }
 
     override fun deleteConversation(id: String) {
-        store.conversations.value = store.conversations.value.filterNot { it.id == id }
-        if (activeKey?.conversationId == id) startNewChat()
-    }
-
-    override fun forkConversation(id: String) = Unit
-
-    override fun renameConversation(id: String, title: String) {
-        store.conversations.value = store.conversations.value.map { row ->
-            if (row.id == id) row.copy(title = title) else row
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        scope.launch {
+            client.deleteSession(key, extraHeaders = extraHeadersProvider())
+                .onSuccess {
+                    store.conversations.value = store.conversations.value.filterNot { it.id == id }
+                    if (activeKey?.conversationId == id) startNewChat()
+                }
+                .onFailure { err ->
+                    store.conversationError.value = err.message
+                }
         }
     }
 
-    override fun setArchived(id: String, archived: Boolean) = Unit
+    override fun forkConversation(id: String) {
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        scope.launch {
+            client.forkSession(key, extraHeaders = extraHeadersProvider())
+                .onSuccess { forked ->
+                    activeKey = forked.key
+                    attachStream(forked.key)
+                    applySnapshot(forked)
+                    refreshSessions()
+                }
+                .onFailure { err ->
+                    store.conversationError.value = err.message
+                }
+        }
+    }
+
+    override fun renameConversation(id: String, title: String) {
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        scope.launch {
+            client.renameSession(key, title = title, extraHeaders = extraHeadersProvider())
+                .onSuccess {
+                    store.conversations.value = store.conversations.value.map { row ->
+                        if (row.id == id) row.copy(title = title) else row
+                    }
+                    if (store.currentConversation.value?.id == id) {
+                        store.currentConversation.value = store.currentConversation.value?.copy(title = title)
+                    }
+                }
+                .onFailure { err ->
+                    store.conversationError.value = err.message
+                }
+        }
+    }
+
+    override fun setArchived(id: String, archived: Boolean) {
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        scope.launch {
+            client.archiveSession(key, archived = archived, extraHeaders = extraHeadersProvider())
+                .onSuccess {
+                    store.conversations.value = store.conversations.value.map { row ->
+                        if (row.id == id) row.copy(archived = archived) else row
+                    }
+                }
+                .onFailure { err ->
+                    store.conversationError.value = err.message
+                }
+        }
+    }
+
+    fun compactConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        scope.launch {
+            client.compactSession(key, params = params, extraHeaders = extraHeadersProvider())
+                .onFailure { err -> store.conversationError.value = err.message }
+        }
+    }
+
+    fun revertConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        scope.launch {
+            client.revertSession(key, params = params, extraHeaders = extraHeadersProvider())
+                .onFailure { err -> store.conversationError.value = err.message }
+        }
+    }
+
+    fun dispatchNativeAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) {
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        scope.launch {
+            client.nativeAction(key, action = action, params = params, extraHeaders = extraHeadersProvider())
+                .onFailure { err -> store.conversationError.value = err.message }
+        }
+    }
 
     override fun retryConnections() {
         val key = activeKey ?: return
@@ -264,6 +403,95 @@ class RustAgentChatBackend(
         }
     }
 
+    // --- AgentChatControlBackend ---
+
+    override fun controls(conversationId: String): AgentChatControls? {
+        val snap = lastSnapshot?.takeIf { it.key.conversationId == conversationId } ?: return null
+        val connection = when {
+            stream?.connected?.value == true -> AgentConnection.READY
+            _isLoadingConversation.value -> AgentConnection.CONNECTING
+            else -> AgentConnection.READY
+        }
+        val commands = ((snap.nativeExt as? JsonObject)?.get("slashCommands") as? JsonArray)
+            ?.mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                AgentControlChoice(
+                    id = name,
+                    label = name,
+                    description = (obj["description"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                    argumentHint = (obj["argumentHint"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                )
+            }
+            .orEmpty()
+        val ctx = if (snap.contextState.maxTokens > 0L) {
+            AgentContextUsage(used = snap.contextState.usedTokens, limit = snap.contextState.maxTokens)
+        } else null
+        return AgentChatControls(
+            conversationId = conversationId,
+            connection = connection,
+            models = _availableModels.value,
+            modelId = _selectedModelId.value,
+            options = snap.configOptions.map { it.toAgentControl() },
+            context = ctx,
+            commands = commands,
+            approval = snap.pendingApprovals.firstOrNull()?.toAgentApproval(),
+            canSteer = snap.runState.phase == RunPhase.RUNNING,
+            canSend = snap.runState.phase != RunPhase.CANCELLING,
+        )
+    }
+
+    override fun connect(conversationId: String) {
+        selectConversation(conversationId)
+    }
+
+    override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean =
+        sendMessageWithAttachments(content = content, attachments = attachments, conversationId = conversationId)
+
+    override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
+        scope.launch {
+            client.setConfig(
+                key = key,
+                patch = buildJsonObject { put(optionId, choiceId) },
+                extraHeaders = extraHeadersProvider(),
+            )
+        }
+    }
+
+    override fun answerApproval(conversationId: String, requestId: String, choiceId: String?) {
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
+        val result = choiceId?.let {
+            buildJsonObject {
+                put("choiceId", it)
+                put("decision", it)
+            }
+        }
+        val error = if (choiceId == null) {
+            buildJsonObject { put("cancelled", true) }
+        } else null
+        scope.launch {
+            client.respondApproval(
+                key = key,
+                requestId = requestId,
+                result = result,
+                error = error,
+                extraHeaders = extraHeadersProvider(),
+            )
+        }
+    }
+
+    // --- AgentMessageDeliveryBackend ---
+
+    override fun localDeliveryMessages(conversationId: String): Flow<List<ChatMessage>> = flowOf(emptyList())
+
+    override fun retryMessageDelivery(conversationId: String, messageId: String) {
+        val text = store.messages.value.firstOrNull {
+            it.conversationId == conversationId && it.id == messageId
+        }?.content ?: return
+        sendMessageWithAttachments(content = text, attachments = emptyList(), conversationId = conversationId)
+    }
+
     fun close() {
         detach()
         scope.cancel()
@@ -271,13 +499,20 @@ class RustAgentChatBackend(
 
     private fun attachStream(key: SessionKey) {
         val existing = stream
+        val sinceRev = lastSnapshot?.takeIf { it.key == key }?.revision
+        val sinceEpoch = lastSnapshot?.takeIf { it.key == key }?.bridgeEpoch?.takeIf { it > 0L }
         if (existing != null && existing.connected.value) {
-            existing.switch(key)
+            existing.switch(key, sinceRevision = sinceRev, sinceEpoch = sinceEpoch)
             return
         }
         collectorJob?.cancel()
         existing?.close()
-        val next = client.openStream(key, extraHeaders = extraHeadersProvider())
+        val next = client.openStream(
+            initialKey = key,
+            sinceRevision = sinceRev,
+            sinceEpoch = sinceEpoch,
+            extraHeaders = extraHeadersProvider(),
+        )
         stream = next
         collectorJob = scope.launch {
             next.snapshot.collect { snap ->
@@ -289,6 +524,7 @@ class RustAgentChatBackend(
     }
 
     private fun applySnapshot(snap: SessionSnapshot) {
+        lastSnapshot = snap
         store.messages.value = snap.messages.map { it.toChatMessage(snap.key.conversationId) }
         val run = snap.toAgentRunSnapshot()
         _runState.value = run
@@ -298,8 +534,42 @@ class RustAgentChatBackend(
         _pendingApprovals.value = snap.pendingApprovals
         _configOptions.value = snap.configOptions
         _nativeExt.value = snap.nativeExt
+        extractModels(snap)
         if (snap.runState.error != null) {
             store.conversationError.value = snap.runState.error
+        }
+    }
+
+    private fun extractModels(snap: SessionSnapshot) {
+        val modelOption = snap.configOptions.firstOrNull {
+            it.category.equals("model", ignoreCase = true) || it.id.equals("model", ignoreCase = true)
+        }
+        if (modelOption != null) {
+            (modelOption.value as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                _selectedModelId.value = it
+            }
+            val parsed = modelOption.choices.mapNotNull { elem ->
+                when (elem) {
+                    is JsonPrimitive -> elem.contentOrNull?.let { AiModel(id = it, displayName = it) }
+                    is JsonObject -> {
+                        val id = (elem["id"] as? JsonPrimitive)?.contentOrNull
+                            ?: (elem["value"] as? JsonPrimitive)?.contentOrNull
+                            ?: return@mapNotNull null
+                        val name = (elem["label"] as? JsonPrimitive)?.contentOrNull
+                            ?: (elem["name"] as? JsonPrimitive)?.contentOrNull
+                            ?: id
+                        AiModel(
+                            id = id,
+                            displayName = name,
+                            description = (elem["description"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                        )
+                    }
+                    else -> null
+                }
+            }
+            if (parsed.isNotEmpty()) {
+                _availableModels.value = parsed
+            }
         }
     }
 }

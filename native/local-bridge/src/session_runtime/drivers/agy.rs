@@ -165,6 +165,7 @@ impl ProviderDriver for AgyDriver {
         _ctx: &'a DriverContext,
         key: &'a SessionKey,
         input: Value,
+        _attachments: Vec<crate::session_runtime::types::SessionAttachment>,
         mut params: Value,
         _timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {

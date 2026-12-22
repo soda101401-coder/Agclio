@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -153,6 +154,7 @@ class AgclioSessionClient(
     suspend fun sendTurn(
         key: SessionKey,
         input: JsonElement,
+        attachments: List<SessionAttachment> = emptyList(),
         params: JsonElement = JsonObject(emptyMap()),
         timeoutMs: Long? = null,
         extraHeaders: Map<String, String> = emptyMap(),
@@ -163,6 +165,15 @@ class AgclioSessionClient(
                 put("provider", key.provider.wire)
                 put("conversationId", key.conversationId)
                 put("input", input)
+                if (attachments.isNotEmpty()) {
+                    put(
+                        "attachments",
+                        SessionRuntimeJson.encodeToJsonElement(
+                            ListSerializer(SessionAttachment.serializer()),
+                            attachments,
+                        ),
+                    )
+                }
                 put("params", params)
                 timeoutMs?.let { put("timeoutMs", it) }
             }
@@ -220,6 +231,121 @@ class AgclioSessionClient(
         }
     }
 
+    suspend fun deleteSession(
+        key: SessionKey,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<JsonElement> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("command", "delete")
+                put("provider", key.provider.wire)
+                put("conversationId", key.conversationId)
+            }
+            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+        }
+    }
+
+    suspend fun renameSession(
+        key: SessionKey,
+        title: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<JsonElement> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("command", "rename")
+                put("provider", key.provider.wire)
+                put("conversationId", key.conversationId)
+                put("title", title)
+            }
+            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+        }
+    }
+
+    suspend fun archiveSession(
+        key: SessionKey,
+        archived: Boolean,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<JsonElement> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("command", "archive")
+                put("provider", key.provider.wire)
+                put("conversationId", key.conversationId)
+                put("archived", archived)
+            }
+            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+        }
+    }
+
+    suspend fun forkSession(
+        key: SessionKey,
+        params: JsonElement = JsonObject(emptyMap()),
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<SessionSnapshot> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("command", "fork")
+                put("provider", key.provider.wire)
+                put("conversationId", key.conversationId)
+                put("params", params)
+            }
+            val obj = postCommand(key.profile, body, extraHeaders)
+            SessionRuntimeJson.decodeFromJsonElement<SessionSnapshot>(
+                obj["snapshot"] ?: error("Missing forked snapshot payload")
+            )
+        }
+    }
+
+    suspend fun compactSession(
+        key: SessionKey,
+        params: JsonElement = JsonObject(emptyMap()),
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<JsonElement> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("command", "compact")
+                put("provider", key.provider.wire)
+                put("conversationId", key.conversationId)
+                put("params", params)
+            }
+            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+        }
+    }
+
+    suspend fun revertSession(
+        key: SessionKey,
+        params: JsonElement = JsonObject(emptyMap()),
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<JsonElement> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("command", "revert")
+                put("provider", key.provider.wire)
+                put("conversationId", key.conversationId)
+                put("params", params)
+            }
+            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+        }
+    }
+
+    suspend fun nativeAction(
+        key: SessionKey,
+        action: String,
+        params: JsonElement = JsonObject(emptyMap()),
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<JsonElement> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("command", "action")
+                put("provider", key.provider.wire)
+                put("conversationId", key.conversationId)
+                put("action", action)
+                put("params", params)
+            }
+            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+        }
+    }
+
     /**
      * Opens a single hot-switchable WebSocket subscription bound to [initialKey].
      * Foreign-key or stale-revision frames are discarded strictly on receipt.
@@ -227,6 +353,7 @@ class AgclioSessionClient(
     fun openStream(
         initialKey: SessionKey,
         sinceRevision: Long? = null,
+        sinceEpoch: Long? = null,
         extraHeaders: Map<String, String> = emptyMap(),
     ): SessionStream {
         val stream = SessionStream(initialKey)
@@ -234,7 +361,10 @@ class AgclioSessionClient(
             .addQueryParameter("profile", initialKey.profile)
             .addQueryParameter("provider", initialKey.provider.wire)
             .addQueryParameter("conversationId", initialKey.conversationId)
-            .apply { sinceRevision?.let { addQueryParameter("sinceRevision", it.toString()) } }
+            .apply {
+                sinceRevision?.let { addQueryParameter("sinceRevision", it.toString()) }
+                sinceEpoch?.let { addQueryParameter("sinceEpoch", it.toString()) }
+            }
             .build()
             .toString()
             .replaceFirst("http", "ws")
@@ -300,7 +430,7 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
      * Hot-switches the subscription to [nextKey] without reconnecting the WebSocket.
      * Immediately clears stale UI state if the key changed so old frames can never paint.
      */
-    fun switch(nextKey: SessionKey, sinceRevision: Long? = null): Boolean {
+    fun switch(nextKey: SessionKey, sinceRevision: Long? = null, sinceEpoch: Long? = null): Boolean {
         val previous = activeKeyRef.getAndSet(nextKey)
         if (previous != nextKey) {
             _snapshot.value = null
@@ -311,6 +441,7 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
             put("provider", nextKey.provider.wire)
             put("conversationId", nextKey.conversationId)
             sinceRevision?.let { put("sinceRevision", it) }
+            sinceEpoch?.let { put("sinceEpoch", it) }
         }
         val text = SessionRuntimeJson.encodeToString(JsonObject.serializer(), frame)
         return socketRef.get()?.send(text) == true
@@ -331,7 +462,11 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
                 is WsServerFrame.Snapshot -> {
                     if (frame.snapshot.key != expectedKey) return
                     val cur = _snapshot.value
-                    if (cur != null && cur.key == expectedKey && frame.snapshot.revision < cur.revision) return
+                    val epochChanged = cur != null &&
+                        frame.snapshot.bridgeEpoch != 0L &&
+                        cur.bridgeEpoch != 0L &&
+                        frame.snapshot.bridgeEpoch != cur.bridgeEpoch
+                    if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
                     _snapshot.value = frame.snapshot
                 }
                 is WsServerFrame.Resync -> {
