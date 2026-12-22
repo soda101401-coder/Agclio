@@ -51,6 +51,8 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 ### Rust 原生层
 
+跨平台客户端共用 Rust 会话和 Agent 执行契约。Kotlin 承担迁移中的 Android 界面和系统接入。已迁移操作由客户端调用 Rust 宿主，使用原生回执和事件更新界面。
+
 [Cargo Workspace](../native/Cargo.toml) 由以下三个 crate 组成。
 
 | crate | 职责 |
@@ -62,6 +64,8 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 `native/local-bridge/smoke.py` 是桥接烟测的统一入口，Codex、OpenCode 与远端协议场景按职责放在同目录的 `tests/`。
 
 ### 运行与数据
+
+- 声明 `codex-session-v1` 的本机或远端 Codex 宿主提供 `POST /api/v1/codex/turns/start` 和 `POST /api/v1/codex/turns/cancel`。开始请求的 `params` 使用原生 Codex 输入和控制项。取消请求按 `threadId` 由 Rust 查询并中断实际活动回合，真实回执及审批事件复用现有 Codex 通道。Android 在已绑定且声明该能力的宿主上使用这两个入口，旧 Bridge 继续使用既有 RPC。
 
 - Rust 目录和用量服务使用有界的解码缓存，磁盘文件替换或删除后重读。同一 profile 的写入锁由磁盘任务持有。轨迹按 profile 和会话保存，增量更新复投影受影响的尾部，保留附件、工具输出和子代理结果。发送、取消和审批继续由现有 Agent 驱动执行。
 

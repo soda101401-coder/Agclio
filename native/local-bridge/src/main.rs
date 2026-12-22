@@ -550,7 +550,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             };
             match started {
                 Ok(codex) => {
-                    capabilities.push("codex-stdio");
+                    capabilities.extend(["codex-stdio", codex_stdio::session_routes::CAPABILITY]);
                     direct_codex_cleanup = Some(codex.clone());
                     protected = protected.merge(codex.routes());
                     let stop_bridge = shutdown_requested.clone();
@@ -581,6 +581,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
+            capabilities.push(codex_stdio::session_routes::CAPABILITY);
             protected = protected.merge(codex_routes);
             local_codex_cleanup = Some(codex_host.clone());
             let claude_host = if claude_enabled {

@@ -736,6 +736,7 @@ internal suspend fun CodexChatBackend.verifyNativeTuiHandoffImpl(threadId: Strin
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 internal suspend fun CodexChatBackend.interruptImpl(threadId: String) : Result<Unit> {
+    client.cancelViaRustSession(threadId)?.let { return it }
     val knownTurn = if (threadId == attachedId) transcript.activeTurnId else null
     val turnId = knownTurn ?: run {
         val result = client.rpc("thread/turns/list", buildJsonObject {

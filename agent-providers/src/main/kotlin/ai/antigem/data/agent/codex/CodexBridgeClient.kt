@@ -304,6 +304,22 @@ class CodexBridgeClient(
         rpcEnvelope("config/read", buildJsonObject { put("includeLayers", false) },
             binding = binding, allowLocalStart = false).map { it.result }
 
+    internal suspend fun cancelViaRustSession(threadId: String): Result<Unit>? {
+        if (!usesRustRuntime()) return null
+        val binding = runCatching { captureLocalBinding(threadId) }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            return Result.failure(it)
+        } ?: return null
+        if ("codex-session-v1" !in binding.session.capabilities) return null
+        return runCatching {
+            val body = buildJsonObject { put("threadId", threadId) }
+            val request = post("/rpc", body, binding.session.baseUrl + "/api/v1/codex/turns/cancel")
+            val reply = execute(request, binding = binding)
+            withContext(Dispatchers.Default) { decodeRpcEnvelope(reply) }
+            Unit
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     internal data class RpcEnvelope(val result: JsonElement, val eventNextSeq: Long?)
 
     internal suspend fun rpcEnvelope(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
@@ -321,13 +337,19 @@ class CodexBridgeClient(
             method == "thread/start" -> bindForNewSession()
             else -> null
         }
+        val sessionUrl = route?.takeIf {
+            method == "turn/start" && threadId != null && "codex-session-v1" in it.session.capabilities
+        }?.session?.baseUrl
         val body = buildJsonObject {
-            put("method", method)
+            if (sessionUrl == null) put("method", method)
             put("params", params ?: JsonObject(emptyMap()))
             timeoutMs?.let { put("timeout_ms", it) }
         }
-        val request = if (expectedRemote == null) post("/rpc", body)
-            else post("/rpc", body, expectedRemote.trimEnd('/') + "/api/codex/rpc")
+        val request = when {
+            sessionUrl != null -> post("/rpc", body, sessionUrl + "/api/v1/codex/turns/start")
+            expectedRemote != null -> post("/rpc", body, expectedRemote.trimEnd('/') + "/api/codex/rpc")
+            else -> post("/rpc", body)
+        }
         val account = method == "account/login/start" || method == "account/login/cancel" || method == "account/logout"
         val reply = if (!allowLocalStart) {
             execute(request, binding = route, allowLocalStart = false, expectedRemote = expectedRemote)

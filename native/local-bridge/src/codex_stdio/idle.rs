@@ -17,6 +17,19 @@ impl TurnGate {
             !self.goal_mutations.is_empty() || !self.protected_goals.is_empty()
     }
 
+    pub(super) fn interrupt_candidate(&self, thread_id: &str) -> Result<Option<String>, &'static str> {
+        if self.starting.values().any(|thread| thread == thread_id) {
+            return Err("The Codex turn is still starting");
+        }
+        let start = (thread_id.to_owned(), String::new());
+        let mut turns = self.active.range(start..).take_while(|(thread, _)| thread == thread_id);
+        let turn = turns.next().map(|(_, turn)| turn.clone());
+        if turns.next().is_some() {
+            return Err("Codex reports multiple active turns for this thread");
+        }
+        Ok(turn)
+    }
+
     pub(super) fn admit(&mut self, id: u64, params: &Value) {
         if let Some(thread) = identifier(&params["threadId"]).filter(|_| self.starting.len() < 4096) {
             self.starting.insert(id, thread.to_owned());
