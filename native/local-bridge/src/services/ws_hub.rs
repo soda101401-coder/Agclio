@@ -5,36 +5,90 @@ use axum::{
     },
     response::IntoResponse,
 };
+use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
 use serde_json::{json, Value};
-use std::time::Duration;
-use tokio::{sync::{broadcast, mpsc}, time::timeout};
+use std::{
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+use tokio::{
+    sync::{broadcast, mpsc},
+    time::timeout,
+};
 
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
+const WS_ENVELOPE_VERSION: u32 = 1;
 
 #[derive(Clone)]
 pub struct WsHub {
     tx: broadcast::Sender<Utf8Bytes>,
+    seq: Arc<AtomicU64>,
 }
 
 impl WsHub {
     pub fn new() -> Self {
         let (tx, _) = broadcast::channel(2048);
-        Self { tx }
+        Self {
+            tx,
+            seq: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    pub fn current_seq(&self) -> u64 {
+        self.seq.load(Ordering::Acquire)
     }
 
     pub fn broadcast(&self, event: &Value) {
-        if self.tx.receiver_count() == 0 { return; }
+        if self.tx.receiver_count() == 0 {
+            return;
+        }
         if let Ok(text) = serde_json::to_string(event) {
             let _ = self.tx.send(text.into());
         }
     }
+
+    /// Broadcasts a versioned v1 event envelope with a monotonically increasing sequence number.
+    /// Returns the assigned sequence number even when no subscribers are currently connected.
+    pub fn broadcast_v1<T: Serialize>(&self, profile: &str, event_type: &str, payload: &T) -> u64 {
+        let seq = self.seq.fetch_add(1, Ordering::AcqRel) + 1;
+        if self.tx.receiver_count() == 0 {
+            return seq;
+        }
+        let envelope = build_v1_envelope(seq, profile, event_type, payload);
+        if let Ok(text) = serde_json::to_string(&envelope) {
+            let _ = self.tx.send(text.into());
+        }
+        seq
+    }
+}
+
+fn build_v1_envelope<T: Serialize>(
+    seq: u64,
+    profile: &str,
+    event_type: &str,
+    payload: &T,
+) -> Value {
+    json!({
+        "v": WS_ENVELOPE_VERSION,
+        "seq": seq,
+        "ts_ms": Utc::now().timestamp_millis(),
+        "profile": profile,
+        "type": event_type,
+        "payload": payload,
+    })
 }
 
 pub async fn serve_ws(State(hub): State<WsHub>, ws: WebSocketUpgrade) -> impl IntoResponse {
-    ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE).on_upgrade(move |socket| handle_socket(hub, socket))
+    ws.max_message_size(WS_MAX_MESSAGE)
+        .max_frame_size(WS_MAX_MESSAGE)
+        .on_upgrade(move |socket| handle_socket(hub, socket))
 }
 
 async fn handle_socket(hub: WsHub, socket: WebSocket) {
@@ -43,15 +97,21 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
     let (direct_tx, mut direct_rx) = mpsc::channel::<Utf8Bytes>(16);
 
     let hello = json!({
+        "v": WS_ENVELOPE_VERSION,
+        "seq": hub.current_seq(),
         "type": "connected",
         "backend": "rust",
         "timestamp": crate::timestamp(),
     })
     .to_string();
-    if !matches!(timeout(WS_SEND_TIMEOUT, sender.send(Message::Text(hello.into()))).await, Ok(Ok(()))) {
+    if !matches!(
+        timeout(WS_SEND_TIMEOUT, sender.send(Message::Text(hello.into()))).await,
+        Ok(Ok(()))
+    ) {
         return;
     }
 
+    let send_hub = hub.clone();
     let send = async move {
         let mut ping = tokio::time::interval(WS_PING_INTERVAL);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -69,7 +129,19 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
                             break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        let resync = json!({
+                            "v": WS_ENVELOPE_VERSION,
+                            "seq": send_hub.current_seq(),
+                            "ts_ms": Utc::now().timestamp_millis(),
+                            "type": "WsResyncRequired",
+                            "payload": { "dropped": skipped },
+                        })
+                        .to_string();
+                        if !matches!(timeout(WS_SEND_TIMEOUT, sender.send(Message::Text(resync.into()))).await, Ok(Ok(()))) {
+                            break;
+                        }
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
                 _ = ping.tick() => {
@@ -106,5 +178,37 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
     tokio::select! {
         _ = send => {},
         _ = receive => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broadcast_v1_emits_monotonic_versioned_envelopes() {
+        let hub = WsHub::new();
+        let mut rx = hub.tx.subscribe();
+
+        let s1 = hub.broadcast_v1("default", "ModelCatalogSnapshot", &json!({ "provider": "codex" }));
+        let s2 = hub.broadcast_v1("default", "UsageSummary", &json!({ "conversationId": "c1" }));
+
+        assert_eq!(s1, 1);
+        assert_eq!(s2, 2);
+        assert_eq!(hub.current_seq(), 2);
+
+        let f1: Value = serde_json::from_str(rx.try_recv().unwrap().as_str()).unwrap();
+        let f2: Value = serde_json::from_str(rx.try_recv().unwrap().as_str()).unwrap();
+
+        assert_eq!(f1["v"], 1);
+        assert_eq!(f1["seq"], 1);
+        assert_eq!(f1["profile"], "default");
+        assert_eq!(f1["type"], "ModelCatalogSnapshot");
+        assert_eq!(f1["payload"]["provider"], "codex");
+        assert!(f1["ts_ms"].as_i64().unwrap_or_default() > 0);
+
+        assert_eq!(f2["v"], 1);
+        assert_eq!(f2["seq"], 2);
+        assert_eq!(f2["type"], "UsageSummary");
     }
 }

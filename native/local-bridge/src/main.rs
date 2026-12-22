@@ -441,6 +441,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "checkpoint-settings-read",
         "agent-skills",
         "ws-hub",
+        "ws-envelope-v1",
+        "model-catalog-v1",
+        "usage-ledger-v1",
     ]);
     if host_core.is_some() {
         capabilities.extend(["acp-stdio-host-v1", "acp-owned-connection-v1", "services-inventory-v1"]);
