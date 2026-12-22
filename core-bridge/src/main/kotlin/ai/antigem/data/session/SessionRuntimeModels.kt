@@ -1,0 +1,324 @@
+package ai.antigem.data.session
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+
+val SessionRuntimeJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+    isLenient = true
+}
+
+@Serializable
+enum class ProviderId(val wire: String) {
+    @SerialName("codex") CODEX("codex"),
+    @SerialName("claude") CLAUDE("claude"),
+    @SerialName("opencode") OPENCODE("opencode"),
+    @SerialName("acp") ACP("acp"),
+    @SerialName("agy") AGY("agy"),
+    @SerialName("dsh") DSH("dsh"),
+    @SerialName("paseo") PASEO("paseo"),
+}
+
+@Serializable
+data class SessionKey(
+    val profile: String,
+    val provider: ProviderId,
+    val conversationId: String,
+)
+
+@Serializable
+enum class RunPhase {
+    @SerialName("idle") IDLE,
+    @SerialName("starting") STARTING,
+    @SerialName("running") RUNNING,
+    @SerialName("waitingApproval") WAITING_APPROVAL,
+    @SerialName("cancelling") CANCELLING,
+    @SerialName("error") ERROR,
+}
+
+@Serializable
+data class RunState(
+    val phase: RunPhase = RunPhase.IDLE,
+    val activeTurnId: String? = null,
+    val statusText: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class SessionMessage(
+    val id: String,
+    val role: String,
+    val text: String,
+    val turnId: String? = null,
+    val streaming: Boolean = false,
+    val meta: JsonElement = JsonNull,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class ContextWindowState(
+    val usedTokens: Long = 0L,
+    val maxTokens: Long = 0L,
+    val percent: Float? = null,
+)
+
+@Serializable
+data class UsageSummary(
+    val inputTokens: Long = 0L,
+    val outputTokens: Long = 0L,
+    val cachedInputTokens: Long = 0L,
+    val totalTokens: Long = 0L,
+)
+
+@Serializable
+data class ApprovalItem(
+    val requestId: String,
+    val kind: String,
+    val title: String,
+    val payload: JsonElement = JsonNull,
+)
+
+@Serializable
+data class ConfigOption(
+    val id: String,
+    val category: String,
+    val label: String,
+    val value: JsonElement = JsonNull,
+    val choices: List<JsonElement> = emptyList(),
+)
+
+@Serializable
+data class SessionSummary(
+    val key: SessionKey,
+    val title: String,
+    val cwd: String? = null,
+    val updatedAtMs: Long = 0L,
+    val phase: RunPhase = RunPhase.IDLE,
+    val nativeExt: JsonElement = JsonNull,
+)
+
+@Serializable
+data class SessionSnapshot(
+    val key: SessionKey,
+    val revision: Long = 0L,
+    val messages: List<SessionMessage> = emptyList(),
+    val runState: RunState = RunState(),
+    val contextState: ContextWindowState = ContextWindowState(),
+    val usage: UsageSummary = UsageSummary(),
+    val pendingApprovals: List<ApprovalItem> = emptyList(),
+    val configOptions: List<ConfigOption> = emptyList(),
+    val nativeExt: JsonElement = JsonNull,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+sealed class SessionDelta {
+    @Serializable
+    @SerialName("messageUpsert")
+    data class MessageUpsert(val message: SessionMessage) : SessionDelta()
+
+    @Serializable
+    @SerialName("messageAppend")
+    data class MessageAppend(
+        val messageId: String,
+        val role: String,
+        val turnId: String? = null,
+        val delta: String,
+    ) : SessionDelta()
+
+    @Serializable
+    @SerialName("messageFinish")
+    data class MessageFinish(
+        val messageId: String,
+        val finalText: String? = null,
+    ) : SessionDelta()
+
+    @Serializable
+    @SerialName("runStateChanged")
+    data class RunStateChanged(val runState: RunState) : SessionDelta()
+
+    @Serializable
+    @SerialName("approvalAdded")
+    data class ApprovalAdded(val approval: ApprovalItem) : SessionDelta()
+
+    @Serializable
+    @SerialName("approvalResolved")
+    data class ApprovalResolved(val requestId: String) : SessionDelta()
+
+    @Serializable
+    @SerialName("contextUpdated")
+    data class ContextUpdated(val contextState: ContextWindowState) : SessionDelta()
+
+    @Serializable
+    @SerialName("usageUpdated")
+    data class UsageUpdated(val usage: UsageSummary) : SessionDelta()
+
+    @Serializable
+    @SerialName("configUpdated")
+    data class ConfigUpdated(val configOptions: List<ConfigOption>) : SessionDelta()
+
+    @Serializable
+    @SerialName("nativeExtPatched")
+    data class NativeExtPatched(val patch: JsonElement) : SessionDelta()
+
+    @Serializable
+    @SerialName("snapshotReplaced")
+    data class SnapshotReplaced(val snapshot: SessionSnapshot) : SessionDelta()
+}
+
+@Serializable
+data class SessionEventEnvelope(
+    val key: SessionKey,
+    val revision: Long,
+    val tsMs: Long,
+    val delta: SessionDelta,
+)
+
+@Serializable
+sealed class WsServerFrame {
+    @Serializable
+    @SerialName("snapshot")
+    data class Snapshot(val snapshot: SessionSnapshot) : WsServerFrame()
+
+    @Serializable
+    @SerialName("delta")
+    data class Delta(val event: SessionEventEnvelope) : WsServerFrame()
+
+    @Serializable
+    @SerialName("resync")
+    data class Resync(
+        val key: SessionKey,
+        val reason: String,
+        val snapshot: SessionSnapshot,
+    ) : WsServerFrame()
+
+    @Serializable
+    @SerialName("error")
+    data class Error(val message: String) : WsServerFrame()
+
+    @Serializable
+    @SerialName("pong")
+    data class Pong(val tsMs: Long) : WsServerFrame()
+}
+
+/**
+ * Pure reducer that applies a single versioned [SessionEventEnvelope] onto [this] snapshot.
+ * Drops foreign-key or stale/duplicate revision envelopes deterministically.
+ */
+fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapshot {
+    if (envelope.key != key || envelope.revision <= revision) return this
+    val ts = envelope.tsMs
+    return when (val delta = envelope.delta) {
+        is SessionDelta.MessageUpsert -> {
+            val next = messages.toMutableList()
+            val idx = next.indexOfFirst { it.id == delta.message.id }
+            if (idx >= 0) next[idx] = delta.message else next.add(delta.message)
+            copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
+        }
+        is SessionDelta.MessageAppend -> {
+            val next = messages.toMutableList()
+            val idx = next.indexOfFirst { it.id == delta.messageId }
+            if (idx >= 0) {
+                val cur = next[idx]
+                next[idx] = cur.copy(text = cur.text + delta.delta, streaming = true, updatedAtMs = ts)
+            } else {
+                next.add(
+                    SessionMessage(
+                        id = delta.messageId,
+                        role = delta.role,
+                        text = delta.delta,
+                        turnId = delta.turnId,
+                        streaming = true,
+                        updatedAtMs = ts,
+                    )
+                )
+            }
+            copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
+        }
+        is SessionDelta.MessageFinish -> {
+            val next = messages.map { msg ->
+                if (msg.id == delta.messageId) {
+                    msg.copy(text = delta.finalText ?: msg.text, streaming = false, updatedAtMs = ts)
+                } else msg
+            }
+            copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
+        }
+        is SessionDelta.RunStateChanged -> copy(
+            revision = envelope.revision,
+            runState = delta.runState,
+            updatedAtMs = ts,
+        )
+        is SessionDelta.ApprovalAdded -> {
+            val next = pendingApprovals.toMutableList()
+            val idx = next.indexOfFirst { it.requestId == delta.approval.requestId }
+            if (idx >= 0) next[idx] = delta.approval else next.add(delta.approval)
+            copy(
+                revision = envelope.revision,
+                pendingApprovals = next,
+                runState = runState.copy(phase = RunPhase.WAITING_APPROVAL),
+                updatedAtMs = ts,
+            )
+        }
+        is SessionDelta.ApprovalResolved -> {
+            val next = pendingApprovals.filterNot { it.requestId == delta.requestId }
+            val nextRun = if (next.isEmpty() && runState.phase == RunPhase.WAITING_APPROVAL) {
+                runState.copy(
+                    phase = if (runState.activeTurnId != null) RunPhase.RUNNING else RunPhase.IDLE
+                )
+            } else runState
+            copy(
+                revision = envelope.revision,
+                pendingApprovals = next,
+                runState = nextRun,
+                updatedAtMs = ts,
+            )
+        }
+        is SessionDelta.ContextUpdated -> copy(
+            revision = envelope.revision,
+            contextState = delta.contextState,
+            updatedAtMs = ts,
+        )
+        is SessionDelta.UsageUpdated -> copy(
+            revision = envelope.revision,
+            usage = delta.usage,
+            updatedAtMs = ts,
+        )
+        is SessionDelta.ConfigUpdated -> copy(
+            revision = envelope.revision,
+            configOptions = delta.configOptions,
+            updatedAtMs = ts,
+        )
+        is SessionDelta.NativeExtPatched -> copy(
+            revision = envelope.revision,
+            nativeExt = mergeJson(nativeExt, delta.patch),
+            updatedAtMs = ts,
+        )
+        is SessionDelta.SnapshotReplaced -> delta.snapshot.copy(
+            key = key,
+            revision = envelope.revision,
+            updatedAtMs = ts,
+        )
+    }
+}
+
+private fun mergeJson(target: JsonElement, patch: JsonElement): JsonElement {
+    if (target !is JsonObject || patch !is JsonObject) return patch
+    return buildJsonObject {
+        for ((k, v) in target) {
+            if (k !in patch) put(k, v)
+        }
+        for ((k, v) in patch) {
+            if (v !is JsonNull) {
+                val existing = target[k]
+                put(k, if (existing != null) mergeJson(existing, v) else v)
+            }
+        }
+    }
+}

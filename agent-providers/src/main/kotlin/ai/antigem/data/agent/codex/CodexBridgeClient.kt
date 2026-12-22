@@ -304,16 +304,37 @@ class CodexBridgeClient(
         rpcEnvelope("config/read", buildJsonObject { put("includeLayers", false) },
             binding = binding, allowLocalStart = false).map { it.result }
 
+    internal fun sessionClient(binding: RustCodexRuntime.Binding): ai.antigem.data.session.AgclioSessionClient =
+        ai.antigem.data.session.AgclioSessionClient(
+            baseUrlProvider = { binding.session.baseUrl },
+            headersProvider = {
+                mapOf(
+                    binding.session.authHeaderName to "1",
+                    ai.antigem.data.session.AgclioSessionClient.CODEX_GENERATION_HEADER to binding.generation.toString(),
+                )
+            },
+            httpClient = directClient,
+        )
+
     internal suspend fun cancelViaRustSession(threadId: String): Result<Unit>? {
         if (!usesRustRuntime()) return null
         val binding = runCatching { captureLocalBinding(threadId) }.getOrElse {
             if (it is kotlinx.coroutines.CancellationException) throw it
             return Result.failure(it)
         } ?: return null
-        if ("codex-session-v1" !in binding.session.capabilities) return null
+        val useV2 = ai.antigem.data.session.AgclioSessionClient.CAPABILITY in binding.session.capabilities
+        if (!useV2 && "codex-session-v1" !in binding.session.capabilities) return null
         return runCatching {
-            val body = buildJsonObject { put("threadId", threadId) }
-            val request = post("/rpc", body, binding.session.baseUrl + "/api/v1/codex/turns/cancel")
+            val (path, body) = if (useV2) {
+                "/api/v2/sessions/command" to buildJsonObject {
+                    put("command", "cancel")
+                    put("provider", "codex")
+                    put("conversationId", threadId)
+                }
+            } else {
+                "/api/v1/codex/turns/cancel" to buildJsonObject { put("threadId", threadId) }
+            }
+            val request = post("/rpc", body, binding.session.baseUrl + path)
             val reply = execute(request, binding = binding)
             withContext(Dispatchers.Default) { decodeRpcEnvelope(reply) }
             Unit
@@ -337,15 +358,28 @@ class CodexBridgeClient(
             method == "thread/start" -> bindForNewSession()
             else -> null
         }
+        val useV2 = route != null && method == "turn/start" && threadId != null &&
+            ai.antigem.data.session.AgclioSessionClient.CAPABILITY in route.session.capabilities
         val sessionUrl = route?.takeIf {
-            method == "turn/start" && threadId != null && "codex-session-v1" in it.session.capabilities
+            !useV2 && method == "turn/start" && threadId != null && "codex-session-v1" in it.session.capabilities
         }?.session?.baseUrl
-        val body = buildJsonObject {
-            if (sessionUrl == null) put("method", method)
-            put("params", params ?: JsonObject(emptyMap()))
-            timeoutMs?.let { put("timeout_ms", it) }
+        val body = if (useV2) {
+            buildJsonObject {
+                put("command", "send")
+                put("provider", "codex")
+                put("conversationId", threadId!!)
+                put("params", params ?: JsonObject(emptyMap()))
+                timeoutMs?.let { put("timeoutMs", it) }
+            }
+        } else {
+            buildJsonObject {
+                if (sessionUrl == null) put("method", method)
+                put("params", params ?: JsonObject(emptyMap()))
+                timeoutMs?.let { put("timeout_ms", it) }
+            }
         }
         val request = when {
+            useV2 -> post("/rpc", body, route!!.session.baseUrl + "/api/v2/sessions/command")
             sessionUrl != null -> post("/rpc", body, sessionUrl + "/api/v1/codex/turns/start")
             expectedRemote != null -> post("/rpc", body, expectedRemote.trimEnd('/') + "/api/codex/rpc")
             else -> post("/rpc", body)
@@ -369,7 +403,19 @@ class CodexBridgeClient(
                 execute(request, http = remote, localHttp = bounded, binding = route)
             } else execute(request, binding = route)
         }
-        val envelope = withContext(Dispatchers.Default) { decodeRpcEnvelope(reply) }
+        val envelope = withContext(Dispatchers.Default) {
+            val outer = decodeRpcEnvelope(reply)
+            if (useV2) {
+                val inner = outer.result.obj()
+                if (inner != null && inner.bool("success") == true) {
+                    RpcEnvelope(inner["result"] ?: JsonNull, inner.long("event_next_seq")?.takeIf { it >= 0 })
+                } else {
+                    outer
+                }
+            } else {
+                outer
+            }
+        }
         if (method == "thread/start" || method == "thread/fork") {
             envelope.result.obj().o("thread").str("id")?.let { rememberThreadBinding(it, route) }
         }
