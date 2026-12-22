@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -634,17 +635,14 @@ fun Modifier.dsMessageSendEnter(
         }
     }
 
-    val startScale = if (isSupplement) {
-        AppMotion.MessageEnter.SUPPLEMENT_START_SCALE
-    } else {
-        AppMotion.MessageEnter.BUBBLE_START_SCALE
-    }
-    val offsetXPx = with(density) {
-        (if (isSupplement) AppMotion.MessageEnter.SUPPLEMENT_OFFSET_X_DP else AppMotion.MessageEnter.BUBBLE_OFFSET_X_DP).dp.toPx()
-    }
+    val offsetXPx = with(density) { AppMotion.MessageEnter.BUBBLE_OFFSET_X_DP.dp.toPx() }
     val offsetYPx = with(density) {
         (if (isSupplement) AppMotion.MessageEnter.SUPPLEMENT_OFFSET_Y_DP else AppMotion.MessageEnter.BUBBLE_OFFSET_Y_DP).dp.toPx()
     }
+    val offsetHeightFraction = if (isSupplement) AppMotion.MessageEnter.SUPPLEMENT_OFFSET_HEIGHT_FRACTION
+        else AppMotion.MessageEnter.BUBBLE_OFFSET_HEIGHT_FRACTION
+    val alphaRamp = if (isSupplement) AppMotion.MessageEnter.SUPPLEMENT_ALPHA_RAMP
+        else AppMotion.MessageEnter.BUBBLE_ALPHA_RAMP
     val origin: TransformOrigin = if (isSupplement) {
         AppMotion.MessageEnter.SupplementOrigin
     } else {
@@ -652,23 +650,26 @@ fun Modifier.dsMessageSendEnter(
     }
 
     return this.graphicsLayer {
-        if (!shouldAnimate && progress.value >= 1f) {
-            transformOrigin = origin
+        val p = if (reducedMotion) 1f else progress.value.coerceIn(0f, 1f)
+        val bounds = size
+        transformOrigin = origin
+        if (p >= 1f || !bounds.isSpecified || bounds.width <= 0f || bounds.height <= 0f) {
             scaleX = 1f
             scaleY = 1f
             translationX = 0f
             translationY = 0f
-            alpha = 1f
+            alpha = if (p >= 1f) 1f else 0f
         } else {
-            val p = progress.value
-            val clamped = p.coerceAtLeast(0f)
-            val scale = startScale + (1f - startScale) * clamped
-            transformOrigin = origin
+            val width = bounds.width
+            val height = bounds.height
+            val startScale = AppMotion.MessageEnter.startScale(width / density.density, height / density.density, isSupplement)
+            val scale = startScale + (1f - startScale) * p
             scaleX = scale
             scaleY = scale
-            translationX = offsetXPx * (1f - p)
-            translationY = offsetYPx * (1f - p)
-            alpha = (clamped / AppMotion.MessageEnter.ALPHA_RAMP).coerceIn(0f, 1f)
+            translationX = if (isSupplement) 0f
+                else minOf(offsetXPx, width * AppMotion.MessageEnter.BUBBLE_OFFSET_WIDTH_FRACTION) * (1f - p)
+            translationY = minOf(offsetYPx, height * offsetHeightFraction) * (1f - p)
+            alpha = (p / alphaRamp).coerceIn(0f, 1f)
         }
     }
 }

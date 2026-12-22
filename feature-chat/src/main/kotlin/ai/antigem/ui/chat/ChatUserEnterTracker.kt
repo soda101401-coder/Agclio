@@ -26,7 +26,7 @@ internal class ChatUserEnterTracker {
     private val animatingKeys = HashSet<String>()
     private val mountedBubbleKeys = MutableStateFlow<Set<String>>(emptySet())
     private var lastUsers = emptyList<ChatFeedItem.User>()
-    private var lastUserByKey: Map<String, Fingerprint> = emptyMap()
+    private var lastUserByKey: Map<String, ChatFeedItem.User> = emptyMap()
 
     private var workingRowRelayKey: String? = null
     private var workingRowRelayAtMs: Long = 0L
@@ -184,10 +184,7 @@ internal class ChatUserEnterTracker {
 
     private fun updateUserRows(currentUsers: List<ChatFeedItem.User>, nowMs: Long) {
         lastUsers = currentUsers
-        val currentByKey = LinkedHashMap<String, Fingerprint>(currentUsers.size)
-        for (item in currentUsers) {
-            currentByKey[item.key] = fingerprintOf(item)
-        }
+        val currentByKey = currentUsers.associateBy { it.key }
 
         val added = currentUsers.filter { it.key !in seenKeys }
         if (added.isNotEmpty()) {
@@ -197,9 +194,9 @@ internal class ChatUserEnterTracker {
             } else {
                 // Fingerprints of user items removed in this exact diff (e.g. Paseo pending.id -> canonical.id).
                 val removedFingerprints = HashSet<Fingerprint>()
-                for ((oldKey, oldFp) in lastUserByKey) {
+                for ((oldKey, oldItem) in lastUserByKey) {
                     if (oldKey !in currentByKey) {
-                        removedFingerprints.add(oldFp)
+                        removedFingerprints.add(fingerprintOf(oldItem))
                     }
                 }
 
@@ -207,10 +204,10 @@ internal class ChatUserEnterTracker {
                 val lastSeenIndex = currentUsers.indexOfLast { it.key in seenKeys }
                 for ((index, item) in currentUsers.withIndex()) {
                     if (item.key in seenKeys) continue
-                    val fp = currentByKey.getValue(item.key)
                     seenKeys.add(item.key)
                     val isTailAppend = index > lastSeenIndex
-                    val isIdSwapReplacement = fp in removedFingerprints
+                    val isIdSwapReplacement = removedFingerprints.isNotEmpty() &&
+                        fingerprintOf(currentByKey.getValue(item.key)) in removedFingerprints
                     if (isTailAppend && !isIdSwapReplacement) {
                         animatingKeys.add(item.key)
                         if (!item.message.isSupplement) {
@@ -278,10 +275,10 @@ internal class ChatUserEnterTracker {
     }
 
     private fun recordAllAsSeen(users: List<ChatFeedItem.User>) {
-        val map = LinkedHashMap<String, Fingerprint>(users.size)
+        val map = LinkedHashMap<String, ChatFeedItem.User>(users.size)
         for (item in users) {
             seenKeys.add(item.key)
-            map[item.key] = fingerprintOf(item)
+            map[item.key] = item
         }
         lastUsers = users
         lastUserByKey = map

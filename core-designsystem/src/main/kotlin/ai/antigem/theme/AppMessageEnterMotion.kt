@@ -13,20 +13,26 @@ import androidx.compose.ui.graphics.TransformOrigin
  */
 @Immutable
 object AppMessageEnterMotion {
-    const val STIFFNESS = 520f
-    const val DAMPING_RATIO = Spring.DampingRatioNoBouncy
-    const val ALPHA_RAMP = 0.22f
+    const val BUBBLE_ALPHA_RAMP = 0.12f
+    const val SUPPLEMENT_ALPHA_RAMP = 0.22f
 
     // Regular right-aligned user bubble: emerges from the bottom-right send corner.
-    const val BUBBLE_START_SCALE = 0.08f
+    private const val BUBBLE_MIN_START_SCALE = 0.18f
+    private const val BUBBLE_FULL_MOTION_HEIGHT_DP = 152f
+    private const val BUBBLE_MAX_WIDTH_GROWTH_DP = 248f
+    private const val BUBBLE_MAX_HEIGHT_GROWTH_DP = 128f
     const val BUBBLE_OFFSET_X_DP = 20f
     const val BUBBLE_OFFSET_Y_DP = 8f
+    const val BUBBLE_OFFSET_WIDTH_FRACTION = 0.065f
+    const val BUBBLE_OFFSET_HEIGHT_FRACTION = 0.10f
     val BubbleOrigin = TransformOrigin(1f, 1f)
 
     // Full-width left-indented supplement card: calm bottom-center tuck-in into the running turn.
-    const val SUPPLEMENT_START_SCALE = 0.92f
-    const val SUPPLEMENT_OFFSET_X_DP = 0f
-    const val SUPPLEMENT_OFFSET_Y_DP = 12f
+    private const val SUPPLEMENT_MIN_START_SCALE = 0.88f
+    private const val SUPPLEMENT_MAX_TOP_INSET_DP = 14f
+    private const val SUPPLEMENT_MAX_SIDE_INSET_DP = 18f
+    const val SUPPLEMENT_OFFSET_Y_DP = 10f
+    const val SUPPLEMENT_OFFSET_HEIGHT_FRACTION = 0.20f
     val SupplementOrigin = TransformOrigin(0.5f, 1f)
 
     // Agent working/thinking status relay: overlaps the tail of the user bubble spring
@@ -39,9 +45,26 @@ object AppMessageEnterMotion {
     const val STATUS_OFFSET_Y_DP = 6f
     val StatusOrigin = TransformOrigin(0f, 0.5f)
 
+    /** Uniform scale keeps glyphs and rounded corners proportional; cap growth for large rows. */
+    internal fun startScale(widthDp: Float, heightDp: Float, isSupplement: Boolean): Float {
+        val shrink = if (isSupplement) {
+            minOf(
+                1f - SUPPLEMENT_MIN_START_SCALE,
+                SUPPLEMENT_MAX_TOP_INSET_DP / heightDp,
+                2f * SUPPLEMENT_MAX_SIDE_INSET_DP / widthDp,
+            )
+        } else {
+            minOf(
+                minOf(1f - BUBBLE_MIN_START_SCALE, heightDp / BUBBLE_FULL_MOTION_HEIGHT_DP),
+                BUBBLE_MAX_WIDTH_GROWTH_DP / widthDp,
+                BUBBLE_MAX_HEIGHT_GROWTH_DP / heightDp,
+            )
+        }
+        return 1f - shrink
+    }
+
     fun springSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
-        if (reducedMotion) snap()
-        else spring(dampingRatio = DAMPING_RATIO, stiffness = STIFFNESS)
+        AppMotion.Springs.disclosureFloat(reducedMotion)
 
     fun statusSpringSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
         if (reducedMotion) snap()
