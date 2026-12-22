@@ -6,14 +6,9 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.dsDockCollapseUpperStatus
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
-import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -81,14 +76,14 @@ internal fun HistoryDrawerRunCapsule(
             },
             shape = CircleShape,
             color = if (glass) Color.Transparent else dsMaterialCardColor(card),
-            border = dsFloatingControlBorder(),
+            border = null,
             shadowElevation = 0.dp,
-            modifier = Modifier
-                .dsFloatingControlElevation(shape = CircleShape, isDark = isAppInDarkTheme())
-                .then(
-                    if (glass) Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
-                    else Modifier.dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
-                )
+            modifier = Modifier.dsFloatingSurfaceChrome(
+                shape = CircleShape,
+                isDark = isAppInDarkTheme(),
+                backdropBase = card,
+                pressedScale = 1.03f,
+            )
         ) {
             Row(
                 modifier = Modifier

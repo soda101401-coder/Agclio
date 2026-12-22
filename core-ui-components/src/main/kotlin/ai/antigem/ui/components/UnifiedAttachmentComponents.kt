@@ -4,7 +4,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsCardElevationShadow
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.foundation.background
@@ -158,7 +157,6 @@ fun AttachmentCardFrame(
     val cardShape = RoundedCornerShape(cornerRadius)
     Surface(
         modifier = sizedModifier
-            .dsCardElevationShadow(shape = cardShape, isDark = isDark, enabled = elevated)
             .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
         shape = cardShape,
         color = dsGroupedCardColor(),

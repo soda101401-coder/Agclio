@@ -2,7 +2,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.core.resources.R
@@ -744,7 +743,7 @@ internal fun MinimizedVoiceBar(
         onClick = onExpand,
         shape = miniVoiceShape,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-        border = dsFloatingControlBorder(),
+        border = null,
         shadowElevation = 0.dp,
         modifier = modifier
             .dsFloatingControlElevation(shape = miniVoiceShape, isDark = isAppInDarkTheme())

@@ -475,7 +475,7 @@ internal fun FileExplorerFloatingBottomDock(
         val dockBase = dsGroupedCardColor()
         DsTopBarCapsuleSurface(
             color = dsMaterialCardColor(dockBase),
-            border = dsFloatingControlBorder(),
+            border = null,
             backdropBase = dockBase,
             modifier = Modifier.height(dockHeight),
         ) {
@@ -571,7 +571,7 @@ internal fun FileExplorerFloatingBottomDock(
         val searchInteraction = remember { MutableInteractionSource() }
         DsTopBarCapsuleSurface(
             color = dsMaterialCardColor(dockBase),
-            border = dsFloatingControlBorder(),
+            border = null,
             backdropBase = dockBase,
             modifier = Modifier.size(dockHeight).pressScaleFeedback(searchInteraction),
         ) {

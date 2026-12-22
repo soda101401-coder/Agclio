@@ -2,7 +2,6 @@ package ai.antigem.ui.designsystem
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -84,13 +83,6 @@ internal fun dsSoftPopoverShadowSpec(isDark: Boolean): DsExteriorShadowSpec = if
         ambientAlpha = 0.065f,
     )
 }
-
-/**
- * Transparent placeholder border for floating controls; edge definition is owned by the
- * unified optical rim layer so all material modes share one clean contour without double borders.
- */
-@Composable
-fun dsFloatingControlBorder(): BorderStroke = BorderStroke(0.dp, Color.Transparent)
 
 /**
  * Exterior-only two-tier airy omnidirectional shadow for floating controls, punched out with
@@ -202,21 +194,11 @@ fun Modifier.dsSoftPopoverShadow(
 }
 
 /**
- * Grouped settings and content cards rely on clean tonal surface contrast rather than
- * heavy drop shadows.
- */
-fun Modifier.dsCardElevationShadow(
-    @Suppress("UNUSED_PARAMETER") shape: Shape,
-    @Suppress("UNUSED_PARAMETER") isDark: Boolean,
-    @Suppress("UNUSED_PARAMETER") enabled: Boolean = true,
-): Modifier = this
-
-/**
  * Shared floating surface modifier chain:
  * exterior shadow (floating control or soft popover) + optional live backdrop/glass + inner rim.
  */
 @Composable
-internal fun Modifier.dsFloatingSurfaceChrome(
+fun Modifier.dsFloatingSurfaceChrome(
     shape: Shape,
     isDark: Boolean,
     backdropBase: Color? = null,

@@ -17,7 +17,6 @@ import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.LocalIndication

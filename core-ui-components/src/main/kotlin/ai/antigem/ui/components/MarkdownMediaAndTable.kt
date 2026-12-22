@@ -3,7 +3,6 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsCardElevationShadow
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
@@ -118,7 +117,6 @@ fun MarkdownImageView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .dsCardElevationShadow(shape = cardShape, isDark = isDark)
             .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
         shape = cardShape,
         color = dsGroupedCardColor(),

@@ -75,11 +75,9 @@ fun DsTopBarExpandButton(
         animationSpec = AppMotion.standardTween(AppMotion.Durations.NORMAL, reduced),
         label = "ds_top_bar_expand_tint"
     )
-    val border = if (expanded) BorderStroke(0.dp, Color.Transparent) else dsFloatingControlBorder()
-
     DsTopBarCapsuleSurface(
         color = fill,
-        border = border,
+        border = null,
         backdropBase = if (expanded) null else dsGroupedCardColor(),
         modifier = modifier
             .dsCollapseRebound(expanded = expanded)

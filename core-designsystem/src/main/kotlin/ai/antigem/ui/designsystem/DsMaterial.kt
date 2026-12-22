@@ -273,46 +273,6 @@ internal fun dsSpecularRimBrush(
     )
 }
 
-/**
- * Global 0-layer hairline 45° continuous specular rim replacing hard flat borders.
- * Uses pure 2D cached vector drawing with [BlendMode.Screen] and zero interior white sheen.
- */
-@Composable
-fun Modifier.dsSubtleSpecularHighlight(
-    shape: Shape,
-    enabled: Boolean = true,
-): Modifier {
-    if (!enabled) return this
-    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    return drawWithCache {
-        if (size.width <= 0f || size.height <= 0f) {
-            onDrawWithContent { drawContent() }
-        } else {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val clipOutlinePath = Path().apply { addOutline(outline) }
-            // Stroke is centered on the outline and clipped inward, so 2x width yields a crisp 0.65dp inner hairline.
-            val innerRimStrokePx = (DS_SPECULAR_RIM_WIDTH * 2f).toPx()
-            val rimBrush = dsSpecularRimBrush(
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-                isDark = isDark,
-            )
-            val rimStroke = Stroke(width = innerRimStrokePx)
-            onDrawWithContent {
-                drawContent()
-                clipPath(clipOutlinePath) {
-                    drawOutline(
-                        outline = outline,
-                        brush = rimBrush,
-                        style = rimStroke,
-                        blendMode = BlendMode.Screen,
-                    )
-                }
-            }
-        }
-    }
-}
-
 internal data class DsPrismHairlineAlphas(
     val side: Float,
     val corner: Float,
@@ -541,19 +501,6 @@ fun Modifier.dsSurfaceInnerRim(
         }
     }
 }
-
-/**
- * Convenience alias for full-strength floating circular buttons and top-bar capsules.
- */
-@Composable
-internal fun Modifier.dsFloatingInnerRim(
-    shape: Shape,
-    enabled: Boolean = true,
-): Modifier = dsSurfaceInnerRim(
-    shape = shape,
-    tier = DsSurfaceRimTier.FLOATING,
-    enabled = enabled,
-)
 
 /**
  * Call on an overlay outside the captured layout, not on the text or its background source.

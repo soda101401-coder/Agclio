@@ -422,7 +422,7 @@ fun <T> DsSlidingSelector(
         if (floatingTrack) {
             DsTopBarCapsuleSurface(
                 color = dsMaterialCardColor(dsGroupedCardColor()),
-                border = dsFloatingControlBorder(),
+                border = null,
                 backdropBase = dsGroupedCardColor(),
                 modifier = track
             )

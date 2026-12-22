@@ -78,7 +78,7 @@ fun DsCircleIconButton(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     @Suppress("UNUSED_PARAMETER") shadowElevation: Dp = 0.dp,
-    border: BorderStroke? = dsFloatingControlBorder(),
+    border: BorderStroke? = null,
     onLongClick: (() -> Unit)? = null,
     longClickLabel: String? = null,
     separatedSurface: Boolean = false,
@@ -213,7 +213,7 @@ fun DsPrimaryPillButton(
 @Composable
 fun DsTopBarCapsuleSurface(
     color: Color,
-    border: BorderStroke,
+    border: BorderStroke? = null,
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") shadowElevation: Dp = AgclioDesign.elevation.flat,
     backdropBase: Color? = null,
@@ -265,7 +265,7 @@ fun DsTopBarActionCapsule(
     height: Dp = 40.dp,
     containerColor: Color = dsMaterialCardColor(dsGroupedCardColor()),
     backdropBase: Color? = dsGroupedCardColor(),
-    border: BorderStroke = dsFloatingControlBorder(),
+    border: BorderStroke? = null,
     shadowElevation: Dp = AgclioDesign.elevation.flat,
 ) {
     if (actions.isEmpty()) return
@@ -440,7 +440,6 @@ private fun DsTopBarLayout(
     val reduced = AgclioDesign.reducedMotion
     val hostProvidedScrim = LocalDsTopBarEdgeMaterialProvided.current
     val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
-    val buttonBorder = dsFloatingControlBorder()
     // 顶部用共享 Telegram 式渐进模糊与柔边渐隐代替实色分隔；当由 DsPageFrame(overlayHeader=true) 统一承载时不再重复叠加。
     val scrimModifier = if (applyEdgeMaterial && !hostProvidedScrim) {
         Modifier.dsTopEdgeMaterial(base = containerColor, backdrop = true)
@@ -511,7 +510,7 @@ private fun DsTopBarLayout(
                             ) {
                                 DsTopBarCapsuleSurface(
                                     color = buttonFill,
-                                    border = buttonBorder,
+                                    border = null,
                                     backdropBase = dsGroupedCardColor(),
                                     modifier = Modifier
                                         .matchParentSize()
@@ -591,8 +590,7 @@ private fun DsTopBarLayout(
 
 /**
  * 100% 不透明纯底悬浮容器（胶囊 / 悬浮操作条 / 底部状态面板共用材质）。
- * 统一使用 [dsElevatedFloatingSurfaceColor] 实底、[dsFloatingControlBorder] 细边与
- * [dsFloatingControlElevation] 柔和阴影，不采样背板玻璃，确保任何内容上方都具备高对比可读性。
+ * 统一使用 [dsElevatedFloatingSurfaceColor] 实底与 [dsFloatingSurfaceChrome] 阴影和边缘。
  */
 @Composable
 fun DsSolidFloatingSurface(
@@ -603,7 +601,6 @@ fun DsSolidFloatingSurface(
     content: @Composable () -> Unit
 ) {
     val isDark = isAppInDarkTheme()
-    val resolvedBorder = border ?: dsFloatingControlBorder()
     Surface(
         modifier = modifier.dsFloatingSurfaceChrome(
             shape = shape,
@@ -615,7 +612,7 @@ fun DsSolidFloatingSurface(
         contentColor = contentColor,
         shadowElevation = AgclioDesign.elevation.flat,
         tonalElevation = 0.dp,
-        border = resolvedBorder,
+        border = border,
         content = content
     )
 }

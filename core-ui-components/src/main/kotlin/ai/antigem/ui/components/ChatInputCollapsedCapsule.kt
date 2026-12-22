@@ -3,11 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -67,14 +63,14 @@ internal fun ChatInputCollapsedCapsule(
         val pillBorder = if (pillAttention) {
             BorderStroke(0.8.dp, ai.antigem.theme.AppColors.warning.copy(alpha = if (isDark) 0.42f else 0.36f))
         } else {
-            ai.antigem.ui.designsystem.dsFloatingControlBorder()
+            null
         }
-        val pillSurfaceModifier = Modifier
-            .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
-            .then(
-                if (pillGlass) Modifier.dsMaterialBackdrop(CircleShape, pillBase, pressedScale = 1.04f)
-                else Modifier.dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
-            )
+        val pillSurfaceModifier = Modifier.dsFloatingSurfaceChrome(
+            shape = CircleShape,
+            isDark = isDark,
+            backdropBase = pillBase,
+            pressedScale = 1.04f,
+        )
         val labelRes = when {
             activePhase != null -> activePhase.compactLabelResource()
             pillRunning -> R.string.composer_scroll_pill_running
@@ -161,7 +157,7 @@ internal fun ChatInputCollapsedCapsule(
                     onClick = onStopStreaming,
                     shape = CircleShape,
                     color = pillColor,
-                    border = ai.antigem.ui.designsystem.dsFloatingControlBorder(),
+                    border = null,
                     shadowElevation = 0.dp,
                     modifier = Modifier
                         .size(42.dp)

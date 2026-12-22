@@ -53,7 +53,7 @@ fun DsTopBarIconButton(
         ) {
             DsTopBarCapsuleSurface(
                 color = dsMaterialCardColor(dsGroupedCardColor()),
-                border = dsFloatingControlBorder(),
+                border = null,
                 backdropBase = dsGroupedCardColor(),
                 modifier = Modifier
                     .matchParentSize()

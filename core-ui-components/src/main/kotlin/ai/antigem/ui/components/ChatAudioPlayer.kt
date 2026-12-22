@@ -9,7 +9,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsCardElevationShadow
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.DsProgress
@@ -445,7 +444,6 @@ private fun ChatAudioPlayerCore(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .dsCardElevationShadow(shape = cardShape, isDark = isDark)
             .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
         shape = cardShape,
         color = dsGroupedCardColor(),

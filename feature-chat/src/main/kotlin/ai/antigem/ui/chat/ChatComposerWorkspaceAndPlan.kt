@@ -24,13 +24,8 @@ import ai.antigem.theme.isJellyPopupMotionEnabled
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.DsSegmentedContent
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
-import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.MutableTransitionState
@@ -251,15 +246,16 @@ internal fun ChatComposerWorkspaceControl(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
                 .dsFluidPopupTrigger(workspaceTrigger, enabled = fluidAnimation)
-                .dsFloatingControlElevation(shape = wsShape, isDark = isDark)
-                .then(
-                    if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase, pressedScale = 1.05f)
-                    else Modifier.pressScaleFeedback(pressed = capsulePressed)
-                        .dsSurfaceInnerRim(shape = wsShape, tier = DsSurfaceRimTier.FLOATING)
+                .then(if (!wsGlass) Modifier.pressScaleFeedback(pressed = capsulePressed) else Modifier)
+                .dsFloatingSurfaceChrome(
+                    shape = wsShape,
+                    isDark = isDark,
+                    backdropBase = wsBase,
+                    pressedScale = 1.05f,
                 ),
             shape = wsShape,
             color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
-            border = dsFloatingControlBorder(),
+            border = null,
         ) {
             Row(
                 modifier = Modifier

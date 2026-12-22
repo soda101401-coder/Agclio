@@ -177,19 +177,18 @@ fun DsSelectionToolbar(
         val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
         val baseColor = dsGroupedCardColor()
         val glass = dsMaterialHasBackdrop()
-        val backdropMod = if (glass) {
-            Modifier.dsMaterialBackdrop(pillShape, baseColor, pressedScale = 1.02f)
-        } else {
-            Modifier.dsSurfaceInnerRim(shape = pillShape, tier = DsSurfaceRimTier.FLOATING)
-        }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
-                .then(backdropMod),
+                .dsFloatingSurfaceChrome(
+                    shape = pillShape,
+                    isDark = isDark,
+                    backdropBase = baseColor,
+                    pressedScale = 1.02f,
+                ),
             shape = pillShape,
             color = if (glass) Color.Transparent else dsMaterialCardColor(baseColor),
-            border = dsFloatingControlBorder(),
+            border = null,
             shadowElevation = AgclioDesign.elevation.flat
         ) {
             Row(

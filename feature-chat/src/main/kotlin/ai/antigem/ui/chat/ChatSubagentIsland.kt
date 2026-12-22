@@ -456,7 +456,7 @@ private fun CompactSubagentStatusList(
 @Composable
 internal fun ChatTopBarWorkspaceButton(
     topControlBase: Color,
-    topControlBorder: BorderStroke,
+    topControlBorder: BorderStroke?,
     topControlShadow: Dp,
     showLocalRuntime: Boolean,
     workspaceRuntimeId: String?,

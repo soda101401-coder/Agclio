@@ -530,7 +530,7 @@ fun DsSearchField(
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
             .clip(CircleShape)
             .background(referenceFill)
-            .dsFloatingInnerRim(CircleShape, enabled = true)
+            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING, enabled = true)
     } else {
         Modifier.dsInsetMaterialSurface(
             shape = CircleShape,

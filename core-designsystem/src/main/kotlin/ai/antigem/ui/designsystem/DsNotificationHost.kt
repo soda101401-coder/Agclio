@@ -196,7 +196,7 @@ fun DsTopStatusPopup(
     topOffsetDp: Dp = 12.dp,
     shape: Shape = RoundedCornerShape(AgclioDesign.radii.lg),
     containerColor: Color = dsElevatedFloatingSurfaceColor(),
-    border: BorderStroke? = dsFloatingControlBorder(),
+    border: BorderStroke? = null,
     shadowElevation: Dp = AgclioDesign.elevation.floating,
     tonalElevation: Dp = 0.dp,
     modifier: Modifier = Modifier,

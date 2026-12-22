@@ -9,7 +9,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsCardElevationShadow
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.theme.dsCollapseRebound
@@ -262,7 +261,6 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .dsCardElevationShadow(shape = cardShape, isDark = isDark)
             .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
         shape = cardShape,
         color = dsGroupedCardColor(),

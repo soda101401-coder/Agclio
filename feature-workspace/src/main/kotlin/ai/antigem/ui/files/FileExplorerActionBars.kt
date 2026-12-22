@@ -198,21 +198,20 @@ internal fun ClipboardBar(
     val barShape = RoundedCornerShape(AgclioDesign.radii.cardGroup + 6.dp * p)
     val barBase = dsGroupedCardColor()
     val barGlass = dsMaterialHasBackdrop()
-    val barBackdropMod = if (barGlass) {
-        Modifier.dsMaterialBackdrop(barShape, barBase, pressedScale = 1.01f)
-    } else {
-        Modifier.dsSurfaceInnerRim(shape = barShape, tier = DsSurfaceRimTier.FLOATING)
-    }
     Surface(
         shape = barShape,
         color = if (barGlass) Color.Transparent else dsMaterialCardColor(barBase),
-        border = dsFloatingControlBorder(),
+        border = null,
         shadowElevation = AgclioDesign.elevation.flat,
         modifier = Modifier
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 6.dp)
             .fillMaxWidth(1f - 0.28f * p)
-            .dsFloatingControlElevation(shape = barShape, isDark = isDark)
-            .then(barBackdropMod)
+            .dsFloatingSurfaceChrome(
+                shape = barShape,
+                isDark = isDark,
+                backdropBase = barBase,
+                pressedScale = 1.01f,
+            )
             .clickable(enabled = p > 0.25f) { onExpandDock() }
     ) {
         Row(

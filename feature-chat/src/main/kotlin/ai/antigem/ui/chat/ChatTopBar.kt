@@ -5,7 +5,6 @@
 
 package ai.antigem.ui.chat
 
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.ChatMessage
@@ -138,7 +137,7 @@ internal fun ChatTopBar(
     val topControlBase = dsElevatedFloatingSurfaceColor()
     val topControlGlass = dsMaterialHasBackdrop()
     val topControlFill = if (topControlGlass) Color.Transparent else dsMaterialCardColor(topControlBase)
-    val topControlBorder = dsFloatingControlBorder()
+    val topControlBorder: BorderStroke? = null
     val topControlShadow = 0.dp
     val reducedMotion = AgclioDesign.reducedMotion
     var showAgentDropdown by remember { mutableStateOf(false) }

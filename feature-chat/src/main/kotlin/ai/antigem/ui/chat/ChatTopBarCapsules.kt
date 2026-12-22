@@ -102,7 +102,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
     contextState: ContextWindowState,
     topControlBase: Color,
     topControlFill: Color,
-    topControlBorder: BorderStroke,
+    topControlBorder: BorderStroke?,
     topControlShadow: Dp,
     onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit,
     onPickCustomAcp: (ai.antigem.data.agent.acp.AcpProvider) -> Unit,

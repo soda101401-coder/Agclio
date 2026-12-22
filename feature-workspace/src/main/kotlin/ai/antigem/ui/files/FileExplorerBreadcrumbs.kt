@@ -10,7 +10,6 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.animation.core.animateFloatAsState
@@ -63,7 +62,6 @@ internal fun FileExplorerPathPill(
     val reduced = AgclioDesign.reducedMotion
     val colors = MaterialTheme.colorScheme
     val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
-    val buttonBorder = dsFloatingControlBorder()
     val interaction = remember { MutableInteractionSource() }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -81,7 +79,7 @@ internal fun FileExplorerPathPill(
     ) {
         DsTopBarCapsuleSurface(
             color = buttonFill,
-            border = buttonBorder,
+            border = null,
             backdropBase = dsGroupedCardColor(),
             modifier = Modifier
                 .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)

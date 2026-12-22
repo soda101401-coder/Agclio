@@ -150,7 +150,6 @@ fun DsCard(
     val rimEnabled = borderColor == null && containerColor.alpha > 0.01f
     val cardModifier = modifier
         .fillMaxWidth()
-        .dsCardElevationShadow(shape = cardShape, isDark = isDark, enabled = !flat && containerColor.alpha > 0.01f)
         .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE, enabled = rimEnabled)
     Surface(
         modifier = cardModifier,
@@ -191,7 +190,6 @@ fun DsGroupedCard(
         Surface(
             modifier = modifier
                 .fillMaxWidth()
-                .dsCardElevationShadow(shape = groupShape, isDark = isDark, enabled = cardRimEnabled)
                 .dsSurfaceInnerRim(
                     shape = groupShape,
                     tier = DsSurfaceRimTier.TACTILE,
@@ -223,7 +221,6 @@ fun DsGroupedCard(
             modifier = Modifier
                 .matchParentSize()
                 .dsTactileShell(tactileState, groupShape, enabled = true)
-                .dsCardElevationShadow(shape = groupShape, isDark = isDark, enabled = cardRimEnabled)
                 .dsSurfaceInnerRim(
                     shape = groupShape,
                     tier = DsSurfaceRimTier.TACTILE,
@@ -272,7 +269,6 @@ fun DsSettingsGroup(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .dsCardElevationShadow(shape = groupShape, isDark = isDark, enabled = rimEnabled)
             .dsSurfaceInnerRim(shape = groupShape, tier = DsSurfaceRimTier.TACTILE, enabled = rimEnabled),
         shape = groupShape,
         color = containerColor,

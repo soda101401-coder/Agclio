@@ -16,7 +16,6 @@ import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -339,7 +338,6 @@ internal fun TeamDotMessageContextOverlay(
     val dark = isAppInDarkTheme()
     val scrimColor = if (dark) Color.Black.copy(alpha = 0.56f) else Color.Black.copy(alpha = 0.34f)
     val cardColor = dsElevatedFloatingSurfaceColor()
-    val cardBorder = dsFloatingControlBorder()
     val bubbleAlign = if (target.isUser) Alignment.End else Alignment.Start
 
     DsModalDialog(
