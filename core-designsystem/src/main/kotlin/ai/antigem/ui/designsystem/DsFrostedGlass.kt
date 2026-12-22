@@ -293,6 +293,22 @@ internal fun Modifier.dsFrostedSurface(
     return if (rim) surface.dsFrostedOpticalRim(shape = shape, isDark = isDark) else surface
 }
 
+/** Background for a text-heavy floating surface with caller-owned content and shadow. */
+@Composable
+fun Modifier.dsReadableFloatingBackground(
+    shape: Shape,
+    base: Color,
+    isDark: Boolean = isAppInDarkTheme(),
+    rim: Boolean = true,
+): Modifier {
+    val backdrop = dsFrostedCardBackdrop()
+    return if (backdrop != null) {
+        dsFrostedSurface(backdrop, shape, base, isDark, rim)
+    } else {
+        background(base, shape).dsSurfaceInnerRim(shape, DsSurfaceRimTier.FLOATING, enabled = rim)
+    }
+}
+
 /**
  * Agclio native frosted glass backdrop: applies Gaussian blur + optical color balancing
  * (boosting backdrop saturation while lifting pure-black shadows / preserving clean light mist)

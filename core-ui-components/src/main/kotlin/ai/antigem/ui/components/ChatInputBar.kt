@@ -4,8 +4,7 @@ import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.theme.isPopupTriggerVisuallyOpen
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsReadableFloatingBackground
 import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
@@ -327,10 +326,6 @@ fun ChatInputBar(
                         onComposerWidthChanged(it.width)
                     } else Modifier)
                     .dsFloatingControlElevation(shape = composerShape, isDark = isDark)
-                    .then(
-                        if (!showActiveGlow) Modifier.dsSurfaceInnerRim(shape = composerShape, tier = DsSurfaceRimTier.FLOATING)
-                        else Modifier
-                    )
                     .then(if (contextState != null) Modifier.composerContextBorder(
                         contextState, composerRadius, contextAtTop, showActiveGlow
                     ) else Modifier)
@@ -339,9 +334,11 @@ fun ChatInputBar(
                         config = glowConfig,
                         cornerRadius = composerRadius,
                         isDark = isDark
-                    ),
+                    )
+                    .dsReadableFloatingBackground(composerShape, composerFill, isDark, rim = !showActiveGlow),
                 shape = composerShape,
-                color = composerFill,
+                color = Color.Transparent,
+                contentColor = contentColorFor(composerFill),
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp,
                 border = null
