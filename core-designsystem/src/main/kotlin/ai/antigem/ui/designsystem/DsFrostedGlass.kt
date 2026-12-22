@@ -69,13 +69,13 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
         outerMidAlpha = 0.06f,
         outerBounceShoulderAlpha = 0.13f,
         outerSecondaryAlpha = 0.21f,
-        // Concentric inner recessed groove directly inside the specular rim
-        grooveOuterFeatherWidth = 3.4.dp,
-        grooveMidWidth = 2.0.dp,
-        grooveCoreWidth = 1.0.dp,
-        grooveOuterAlpha = 0.045f,
-        grooveMidAlpha = 0.075f,
-        grooveCoreAlpha = 0.105f,
+        // Subtle seamless inner recessed bevel directly inside the specular rim
+        grooveOuterFeatherWidth = 4.2.dp,
+        grooveMidWidth = 2.6.dp,
+        grooveCoreWidth = 1.4.dp,
+        grooveOuterAlpha = 0.020f,
+        grooveMidAlpha = 0.034f,
+        grooveCoreAlpha = 0.046f,
         lightEdgeGuardAlpha = 0f,
     )
 } else {
@@ -94,14 +94,14 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
         outerMidAlpha = 0.46f,
         outerBounceShoulderAlpha = 0.56f,
         outerSecondaryAlpha = 0.72f,
-        // Concentric inner soft recessed dark groove inside the outer white ring
-        grooveOuterFeatherWidth = 3.8.dp,
-        grooveMidWidth = 2.2.dp,
-        grooveCoreWidth = 1.1.dp,
-        grooveOuterAlpha = 0.024f,
-        grooveMidAlpha = 0.038f,
-        grooveCoreAlpha = 0.054f,
-        lightEdgeGuardAlpha = 0.055f,
+        // Whisper-soft seamless inner recessed bevel inside the outer white ring
+        grooveOuterFeatherWidth = 4.4.dp,
+        grooveMidWidth = 2.8.dp,
+        grooveCoreWidth = 1.5.dp,
+        grooveOuterAlpha = 0.010f,
+        grooveMidAlpha = 0.016f,
+        grooveCoreAlpha = 0.020f,
+        lightEdgeGuardAlpha = 0f,
     )
 }
 

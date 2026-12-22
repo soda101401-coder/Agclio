@@ -24,21 +24,78 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Standard exterior shadow padding reserved inside Popup windows so [dsSoftPopoverShadow]
- * (`17.dp` Skia blur sigma + `8.dp` vertical offset) never clips against popup window bounds.
+ * never clips against popup window bounds.
  */
 val DS_POPOVER_SHADOW_INSET: Dp = 24.dp
 
 /**
+ * Two-tier omnidirectional exterior shadow specification:
+ * - [contactBlur] / [contactOffsetY] / [contactAlpha]: tight, near-centered soft aura hugging
+ *   all 360 degrees of the outer white glass ring so floating controls separate cleanly without
+ *   a dark hairline border.
+ * - [ambientBlur] / [ambientOffsetY] / [ambientAlpha]: wide, airy diffuse lift with minimal
+ *   vertical droop so light surfaces never develop a muddy puddle underneath.
+ */
+internal data class DsExteriorShadowSpec(
+    val contactBlur: Dp,
+    val contactOffsetY: Dp,
+    val contactAlpha: Float,
+    val ambientBlur: Dp,
+    val ambientOffsetY: Dp,
+    val ambientAlpha: Float,
+)
+
+internal fun dsFloatingControlShadowSpec(isDark: Boolean): DsExteriorShadowSpec = if (isDark) {
+    DsExteriorShadowSpec(
+        contactBlur = 6.dp,
+        contactOffsetY = 1.dp,
+        contactAlpha = 0.14f,
+        ambientBlur = 22.dp,
+        ambientOffsetY = 3.dp,
+        ambientAlpha = 0.16f,
+    )
+} else {
+    DsExteriorShadowSpec(
+        contactBlur = 6.dp,
+        contactOffsetY = 1.dp,
+        contactAlpha = 0.042f,
+        ambientBlur = 24.dp,
+        ambientOffsetY = 2.5.dp,
+        ambientAlpha = 0.048f,
+    )
+}
+
+internal fun dsSoftPopoverShadowSpec(isDark: Boolean): DsExteriorShadowSpec = if (isDark) {
+    DsExteriorShadowSpec(
+        contactBlur = 8.dp,
+        contactOffsetY = 1.5.dp,
+        contactAlpha = 0.14f,
+        ambientBlur = 24.dp,
+        ambientOffsetY = 4.dp,
+        ambientAlpha = 0.18f,
+    )
+} else {
+    DsExteriorShadowSpec(
+        contactBlur = 8.dp,
+        contactOffsetY = 1.5.dp,
+        contactAlpha = 0.04f,
+        ambientBlur = 26.dp,
+        ambientOffsetY = 4.dp,
+        ambientAlpha = 0.065f,
+    )
+}
+
+/**
  * Transparent placeholder border for floating controls; edge definition is owned by the
- * unified FlClash `prism_ui`-calibrated [dsSurfaceInnerRim] so all material modes share
- * one crisp outer hairline without double borders.
+ * unified optical rim layer so all material modes share one clean contour without double borders.
  */
 @Composable
 fun dsFloatingControlBorder(): BorderStroke = BorderStroke(0.dp, Color.Transparent)
 
 /**
- * Exterior-only single-layer airy iOS diffuse shadow for floating controls, punched out with
- * [ClipOp.Difference] so translucent and solid controls lift cleanly without a muddy contact ring.
+ * Exterior-only two-tier airy omnidirectional shadow for floating controls, punched out with
+ * [ClipOp.Difference] so translucent and solid controls float cleanly on all sides without a
+ * heavy downward smudge.
  */
 fun Modifier.dsFloatingControlElevation(
     shape: Shape = CircleShape,
@@ -48,14 +105,23 @@ fun Modifier.dsFloatingControlElevation(
     if (size.width <= 0f || size.height <= 0f) {
         onDrawBehind {}
     } else {
+        val spec = dsFloatingControlShadowSpec(isDark)
         val outline = shape.createOutline(size, layoutDirection, this)
         val clipOutlinePath = Path().apply { addOutline(outline) }
         val androidPath = clipOutlinePath.asAndroidPath()
-        val ambientBlur = 18.dp.toPx().coerceAtLeast(1f)
-        val ambientOffsetY = 6.dp.toPx()
+
+        val contactBlurPx = spec.contactBlur.toPx().coerceAtLeast(1f)
+        val contactOffsetYPx = spec.contactOffsetY.toPx()
+        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.Black.copy(alpha = spec.contactAlpha).toArgb()
+            maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+
+        val ambientBlurPx = spec.ambientBlur.toPx().coerceAtLeast(1f)
+        val ambientOffsetYPx = spec.ambientOffsetY.toPx()
         val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.Black.copy(alpha = if (isDark) 0.18f else 0.065f).toArgb()
-            maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
+            color = Color.Black.copy(alpha = spec.ambientAlpha).toArgb()
+            maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
         }
 
         onDrawBehind {
@@ -63,8 +129,13 @@ fun Modifier.dsFloatingControlElevation(
                 drawIntoCanvas { canvas ->
                     val native = canvas.nativeCanvas
                     native.save()
-                    native.translate(0f, ambientOffsetY)
+                    native.translate(0f, ambientOffsetYPx)
                     native.drawPath(androidPath, ambientPaint)
+                    native.restore()
+
+                    native.save()
+                    native.translate(0f, contactOffsetYPx)
+                    native.drawPath(androidPath, contactPaint)
                     native.restore()
                 }
             }
@@ -73,8 +144,8 @@ fun Modifier.dsFloatingControlElevation(
 }
 
 /**
- * Exterior-only single-layer wide iOS diffuse shadow for popovers and dialogs:
- * one clean soft veil (`22.dp` blur, `8.dp` vertical offset) with zero dark contact outline.
+ * Exterior-only two-tier wide omnidirectional diffuse shadow for popovers and dialogs:
+ * combines a subtle near-centered contact aura with a wide airy ambient lift.
  */
 fun Modifier.dsSoftPopoverShadow(
     elevation: Dp,
@@ -82,29 +153,48 @@ fun Modifier.dsSoftPopoverShadow(
     isDark: Boolean,
     alphaScale: Float,
 ): Modifier = drawWithCache {
+    val spec = dsSoftPopoverShadowSpec(isDark)
     val strength = (elevation / 16.dp).coerceIn(0.35f, 1f)
     val radius = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
     val clipOutlinePath = Path().apply {
         addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius, radius)))
     }
-    val ambientBlur = (22.dp.toPx() * strength).coerceAtLeast(1f)
-    val ambientOffsetY = 8.dp.toPx() * strength
+
+    val contactBlurPx = (spec.contactBlur.toPx() * strength).coerceAtLeast(1f)
+    val contactOffsetYPx = spec.contactOffsetY.toPx() * strength
+    val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.Black.copy(alpha = spec.contactAlpha * alphaScale).toArgb()
+        maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
+    }
+
+    val ambientBlurPx = (spec.ambientBlur.toPx() * strength).coerceAtLeast(1f)
+    val ambientOffsetYPx = spec.ambientOffsetY.toPx() * strength
     val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.Black.copy(alpha = (if (isDark) 0.20f else 0.09f) * alphaScale).toArgb()
-        maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
+        color = Color.Black.copy(alpha = spec.ambientAlpha * alphaScale).toArgb()
+        maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
     }
 
     onDrawBehind {
         clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
             drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRoundRect(
+                val native = canvas.nativeCanvas
+                native.drawRoundRect(
                     0f,
-                    ambientOffsetY,
+                    ambientOffsetYPx,
                     size.width,
-                    size.height + ambientOffsetY,
+                    size.height + ambientOffsetYPx,
                     radius,
                     radius,
                     ambientPaint,
+                )
+                native.drawRoundRect(
+                    0f,
+                    contactOffsetYPx,
+                    size.width,
+                    size.height + contactOffsetYPx,
+                    radius,
+                    radius,
+                    contactPaint,
                 )
             }
         }
@@ -112,8 +202,8 @@ fun Modifier.dsSoftPopoverShadow(
 }
 
 /**
- * Grouped settings and content cards rely on clean iOS tonal surface contrast rather than
- * heavy 2D/3D drop shadows.
+ * Grouped settings and content cards rely on clean tonal surface contrast rather than
+ * heavy drop shadows.
  */
 fun Modifier.dsCardElevationShadow(
     @Suppress("UNUSED_PARAMETER") shape: Shape,

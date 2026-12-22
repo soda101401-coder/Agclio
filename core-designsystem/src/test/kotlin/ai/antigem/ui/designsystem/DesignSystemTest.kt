@@ -320,6 +320,22 @@ class DesignSystemTest {
         // Concentric inner soft recessed groove nested inside the outer bright ring
         assertTrue(dark.grooveCoreAlpha > dark.grooveMidAlpha && dark.grooveMidAlpha > dark.grooveOuterAlpha)
         assertTrue(light.grooveCoreAlpha > light.grooveMidAlpha && light.grooveMidAlpha > light.grooveOuterAlpha)
-        assertTrue(light.lightEdgeGuardAlpha in 0.03f..0.08f)
+        assertEquals(0f, light.lightEdgeGuardAlpha, 0.0001f)
+    }
+
+    @Test
+    fun exteriorShadowSpec_usesAiryOmnidirectionalHaloWithMinimalDroop() {
+        val lightFloating = dsFloatingControlShadowSpec(isDark = false)
+        val darkFloating = dsFloatingControlShadowSpec(isDark = true)
+        val lightPopover = dsSoftPopoverShadowSpec(isDark = false)
+
+        // Near-centered omnidirectional contact aura + wide low-droop ambient lift
+        assertTrue(lightFloating.ambientOffsetY.value <= 3.0f)
+        assertTrue(lightFloating.contactOffsetY.value <= 1.5f)
+        assertTrue(lightFloating.ambientBlur.value >= 22f)
+        assertTrue(lightFloating.ambientAlpha <= 0.055f && lightFloating.contactAlpha <= 0.05f)
+        assertTrue(darkFloating.ambientAlpha > lightFloating.ambientAlpha)
+        assertTrue(lightPopover.ambientOffsetY.value <= 4.5f)
+        assertTrue(lightPopover.ambientBlur.value >= lightFloating.ambientBlur.value)
     }
 }
